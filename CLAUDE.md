@@ -1,0 +1,19 @@
+# Working on Hatch
+
+SPEC.md is the source of truth. PROGRESS.md records what is done, what is next,
+known issues and decisions the spec did not cover. Update PROGRESS.md at the end
+of every chunk of work.
+
+## Rules for every agent
+- No emojis in code, docs or commits. No em dashes: use hyphens or colons.
+  (Product UI strings come from design/COPY.md; a check mark glyph there is fine.)
+- Never guess numbers. If a target (ms, MB, fps) matters, measure it and write
+  "needs measuring on the S23" when it cannot be measured here.
+- Validate small first: a sub-minute version of a pipeline before the full one.
+- JS/TS tooling on the Mac: bun. On the phone (Termux) hatchd uses node/npm.
+- Pin exact versions. Lockfile committed.
+- Several agents share this checkout. Only `git add` the paths you changed;
+  never `git add -A` or `git add .`. Pull --rebase before pushing to main.
+- Commit messages end with:
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+- The repo is private (owner decision 2026-12-05). The keystore is committed on purpose (SPEC §10).

@@ -1,0 +1,718 @@
+# Hatch: spec
+
+Hatch is an Android **home-screen launcher you can talk to**. It shows your normal apps, and next to them, mini-apps you make by asking. You say "make me a tip splitter", and about a minute later a working icon appears on your home screen. Open any mini-app and say "make the buttons bigger", and it changes while you watch. **The home screen itself is a mini-app too**, so "make my dock smaller" or "put the weather at the top" works the same way.
+
+Mini-apps are React Native JavaScript running on a fixed native shell. They draw real Android views, using a Material 3 kit themed with your wallpaper's colours. They also get native superpowers through one API, `hatch`: Bluetooth LE, Nearby Connections, Wi-Fi Direct, raw sockets, files, sensors and a shell. The shell is installed once. Everything after that is JS that Claude writes and Hatch loads instantly.
+
+It's for one owner's phone, a **Samsung Galaxy S23 Ultra** (One UI, Android 14+). It's sideloaded, not on the Play Store. Security hardening for the owner's own apps is out of scope; apps received from other people are sandboxed (§13).
+
+**The bar:** someone installs it, sets it as their home screen, makes an app by voice in about a minute, and sends it to the phone next to them. Speed from asking to running is the product. Everything else is secondary.
+
+**Design principle: normal Android, unbelievably good.** It should look and feel like a clean stock Pixel-style launcher: Material You colours from the wallpaper, standard gestures and icon shapes, and native scrolling and motion. Nothing should feel like a web page, a terminal or a hacker tool. The AI lives in one place, the Hatch bar (§4.0), identical on the home screen and in every app. Terminals, git, bundles and Termux are invisible unless the user opens Settings → Developer.
+
+**Compute: the owner's Claude subscription, no API billing.** All AI work runs through the official `claude` CLI, logged in with the owner's Claude Pro/Max account. Hatch never asks for, stores or uses an API key. No local model. See §4.1.
+
+---
+
+## 0. Instructions for Claude Code (read first)
+
+You're building this from scratch for one owner. They want it on their phone as soon as possible, and then to iterate. Work autonomously. Don't stop to ask unless something is genuinely blocked, such as a missing secret or a choice that can't be undone.
+
+**How to work**
+- Follow the build order in §11. After each step, make CI publish an installable APK and **report the release link** so the owner can try it.
+- Keep a `PROGRESS.md` at the repo root: what's done, what's next, known issues, and any decisions the spec didn't cover. Update it at the end of every step.
+- Where the spec is unclear, pick the simplest option that serves "fast from asking to running" and "normal Android, unbelievably good". Record the decision in `PROGRESS.md` and move on.
+- Several things here were written from memory and must be **verified against current versions** before you rely on them:
+  - Claude Code CLI flags (`--session-id`, `--resume`, `--input-format stream-json`, the login flow).
+  - Loading extra JS into a running React Native instance.
+  - Reanimated worklets in code loaded at runtime.
+  - Termux behaviour.
+
+  Check each one, then adapt.
+- Commit small and often, and push to `main` so CI builds.
+
+**The core architectural rule:** *native code is fixed; everything the user can change is JS.* Every native capability a mini-app could want is compiled into the shell up front. When Claude builds mini-apps, it only ever writes JS/TS. Adding a native capability means a shell update (a new APK from CI). That's fine, but it should be rare.
+
+**Launch a Design & Voice agent (subagent) early, in parallel with step A1**
+
+Its job is everything that makes Hatch feel beautiful, simple and fun, so engineering doesn't have to invent it as it goes. Give it this brief:
+
+> You own Hatch's design language and words. Hatch is a normal-feeling Android launcher where you make your own little apps just by asking, and where you can reshape the home screen itself by asking. The audience is anyone with an Android phone, not developers. Produce the following in `design/`:
+>
+> 1. **`DESIGN.md`, the design language.** Base it on Material 3 / Material You, with dynamic colour from the wallpaper. Define:
+>    - one type scale, a spacing scale, corner radii and elevation;
+>    - motion rules: durations, easing, what moves and why;
+>    - the Hatch bar in full: every state from §4.0, its haptics, and its wave animation (drawn with Skia: layer count, speeds, amplitude, colours, and how it reacts to mic level and to each step Claude takes);
+>    - the default home screen layout and the style for auto-generated mini-app icons;
+>    - light and dark modes.
+>
+>    Keep it small: a few tokens used everywhere beats many.
+> 2. **`VOICE.md`, how Hatch talks.** Plain, warm, a little playful, in short sentences. No jargon, ever. Never say "agent", "session", "commit", "deploy", "repo", "build", "bundle", "CLI" or "token". Say "your app", "change it", "undo", "send to a friend". Include a word list: say this, not that.
+> 3. **`COPY.md`, every string in the product.** That includes:
+>    - the onboarding screens;
+>    - the Hatch bar's placeholder and status lines ("Making your buttons bigger…"), and Done and Undo;
+>    - errors and usage-limit messages (calm, never blaming);
+>    - empty states;
+>    - the share prompt ("Sam sent you Tip Splitter. Add it?");
+>    - the safe-mode message (§3);
+>    - settings labels.
+> 4. **The one-line pitch and a short description**, for the README, the GitHub release page and the website (§14). Also a 30-second "what is this" intro for the first onboarding screen.
+> 5. **Three example prompts**, shown as tappable chips during onboarding and in the empty Hatch bar. Make them fun and show range: one everyday, one silly, and one that uses the phone next to you. Keep it to a handful; the owner will add more later.
+> 6. **The `@hatch/kit` design**: which components exist, how they look, and how they use the tokens (§6.3). Then write the house-style section of `miniapp-CLAUDE.md`, telling Claude how generated mini-apps should look and read, so every app someone makes feels like it belongs.
+>
+> Before finalising, check your own work against one question: *would someone who's never coded understand every screen in five seconds?* Cut anything that fails.
+
+Engineering builds from `design/` once it exists. Until then, use stock Material 3 defaults and placeholder strings, so Track A isn't blocked.
+
+**Launch a Launcher Research agent (subagent) at the start, in parallel**
+
+The reference launcher is **Lawnchair** (open source, github.com/LawnchairLauncher/lawnchair). The owner likes it because it's simple, Pixel-like, and full of small, beautiful touches. Hatch does **not** fork it. The home screen must be a mini-app so it can be self-edited, and a large native codebase would bring back slow rebuilds. Lawnchair is a reference for features and feel only. Give the agent this brief:
+
+> Study Lawnchair's current feature set: the repo, the README, its settings screens and its release notes. Write `design/LAUNCHER_FEATURES.md` covering every user-facing feature, grouped under these headings:
+>
+> - home screen, dock and app drawer;
+> - search, folders, gestures;
+> - icons and icon packs, labels, grid;
+> - widgets, At a Glance, notification dots;
+> - theming and Material You;
+> - hidden apps;
+> - animations.
+>
+> For each feature, give:
+> - one plain line on what it does;
+> - a priority: **P0** (feels broken without it), **P1** (feels premium) or **P2** (nice later);
+> - where it lives: **native** (it must be in the shell, like widget hosting, notification access or app-open transitions) or **JS** (it can be done in the home mini-app with the kit).
+>
+> Anything marked native must make it into the shell's launcher module (§3.1) early, because native features can't be added by self-editing. Note any Lawnchair features that clash with the Hatch bar (its own search bar, swipe-up gestures) and how Hatch resolves each one.
+
+**Scope discipline**
+- Showcase material is **out of scope** for now: no marketing site beyond §14, no demo videos, and no gallery of example apps beyond the few in `examples/`. The owner wants it working first, and will decide what else to add after using it.
+
+---
+
+## 1. Architecture
+
+```
+┌─────────────────────────── Hatch.apk (fixed shell) ───────────────────────────┐
+│ Native (Kotlin)                                                               │
+│   launcher module: app list, icons, launch + transitions, widgets host,       │
+│                    notification dots, shortcuts, wallpaper, Material You      │
+│   hatch modules:   ble · nearby · wifiDirect · net · fs · store · device ·    │
+│                    shell · app · grants (capability checks per instance)      │
+│   runtime manager: shared instance (local apps) · home · one per received app │
+│                                                                               │
+│ Host JS runtime (Hermes bytecode, compiled into the APK, not user-editable)   │
+│   react · react-native · react-native-paper · reanimated · gesture-handler ·  │
+│   skia · svg · safe-area · navigation · @hatch/kit · `hatch` API ·            │
+│   the Hatch bar · mini-app loader · error boundaries · safe-mode home         │
+└───────────────────────────────────────────────────────────────────────────────┘
+        loads ▼ JS bundles                              ▲ ws://127.0.0.1:7457
+  /sdcard/Hatch/apps/<id>/dist/app.js           ┌───────────────┴────────────────┐
+  /sdcard/Hatch/apps/home/dist/app.js  (home)   │ Termux (v1): hatchd (Node)     │
+                                                │  claude CLI · esbuild bundler  │
+                                                │  git history · file watcher    │
+                                                └────────────────────────────────┘
+```
+
+**Why React Native, not a WebView:** it renders real Android views, so scrolling, text, gestures, ripples and accessibility all feel native. Material components come ready-made. It can still load a new JS bundle at runtime without rebuilding the APK.
+
+**Why a thin shell, not a Lawnchair fork:** the owner wants the launcher itself to be self-editable, and only JS can be changed in seconds by asking. The shell handles only what has to be native.
+
+### Runtime: drive Termux in v1, bundle the runtime in v2
+
+Bundling Node inside Hatch is possible but slow to get right. Android blocks running binaries written to app data unless the app targets SDK 28. The workaround is to ship executables as `lib*.so` files in `jniLibs`. On top of that, Termux's Node hard-codes its install prefix.
+
+So in **v1**, Termux is installed alongside Hatch, and Hatch drives it invisibly after a one-time setup. **v2** (§11) bundles Node, git and esbuild, so Hatch becomes a single APK.
+
+Note that **running** mini-apps needs no Termux at all, because built bundles run in the shell. Termux is only needed to **make or change** apps. So a received app works even on a phone that hasn't set up the engine.
+
+---
+
+## 2. Platform
+
+- **Stack:** Expo SDK (latest stable) with prebuild / Continuous Native Generation, React Native New Architecture, and Hermes. Build with Gradle in GitHub Actions. EAS Build is optional; don't depend on it.
+- **What Expo is for:** its well-maintained modules. Not Expo Go, and not expo-updates; Hatch does its own JS loading.
+- **Native code:** Kotlin, written as Expo Modules (`expo-module-scripts`) under `modules/`.
+- **Preinstalled native libraries.** This is the fixed kit, compiled into the shell and available to every mini-app:
+  - **UI:** `react-native-paper`, `react-native-reanimated` (+ `react-native-worklets` if the version needs it), `react-native-gesture-handler`, `@shopify/react-native-skia`, `react-native-svg`, `react-native-safe-area-context`, `react-native-screens`, `@react-navigation/native` + `native-stack` + `bottom-tabs`, and a Material Symbols / Material Community icon set.
+  - **Device:** `expo-haptics`, `expo-sensors`, `expo-location`, `expo-camera`, `expo-audio`, `expo-notifications`, `expo-clipboard`, `expo-image`, `expo-linear-gradient`, `expo-blur`, `expo-speech`, `expo-sharing`, `expo-file-system`, `expo-contacts`, `expo-calendar`.
+  - **Bluetooth central:** `react-native-ble-plx`, wrapped by `hatch.ble`. Advertising and the GATT server are custom.
+  - **3D / WebGL:** `expo-gl` (a WebGL context in a native view). Mini-apps use it with pure-JS libraries bundled from npm, such as `three` (with `expo-three` helpers) or `regl`. Together with Skia, that covers visual and creative apps. Ship it in the shell now, because adding native modules later means a rebuild, but don't build anything with it until the core loop works. `examples/` gets one small spinning-shape demo at that point.
+  - Adding to this list is a shell update. Keep the list in `sdk/NATIVE_LIBS.md`, and point to it from `miniapp-CLAUDE.md`. **Be generous up front.** A native capability that's missing means a rebuild later, while one that's included but unused costs only a little APK size.
+- **Pin every version** (Expo SDK, React Native, every native library) exactly, with a lockfile. Don't upgrade casually. React Native changes a lot between releases, and mini-app bundles are built against the host's versions. If a shell upgrade changes a library's API, rebundle every installed mini-app, and let auto-fix handle any app that breaks.
+- **Package and SDK:** package name `dev.hatch`, `minSdk 29`, target SDK per the current Expo SDK.
+
+---
+
+## 3. Launcher
+
+The shell is the HOME activity. **What you see on the home screen is the `home` mini-app.** It's a normal mini-app in `/sdcard/Hatch/apps/home/`, built from the kit and fully editable through the Hatch bar. Hatch ships a default `home` that's beautiful out of the box: a Pixel-like grid, dock and drawer, informed by `LAUNCHER_FEATURES.md`.
+
+### 3.1 Native launcher module (`modules/hatch-launcher`)
+
+This module gives the home screen everything it needs, as JS APIs and native view components. **It covers every P0/P1 native item in `LAUNCHER_FEATURES.md`.** At minimum:
+
+**Apps**
+- `apps.list()`: installed launchable apps via `LauncherApps`, including the work profile. Emits `apps:changed` on install, uninstall and update.
+- `apps.icon(pkg, {shape, size})`: a cached PNG file URI. Supports adaptive-icon shapes and themed (monochrome) icons where available, and icon packs (P1).
+- `apps.launch(pkg, {fromRect})`: launches with a transition from the icon's bounds (`ActivityOptions.makeScaleUpAnimation` / clip reveal). Third-party launchers can't use Pixel's Quickstep transitions, so make the best native transition available and note the limit in `PROGRESS.md`.
+- `apps.shortcuts(pkg)` and `apps.launchShortcut(...)` for long-press shortcuts. `apps.info(pkg)` and `apps.uninstall(pkg)` open the system screens.
+
+**Widgets**
+- An `AppWidgetHost` with a widget picker screen.
+- A native view component, `<HatchWidget id=… />`, which the home mini-app places and sizes like any other view.
+- Handle the bind permission, configure activities, resizing, and keeping widgets alive across reloads.
+
+**Notification dots**
+- A `NotificationListenerService` that emits `notifications:counts` per package.
+
+**Wallpaper and colours**
+- The HOME activity uses `windowShowWallpaper` with a transparent React root, so the real wallpaper shows through.
+- `wallpaper.colors()` and the Material You system colours feed the kit theme, and update live when the wallpaper changes.
+
+**System**
+- `system.isDefaultHome()` and `system.openHomePicker()`.
+
+**Gestures**
+- A HOME intent while already on the home screen emits `home:pressed` (go to the first page, or close the drawer).
+- Swipe down to open the notification shade, via `StatusBarManager` expansion where available.
+
+### 3.2 Default `home` mini-app
+
+- **What's on it:** a grid of Android apps and mini-apps (mini-apps get a subtle badge), a dock, folders, pages, notification dots and widgets. Swiping up on empty space opens an alphabetical app drawer, searchable through the Hatch bar.
+- **Long-press menus:**
+  - normal app: Shortcuts, App info, Uninstall, Hide;
+  - mini-app: **Change it** (opens the Hatch bar for that app), **Send to nearby phone**, **History**, Delete.
+- **Layout:** stored in `home/layout.json`, written by the home app. Rearranging by hand and changing by asking both edit the same file, so they don't conflict.
+- **Search:** the Hatch bar sits at the bottom and doubles as search. Typed or spoken text that matches app names launches them; otherwise, the first suggestion is "Make: <what you said>".
+- **Performance:** under 400 ms from the home button to a drawn home screen when warm. Never tear down the home instance while Hatch is the default home app. Use FlashList (or similar) for the drawer, and cache icon images.
+
+### 3.3 Safe mode (essential: a broken launcher makes the whole phone feel broken)
+
+- **Fallback home:** the host runtime contains a built-in fallback home, a simple grid plus the Hatch bar. It's compiled into the APK, so it can't be edited and can't break.
+- **When it kicks in:** if the `home` bundle fails to load, throws during render, or crashes twice within 30 s, Hatch switches to the fallback immediately. A calm banner offers three choices:
+  - **Undo last change**: a git restore of `home/`;
+  - **Fix it**: sends the error to Claude;
+  - **Reset home**: restores the shipped default.
+- **Manual escape:** long-pressing the Hatch bar for 3 s on any home screen opens the same menu. This covers the case where the home works fine but the user hates the change.
+- **Every mini-app too:** the same error boundary wraps every mini-app. A crash shows a friendly screen with Undo and Fix it, never a red error box.
+
+---
+
+## 4. Building and changing apps
+
+### 4.0 The Hatch bar: one AI element, everywhere
+
+There is exactly **one** AI control in the whole product: the Hatch bar. It's the same component, in the same place, with the same behaviour, on the home screen and inside every mini-app. Learn it once and it works everywhere. Changing an app never means leaving it.
+
+**Placement**
+- A pill docked at the bottom centre, just above the system gesture area. It respects the system gesture and navigation bar insets, and never steals the swipe-home gesture.
+- It's part of the **host runtime**, rendered by the host on top of the mini-app's root, outside the mini-app's component tree. A mini-app can't restyle, hide or break it.
+- Mini-apps get the bar's height through the kit's `<Screen>` (bottom inset) and the `useHatchBarInset()` hook, so their content is never covered.
+
+**States** (all at 60 fps; the wave is drawn in Skia as layered sine waves, with eased amplitude and Material You accent colours)
+
+| State | Look | Motion |
+|---|---|---|
+| Idle | slim pill, 40 % opacity; on home it reads "Ask Hatch" | still; fades to 20 % after 3 s untouched in a mini-app |
+| Listening | expands to full width, mic glyph | waveform driven by live mic level |
+| Typing | expands into a text field, keyboard up | none |
+| Working | full-width pill with a one-line live status ("Making the buttons bigger…") | slow wave flowing left to right, quickening briefly on each step Claude takes |
+| Done | the wave resolves into one bright pulse | collapses to idle; shows an **Undo** chip for 10 s |
+| Needs you | amber tint, short text ("Sign in to Claude", "Usage limit, back at 18:00") | one soft pulse |
+| Error | red tint for 2 s, then "Fixing…" if auto-fix runs | none |
+
+**Gestures** (identical everywhere)
+- **Tap:** opens the text field.
+- **Press and hold:** talk; release to send. Speech-to-text uses Android's built-in `SpeechRecognizer`, on-device on the S23 (`EXTRA_PREFER_OFFLINE`), so it's free and fast; partial words show live in the bar. Claude only ever receives text. If it keeps mangling technical words, add whisper.cpp (a small on-device model) later as an option. Optional spoken replies use Android's built-in text-to-speech, also free.
+- **Swipe up on the bar:** opens this app's conversation sheet (§4.2). On home, it shows recent builds.
+- **Long-press, then drag onto the screen:** point-at mode. The finger becomes a crosshair. Release on an element to select it (it gets outlined), then speak or type ("make *this* green"). The prompt carries the component's name, key props and source location. The bundler adds `__source` data, and the kit tags its components with a `hatchId`.
+- **Two-finger long-press anywhere in a mini-app:** same as tap. This is the backup if the bar is hidden.
+- **Long-press for 3 s on home:** opens the safe-mode menu (§3.3).
+
+**Rules**
+- **Where requests go:**
+  - Inside a mini-app, everything said goes to **that app's** session.
+  - On home, "make me X" creates a new app.
+  - On home, "change my home screen…", or anything about the layout, dock, icons or widgets, goes to the `home` app's session.
+
+  hatchd decides which with a quick classification pass. If it's unsure, the bar asks, with two tappable choices.
+- **Changing how everything looks** ("rounder", "denser", a different font, more colourful) edits **`/sdcard/Hatch/theme.json`**, the shared token overrides read by `@hatch/kit`. Every app restyles at once.
+- **Haptics:** a light tick on expand, a double tick on Done.
+- **Per-app setting:** in `app.json`, `"bar": "auto" | "hidden"`. On `auto` (the default), the bar fades to a thin line after 3 s and comes back on any touch near it.
+
+### 4.1 Using the owner's Claude subscription
+- hatchd only ever runs the official `claude` CLI. It does **not** use the Anthropic API, the Agent SDK with an API key, or any other provider.
+- Credentials live in Claude Code's own config inside Termux. Hatch never reads them.
+- hatchd starts `claude` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_USE_BEDROCK/VERTEX` **removed from the environment**, so it can never quietly fall back to pay-per-token billing.
+- On startup, hatchd runs one trivial prompt to check the login. If the login has expired, the bar shows "Sign in to Claude" and opens the sign-in flow (§5).
+- **Usage limits:** when `claude` reports a limit, the bar shows a calm message with the reset time. To stay within limits:
+  - at most 2 apps can be working at once;
+  - auto-fix runs at most once per turn;
+  - Claude's context is limited to the target app's folder.
+
+### 4.2 Sessions: each app has its own Claude Code, with memory
+
+Prompts never go to a fresh agent with no context. Each mini-app, including `home`, has **one persistent Claude Code session** that remembers everything said and done to that app. Changing an app feels like picking up a conversation with the same collaborator.
+
+**Wiring** (verify the flags against `claude --help`)
+- **Working directory:** the app's own folder. Claude Code stores sessions per project directory, so each app's history stays separate. The shared `apps/CLAUDE.md` is picked up automatically, because Claude Code reads parent directories too.
+- **A stable session id per app:** when an app is created, hatchd generates a UUID, stores it in `<id>/.hatch/session.json`, and starts Claude with `--session-id <uuid>`. Later turns use `--resume <uuid>`.
+- **Warm sessions:** for the app on screen and up to 2 recently used ones, hatchd keeps a live process open in streaming mode:
+
+  ```
+  claude -p --input-format stream-json --output-format stream-json --verbose --resume <uuid> --dangerously-skip-permissions
+  ```
+
+  Follow-up prompts are written to its stdin, so there's no start-up cost per edit. Idle processes close after 10 minutes. If streaming input isn't supported, fall back to one `claude -p --resume` process per turn.
+- **Long histories:** Claude Code compacts them on its own.
+
+**Memory that outlives the conversation**
+- **`<id>/NOTES.md`:** what the app is for, decisions made, and what the owner liked or rejected. `miniapp-CLAUDE.md` tells Claude to read it first and update it at the end of every turn.
+- **`apps/PREFERENCES.md`:** the owner's general taste across all apps. Claude adds to it whenever the owner states a general preference ("I always want dark mode"). Every session reads it.
+- **New conversation** (in the sheet) starts a fresh session id but keeps `NOTES.md`.
+
+**The conversation sheet** (swipe up on the bar)
+- It looks like a normal chat: the owner's messages, Claude's replies, and Claude's steps collapsed into plain lines ("Changed the main screen · 3 edits"). Each turn has a Restore button.
+- hatchd stores it in `<id>/.hatch/chat.jsonl`.
+- While a turn is running, the sheet shows it live, with a Stop button.
+
+**New apps**
+- hatchd picks the folder id before calling Claude: a slug of the request, deduplicated. The folder is never renamed.
+- The app opens as soon as `app.json` and a first bundle exist, with the bar already in its Working state, so the owner watches it being built.
+
+**After every turn, hatchd:**
+1. bundles the app (§6.2);
+2. if the bundle or the first render fails, sends the error back to Claude once to fix ("auto-fix");
+3. commits to git, with the prompt as the commit message;
+4. reports Done.
+
+### 4.3 hatchd protocol
+- **Where it runs:** hatchd is a Node daemon shipped in the APK (`assets/hatchd/`). Setup copies it into Termux.
+- **Connection:** it listens on `ws://127.0.0.1:7457`. Hatch generates a random token on first run (`/sdcard/Hatch/.token`) and sends it as the first message.
+- **Client → hatchd:**
+  - `{type:"prompt", appId|null, text, pick?, requestId}`
+  - `{type:"cancel", requestId}`
+  - `{type:"history", appId}`
+  - `{type:"restore", appId, commit}`
+  - `{type:"chat", appId}`
+  - `{type:"newConversation", appId}`
+  - `{type:"login"}`
+  - `{type:"ping"}`
+- **hatchd → client:**
+  - `{type:"text", requestId, delta}`
+  - `{type:"tool", requestId, summary}`
+  - `{type:"bundled", appId, ms}`
+  - `{type:"done", requestId, commit}`
+  - `{type:"error", requestId, message}`
+  - `{type:"needs", kind:"login"|"limit", detail}`
+  - plus responses to `history`, `chat` and `login`.
+- **Git:**
+  - One repo at `/sdcard/Hatch/apps`, with `core.fileMode false` and `safe.directory '*'`.
+  - `.hatch/` and `dist/` are git-ignored; `dist` is rebuilt on restore.
+  - Restore is `git checkout <commit> -- <id>/`, then rebundle, then commit.
+- **One turn at a time per app;** the rest queue.
+- **Keeping it alive:** Hatch starts hatchd via Termux's `com.termux.RUN_COMMAND` intent, with `termux-wake-lock`. Hatch pings it every 10 s while the bar is active, and restarts it silently if there's no answer.
+
+---
+
+## 5. Onboarding: the first impression (under 3 minutes, and beautiful)
+
+Onboarding is a showcase, not a setup wizard.
+- **Look:** full-screen, in the same design language as the app, with one idea per screen, big type, and one obvious button.
+- **Motion:** carries you between screens, and the Hatch bar's wave is the thread through the whole flow.
+- **Progress:** shows as dots, not "Step 3 of 7".
+- **No technical details:** the user never sees a command or the word Termux. In the copy it's the "Hatch engine", if it has to be named at all.
+- **Words:** everything comes from `design/COPY.md`.
+
+The screens, in order:
+
+1. **Hello.** A short animated intro: the wallpaper's colours, the wave, one line. Button: *Let's go*.
+2. **Get the engine.** One button.
+   - Hatch downloads Termux from its official GitHub release, never the Play Store build (which is outdated). It shows progress in the wave, then opens Android's installer. The user taps Install and comes straight back.
+   - If the Play Store build of Termux is installed, Hatch detects it and walks the user through swapping it.
+   - If a good Termux is already installed, this screen is skipped.
+3. **Set up the engine.** A calm progress animation with friendly status lines and no logs, taking about 1–3 minutes on Wi-Fi.
+   - Termux only accepts commands from other apps after `allow-external-apps=true` is set in its config. So Hatch opens Termux once, with the bootstrap command already on the clipboard, and shows an overlay with an animated hand: "Tap and hold, then Paste". That's under 5 seconds of Termux, and the only time the user sees it.
+   - **Investigate first** whether the current Termux allows a cleaner route (a plugin, an intent, `termux-am`). Use it if found, and record the finding in `PROGRESS.md`.
+   - The bootstrap script (`/sdcard/Hatch/setup.sh`, shipped in the APK):
+     - installs `nodejs git`, `@anthropic-ai/claude-code` and esbuild (plus Babel if worklets need it, §6.2);
+     - sets `allow-external-apps` and sets up storage;
+     - starts hatchd and signals Hatch.
+4. **Sign in with Claude.** One big button.
+   - hatchd runs the CLI's subscription login headlessly (verify the current command) and captures the sign-in URL. Hatch opens it in a Chrome Custom Tab.
+   - If the CLI supports a localhost callback, use it, so there's no code to copy. Otherwise, Hatch watches the clipboard for the code (with a "Copy the code, then come back" hint) and feeds it to the CLI.
+   - Success gets a "You're in ✓" moment: a wave pulse and a haptic tap. Failure gets a calm *Try again*. CLI output is never shown.
+5. **Permissions, batched.** One *Allow everything* button walks through each system dialog back to back, with a plain line on why ("so your apps can talk to nearby phones").
+   - This includes notification access (for the dots) and Samsung's battery settings: **Never sleeping apps** for Hatch and Termux, deep-linked, with a short looping animation showing where to tap.
+   - Each item ticks off automatically.
+6. **Keep your apps safe.** One *Turn on* button for Google backup (§13). Skippable.
+7. **Make Hatch your home screen.** Opens the system picker. Skippable.
+8. **Make your first app.** The Hatch bar, already glowing, with the three example chips. Tapping one builds it live as the finale: the new app opens in front of the user. That's the "oh wow" moment.
+
+v2 (bundled runtime) removes screens 2 and 3 entirely. Once v1 works, prioritise it.
+
+---
+
+## 6. Mini-app model
+
+### 6.1 Folder
+
+`/sdcard/Hatch/apps/<id>/`:
+```
+app.json        { id, name, icon, color, entry: "index.tsx", bar: "auto", background: false,
+                  origin: "local"|"received", from?: "Sam" }
+index.tsx       default-exports the root component
+*.tsx / *.ts    anything else
+NOTES.md        Claude's memory for this app
+package.json    only if the app uses pure-JS npm packages
+dist/app.js     built bundle (git-ignored)
+.hatch/         session id, chat log, grants (git-ignored)
+```
+
+If there's no `icon`, Hatch generates one in the kit's icon style, from the first letter and `color`. All-files access (`MANAGE_EXTERNAL_STORAGE`) lets Hatch read the folder directly.
+
+### 6.2 Bundling (in hatchd)
+
+**How a bundle is built**
+- **esbuild** bundles `index.tsx` into `dist/app.js`, as a CommonJS function body.
+- These are **external**, and supplied by the host at load time:
+  - `react` and `react-native`;
+  - `react-native-paper`, `react-native-reanimated`, `react-native-gesture-handler`, `@shopify/react-native-skia`, `react-native-svg`, `react-native-safe-area-context`, `@react-navigation/*`;
+  - the `expo-*` modules from §2;
+  - `expo-gl`, `@hatch/kit` and `hatch`.
+- Pure-JS npm packages that a mini-app installs (`npm i` in its folder) are bundled in.
+
+**Reanimated worklets**
+- Worklets need a Babel transform. Run `@babel/core` with the worklets plugin only on files that use worklets or Reanimated hooks, either after esbuild resolves imports or as an esbuild plugin.
+- Verify in step A1 that worklets compiled this way run when the bundle is loaded at runtime with the host's Reanimated version.
+- If they don't, ban custom worklets in mini-apps, and make sure the kit has enough prebuilt animated components that nobody misses them.
+
+**Reloading**
+- While an app is open, hatchd runs esbuild in watch mode on its folder, so hand edits rebundle in under a second.
+- The host reloads the app when `dist/app.js` changes (a `FileObserver`, debounced by 150 ms). State resets on reload, which is acceptable. Fast Refresh is a P2 nice-to-have.
+- A bundle with a syntax or bundling error never replaces a working one. The old bundle keeps running, and the bar shows the error state.
+
+### 6.3 `@hatch/kit`: native-feeling by default
+
+The fixed component kit, compiled into the host. **Mini-apps build from it**, and only drop down to raw React Native for custom drawing. It's themed from the wallpaper (Material You), the `design/` tokens and the `theme.json` overrides, and handles light and dark automatically.
+
+- **Structure:** `Screen` (insets, the Hatch bar inset, scrolling), `AppBar`, `Tabs`, `Stack` navigation, `Sheet`, `Dialog`.
+- **Content:** `List` / `ListItem`, `Card`, `Section`, `EmptyState`, `Avatar`, `Chip`, `Badge`, `Divider`.
+- **Input:** `Button` (filled / tonal / text), `FAB`, `TextField`, `NumberField`, `Switch`, `Slider`, `SegmentedButtons`, `DateTime` pickers, `Search`.
+- **Feedback:** `Toast`, `Progress`, `Skeleton`.
+- **Motion and drawing:** `Animated*` presets, `Wave` (the Hatch wave), and Skia `Canvas` helpers for charts and meters.
+- **Hooks:** `useTheme()`, `useShared(key, default)` (synced across your phones, §6.6), `useStore(key, default)` (this phone only), `useHaptics()`, `useHatchBarInset()`, `useNearby()`, `useBle()`.
+- **Launcher components** (used by `home`, available to any app): `AppIcon`, `AppGrid`, `Dock`, `Folder`, `Drawer`, `WidgetSlot` (wraps `<HatchWidget>`), `NotificationDot`.
+- Every kit component is tagged for point-at mode (§4.0).
+
+Document it all in `sdk/KIT.md`, with one short example per component. Ship TypeScript types (`sdk/kit.d.ts`, `sdk/hatch.d.ts`) so Claude writes correct code the first time.
+
+### 6.4 Running: one shared runtime for your apps, separate ones for strangers
+
+Decided: **local apps share one React Native instance; received apps and `home` each get their own.**
+
+- **Shared instance for local apps:** all mini-apps built on this phone run in one React host. Each one renders as its own surface, in its own Activity and task (`documentLaunchMode`), so it still shows up in Recents with its own name and icon. Memory stays low no matter how many apps are open.
+- **Separate instance for `home`:** the home screen gets its own instance in the HOME activity, never torn down while Hatch is the default home app. A misbehaving mini-app then can't take the launcher down with it, and safe mode (§3.3) only has to watch one instance.
+- **Separate instance for each received app:** apps from other people each get their own instance. That's what makes the sandbox (§13) unfakeable: the native grants check is keyed to the instance, and a received app can't reach the shared runtime's objects.
+- **Crash isolation in the shared instance:**
+  - Every app's root is wrapped in its own error boundary.
+  - A global JS error handler works out which app caused an uncaught error (via the bundle's module scope and a per-app tag on timers and event callbacks), and closes just that app with the friendly Undo / Fix it screen.
+  - If the shared instance itself dies, it restarts and reopens whichever app was on screen.
+- **Loading:** the host runtime (Hermes bytecode from the APK) loads once per instance. Each app's `dist/app.js` is then evaluated into it.
+  - Verify the cleanest way to do this on the chosen React Native version.
+  - The fallback that always works: host JS reads the bundle text through a native call, then evaluates it with `new Function("require","module","exports", code)`, using a `require` that maps to the host's modules. Each app gets its own module scope this way. Hermes supports this.
+- **Reloading one app** re-evaluates only that app's bundle and remounts its surface; other apps keep running.
+- **Speed:** the shared instance stays warm, so opening a local app is just "evaluate bundle + render". The target is under 500 ms from tap to first render on the S23. Keep one spare pre-warmed instance ready for received apps.
+- **Memory:** measure the real cost per instance on the S23 during A1 and record it in `PROGRESS.md`.
+- **Logs:** `console.*` output and errors are tagged per app and go to `/sdcard/Hatch/logs/<id>.log` (the last 500 lines). Claude reads this during auto-fix.
+
+### 6.5 Sharing
+
+- **Send to nearby phone:**
+  1. Hatch zips the app folder: source plus built bundle, no `.hatch/`.
+  2. It finds nearby Hatch phones via Nearby Connections (service id `dev.hatch.share`) and sends the zip.
+  3. The receiver sees "Jorik sent you Tip Splitter. Add it?", taps once, and the app is in their grid, **locked** (§13).
+
+  No internet is needed, and no engine on the receiving phone, because the bundle runs as is.
+- **Share as file:** the same zip, saved as a `.hatch` file and sent through the Android share sheet. Opening it in Hatch on another phone imports it.
+
+### 6.6 Shared state that syncs across your phones
+
+Every mini-app gets **state that's the same on all of the owner's phones**, by default, with no setup in the app. Build the API and local storage now (A2/A3) and the syncing later (§11), so apps written today sync automatically once syncing ships.
+
+**The API (built on Yjs, a pure-JS CRDT library, compiled into the host runtime)**
+- Kit hooks: `useShared(key, default)` returns `[value, set]`, like `useState`, but persistent and synced. Also `useSharedList(key)` and `useSharedText(key)` for lists and collaborative text.
+- Lower level: `hatch.shared.doc()` gives the app's own `Y.Doc` for anything custom.
+- `miniapp-CLAUDE.md` tells Claude to use `useShared` for any data the user would expect to see on their other phone (lists, notes, scores, settings). Use `useStore` only for things that belong to one device (e.g. "last tab open on this phone").
+- Edits from different phones merge automatically without conflicts; that's the point of the CRDT. Apps never write merge logic.
+
+**Local storage**
+- Each app's doc is persisted in Hatch's private storage as an append-only update log, compacted periodically, and included in backup (§13).
+
+**My phones** (pairing, done once)
+- Settings → My phones → *Add a phone*: tap the two phones together (Nearby), or scan a QR code. Pairing shares a random group key, stored in the Android Keystore.
+- All sync traffic is encrypted end to end with that key (AES-GCM; add a small native `hatch-core` crypto helper now, since it's native).
+- Paired phones also sync **the apps themselves**: when an app is created or changed on one phone, its source and bundle are sent to the others, so all phones have the same apps with the same data.
+
+**How phones sync, best route first, all automatic**
+1. **Same room:** Nearby Connections. Works with no internet.
+2. **Same Wi-Fi:** mDNS discovery plus a direct TCP connection.
+3. **Far apart:** Google Drive's hidden app folder (`appDataFolder`) as an encrypted mailbox. Each phone uploads its new updates as small files and reads the others', then compacts old ones. This uses the user's own Google account and costs nothing; Google only ever sees encrypted data. It needs Google sign-in with the `drive.appdata` scope, which is shared with the backup fallback in §13.
+
+**Rules**
+- Received apps sync their own state between the owner's phones like any other app, with no grant needed. They never get access to other apps' docs.
+- A "Synced ✓" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
+- **Later (P2):** `hatch.shared.room(name)`, a doc shared live with *other people's* phones nearby (e.g. a group shopping list or a game). It uses the same machinery with a per-room key.
+
+---
+
+## 7. `hatch` JS API
+
+**How it's exposed**
+- Native modules use the Expo Modules API, with events through Expo's event emitter. A typed JS facade, `hatch`, in the host runtime wraps them all.
+- Bytes are `Uint8Array`.
+- Resources (connections, sockets, endpoints) are handles, closed automatically when their instance is destroyed.
+- Every call goes through the **grants check** (§13), keyed by the calling instance (set natively, so a received app can't fake it). Local apps in the shared instance are trusted, so they all pass.
+- Ship `sdk/hatch.d.ts`, matching the implementation exactly.
+
+**`hatch.ble`**
+- `scan({services?, durationMs?})` → `ble:device`; `stopScan()`
+- `connect(id)` → handle; `disconnect(h)`; `services(h)`
+- `read`, `write(h, svc, chr, bytes, {withResponse})`; `subscribe` → `ble:notify`
+- `advertise({name?, serviceUuids, manufacturerData?, connectable})`; `stopAdvertise()`
+- `gattServer.start(defs)` → `ble:serverRead` / `ble:serverWrite`; `gattServer.notify(...)`
+
+**`hatch.nearby`** (`P2P_CLUSTER`, auto-accept)
+- `advertise(serviceId, name)`; `discover(serviceId)` → `nearby:found` / `nearby:lost`
+- `connect(endpointId)`; `send(endpointId, bytes)` → `nearby:payload`
+- `disconnect(endpointId)`; `stopAll()`
+
+**`hatch.wifiDirect`**
+- `discoverPeers()` → `wifip2p:peers`; `connect(addr)`; `groupInfo()`; `removeGroup()`
+
+**`hatch.net`**
+- `tcpConnect(host, port)`; `tcpListen(port)` → `net:accept`
+- `udpBind(port, {multicastGroup?})` → `net:data`; `send(h, bytes, {host?, port?})`; `close(h)`
+- `http(req)` (no CORS restrictions); `mdns.register(name, type, port)`, `mdns.discover(type)`; `localAddresses()`
+- Hold a `MulticastLock` while any multicast socket is open.
+
+**`hatch.fs`**
+- `read`, `write`, `list`, `delete`, `exists`. Relative paths resolve to the app's own folder.
+
+**`hatch.store`**
+- Per-app persistent key/value: `get`, `set`, `delete`, `all`. Backs the kit's `useStore`.
+
+**`hatch.device`**
+- `info()`, `notify({title, body, id?})`, `keepAwake(bool)`, `openUrl()`, `share(text)`, `startIntent({action, data, extras, package})`, `launchApp(pkg)`.
+- Sensors, location, camera, audio, clipboard and haptics use the preinstalled Expo modules directly, gated the same way.
+
+**`hatch.shell`**
+- `exec(cmd, {cwd?, timeoutMs?})` → `{code, stdout, stderr}`, running as Hatch's own user.
+- `termux(cmd)`: runs a command in Termux via `RUN_COMMAND`.
+
+**`hatch.app`**
+- `id`, `reload()`, `close()`, `log()`, `openApp(id)`
+- `broadcast(channel, data)` → `app:message` in other running apps
+- `ask(prompt)`: an app asks Claude to change itself, the same way the Hatch bar does
+
+---
+
+## 8. Background mode
+
+- **When it runs:** a foreground service (`connectedDevice|dataSync`) with a persistent notification runs while any mini-app has `background: true`, or holds an open BLE, Nearby or socket handle.
+- **How:** the service keeps that app's React Native instance alive, detached from its Activity if needed, so its JS keeps running with the screen off.
+- **The notification:** lists the running apps, each with a Stop action.
+- **Simple periodic work:** also support a headless JS task per app, set in `app.json` as `"backgroundTask": "task.ts"`.
+
+---
+
+## 9. Manifest
+
+**Permissions**
+- **Network and Wi-Fi:** `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `CHANGE_NETWORK_STATE`, `NEARBY_WIFI_DEVICES`.
+- **Bluetooth:** `BLUETOOTH_SCAN` (without `neverForLocation`), `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`, and the legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` (`maxSdkVersion 30`).
+- **Location:** `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`.
+- **Device:** `CAMERA`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `VIBRATE`, `WAKE_LOCK`, `HIGH_SAMPLING_RATE_SENSORS`, `READ_CONTACTS`, `READ_CALENDAR`.
+- **Services, storage and packages:** `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `MANAGE_EXTERNAL_STORAGE`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `QUERY_ALL_PACKAGES`, `REQUEST_DELETE_PACKAGES`, `REQUEST_INSTALL_PACKAGES`.
+- **Launcher:** `BIND_APPWIDGET` (requested via the bind-widget flow), and a notification listener service declaration (`BIND_NOTIFICATION_LISTENER_SERVICE`).
+- **Termux:** `com.termux.permission.RUN_COMMAND`.
+
+**Other entries**
+- `<queries>` for `com.termux` and for launcher intents.
+- `usesCleartextTraffic="true"`.
+- The HOME activity: `CATEGORY_HOME` + `CATEGORY_DEFAULT`, `windowShowWallpaper`, and a transparent background.
+
+**Intents for scripting from Termux**
+```
+am start -n dev.hatch/.MainActivity -a dev.hatch.OPEN   --es id <id>
+am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
+```
+
+---
+
+## 10. Build, install, update
+
+- **Building:** `./gradlew assembleRelease` (after `expo prebuild`) works both locally and in CI.
+- **Signing:** **commit a fixed signing keystore** (`keystore/hatch.jks`) and never change it. That way every build installs over the last one, keeping all data, and Google backup restore keeps working.
+- **GitHub Actions:** on every push to `main`, build, then upload `hatch.apk` to a rolling `latest` release. `versionCode` is the run number. Cache Gradle and node_modules. A shell build takes several minutes, which is fine because shell builds are rare.
+- **Self-update:** Settings → Check for update downloads the `latest` release and opens the package installer.
+- **Installing on the S23:** download `hatch.apk` in Chrome, allow "Install unknown apps" for Chrome once, then install.
+- **Distribution:** direct download only. The Play Store bans apps that download and run new code, which is the core of Hatch. F-Droid is an option later. Don't depend on Play-only features.
+
+### Repo layout
+```
+hatch/
+  app/                    Expo/React Native app: host runtime, Hatch bar, kit, loader, onboarding, safe-mode home
+  modules/
+    hatch-launcher/       apps, icons, launch, widgets, dots, wallpaper (Kotlin)
+    hatch-core/           ble · nearby · wifiDirect · net · fs · store · device · shell · app · grants
+    hatch-runtime/        shared + per-received-app React instances, surfaces, bundle loading, FileObserver
+  packages/kit/           @hatch/kit source (compiled into the host)
+  hatchd/                 Node daemon + setup.sh + bundler config (copied into APK assets)
+  apps-default/           shipped mini-apps: home, hello, tip-splitter (copied on first run)
+  examples/               ble-scanner, nearby-chat, udp-ping
+  sdk/                    hatch.d.ts, kit.d.ts, KIT.md, NATIVE_LIBS.md, miniapp-CLAUDE.md
+  design/                 from the Design & Voice and Launcher Research agents
+  site/                   website (§14)
+  keystore/hatch.jks
+  .github/workflows/build.yml
+  CLAUDE.md               how to work on Hatch itself
+  PROGRESS.md
+```
+
+### `miniapp-CLAUDE.md`
+
+This is what Claude reads every time it builds or changes a mini-app, so it's the most important file in the repo. Hatch copies it to `/sdcard/Hatch/apps/CLAUDE.md`, and rewrites it on every update. It covers:
+
+- **The contract:** the folder layout, `app.json`, and `index.tsx` default-exporting a component.
+- **Only build from what's there:** `@hatch/kit` first; then React Native core and the preinstalled libraries in `NATIVE_LIBS.md`. Pure-JS npm packages are fine. **Anything with native code will not work.**
+- **The `hatch` API,** with one example per module. The full types are in `hatch.d.ts`.
+- **The house style** from the design agent: kit components and theme tokens (never hard-coded colours), big touch targets, the plain voice, light and dark mode automatically.
+- **Order of work:** write `app.json` first, so the icon appears immediately.
+- **Memory:** read `NOTES.md` and `../PREFERENCES.md` first; update `NOTES.md` last.
+- **For the `home` app:** the layout lives in `layout.json`. Never remove the drawer or the ability to launch apps, and test that it renders.
+- **For theme requests:** edit `../../theme.json`, not individual apps.
+- **Errors:** read `/sdcard/Hatch/logs/<id>.log` to see them.
+
+---
+
+## 11. Build order: get it working, then make it the launcher
+
+The owner wants to see things working quickly and iterate step by step. Every step ends with a CI release link and a pause for the owner to try it. If 30 minutes pass without a reply, continue and note that in `PROGRESS.md`.
+
+- **A1. It opens and runs apps** (as a normal app, not yet the launcher). Aim for this within the first few hours. It includes:
+  - the Expo shell building in CI with a fixed keystore, and installing on the S23;
+  - the runtime: one shared instance for local apps, each app as its own surface and task, plus bundle loading;
+  - the kit basics, plus `hatch.app` and `hatch.device`;
+  - a simple grid of mini-apps, with `hello` and `tip-splitter` shipped pre-built.
+
+  **Verify the risky parts here:** runtime bundle loading, several apps as separate surfaces in one instance, and worklets inside a runtime-loaded bundle.
+- **A2. Ask for an app.** This is the core loop: *say it → it appears → it works.*
+  - hatchd and esbuild bundling;
+  - a minimal engine setup and Claude sign-in (working, not yet beautiful);
+  - the Hatch bar: text input, plus Working and Done states with a simple wave;
+  - per-app sessions with `NOTES.md`, and new apps opening automatically;
+  - `useShared` / `useStore` with local storage only (syncing comes later), so every app is written sync-ready from day one.
+- **A3. Change an app.** The Hatch bar inside apps, the conversation sheet, undo and history, auto-fix, error boundaries, and `theme.json`.
+- **A4. Become the launcher.** The owner sets it as their home screen at this step.
+  - the HOME activity;
+  - the `hatch-launcher` native module, covering every P0/P1 native item from `LAUNCHER_FEATURES.md`;
+  - the default `home` mini-app and **safe mode**;
+  - self-editing the home screen ("make my dock smaller").
+- **A5. Make it feel unbelievably good.**
+  - voice: press and hold, with the mic waveform;
+  - the full wave and every bar state, and point-at mode;
+  - everything from `design/`, and the beautiful onboarding (§5);
+  - the Lawnchair P1 polish.
+- **Then:**
+  1. `hatch.net` + `udp-ping`; `hatch.ble` + `ble-scanner`.
+  2. `hatch.nearby` + `nearby-chat`; Send to nearby phone; `.hatch` files; the sandbox for received apps.
+  3. Background mode, `hatch.wifiDirect`, `hatch.fs`, `hatch.store`, `hatch.shell`, `hatch.app.ask`, self-update, backup.
+  4. **Sync across my phones (§6.6):** pairing, the Nearby and Wi-Fi routes, then the Google Drive mailbox, then syncing the apps themselves.
+  5. The website (§14). This can happen any time after A2.
+  6. **v2: bundled runtime.** Ship Node, git and esbuild as `jniLibs/arm64-v8a/lib*.so`, run them from `nativeLibraryDir`, and put `HOME`/`PREFIX` inside Hatch's data folder. hatchd then runs in-process, Termux is no longer needed, and onboarding screens 2 and 3 disappear.
+
+---
+
+## 12. Acceptance criteria (on the S23 Ultra)
+
+**Installing and opening apps**
+1. Hatch installs from the GitHub release, and updates install over it, keeping apps and history.
+2. A mini-app opens in under 500 ms from tap to first render. Scrolling a long list feels like a native app, with no web-page feel.
+
+**Making and changing apps**
+3. "Make me a tip splitter" shows a placeholder icon in under 10 s, and a working app opens on its own in about a minute.
+4. Inside that app, "make it dark mode" changes it live, and Undo restores the previous version.
+5. Point-at → "make this green" changes the picked element. The wave animates throughout without dropping frames.
+6. Asking an app "what did we change yesterday?" gets a correct answer, and that context survives a reboot.
+7. An app that breaks after a change is auto-fixed once, without user action. A broken bundle never replaces a working one.
+
+**The launcher**
+8. As the default home app: the home button returns to it, normal apps launch with a smooth transition, widgets work, notification dots show, and installs and uninstalls appear without a restart.
+9. "Make my dock smaller" changes the home screen live. A deliberately broken home falls back to safe mode within a second, and Undo restores it.
+10. "Make everything rounder" restyles every app via `theme.json`.
+
+**Onboarding and sign-in**
+11. Onboarding from no Termux takes under 3 minutes on Wi-Fi: no typing, Termux visible for at most one paste, and one-button Claude sign-in.
+12. With no API key anywhere on the phone, building works through the subscription login alone. When the login expires, the bar shows "Sign in to Claude".
+
+**Hardware and sharing**
+13. `ble-scanner` lists nearby devices and reads a characteristic.
+14. Send to nearby phone delivers an app to a second phone with Wi-Fi and mobile data off. It runs there with no engine set up, and stays locked until allowed.
+15. `nearby-chat`, with `background: true`, keeps receiving messages with the screen off for 10 minutes.
+16. With two paired phones, ticking an item in a shopping-list app on one shows up on the other: within 2 s in the same room or on the same Wi-Fi, and within a minute when they're apart (one on mobile data). Edits made on both phones while offline merge cleanly when they reconnect.
+
+---
+
+## 13. Safety, backup and the engine on Samsung
+
+### Apps from other people are sandboxed
+
+- **Locked on arrival:** a mini-app not built on this phone arrives with `origin: "received"` and runs **locked**. These capabilities are blocked until the owner allows them: `shell`, `fs` outside its own folder, `ble`, `nearby`, `wifiDirect`, raw sockets in `net`, `startIntent`, location, camera, mic, contacts, calendar, and `app.ask`.
+- **Checked natively:** the check happens in native code, keyed by the React instance. Each received app runs in its own instance (§6.4), so it can't pretend to be a local app or reach into the shared runtime.
+- **Asking:** on first use, Hatch shows a plain prompt: "Tip Splitter wants to use Bluetooth. Allow?", with Allow once / Always / No. Grants are stored in `.hatch/grants.json`.
+- **Never the shell:** `hatch.shell` can't be granted to received apps at all.
+- **Remixing:** a remixed received app stays locked until the owner explicitly unlocks it. Its long-press menu shows "From Sam".
+
+### Backup and restore with no setup
+
+- **What's backed up:** mini-apps (source, `NOTES.md`, compressed git history, grants), plus `theme.json` and `PREFERENCES.md`. These are mirrored into Hatch's private storage, and **Android Auto Backup** saves that to the user's Google account.
+- **Limits:** Auto Backup works for sideloaded apps too, but it needs Google backup switched on (onboarding screen 6) and has a **25 MB per app** limit. Keep the mirror lean: no logs, no `dist/`, newest versions first.
+- **Configuration:** `allowBackup="true"`, with `dataExtractionRules` that include the mirror and exclude caches, logs and tokens.
+- **Restoring:**
+  - On first launch, if the mirror has data but the apps folder is empty, restore automatically ("Welcome back, your 12 apps are here") and rebuild the bundles.
+  - Restoring needs the same signing key, which is why the keystore (§10) never changes.
+  - Verify on the phone whether restore happens on a sideloaded reinstall, or only during new-phone setup. If it's only new-phone setup, add a "Restore from Google" button (`BackupManager.requestRestore`), falling back to a Google Drive `appDataFolder` export and import. Record the result in `PROGRESS.md`.
+- **Not backed up:** the Claude sign-in and session files. `NOTES.md` carries the memory that matters. Git stays invisible: it only powers Undo and History.
+
+### Keep the engine alive on Samsung
+
+- hatchd holds `termux-wake-lock` while a build runs.
+- Hatch and Termux are both exempt from battery optimisation and listed under **Never sleeping apps**, set during onboarding.
+- The Hatch shell itself (home and background instances) is exempt too, so One UI doesn't kill the launcher.
+
+---
+
+## 14. Website: hatch.mempoolsurfer.com
+
+The owner runs **mempoolsurfer.com**, a single landing page listing his apps: Vaultrix, Tally, Evident, Foyer, and others. Each app lives on its own subdomain, and each card has a name, a one-line description, and a **⊢ claim** ("⊢ is the logician's turnstile: 'it is provable that'"). The tone is terse, dry and precise. The site is plain HTML, served by Caddy from one small machine. Hatch gets a page there too; the Design & Voice agent owns it.
+
+**Deliverables, in the repo under `site/`**
+1. **`site/index.html`:** a small, self-contained explainer page for `hatch.mempoolsurfer.com`. Plain HTML and CSS with no framework, fast on a phone, with light and dark modes. It contains:
+   - the name and the one-line pitch;
+   - a ⊢ claim that's actually true of Hatch (e.g. "every app you make can be undone, one change at a time");
+   - a small animated visual of the Hatch bar's wave, with an app icon appearing;
+   - how it works, in 3–4 short steps, including that you can reshape the home screen itself;
+   - three example prompts;
+   - sharing with the phone next to you;
+   - the plain facts: Android only, it builds on your own Claude subscription, and it's early;
+   - a *Download for Android* button pointing at the `latest` GitHub release;
+   - a footer matching the main site's ("Built and kept by…").
+
+   Use the app's voice, made a little drier to fit the main site.
+2. **`site/card.html`:** the card for the mempoolsurfer.com landing page: name, one-line description and a ⊢ claim, linking to the subdomain. Read the live landing page's HTML first, and match the existing cards' markup exactly.
+
+**Timing and scope**
+- Build it once A2 works, so the page describes something real. Keep its status line current.
+- Deploying is the owner's job: the Caddy config for the `hatch` subdomain, copying the files to the server, and adding the card. Don't attempt it. Note in `PROGRESS.md` whenever the page changes.
