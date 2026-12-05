@@ -105,6 +105,8 @@ export function createLauncher() {
       changeIt: (id: string) => {
         HatchRuntime.openApp(id, null, null);
       },
+      /** Opens the home Hatch bar's sheet on an app's History ("Go back to here"). */
+      showHistory: (id: string, name?: string) => emit('bar:sheet', { appId: null, mode: 'history', target: id, targetName: name ?? id }),
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     make: (text: string) => engine.ask(text, null, 'new'),

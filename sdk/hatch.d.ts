@@ -362,6 +362,8 @@ declare module 'hatch' {
       restore(id: string, commit: string): void;
       /** Opens the app so its Hatch bar can change it. */
       changeIt(id: string): void;
+      /** Opens the Hatch bar's sheet on the app's History (home screen only). */
+      showHistory(id: string, name?: string): void;
     };
     /** Starts making a new app from the home screen ("Make: <text>"). */
     make(text: string): string;

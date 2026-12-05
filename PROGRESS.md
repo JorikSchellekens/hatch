@@ -169,7 +169,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   4 x 5 pages with dots and wallpaper scroll, dock, folders, widgets with picker and resize, dots,
   swipe-up A-Z drawer, swipe down for the shade, long-press menus (app: shortcuts, App info,
   Uninstall, Hide; mini-app: Change it, Send to nearby phone, Share as file (hatch.share), History
-  with Go back to here, Delete; "From {sender}" on received apps), drag and drop (move, dock, folder, remove, page flip at the edge),
+  (the bar's sheet, A3), Delete; "From {sender}" on received apps), drag and drop (move, dock, folder, remove, page flip at the edge),
   Home settings (grid, labels, shape, themed icons, icon pack, dots, double tap to lock, hidden
   apps, use as home screen). Search is the Hatch bar: typing filters the drawer, the last row is
   "Make: <text>", Enter opens an exactly named app (app/src/runtime/barSearch.ts) or goes to Claude.

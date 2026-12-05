@@ -6,7 +6,7 @@
 import React from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import hatch, { type Shortcut } from 'hatch';
-import { Button, Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
+import { Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
 
 const L = hatch.launcher;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -25,9 +25,6 @@ const T = {
   deleteBody: "It's removed from this phone.", // home.delete.body
   deleteYes: 'Delete', // home.delete.yes
   deleteNo: 'Keep', // home.delete.no
-  historyTitle: 'What you asked for', // history.title
-  historyEmpty: 'No changes yet. Everything you ask for shows up here, and you can go back to any of it.', // history.empty
-  goBack: 'Go back to here', // sheet.goBack
   close: 'Close', // safe.menu.close
   widgets: 'Widgets', // home.edit.widgets
   wallpaper: 'Wallpaper', // home.edit.wallpaper
@@ -121,7 +118,6 @@ export function ItemMenu(props: {
   const h = useHaptics();
   const [shortcuts, setShortcuts] = React.useState<Shortcut[]>([]);
   const [confirmDelete, setConfirmDelete] = React.useState<{ id: string; name: string } | null>(null);
-  const [history, setHistory] = React.useState<{ id: string; name: string } | null>(null);
 
   const item = target?.kind === 'item' ? target.item : null;
   React.useEffect(() => {
@@ -163,7 +159,7 @@ export function ItemMenu(props: {
       // Hatch's own send sheet shows looking, sending, sent and failed (COPY "send.*").
       rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => void hatch.share.sendNearby(item.id).catch(() => 'failed')) });
       rows.push({ icon: 'share-variant-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
-      rows.push({ icon: 'history', label: T.history, onPress: close(() => setHistory({ id: item.id, name: item.label })) });
+      rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
       rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
     } else {
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { user: item.user })) });
@@ -213,61 +209,7 @@ export function ItemMenu(props: {
         cancel={{ label: T.deleteNo, onPress: () => setConfirmDelete(null) }}
         onDismiss={() => setConfirmDelete(null)}
       />
-      <HistorySheet app={history} onClose={() => setHistory(null)} />
     </>
-  );
-}
-
-/** What was asked of a mini-app, newest first, with "Go back to here". */
-function HistorySheet({ app, onClose }: { app: { id: string; name: string } | null; onClose: () => void }) {
-  const t = useTheme();
-  const [items, setItems] = React.useState<{ commit: string; time: number; message: string }[] | null>(null);
-  React.useEffect(() => {
-    setItems(null);
-    if (!app) return;
-    let live = true;
-    L.miniApps.history(app.id).then((x) => live && setItems(x));
-    return () => {
-      live = false;
-    };
-  }, [app?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!app) return null;
-  return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: 0.32 }]} onPress={onClose} accessibilityLabel={T.close} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '75%', backgroundColor: t.colors.surfaceContainerHigh, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg, padding: t.space.lg, paddingBottom: t.space.xxl }}>
-        <Text variant="title" style={{ marginBottom: t.space.xs }}>
-          {T.historyTitle}
-        </Text>
-        <Text color="onSurfaceVariant" style={{ marginBottom: t.space.md }}>
-          {app.name}
-        </Text>
-        <ScrollView>
-          {items && items.length === 0 ? <Text color="onSurfaceVariant">{T.historyEmpty}</Text> : null}
-          {(items ?? []).map((it, i) => (
-            <View key={it.commit} style={{ paddingVertical: t.space.sm, gap: t.space.xs }}>
-              <Text numberOfLines={3}>{it.message}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text variant="small" color="onSurfaceVariant">
-                  {new Date(it.time).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                </Text>
-                {i > 0 ? (
-                  <Button
-                    title={T.goBack}
-                    variant="text"
-                    onPress={() => {
-                      L.miniApps.restore(app.id, it.commit);
-                      onClose();
-                    }}
-                  />
-                ) : null}
-              </View>
-            </View>
-          ))}
-        </ScrollView>
-        <Button title={T.close} variant="text" onPress={onClose} style={{ alignSelf: 'flex-end', marginTop: t.space.sm }} />
-      </View>
-    </Modal>
   );
 }
 
