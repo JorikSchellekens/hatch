@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -49,15 +48,10 @@ class MiniAppActivity : ReactActivity() {
     val color = parseColor(intent?.getStringExtra(EXTRA_COLOR))
     title = name
     val icon = letterIcon(name, color)
+    // The Builder only takes icon resource ids publicly; the bitmap
+    // constructor is deprecated but works on every API level we support.
     @Suppress("DEPRECATION")
-    val td = if (Build.VERSION.SDK_INT >= 33) {
-      ActivityManager.TaskDescription.Builder().setLabel(name).setIcon(
-        android.graphics.drawable.Icon.createWithBitmap(icon)
-      ).build()
-    } else {
-      ActivityManager.TaskDescription(name, icon)
-    }
-    setTaskDescription(td)
+    setTaskDescription(ActivityManager.TaskDescription(name, icon, color))
   }
 
   companion object {

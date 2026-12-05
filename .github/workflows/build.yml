@@ -28,9 +28,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Free disk space
+      # Private-repo runners have about 7.7 GB RAM; the native builds need more,
+      # so add swap (the first attempt was OOM-killed with exit 143).
+      - name: Free disk space and add swap
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo swapoff -a || true
+          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2 >/dev/null && sudo swapon /swapfile2
           df -h / && free -h && nproc
 
       - uses: actions/setup-java@v6
@@ -75,7 +80,8 @@ jobs:
         # exhaust a hosted runner, which then gets cancelled with no error.
         run: |
           ./gradlew assembleRelease --console=plain --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" \
+            -Pkotlin.compiler.execution.strategy=in-process \
             || { df -h /; free -h; exit 1; }
 
       - name: Publish to the rolling "latest" release

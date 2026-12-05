@@ -49,8 +49,9 @@ export function evaluateBundle(appId: string, code: string): LoadedApp {
   // traced back to the app that threw them.
   const body = `${code}\n//# sourceURL=hatch-app/${appId}/app.js`;
   // eslint-disable-next-line no-new-func
-  const fn = new Function('require', 'module', 'exports', 'console', body);
-  fn(req, module, module.exports, appConsole);
+  // `global` is not defined on RN 0.88's Hermes, but plenty of npm code uses it.
+  const fn = new Function('require', 'module', 'exports', 'console', 'global', body);
+  fn(req, module, module.exports, appConsole, globalThis);
   const exp = module.exports;
   const Component = exp && (exp.default ?? exp);
   if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {

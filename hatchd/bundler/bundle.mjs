@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 export const externals = JSON.parse(fs.readFileSync(path.join(here, 'externals.json'), 'utf8')).modules;
 const externalSet = new Set(externals);
 const workletsPlugin = require.resolve('react-native-worklets/plugin');
+const blockScopingPlugin = require.resolve('@babel/plugin-transform-block-scoping');
 
 // Hermes compiles bundle source at runtime; keep syntax conservative.
 const TARGET = 'es2020';
@@ -58,6 +59,9 @@ const workletTransform = (stats) => ({
         babelrc: false,
         configFile: false,
         sourceType: 'module',
+        // Release mode: no dev-only stack details (which reference `global`),
+        // no version stamps, no source maps in the worklet init data.
+        envName: 'production',
         plugins: [[workletsPlugin, {}]],
       });
       stats.workletFiles.push(path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path));
@@ -92,12 +96,25 @@ export async function bundleApp(appDir, { minify = false } = {}) {
     plugins: [hostExternals, workletTransform(stats)],
     logLevel: 'silent',
   });
+  // Hermes compiles bundle text at runtime (new Function), and that compiler
+  // does not give let/const per-iteration bindings in loops: closures created
+  // in a loop all see the last value. esbuild's own interop helper (__copyProps)
+  // depends on that, so every named import resolved to the last export.
+  // Lower block scoping to var + closures, as Metro's preset does for Hermes.
+  const lowered = await babel.transformAsync(result.outputFiles[0].text, {
+    babelrc: false,
+    configFile: false,
+    sourceType: 'script',
+    compact: minify,
+    plugins: [blockScopingPlugin],
+  });
+  const code = lowered.code;
   const distDir = path.join(appDir, 'dist');
   fs.mkdirSync(distDir, { recursive: true });
   const tmp = path.join(distDir, '.app.js.tmp');
-  fs.writeFileSync(tmp, result.outputFiles[0].text);
+  fs.writeFileSync(tmp, code);
   fs.renameSync(tmp, path.join(distDir, 'app.js'));
-  return { ms: Date.now() - t0, bytes: result.outputFiles[0].contents.length, workletFiles: stats.workletFiles };
+  return { ms: Date.now() - t0, bytes: Buffer.byteLength(code), workletFiles: stats.workletFiles };
 }
 
 // CLI: node hatchd/bundler/bundle.mjs <appDir> [<appDir> ...]
