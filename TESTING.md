@@ -8,6 +8,34 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## A4: Hatch as your home screen (APK from 2026-12-05 23:05 onward)
+
+Never run on a phone yet. If it ever gets in your way, switch back: pull down the notification
+shade, tap the gear (Settings) > Apps > Default apps > Home app > One UI Home.
+
+1. [ ] Open Hatch once. Then press Home, choose Hatch, then "Always". (If not asked:
+       Settings > Apps > Default apps > Home app > Hatch.) Expect your wallpaper, the date at the
+       top, a dock (Phone, Messages, Browser, Camera), Hello and Tip Splitter near the bottom.
+2. [ ] Tap Chrome: it grows out of the icon. Press Home: back on Hatch.
+3. [ ] Swipe up on empty space: an A to Z list of all apps. Swipe down or Back to close.
+4. [ ] Tap the bar, type "chro": the list filters to Chrome, last row "Make: chro".
+       Type "chrome" and Enter: Chrome opens (nothing goes to Claude).
+5. [ ] Long-press Chrome: its shortcuts, App info, Uninstall, Hide, Remove. App info works.
+6. [ ] Long-press Hello: Change it, Send to nearby phone, Share as file, History, Delete.
+       History opens the history sheet.
+7. [ ] Drag one icon onto another: a folder. Open it, rename it, tap outside.
+8. [ ] Long-press empty space > Widgets > Clock: it appears. Long-press it > Resize, drag, tap.
+9. [ ] Long-press empty space > Home settings > Notification dots on. If Android says it is
+       restricted: "Open App info" > three-dot menu > "Allow restricted settings", then turn it
+       on again. Expect dots on apps with notifications.
+10. [ ] Swipe down on empty space: the notification shade opens.
+11. [ ] Hold the Hatch bar 3 seconds: a buzz and "Home screen options". Tap Close.
+12. [ ] Type: put Chrome in the first slot of the dock. The dock changes when it is done.
+13. [ ] From inside any app, press Home twice: page one, everything closed.
+14. [ ] Does pressing Home feel instant? (target under 0.4 s)
+
+---
+
 ## Sharing and apps from friends (APK from 2026-12-05 23:05 onward)
 
 Never run on a phone yet. Allow "Nearby devices" when Hatch asks.
