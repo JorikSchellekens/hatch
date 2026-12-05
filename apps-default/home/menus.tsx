@@ -41,7 +41,7 @@ const T = {
 };
 
 export type MenuTarget =
-  | { kind: 'item'; item: LauncherItem; key: string; rect: Rect; onHome: boolean; inFolder?: string }
+  | { kind: 'item'; item: LauncherItem; key: string; rect: Rect; onHome: boolean; inFolder?: string; from?: string | null }
   | { kind: 'widget'; widgetId: number; key: string; rect: Rect }
   | { kind: 'folder'; key: string; name: string; rect: Rect };
 
@@ -157,6 +157,8 @@ export function ItemMenu(props: {
       rows.push({ icon: 'delete-outline', label: T.uninstall, onPress: close(() => L.apps.uninstall(item.package, item.user)) });
       rows.push({ icon: 'eye-off-outline', label: T.hide, onPress: close(() => props.onHide(item.key, item.label)) });
     } else if (item.type === 'mini') {
+      // Received from another phone: who sent it (no action).
+      if (target.from) top.push({ icon: 'account-arrow-left-outline', label: T.from(target.from), onPress: () => {}, disabled: true });
       rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => L.miniApps.changeIt(item.id)) });
       rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => props.onToast(T.sendSoon)) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => setHistory({ id: item.id, name: item.label })) });
