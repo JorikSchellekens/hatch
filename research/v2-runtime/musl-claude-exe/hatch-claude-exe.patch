@@ -1,0 +1,56 @@
+--- a/ldso/dynlink.c
++++ b/ldso/dynlink.c
+@@ -1863,6 +1863,26 @@
+ 		int fd;
+ 		char *ldname = argv[0];
+ 		size_t l = strlen(ldname);
++#ifdef HATCH_CLAUDE_EXE
++		/* Hatch: this loader is shipped as libclaudeexe.so and always runs claude.
++		 * Program = $HATCH_CLAUDE_BIN, else <own dir>/libclaudemusl.so. argv is kept
++		 * as given (argv[0] included), so /proc/self/exe (and so Bun's execPath) is
++		 * this loader, and re-running it with ARGV0=ugrep/bfs re-enters claude. */
++		static char hatch_prog[4096];
++		char *hb = getenv("HATCH_CLAUDE_BIN");
++		if (hb && *hb && strlen(hb) < sizeof hatch_prog) {
++			strcpy(hatch_prog, hb);
++		} else {
++			ssize_t n = readlink("/proc/self/exe", hatch_prog, sizeof hatch_prog - 32);
++			if (n < 0) n = 0;
++			hatch_prog[n] = 0;
++			char *s = strrchr(hatch_prog, '/');
++			strcpy(s ? s+1 : hatch_prog, "libclaudemusl.so");
++		}
++		replace_argv0 = argv[0];
++		argv[0] = hatch_prog;
++		goto hatch_open;
++#endif
+ 		if (l >= 3 && !strcmp(ldname+l-3, "ldd")) ldd_mode = 1;
+ 		argv++;
+ 		while (argv[0] && argv[0][0]=='-' && argv[0][1]=='-') {
+@@ -1898,6 +1918,9 @@
+ 				ldd_mode ? "" : " [args]");
+ 			_exit(1);
+ 		}
++#ifdef HATCH_CLAUDE_EXE
++hatch_open:
++#endif
+ 		fd = open(argv[0], O_RDONLY);
+ 		if (fd < 0) {
+ 			dprintf(2, "%s: cannot load %s: %s\n", ldname, argv[0], strerror(errno));
+--- a/src/network/resolvconf.c
++++ b/src/network/resolvconf.c
+@@ -18,7 +18,14 @@
+ 	conf->attempts = 2;
+ 	if (search) *search = 0;
+ 
++#ifdef HATCH_CLAUDE_EXE
++	/* Hatch: Android has no /etc/resolv.conf, so the app writes one (from
++	 * LinkProperties.getDnsServers) into its own storage and names it here. */
++	const char *hatch_rc = getenv("HATCH_RESOLV_CONF");
++	f = __fopen_rb_ca(hatch_rc && *hatch_rc ? hatch_rc : "/etc/resolv.conf", &_f, _buf, sizeof _buf);
++#else
+ 	f = __fopen_rb_ca("/etc/resolv.conf", &_f, _buf, sizeof _buf);
++#endif
+ 	if (!f) switch (errno) {
+ 	case ENOENT:
+ 	case ENOTDIR:
