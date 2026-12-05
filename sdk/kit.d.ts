@@ -272,6 +272,23 @@ declare module '@hatch/kit' {
   /** 56 dp icon in the system shape, one-line label, dot, mini-app badge. */
   export function AppIcon(props: AppIconProps): React.JSX.Element;
 
+  // ---- "being made" (driven by the Hatch bar; AppIcon draws it) --------
+  export type MakingState = 'making' | 'ready' | null;
+  export type IconRect = { x: number; y: number; width: number; height: number };
+  /** 'making': a ring of turning dots around the mini-app's icon; 'ready': it closes and fades. */
+  export function setMaking(id: string, state: MakingState): void;
+  export function getMaking(id: string): MakingState;
+  export function useMaking(id: string | null | undefined): MakingState;
+  /** The icon grows out of the bar's landed drop. */
+  export function markBorn(id: string): void;
+  export function useBorn(id: string | null | undefined): number;
+  /** Where a mini-app's icon sits on screen (window coordinates), while shown. */
+  export function registerIconRect(id: string, rect: IconRect | null): void;
+  export function iconRect(id: string): IconRect | null;
+  export function onIconRect(id: string, fn: (rect: IconRect | null) => void): () => void;
+  /** Asks every icon on screen to measure itself again (after scrolling). */
+  export function requestRemeasure(): void;
+
   /** A cell's touch owner: tap, long-press, drag and swipe. */
   export function ItemCell<T>(props: {
     item: T;

@@ -23,8 +23,20 @@ import {
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import Reanimated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { Canvas, Points } from '@shopify/react-native-skia';
 import { requireOptionalNativeModule } from 'expo';
 import HatchLauncher, {
   getHatchWidget,
@@ -36,6 +48,7 @@ import { tokens } from './tokens';
 import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
+import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 
 type Runtime = { appIcon(id: string, size: number): string | null };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
@@ -253,14 +266,149 @@ export type AppIconProps = {
 };
 
 /** A 56 dp icon in the system shape with a one-line label, a dot and the mini-app badge. */
-export function AppIcon({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, onPress, onLongPress, style }: AppIconProps) {
+export function AppIcon(props: AppIconProps) {
+  const { onPress, onLongPress } = props;
+  const ref = React.useRef<ViewRef>(null);
+  const [down, setDown] = React.useState(false);
+  if (!onPress && !onLongPress) return <IconBody {...props} innerRef={ref} />;
+  const rectThen = (fn?: (r: Rect) => void) => () => measure(ref.current, (r) => fn?.(r));
+  return (
+    <Pressable
+      onPress={rectThen(onPress)}
+      onLongPress={rectThen(onLongPress)}
+      onPressIn={() => setDown(true)}
+      onPressOut={() => setDown(false)}
+      delayLongPress={LONG_PRESS_MS}
+    >
+      <IconBody {...props} pressed={down || props.pressed} innerRef={ref} />
+    </Pressable>
+  );
+}
+
+/**
+ * The "being made" ring (INTERACTION 4.8 step 3): about 29 dots of 2.5 dp
+ * `primary`, 7 dp outside the icon, turning once every 14 s. On 'ready' they
+ * close into a solid ring over `long`, which then fades over `medium`. The
+ * dots are drawn once; only the rotation and opacities animate, on the UI thread.
+ */
+function MakingRing({ id, size }: { id: string; size: number }) {
   const t = useTheme();
+  const state = useMaking(id);
+  const D = tokens.motion.duration;
+  const emph = Easing.bezier(...tokens.motion.easing.emphasized);
+  const r = size / 2 + 7;
+  const box = 2 * (r + 3);
+  const n = Math.max(12, Math.round((2 * Math.PI * r) / 7.6));
+  const turn = useSharedValue(0);
+  const dots = useSharedValue(0);
+  const solid = useSharedValue(0);
+  const shown = useSharedValue(0);
+  const [mounted, setMounted] = React.useState(state !== null);
+
+  React.useEffect(() => {
+    if (state === 'making') {
+      setMounted(true);
+      cancelAnimation(turn);
+      turn.value = 0;
+      turn.value = withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1, false);
+      dots.value = withTiming(1, { duration: D.short });
+      solid.value = 0;
+      shown.value = withTiming(1, { duration: D.short });
+    } else if (state === 'ready') {
+      setMounted(true);
+      shown.value = 1;
+      dots.value = withTiming(0, { duration: D.long, easing: emph });
+      solid.value = withTiming(1, { duration: D.long, easing: emph });
+      // Then the solid ring fades out, and the state clears.
+      shown.value = withDelay(D.long, withTiming(0, { duration: D.medium, easing: emph }));
+      const id2 = setTimeout(() => {
+        cancelAnimation(turn);
+        if (getMaking(id) === 'ready') setMaking(id, null);
+      }, D.long + D.medium + 50);
+      return () => clearTimeout(id2);
+    } else {
+      cancelAnimation(turn);
+      setMounted(false);
+    }
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rot = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ rotate: `${turn.value}deg` }] }));
+  const dotsStyle = useAnimatedStyle(() => ({ opacity: dots.value }));
+  const solidStyle = useAnimatedStyle(() => ({ opacity: solid.value }));
+  const points = React.useMemo(
+    () => Array.from({ length: n }, (_, i) => ({ x: box / 2 + r * Math.cos((2 * Math.PI * i) / n), y: box / 2 + r * Math.sin((2 * Math.PI * i) / n) })),
+    [n, r, box]
+  );
+  if (!mounted) return null;
+  const at = { position: 'absolute' as const, left: size / 2 - box / 2, top: size / 2 - box / 2, width: box, height: box };
+  return (
+    <Reanimated.View pointerEvents="none" style={[at, rot]}>
+      <Reanimated.View style={[StyleSheet.absoluteFill, dotsStyle]}>
+        <Canvas style={{ width: box, height: box }}>
+          <Points points={points} mode="points" color={t.colors.primary} style="stroke" strokeWidth={2.5} strokeCap="round" />
+        </Canvas>
+      </Reanimated.View>
+      <Reanimated.View style={[StyleSheet.absoluteFill, solidStyle]}>
+        <View style={{ position: 'absolute', left: 3 - 1.25, top: 3 - 1.25, width: 2 * r + 2.5, height: 2 * r + 2.5, borderRadius: r + 1.25, borderWidth: 2.5, borderColor: t.colors.primary }} />
+      </Reanimated.View>
+    </Reanimated.View>
+  );
+}
+
+const BORN_FRESH_MS = 2000;
+
+function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
+  const t = useTheme();
+  const { width: winW, height: winH } = useWindowDimensions();
   const size = look?.size ?? tokens.home.iconSize;
   const uri = useIconUri(item, look);
-  const ref = React.useRef<ViewRef>(null);
+  const ref = innerRef;
+  const imageRef = React.useRef<ViewRef>(null);
   const showBadge = badge ?? item.type === 'mini';
   const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
-  const scale = lifted ? 1.1 : pressed ? 0.96 : 1;
+  const miniId = item.type === 'mini' ? item.id : null;
+  const makingState = useMaking(miniId);
+  const bornAt = useBorn(miniId);
+
+  // Press feedback (0.96) and drag lift (1.1) on the spatialFast spring, on the UI thread.
+  const press = useSharedValue(1);
+  React.useEffect(() => {
+    press.value = withSpring(lifted ? 1.1 : pressed ? 0.96 : 1, tokens.motion.spring.spatialFast);
+  }, [pressed, lifted, press]);
+
+  // Born (INTERACTION 4.8 step 2): grows out of the landed drop.
+  const grow = useSharedValue(1);
+  const fade = useSharedValue(1);
+  const labelFade = useSharedValue(1);
+  React.useEffect(() => {
+    if (!bornAt || Date.now() - bornAt > BORN_FRESH_MS) return;
+    grow.value = 0;
+    fade.value = 0;
+    labelFade.value = 0;
+    grow.value = withSpring(1, tokens.motion.spring.spatial);
+    fade.value = withTiming(1, { duration: tokens.motion.duration.short });
+    labelFade.value = withTiming(1, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasized) });
+  }, [bornAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bodyStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
+  const imageStyle = useAnimatedStyle(() => ({ opacity: fade.value, transform: [{ scale: grow.value }] }));
+  const labelAnim = useAnimatedStyle(() => ({ opacity: labelFade.value }));
+
+  // Where a mini-app's icon is, for the bar's drop flight (only while on screen).
+  const measureRect = React.useCallback(() => {
+    if (!miniId || !imageRef.current) return;
+    imageRef.current.measureInWindow((x, y, w, h) => {
+      const on = w > 0 && x >= 0 && x + w <= winW + 1 && y >= 0 && y + h <= winH + 1;
+      registerIconRect(miniId, on ? { x, y, width: w, height: h } : null);
+    });
+  }, [miniId, winW, winH]);
+  React.useEffect(() => {
+    if (!miniId) return;
+    const off = onRemeasure(measureRect);
+    return () => {
+      off();
+      if (iconRect(miniId)) registerIconRect(miniId, null);
+    };
+  }, [miniId, measureRect]);
 
   let image: React.ReactNode;
   if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} />;
@@ -278,32 +426,31 @@ export function AppIcon({ item, look, label = true, labelColor, dot, showDotCoun
     );
   } else image = <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: 0.6 }} />;
 
-  const body = (
-    <View
+  return (
+    <Reanimated.View
       ref={ref}
       collapsable={false}
-      style={[styles.icon, { opacity: dim ? 0.5 : 1, transform: [{ scale }] }, style]}
+      style={[styles.icon, { opacity: dim && makingState !== 'making' ? 0.5 : 1 }, style, bodyStyle]}
       accessibilityRole="button"
-      accessibilityLabel={item.label}
+      accessibilityLabel={makingState === 'making' ? `${item.label}, being made` /* home.a11y.making */ : item.label}
     >
-      <View style={{ width: size, height: size }}>
-        {image}
-        <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
-        {showBadge ? <MadeBadge size={size} /> : null}
+      <View ref={imageRef} collapsable={false} style={{ width: size, height: size }} onLayout={measureRect}>
+        {miniId ? <MakingRing id={miniId} size={size} /> : null}
+        <Reanimated.View style={imageStyle}>
+          {image}
+          <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
+          {showBadge ? <MadeBadge size={size} /> : null}
+        </Reanimated.View>
       </View>
       {label ? (
-        <Text variant="small" numberOfLines={1} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(labelColor)]}>
+        <Reanimated.Text
+          numberOfLines={1}
+          style={[t.type.small as TextStyle, styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(labelColor), labelAnim]}
+        >
           {item.label}
-        </Text>
+        </Reanimated.Text>
       ) : null}
-    </View>
-  );
-  if (!onPress && !onLongPress) return body;
-  const rectThen = (fn?: (r: Rect) => void) => () => measure(ref.current, (r) => fn?.(r));
-  return (
-    <Pressable onPress={rectThen(onPress)} onLongPress={rectThen(onLongPress)} delayLongPress={LONG_PRESS_MS}>
-      {({ pressed: p }) => React.cloneElement(body as React.ReactElement<any>, { style: [styles.icon, { transform: [{ scale: p ? 0.96 : 1 }] }, style] })}
-    </Pressable>
+    </Reanimated.View>
   );
 }
 
@@ -402,6 +549,7 @@ export function ItemCell<T>({
         const y = e.nativeEvent.pageY;
         if (st.drag) {
           lift(false);
+          h.tap(); // drop
           hRef.current.onDragEnd?.(item, { x, y });
         } else if (st.swipe) {
           const dt = Math.max(1, Date.now() - st.t0);
@@ -540,6 +688,7 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
   const cellH = Math.max(0, (size.height - dotsH) / rows);
   const pageCount = Math.max(1, props.pages.length);
   const empty = useEmptySpace({ onLongPress: props.onEmptyLongPress, onDoubleTap: props.onEmptyDoubleTap, onSwipe: props.onSwipe });
+  const haptics = useHaptics();
 
   const onLayout = (e: LayoutChangeEvent) => {
     setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height });
@@ -576,6 +725,8 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
       pageRef.current = p;
       setPage(p);
       props.onPageChange?.(p);
+      // Page snap: a light tick (LAUNCHER_FEATURES 7, Haptics).
+      haptics.toggle();
     }
   };
 
@@ -588,6 +739,8 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
         scrollEnabled={props.scrollEnabled !== false}
         showsHorizontalScrollIndicator={false}
         onScroll={onScroll}
+        onMomentumScrollEnd={requestRemeasure}
+        onLayout={() => setTimeout(requestRemeasure, 0)}
         scrollEventThrottle={16}
         style={styles.fill}
       >
@@ -698,8 +851,13 @@ export function FolderIcon({ items, name, look, label = true, dot, pressed }: { 
   const t = useTheme();
   const size = look?.size ?? tokens.home.iconSize;
   const mini = size * 0.36;
+  const press = useSharedValue(1);
+  React.useEffect(() => {
+    press.value = withSpring(pressed ? 0.96 : 1, tokens.motion.spring.spatialFast);
+  }, [pressed, press]);
+  const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
   return (
-    <View style={[styles.icon, { transform: [{ scale: pressed ? 0.96 : 1 }] }]} accessibilityRole="button" accessibilityLabel={name}>
+    <Reanimated.View style={[styles.icon, pressStyle]} accessibilityRole="button" accessibilityLabel={name}>
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', padding: size * 0.12, gap: size * 0.04 }}>
         {items.slice(0, 4).map((it) => (
           <FolderPreview key={it.key} item={it} size={mini} look={look} />
@@ -711,7 +869,7 @@ export function FolderIcon({ items, name, look, label = true, dot, pressed }: { 
           {name}
         </Text>
       ) : null}
-    </View>
+    </Reanimated.View>
   );
 }
 
