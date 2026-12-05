@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import java.lang.ref.WeakReference
 
@@ -29,7 +28,7 @@ class MiniAppActivity : ReactActivity() {
   override fun getMainComponentName(): String = "HatchMiniApp"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-    object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {
+    object : DefaultReactActivityDelegate(this, mainComponentName) {
       override fun getLaunchOptions(): Bundle = Bundle().apply { putString("appId", appId) }
     }
 

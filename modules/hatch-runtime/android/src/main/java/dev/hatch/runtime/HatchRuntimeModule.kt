@@ -89,6 +89,7 @@ class HatchRuntimeModule : Module() {
 
     Function("closeApp") { id: String ->
       MiniAppActivity.running[id]?.get()?.finishAndRemoveTask()
+      Unit
     }
 
     Function("watchBundle") { id: String ->

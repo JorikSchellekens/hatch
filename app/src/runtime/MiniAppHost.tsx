@@ -12,6 +12,9 @@ import { on } from './bus';
 import { registerSurface } from './errors';
 import { S } from '../strings';
 
+// One value per JS runtime: identical ids in two apps' logs mean they share one instance.
+const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
+
 type State =
   | { kind: 'loading' }
   | { kind: 'ready'; app: LoadedApp; generation: number }
@@ -87,7 +90,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
         generation.current += 1;
         setState({ kind: 'ready', app, generation: generation.current });
         makeAppConsole(appId).write('info', [
-          `[hatch] ${reason}: read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars)`,
+          `[hatch] ${reason} (runtime ${RUNTIME_ID}): read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars)`,
         ]);
       } catch (e) {
         const error = e instanceof Error ? e : new Error(String(e));

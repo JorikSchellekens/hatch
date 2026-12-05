@@ -16,3 +16,8 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // MiniAppActivity extends ReactActivity; the version is pinned by the app's RN Gradle plugin.
+  implementation 'com.facebook.react:react-android'
+}
