@@ -1,0 +1,3 @@
+// hatch-core native modules (SPEC 10 repo layout): net, ble, nearby, ...
+// Each capability has its own file next to this one.
+export {};
