@@ -12,6 +12,8 @@ import { Chip, IconButton, Text, Wave, tokens, useHaptics, useTheme } from '@hat
 import { S } from '../strings';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
+import { emit } from '../runtime/bus';
+import { interceptSubmit } from '../runtime/barSearch';
 
 const B = tokens.bar;
 
@@ -51,6 +53,7 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
     const b = Keyboard.addListener('keyboardDidHide', () => {
       setKb(0);
       setTyping(false);
+      emit('bar:query', '');
     });
     return () => {
       a.remove();
@@ -159,7 +162,10 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
     if (!q) return;
     setText('');
     setTyping(false);
+    emit('bar:query', '');
     Keyboard.dismiss();
+    // Home search: an exact app match launches instead of prompting (A4, barSearch.ts).
+    if (interceptSubmit(q, appId)) return;
     if (!st.connected) engine.connect();
     engine.ask(q, appId);
   };
@@ -241,7 +247,11 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
                 <TextInput
                   ref={input}
                   value={text}
-                  onChangeText={setText}
+                  onChangeText={(v) => {
+                    setText(v);
+                    emit('bar:query', v);
+                  }}
+                  onBlur={() => emit('bar:query', '')}
                   placeholder={appId === null ? S.barPlaceholderHome : S.barPlaceholderApp}
                   placeholderTextColor={t.colors.onSurfaceVariant}
                   style={[t.type.body as object, { flex: 1, color: t.colors.onSurface }]}
