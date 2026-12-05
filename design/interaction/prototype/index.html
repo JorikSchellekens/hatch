@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Talking to Hatch (prototype)</title>
+<style>
+/* Hatch interaction prototype. Self-contained: no network. Sizes are dp (1 CSS px = 1 dp).
+   Colour roles come from the real M3 TonalSpot scheme for seed #1F9E89 (light and dark). */
+:root{
+  --font: "Google Sans Text","Google Sans",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --short:150ms; --medium:300ms; --long:500ms;
+  --emph:cubic-bezier(.2,0,0,1); --emphDec:cubic-bezier(.05,.7,.1,1); --emphAcc:cubic-bezier(.3,0,.8,.15);
+  --spatial-e:var(--emph); --spatial-d:450ms; --fast-e:var(--emph); --fast-d:250ms;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:var(--font);background:#e7ebe9;color:#1b1f1e;overflow:hidden}
+body.dark{background:#0b0f0e;color:#dfe5e2}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+
+/* ---------- page layout: control panel + device ---------- */
+#wrap{display:flex;height:100%;align-items:center;justify-content:center;gap:28px;padding:16px}
+#panel{width:300px;max-height:calc(100% - 16px);overflow:auto;font-size:13px;line-height:18px;padding:16px;border-radius:20px;background:rgba(255,255,255,.7)}
+body.dark #panel{background:rgba(255,255,255,.05)}
+#panel h1{font-size:18px;line-height:24px;font-weight:500;margin:0 0 4px}
+#panel p{margin:0 0 10px;opacity:.75}
+#panel .row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+#panel .tbtn{padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.06);font-size:12px;font-weight:500}
+body.dark #panel .tbtn{background:rgba(255,255,255,.08)}
+#panel .tbtn.on{background:#056b5b;color:#fff}
+body.dark #panel .tbtn.on{background:#84d6c3;color:#00382f}
+#panel .play{display:block;width:100%;padding:10px;border-radius:999px;background:#056b5b;color:#fff;font-weight:500;margin:6px 0}
+body.dark #panel .play{background:#84d6c3;color:#00382f}
+#panel .sec{font-size:11px;letter-spacing:.6px;text-transform:uppercase;opacity:.6;margin:14px 0 6px;font-weight:600}
+#states{display:flex;flex-direction:column;gap:2px}
+#states button{text-align:left;padding:6px 8px;border-radius:8px;font-size:13px}
+#states button:hover{background:rgba(0,0,0,.05)}
+body.dark #states button:hover{background:rgba(255,255,255,.06)}
+#states button.on{background:rgba(5,107,91,.14);font-weight:500}
+#states button span{opacity:.5;font-size:11px;margin-right:6px;font-variant-numeric:tabular-nums}
+#note{margin-top:12px;padding:10px;border-radius:12px;background:rgba(5,107,91,.08);min-height:54px}
+#hap{position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-size:12px;font-weight:600;letter-spacing:.3px;padding:3px 10px;border-radius:999px;background:#056b5b;color:#fff;opacity:0;transition:opacity 300ms;white-space:nowrap}
+body.dark #hap{background:#84d6c3;color:#00382f}
+#hap.on{opacity:1;transition:none}
+
+#deviceBox{position:relative;flex:none}
+#device{position:relative;width:436px;height:939px;border-radius:52px;background:#1c1f1e;padding:12px;box-shadow:0 30px 60px rgba(0,0,0,.25),inset 0 0 0 2px #2b2f2e;transform-origin:top left}
+#screen{position:relative;width:412px;height:915px;border-radius:40px;overflow:hidden;overflow:clip;background:var(--surf);user-select:none;-webkit-user-select:none;touch-action:none;isolation:isolate}
+@media (max-width:760px){
+  body{overflow:auto}
+  #wrap{flex-direction:column-reverse;justify-content:flex-start;padding:0;gap:0;height:auto}
+  #device{padding:0;border-radius:0;background:none;box-shadow:none;width:412px;height:915px}
+  #screen{border-radius:0}
+  #panel{width:100%;max-height:none;border-radius:0}
+  #hap{top:8px;z-index:99}
+}
+
+/* ---------- wallpaper + home ---------- */
+#wall{position:absolute;inset:0;background:
+  radial-gradient(120% 70% at 10% 8%, #9fd8c9 0%, transparent 55%),
+  radial-gradient(90% 60% at 95% 30%, #6fa7b8 0%, transparent 60%),
+  radial-gradient(120% 80% at 30% 100%, #2c6b67 0%, transparent 60%),
+  linear-gradient(170deg,#7fbcb0,#3f7f86 60%,#244f57)}
+body.dark #wall::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.28)}
+#statusbar{position:absolute;top:0;left:0;right:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 28px;font-size:14px;font-weight:500;z-index:60;color:#fff;pointer-events:none;transition:color var(--short)}
+#statusbar.onapp{color:var(--on-surf)}
+#statusbar svg{width:16px;height:16px;fill:currentColor;margin-left:4px}
+#navhandle{position:absolute;bottom:9px;left:50%;width:108px;height:4px;margin-left:-54px;border-radius:2px;background:rgba(255,255,255,.85);z-index:61;cursor:pointer}
+#navhandle.onapp{background:var(--on-surf);opacity:.55}
+#navZone{position:absolute;bottom:0;left:0;right:0;height:24px;z-index:62;cursor:pointer}
+
+#home{position:absolute;inset:0;transition:transform var(--long) var(--emph),opacity var(--long) var(--emph)}
+#home.behind{transform:scale(.94);opacity:.0}
+.glance{position:absolute;left:16px;top:56px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.25)}
+.glance .d{font-size:22px;line-height:28px}
+.glance .w{font-size:16px;line-height:24px;display:flex;align-items:center;gap:6px;opacity:.95}
+.glance svg{width:18px;height:18px;fill:#fff}
+.grid{position:absolute;left:0;right:0;top:150px;display:grid;grid-template-columns:repeat(4,1fr);row-gap:20px;padding:0 8px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:4px;height:84px;position:relative}
+.ic{width:56px;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;transition:transform var(--fast-d) var(--fast-e)}
+.ic:active{transform:scale(.96)}
+.ic svg{width:28px;height:28px;fill:#fff}
+.lbl{font-size:12px;line-height:16px;font-weight:500;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45);max-width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:9px;background:var(--pc);border:2px solid var(--surf);display:flex;align-items:center;justify-content:center}
+.badge svg{width:12px;height:12px;fill:none;stroke:var(--on-pc);stroke-width:2.2;stroke-linecap:round}
+.dots{position:absolute;left:0;right:0;top:672px;display:flex;justify-content:center;gap:8px}
+.dots i{width:6px;height:6px;border-radius:3px;background:#fff;opacity:.4}
+.dots i.on{opacity:1}
+.dock{position:absolute;left:0;right:0;top:712px;display:grid;grid-template-columns:repeat(4,1fr);padding:0 8px}
+.dock .cell{height:64px}
+/* the newborn icon */
+#newCell .ic{background:var(--water);transform:scale(0);opacity:0}
+#newCell .ic svg{fill:var(--on-water)}
+#newCell .lbl{opacity:0;transition:opacity var(--medium) var(--emph)}
+#newCell.born .ic{transform:scale(1);opacity:1;transition:transform var(--spatial-d) var(--spatial-e),opacity var(--short) linear}
+#newCell.born .lbl{opacity:1}
+.ring{position:absolute;left:-7px;top:-7px;width:70px;height:70px;pointer-events:none;opacity:0;transition:opacity var(--medium)}
+.ring circle{fill:none;stroke:var(--primary);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:0.1 7.2;transition:stroke-dasharray var(--long) var(--emph)}
+#newCell.making .ring{opacity:1}
+#newCell.making .ring svg{animation:spin calc(14s * var(--tsn,1)) linear infinite}
+#newCell.ready .ring circle{stroke-dasharray:220 0}
+#newCell.ready .ring{opacity:0;transition:opacity var(--medium) var(--emph) calc(var(--long) * 1)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ring svg{width:70px;height:70px;transform-origin:50% 50%}
+#flyer{position:absolute;width:12px;height:12px;border-radius:6px;background:var(--primary);box-shadow:0 0 12px 2px color-mix(in srgb,var(--primary) 60%,transparent);z-index:55;opacity:0;pointer-events:none}
+
+/* ---------- the mini-app (Water Counter) ---------- */
+#app{position:absolute;inset:0;background:var(--surf);color:var(--on-surf);z-index:10;clip-path:inset(0 0 0 0 round 40px);visibility:hidden}
+#app.open{visibility:visible}
+#app .bar{position:absolute;top:32px;left:0;right:0;height:64px;display:flex;align-items:center;padding:0 4px;gap:4px}
+#app .bar .t{font-size:22px;line-height:28px}
+.iconbtn{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center}
+.iconbtn svg{width:24px;height:24px;fill:var(--on-surf)}
+#appBody{position:absolute;top:96px;left:0;right:0;bottom:88px;transition:opacity var(--short) linear}
+.v0only{display:none}
+#appBody.v0 .v0only{display:flex}
+#appBody.v0 .v1only{display:none!important}
+.dial{position:absolute;left:50%;top:70px;width:240px;height:240px;margin-left:-120px;display:flex;align-items:center;justify-content:center;flex-direction:column;border-radius:120px}
+.dial svg{position:absolute;inset:0;width:240px;height:240px;transform:rotate(-90deg)}
+.dial .track{fill:none;stroke:var(--schh);stroke-width:16}
+.dial .prog{fill:none;stroke:var(--primary);stroke-width:16;stroke-linecap:round;transition:stroke-dashoffset var(--medium) var(--emph),stroke var(--medium)}
+.num{font-size:57px;line-height:64px;font-variant-numeric:tabular-nums;font-weight:400}
+.numsub{font-size:14px;line-height:20px;color:var(--on-surf-v);font-weight:500}
+.glasses{position:absolute;left:0;right:0;top:350px;display:flex;justify-content:center;gap:10px;border-radius:16px;padding:8px 0;margin:0 40px}
+.glass{width:22px;height:34px;border-radius:4px 4px 8px 8px;border:2px solid var(--outline);transition:background var(--medium),border-color var(--medium)}
+.glass.full{background:var(--primary);border-color:var(--primary)}
+.tip{position:absolute;left:24px;right:24px;top:430px;text-align:center;font-size:14px;line-height:20px;color:var(--on-surf-v);border-radius:8px}
+.actions{position:absolute;left:16px;right:16px;bottom:16px;display:flex;gap:12px;align-items:center;justify-content:center}
+.btn{height:40px;padding:0 24px;border-radius:20px;font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;transition:height var(--medium) var(--emph),font-size var(--medium) var(--emph),padding var(--medium) var(--emph),width var(--medium) var(--emph),transform var(--fast-d) var(--fast-e)}
+.btn:active{transform:scale(.96)}
+.btn svg{width:18px;height:18px;fill:currentColor;transition:width var(--medium),height var(--medium)}
+.btn.filled{background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--sc);color:var(--on-sc)}
+.btn.round{width:40px;padding:0;justify-content:center}
+#appBody.big .btn{height:64px;font-size:18px;padding:0 32px;border-radius:32px}
+#appBody.big .btn.round{width:64px;padding:0}
+#appBody.big .btn svg{width:24px;height:24px}
+#appBody.green .dial .prog{stroke:var(--green)}
+#appBody.green .glass.full{background:var(--green);border-color:var(--green)}
+.v0num{position:absolute;left:0;right:0;top:120px;flex-direction:column;align-items:center}
+#crash{position:absolute;top:96px;left:0;right:0;bottom:88px;display:none;flex-direction:column;align-items:center;justify-content:center;padding:0 32px;text-align:center;background:var(--surf)}
+#crash.on{display:flex}
+#crash h2{font-size:28px;line-height:36px;font-weight:400;margin:20px 0 8px}
+#crash p{font-size:16px;line-height:24px;margin:0 0 28px;color:var(--on-surf-v)}
+#crash .btn{margin:6px 0}
+
+/* sweep (a new version arrived) and afterglow (this is what changed) */
+#sweep{position:absolute;left:0;right:0;height:220px;bottom:-220px;z-index:30;pointer-events:none;opacity:0;
+  background:linear-gradient(to top,transparent,color-mix(in srgb,var(--primary) 12%,transparent) 45%,color-mix(in srgb,var(--tertiary) 8%,transparent) 70%,transparent)}
+.glow{position:absolute;border:2px solid var(--primary);z-index:31;pointer-events:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--primary) 14%,transparent),0 0 18px color-mix(in srgb,var(--primary) 30%,transparent)}
+
+/* ---------- safe mode fallback home ---------- */
+#fallback{position:absolute;inset:0;background:var(--surf);z-index:12;display:none;color:var(--on-surf)}
+#fallback.on{display:block}
+.card{background:var(--scl);border-radius:16px;padding:16px}
+#fallback .card{position:absolute;top:56px;left:16px;right:16px}
+#fallback h3{font-size:22px;line-height:28px;font-weight:400;margin:0 0 4px}
+#fallback p{margin:0 0 16px;font-size:16px;line-height:24px;color:var(--on-surf-v)}
+#fallback .btns{display:flex;flex-wrap:wrap;gap:8px}
+#fallback .grid{top:300px}
+#fallback .lbl{color:var(--on-surf);text-shadow:none}
+
+/* ---------- conversation sheet ---------- */
+#scrim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:opacity var(--medium) linear}
+#scrim.on{opacity:.32;pointer-events:auto}
+#sheet{position:absolute;left:0;right:0;bottom:0;height:780px;background:var(--sch);color:var(--on-surf);border-radius:28px 28px 0 0;z-index:41;transform:translateY(105%);transition:transform var(--medium) var(--emphAcc);display:flex;flex-direction:column}
+#sheet.on{transform:translateY(0);transition:transform var(--long) var(--emphDec)}
+#sheet.dragging{transition:none}
+.handle{height:36px;display:flex;align-items:center;justify-content:center;cursor:grab;flex:none}
+.handle i{width:32px;height:4px;border-radius:2px;background:var(--on-surf-v);opacity:.4}
+.shead{display:flex;align-items:center;gap:12px;padding:0 12px 8px 20px;flex:none}
+.shead .mini{width:32px;height:32px;border-radius:10px;background:var(--water);display:flex;align-items:center;justify-content:center}
+.shead .mini svg{width:18px;height:18px;fill:var(--on-water)}
+.shead .t{font-size:22px;line-height:28px;flex:1}
+.textbtn{height:40px;padding:0 12px;border-radius:20px;font-size:14px;font-weight:500;color:var(--primary)}
+#turns{flex:1;overflow:auto;padding:8px 16px 120px 0;position:relative}
+.turn{display:grid;grid-template-columns:64px 1fr;position:relative;margin-bottom:18px;transition:opacity var(--medium)}
+.turn.past{opacity:.45}
+.rail{position:absolute;left:31px;top:0;bottom:-18px;width:2px;background:var(--ov)}
+.turn:last-child .rail{bottom:auto;height:40px}
+.node{grid-column:1;justify-self:center;position:relative;z-index:1}
+.snap{width:34px;height:70px;border-radius:7px;background:var(--surf);border:1.5px solid var(--ov);overflow:hidden;position:relative;cursor:pointer}
+.turn.now .snap{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 25%,transparent)}
+.snap .sr{position:absolute;left:6px;top:14px;width:22px;height:22px;border-radius:11px;border:3px solid var(--schh)}
+.snap .sr.p{border-color:var(--primary);border-left-color:var(--schh);transform:rotate(45deg)}
+.snap .sr.g{border-color:var(--green);border-left-color:var(--schh);transform:rotate(45deg)}
+.snap .sn{position:absolute;left:12px;top:20px;width:10px;height:8px;border-radius:2px;background:var(--on-surf-v);opacity:.6}
+.snap .sb{position:absolute;left:8px;right:8px;bottom:7px;height:5px;border-radius:3px;background:var(--primary)}
+.snap .sb.big{height:9px;left:5px;right:5px}
+.snap .sx{position:absolute;left:6px;right:6px;top:42px;height:4px;border-radius:2px;background:var(--outline);opacity:.5}
+.nowtag{position:absolute;left:50%;top:-14px;transform:translateX(-50%);font-size:11px;font-weight:600;color:var(--primary);letter-spacing:.3px}
+.tbody{grid-column:2;min-width:0}
+.you{display:flex;justify-content:flex-end;margin-bottom:8px}
+.you span{background:var(--pc);color:var(--on-pc);padding:10px 14px;border-radius:16px 16px 4px 16px;font-size:16px;line-height:22px;max-width:86%}
+.reply{font-size:16px;line-height:24px;margin:2px 0 6px}
+.sys{font-size:14px;line-height:20px;color:var(--on-surf-v);margin:22px 0 6px}
+.steps{font-size:14px;line-height:20px;font-weight:500;color:var(--on-surf-v);display:flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0}
+.steps svg{width:18px;height:18px;fill:var(--on-surf-v);transition:transform var(--short)}
+.steps.open svg{transform:rotate(180deg)}
+.stepList{overflow:hidden;max-height:0;transition:max-height var(--medium) var(--emph)}
+.steps.open + .stepList{max-height:200px}
+.stepList div{font-size:14px;line-height:20px;color:var(--on-surf-v);padding:3px 0 3px 2px;display:flex;align-items:center;gap:8px}
+.stepList svg,.live svg{width:16px;height:16px;fill:var(--primary)}
+.meta{display:flex;align-items:center;justify-content:space-between;margin-top:2px}
+.meta .time{font-size:12px;line-height:16px;font-weight:500;color:var(--on-surf-v)}
+.live div{font-size:14px;line-height:20px;padding:3px 0;display:flex;align-items:center;gap:8px;color:var(--on-surf-v);animation:rise var(--medium) var(--emphDec) both}
+.live div.cur{color:var(--on-surf)}
+.live canvas{width:16px;height:16px}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.stopRow{margin-top:10px}
+
+/* small dialogs (usage detail, safe-mode menu) */
+#dlgScrim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:70;transition:opacity var(--medium)}
+#dlgScrim.on{opacity:.32;pointer-events:auto}
+#dlg{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%) scale(.9);opacity:0;pointer-events:none;background:var(--sch);color:var(--on-surf);border-radius:28px;padding:24px;z-index:71;transition:transform var(--medium) var(--emphDec),opacity var(--short)}
+#dlg.on{transform:translateY(-50%) scale(1);opacity:1;pointer-events:auto}
+#dlg h3{font-size:24px;line-height:32px;font-weight:400;margin:0 0 12px}
+#dlg p{font-size:14px;line-height:20px;color:var(--on-surf-v);margin:0 0 20px}
+#dlg .col{display:flex;flex-direction:column;gap:8px}
+#dlg .col .btn{justify-content:center}
+#dlg .end{display:flex;justify-content:flex-end;gap:8px}
+
+/* fake keyboard (the bar rides on top of it) */
+#kb{position:absolute;left:0;right:0;bottom:0;height:300px;background:var(--sc0);z-index:50;transform:translateY(100%);transition:transform var(--medium) var(--emphAcc);padding:10px 4px 30px}
+#kb.on{transform:none;transition:transform var(--medium) var(--emphDec)}
+#kb .r{display:flex;justify-content:center;gap:5px;margin:7px 0}
+#kb .k{height:44px;flex:0 0 35px;border-radius:8px;background:var(--schh);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--on-surf)}
+#kb .k.w{flex-basis:56px;background:var(--sc)}
+#kb .k.sp{flex-basis:200px}
+#kb .sug{display:flex;justify-content:space-around;font-size:14px;color:var(--on-surf-v);height:28px;align-items:center}
+
+/* ---------- the Hatch bar ---------- */
+#barRoot{position:absolute;left:0;right:0;bottom:0;height:0;z-index:52}
+#voiceGlow{position:absolute;left:0;right:0;bottom:0;height:220px;pointer-events:none;opacity:0;z-index:51;
+  background:radial-gradient(80% 100% at 50% 100%,color-mix(in srgb,var(--primary) 34%,transparent),color-mix(in srgb,var(--tertiary) 14%,transparent) 45%,transparent 75%)}
+#pill{position:absolute;left:50%;bottom:32px;width:168px;height:40px;transform:translateX(-50%);border-radius:999px;cursor:pointer;touch-action:none;
+  transition:width var(--spatial-d) var(--spatial-e),height var(--spatial-d) var(--spatial-e),bottom var(--medium) var(--emphDec),border-radius var(--spatial-d) var(--spatial-e),opacity var(--medium) var(--emph);
+  box-shadow:0 1px 3px rgba(0,0,0,.12)}
+#pill .fill{position:absolute;inset:0;border-radius:inherit;background:var(--sch);opacity:1;transition:background-color var(--short) linear,opacity var(--short) linear;overflow:hidden}
+#pill.idle .fill{opacity:.4;backdrop-filter:blur(14px)}
+#pill.idle{box-shadow:none}
+#pill.home.idle .fill{background:color-mix(in srgb,var(--sch) 55%,transparent);opacity:1;backdrop-filter:blur(16px)}
+#pill.amber .fill{background:var(--ac)}
+#pill.red .fill{background:var(--ec)}
+#pill.muted .fill{background:var(--schh)}
+#pill canvas.wave{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none}
+#charge{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--pc);transform:translate(-50%,-50%) scale(0);opacity:0;pointer-events:none}
+#pill .in{position:absolute;inset:0;display:flex;align-items:center;padding:0 8px 0 8px;gap:4px;color:var(--on-surf)}
+#pill.amber .in{color:var(--on-ac)}
+#pill.red .in{color:var(--on-ec)}
+.lead{width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;position:relative}
+.lead svg{width:24px;height:24px;fill:currentColor}
+.mark{width:22px;height:14px}
+.mark path{fill:none;stroke:var(--primary);stroke-width:2.2;stroke-linecap:round}
+.content{flex:1;min-width:0;position:relative;height:24px;overflow:hidden}
+.content > div{position:absolute;left:0;right:0;top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;line-height:24px;letter-spacing:.2px}
+.content .askLbl{text-align:center;font-size:14px;font-weight:500;line-height:24px}
+.trail{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:24px}
+.trail svg{width:24px;height:24px;fill:var(--on-surf-v)}
+.trail.send{background:var(--primary)}
+.trail.send svg{fill:var(--on-primary)}
+#pill input{position:absolute;left:0;right:0;top:0;height:24px;border:0;outline:0;background:none;font:inherit;font-size:16px;color:var(--on-surf);padding:0;caret-color:var(--primary)}
+#pill input::placeholder{color:var(--on-surf-v)}
+.status{transition:transform var(--medium) var(--emphDec),opacity var(--short) linear}
+.status.enter{transform:translateY(10px);opacity:0}
+.status.leave{transform:translateY(-10px);opacity:0;transition:transform var(--short) var(--emphAcc),opacity var(--short) linear}
+.words{text-align:right;direction:ltr}
+.heard{position:absolute;left:0;right:0;bottom:96px;text-align:center;font-size:16px;line-height:24px;color:var(--on-surf);pointer-events:none;opacity:0}
+.heard span{background:var(--sch);padding:6px 14px;border-radius:16px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.check path{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24}
+.check.draw path{stroke-dashoffset:0;transition:stroke-dashoffset 260ms var(--emph)}
+.mini24{width:26px;height:26px;border-radius:8px;background:var(--water);display:flex;align-items:center;justify-content:center;position:relative}
+.mini24 svg{width:16px;height:16px;fill:var(--on-water)}
+.ampDot{position:absolute;right:10px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:4px;background:var(--att);opacity:0;transition:opacity var(--medium)}
+#pill.limitDot .ampDot{opacity:1}
+
+#chips{position:absolute;left:12px;right:12px;bottom:96px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;pointer-events:none}
+.chip{height:36px;padding:0 14px;border-radius:8px;background:var(--sch);color:var(--on-surf);font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;box-shadow:0 1px 3px rgba(0,0,0,.18);pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity var(--short) linear,transform var(--medium) var(--emphDec),background var(--short)}
+.chip.in{opacity:1;transform:none}
+.chip.pick{background:var(--primary);color:var(--on-primary)}
+.chip.q{background:none;box-shadow:none;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4);font-weight:400;font-size:14px}
+#undo{position:absolute;z-index:3;bottom:36px;height:32px;width:84px;justify-content:center;padding:0 12px 0 8px;border-radius:16px;background:var(--sc);color:var(--on-sc);font-size:14px;font-weight:500;display:flex;align-items:center;gap:6px;transform:scale(.8);opacity:0;pointer-events:none;transition:opacity var(--short) linear,transform var(--fast-d) var(--fast-e),left var(--spatial-d) var(--spatial-e);overflow:hidden}
+#undo.on{opacity:1;transform:none;pointer-events:auto;transition:opacity var(--short) linear calc(var(--short) * 1),transform var(--fast-d) var(--fast-e) calc(var(--short) * 1),left var(--spatial-d) var(--spatial-e)}
+#undo svg{width:18px;height:18px;fill:currentColor}
+#undo .left{position:absolute;left:12px;right:12px;width:auto;bottom:2px;height:2px;border-radius:1px;background:var(--on-sc);opacity:.5;width:100%;transform-origin:left}
+#rest{position:absolute;left:50%;bottom:40px;width:72px;height:24px;margin-left:-36px;pointer-events:none;opacity:0;transition:opacity var(--medium) var(--emph)}
+#rest.on{opacity:1}
+#restZone{position:absolute;left:50%;bottom:24px;width:160px;height:72px;margin-left:-80px;display:none}
+#restZone.on{display:block}
+
+/* point-at */
+#point{position:absolute;inset:0;z-index:45;pointer-events:none;opacity:0;transition:opacity var(--short)}
+#point.on{opacity:1}
+#outline{position:absolute;border:2px solid var(--primary);border-radius:12px;box-shadow:0 0 0 2000px rgba(0,0,0,.12);opacity:0;
+  transition:left var(--spatial-d) var(--spatial-e),top var(--spatial-d) var(--spatial-e),width var(--spatial-d) var(--spatial-e),height var(--spatial-d) var(--spatial-e),border-radius var(--spatial-d) var(--spatial-e),opacity var(--short)}
+#outline.on{opacity:1}
+#plabel{position:absolute;height:28px;padding:0 12px;border-radius:8px;background:var(--primary);color:var(--on-primary);font-size:14px;font-weight:500;line-height:28px;white-space:nowrap;transform:translate(-50%,-100%);opacity:0;
+  transition:left var(--spatial-d) var(--spatial-e),top var(--spatial-d) var(--spatial-e),opacity var(--short)}
+#plabel.on{opacity:1}
+#cross{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:16px;border:2px solid var(--primary);opacity:0;background:color-mix(in srgb,var(--surf) 30%,transparent)}
+#cross::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:2px;background:var(--primary)}
+#cross.on{opacity:1}
+#tether{position:absolute;inset:0;width:412px;height:915px}
+#tether path{fill:none;stroke-width:2.5;stroke-linecap:round}
+#finger{position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:20px;background:rgba(127,127,127,.28);border:2px solid rgba(255,255,255,.7);z-index:80;pointer-events:none;opacity:0;transition:opacity 120ms}
+#finger.on{opacity:1}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <aside id="panel">
+    <h1>Talking to Hatch</h1>
+    <p>Clickable prototype of design/interaction/INTERACTION.md. Tap the bar to type, hold it to talk, swipe up for the conversation, hold and drag up to point. Story timings are shortened.</p>
+    <button class="play" id="playAll">Play the whole story</button>
+    <div class="row">
+      <button class="tbtn" id="tDark">Dark</button>
+      <button class="tbtn" id="tSlow">Slow motion x4</button>
+      <button class="tbtn" id="tReduce">Remove animations</button>
+      <button class="tbtn" id="tFinger">Show touches</button>
+    </div>
+    <div class="sec">Jump to a state</div>
+    <div id="states"></div>
+    <div id="note"></div>
+  </aside>
+  <div id="deviceBox">
+    <div id="hap"></div>
+    <div id="device"><div id="screen">
+      <div id="wall"></div>
+      <div id="home">
+        <div class="glance"><div class="d">Fri, 5 Dec</div><div class="w"><svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM2 13h2a1 1 0 0 0 0-2H2a1 1 0 0 0 0 2zm18 0h2a1 1 0 0 0 0-2h-2a1 1 0 0 0 0 2zM11 2v2a1 1 0 0 0 2 0V2a1 1 0 0 0-2 0zm0 18v2a1 1 0 0 0 2 0v-2a1 1 0 0 0-2 0zM5.99 4.58a1 1 0 0 0-1.41 1.41l1.06 1.06a1 1 0 0 0 1.41-1.41L5.99 4.58zm12.37 12.37a1 1 0 0 0-1.41 1.41l1.06 1.06a1 1 0 0 0 1.41-1.41l-1.06-1.06zm1.06-10.96a1 1 0 0 0-1.41-1.41l-1.06 1.06a1 1 0 0 0 1.41 1.41l1.06-1.06zM7.05 18.36a1 1 0 0 0-1.41-1.41l-1.06 1.06a1 1 0 0 0 1.41 1.41l1.06-1.06z"/></svg>9°C, sunny</div></div>
+        <div class="grid" id="grid"></div>
+        <div class="dots"><i class="on"></i><i></i></div>
+        <div class="dock" id="dock"></div>
+      </div>
+      <div id="fallback">
+        <div class="card"><h3>Your home screen hit a snag</h3><p>Here's a simple one for now. All your apps are safe.</p>
+          <div class="btns"><button class="btn filled" data-act="safeUndo">Undo last change</button><button class="btn tonal" data-act="safeFix">Fix it</button><button class="textbtn" data-act="safeReset">Reset home</button></div></div>
+        <div class="grid" id="fgrid"></div>
+      </div>
+      <div id="app">
+        <div class="bar"><button class="iconbtn" data-act="home" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><div class="t">Water</div></div>
+        <div id="appBody" class="v1">
+          <div class="v0num v0only" data-hid="number" data-lbl="this number"><div class="num" id="n0">0</div><div class="numsub">glasses today</div></div>
+          <div class="dial v1only" data-hid="ring" data-lbl="this circle">
+            <svg viewBox="0 0 240 240"><circle class="track" cx="120" cy="120" r="104"/><circle class="prog" id="prog" cx="120" cy="120" r="104" stroke-dasharray="653.5" stroke-dashoffset="653.5"/></svg>
+            <div class="num" id="n1" data-hid="number" data-lbl="this number">0</div><div class="numsub">of 8 glasses</div>
+          </div>
+          <div class="glasses v1only" id="glasses" data-hid="glasses" data-lbl="this row"></div>
+          <div class="tip v1only" data-hid="tip" data-lbl="this text">Tap Add a glass each time you drink.</div>
+          <div class="actions">
+            <button class="btn tonal round v1only" id="minus" data-hid="minus" data-lbl="this button" aria-label="Remove a glass"><svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></svg></button>
+            <button class="btn filled" id="plus" data-hid="plus" data-lbl="this button"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>Add a glass</button>
+          </div>
+        </div>
+        <div id="crash">
+          <svg width="160" height="40" viewBox="0 0 160 40"><path d="M8 20 H64 q8 0 10 -6 q2 -6 6 0 q4 6 6 0 q2 -6 6 0 q2 6 10 6 H152" fill="none" stroke="var(--outline)" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <h2>Water Counter hit a snag</h2><p>Your last change probably caused it. Undo it, or let Claude fix it.</p>
+          <button class="btn filled" data-act="crashUndo">Undo last change</button><button class="btn tonal" data-act="crashFix">Fix it</button>
+        </div>
+      </div>
+      <div id="sweep"></div>
+      <div id="glows"></div>
+      <div id="point"><svg id="tether"><defs><linearGradient id="tg" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--primary)" stop-opacity=".8"/><stop offset=".6" stop-color="var(--primary)" stop-opacity="0"/></linearGradient></defs><path id="tpath" stroke="url(#tg)"/></svg><div id="outline"></div><div id="plabel"></div><div id="cross"></div></div>
+      <div id="voiceGlow"></div>
+      <div id="scrim"></div>
+      <div id="sheet">
+        <div class="handle" id="handle"><i></i></div>
+        <div class="shead"><div class="mini"><svg viewBox="0 0 24 24"><use href="#i-drop"/></svg></div><div class="t" id="sheetTitle">Water Counter</div><button class="textbtn" data-act="newConv">New conversation</button></div>
+        <div id="turns"></div>
+      </div>
+      <div id="kb"><div class="sug"><span>water</span><span>counter</span><span>bigger</span></div>
+        <div class="r"><b class="k">q</b><b class="k">w</b><b class="k">e</b><b class="k">r</b><b class="k">t</b><b class="k">y</b><b class="k">u</b><b class="k">i</b><b class="k">o</b><b class="k">p</b></div>
+        <div class="r"><b class="k">a</b><b class="k">s</b><b class="k">d</b><b class="k">f</b><b class="k">g</b><b class="k">h</b><b class="k">j</b><b class="k">k</b><b class="k">l</b></div>
+        <div class="r"><b class="k w">^</b><b class="k">z</b><b class="k">x</b><b class="k">c</b><b class="k">v</b><b class="k">b</b><b class="k">n</b><b class="k">m</b><b class="k w">&lt;</b></div>
+        <div class="r"><b class="k w">?123</b><b class="k">,</b><b class="k sp"></b><b class="k">.</b><b class="k w">go</b></div></div>
+      <div id="barRoot">
+        <div class="heard" id="heard"><span></span></div>
+        <div id="chips"></div>
+        <button id="undo"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg><span>Undo</span><i class="left"></i></button>
+        <div id="pill" class="idle home" role="button" aria-label="Hatch bar. Tap to type, hold to talk.">
+          <div class="fill"><div id="charge"></div></div>
+          <canvas class="wave" id="wave"></canvas>
+          <div class="in"><div class="lead" id="lead"></div><div class="content" id="content"></div><div class="trail" id="trail"></div></div>
+          <i class="ampDot"></i>
+        </div>
+        <canvas id="rest" width="144" height="48"></canvas>
+        <div id="restZone"></div>
+      </div>
+      <div id="flyer"></div>
+      <div id="statusbar"><span>18:02</span><span style="display:flex;align-items:center"><svg viewBox="0 0 24 24"><path d="M12 21L.5 7.5C3.6 4.9 7.6 3.5 12 3.5s8.4 1.4 11.5 4L12 21z"/></svg><svg viewBox="0 0 24 24"><path d="M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z"/></svg></span></div>
+      <div id="navhandle"></div><div id="navZone"></div>
+      <div id="dlgScrim"></div><div id="dlg"></div>
+      <div id="finger"></div>
+    </div></div>
+  </div>
+</div>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 2.7c-4.6 4.4-7 8-7 11a7 7 0 0 0 14 0c0-3-2.4-6.6-7-11z"/></symbol>
+</svg>
+<style>
+#screen.instant *, #screen.instant *::before, #screen.instant *::after{transition:none!important;animation-duration:0s!important}
+.in.L-idleApp{justify-content:center;padding:0}
+.in.withUndo.L-idleApp{justify-content:flex-start;padding-left:4px}
+.in.withUndo.L-idleHome{padding-right:96px}
+.in.L-idleApp .content,.in.L-idleApp .trail{display:none}
+.in.L-idleHome{padding:0 18px 0 4px}
+.in.L-idleHome .trail{display:none}
+.in.L-idleHome .lead{width:32px}
+.in.nolead .lead{width:8px}
+.in.notrail .trail{width:8px}
+.in.two .content{height:48px}
+.in.two .content > div{white-space:normal;line-height:24px}
+#pill.resting{opacity:0;pointer-events:none}
+#home.calm .grid .ic,#home.calm .dock .ic{background:var(--pc)!important}
+#home.calm .grid .ic svg,#home.calm .dock .ic svg{fill:var(--on-pc)}
+#home.calm #newCell .ic svg{fill:var(--on-pc)}
+</style>
+<script>
+"use strict";
+/* ============================================================
+   Hatch interaction prototype. See design/interaction/INTERACTION.md.
+   Everything is in dp. The phone screen is 412 x 915.
+   ============================================================ */
+const SCHEME = {"light":{"primary":"#056b5b","onPrimary":"#ffffff","primaryContainer":"#a0f2de","onPrimaryContainer":"#005144","secondary":"#4a635d","secondaryContainer":"#cde8e0","onSecondaryContainer":"#334b45","tertiary":"#436278","tertiaryContainer":"#c8e6ff","onTertiaryContainer":"#2b4a5f","error":"#ba1a1a","errorContainer":"#ffdad6","onErrorContainer":"#93000a","surface":"#f5fbf7","onSurface":"#171d1b","onSurfaceVariant":"#3f4946","surfaceContainerLowest":"#ffffff","surfaceContainerLow":"#eff5f2","surfaceContainer":"#e9efec","surfaceContainerHigh":"#e3eae6","surfaceContainerHighest":"#dee4e0","outline":"#6f7976","outlineVariant":"#bec9c5","inverseSurface":"#2b3230","inverseOnSurface":"#ecf2ef","water":"#d4e3ff","onWater":"#224876","green":"#39693b","greenC":"#baf0b6","attention":"#7C5800","attentionContainer":"#FFDEA8","onAttentionContainer":"#271900"},"dark":{"primary":"#84d6c3","onPrimary":"#00382f","primaryContainer":"#005144","onPrimaryContainer":"#a0f2de","secondary":"#b1ccc4","secondaryContainer":"#334b45","onSecondaryContainer":"#cde8e0","tertiary":"#abcae4","tertiaryContainer":"#2b4a5f","onTertiaryContainer":"#c8e6ff","error":"#ffb4ab","errorContainer":"#93000a","onErrorContainer":"#ffdad6","surface":"#0e1513","onSurface":"#dee4e0","onSurfaceVariant":"#bec9c5","surfaceContainerLowest":"#090f0e","surfaceContainerLow":"#171d1b","surfaceContainer":"#1b211f","surfaceContainerHigh":"#252b29","surfaceContainerHighest":"#303634","outline":"#89938f","outlineVariant":"#3f4946","inverseSurface":"#dee4e0","inverseOnSurface":"#2b3230","water":"#224876","onWater":"#d4e3ff","green":"#9fd49c","greenC":"#215026","attention":"#F5BD48","attentionContainer":"#5D4200","onAttentionContainer":"#FFDEA8"}};
+const SW = 412, SH = 915, NAV = 24, GAP = 8;
+const BAR_BOTTOM = NAV + GAP;               // 32
+const EXP_W = SW - 32, EXP_H = 56;
+const $ = (s) => document.querySelector(s);
+const screenEl = $('#screen'), pill = $('#pill'), inEl = pill.querySelector('.in');
+const leadEl = $('#lead'), contentEl = $('#content'), trailEl = $('#trail');
+
+/* ---------- time, cancellation, theme ---------- */
+let TS = 1, REDUCED = false, DARK = false, SHOW_TOUCH = false;
+const T = (ms) => (REDUCED ? 0 : ms * TS);
+let RUN = 0;
+class Cancel extends Error {}
+function sleep(ms) {
+  const my = RUN;
+  return new Promise((res, rej) => setTimeout(() => (my === RUN ? res() : rej(new Cancel())), T(ms)));
+}
+function go(fn) { return Promise.resolve().then(fn).catch((e) => { if (!(e instanceof Cancel)) console.error(e); }); }
+
+function springCurve(k, c, m = 1) {
+  const w0 = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
+  const x = (t) => {
+    if (z < 1) { const wd = w0 * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + (z * w0 / wd) * Math.sin(wd * t)); }
+    return 1 - Math.exp(-w0 * t) * (1 + w0 * t);
+  };
+  let Tt = 0.05;
+  for (; Tt < 3; Tt += 0.01) { let ok = true; for (let t = Tt; t < Tt + 0.15; t += 0.01) if (Math.abs(1 - x(t)) > 0.002) { ok = false; break; } if (ok) break; }
+  const n = 40, pts = [];
+  for (let i = 0; i <= n; i++) pts.push(+x(Tt * i / n).toFixed(4));
+  pts[n] = 1;
+  return { ease: `linear(${pts.join(',')})`, ms: Math.round(Tt * 1000) };
+}
+const SPATIAL = springCurve(380, 31), FAST = springCurve(800, 51);
+function applyTiming() {
+  const r = document.documentElement.style, f = REDUCED ? 0 : TS;
+  r.setProperty('--short', 150 * f + 'ms'); r.setProperty('--medium', 300 * f + 'ms'); r.setProperty('--long', 500 * f + 'ms');
+  r.setProperty('--spatial-e', SPATIAL.ease); r.setProperty('--spatial-d', SPATIAL.ms * f + 'ms');
+  r.setProperty('--fast-e', FAST.ease); r.setProperty('--fast-d', FAST.ms * f + 'ms');
+  r.setProperty('--tsn', String(Math.max(TS, 0.001)));
+}
+let C = {};
+function applyTheme() {
+  const s = SCHEME[DARK ? 'dark' : 'light'];
+  const map = { primary: '--primary', onPrimary: '--on-primary', primaryContainer: '--pc', onPrimaryContainer: '--on-pc', secondary: '--secondary',
+    secondaryContainer: '--sc', onSecondaryContainer: '--on-sc', tertiary: '--tertiary', error: '--error', errorContainer: '--ec', onErrorContainer: '--on-ec',
+    surface: '--surf', onSurface: '--on-surf', onSurfaceVariant: '--on-surf-v', surfaceContainerLow: '--scl', surfaceContainer: '--sc0',
+    surfaceContainerHigh: '--sch', surfaceContainerHighest: '--schh', outline: '--outline', outlineVariant: '--ov', water: '--water', onWater: '--on-water',
+    green: '--green', attention: '--att', attentionContainer: '--ac', onAttentionContainer: '--on-ac' };
+  for (const k in map) document.documentElement.style.setProperty(map[k], s[k]);
+  document.body.classList.toggle('dark', DARK);
+  C = s;
+}
+
+/* ---------- haptics (shown above the phone, and real vibration where the browser allows) ---------- */
+const HAPTIC = { expand: 'CLOCK_TICK', talkStart: 'GESTURE_START', talkSend: 'GESTURE_END', done: 'CONFIRM', needsYou: 'CONTEXT_CLICK',
+  error: 'REJECT', pointEnter: 'LONG_PRESS', pointTarget: 'SEGMENT_TICK', undo: 'CLOCK_TICK', safeMode: 'LONG_PRESS', born: 'CONTEXT_CLICK' };
+let hapT = 0;
+function haptic(name) {
+  const h = $('#hap');
+  h.textContent = 'haptic: ' + name + ' (' + HAPTIC[name] + ')';
+  h.classList.add('on'); clearTimeout(hapT); hapT = setTimeout(() => h.classList.remove('on'), 700);
+  try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(name === 'done' ? [12, 90, 12] : 10); } catch (e) {}
+}
+
+/* ---------- icons ---------- */
+const P = {
+  mic: 'M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
+  send: 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',
+  person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+  phone: 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z',
+  chat: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z',
+  globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z',
+  camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9z',
+  cal: 'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-2 .9-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z',
+  photo: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+  place: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z',
+  mail: 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z',
+  music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+  note: 'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
+  calc: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5.97 4.06L14.09 6l1.41 1.41L16.91 6l1.06 1.06-1.41 1.41 1.41 1.41-1.06 1.06-1.41-1.4-1.41 1.41-1.06-1.06 1.41-1.41-1.41-1.42zM6.25 7.72h5v1.5h-5v-1.5zM11.5 16h-2v2H8v-2H6v-1.5h2v-2h1.5v2h2V16zm6.5 1.25h-5v-1.5h5v1.5zm0-2.5h-5v-1.5h5v1.5z',
+  drop: 'M12 2.7c-4.6 4.4-7 8-7 11a7 7 0 0 0 14 0c0-3-2.4-6.6-7-11z',
+  expand: 'M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z',
+  check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+  stop: 'M6 6h12v12H6z',
+  undo: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
+};
+const svg = (p, extra = '') => `<svg viewBox="0 0 24 24" ${extra}><path d="${P[p]}"/></svg>`;
+const MARK = '<svg class="mark" viewBox="0 0 22 14"><path d="M2 7 C5 1.5, 8 1.5, 11 7 S17 12.5, 20 7"/></svg>';
+const CHECK = '<svg class="check" viewBox="0 0 24 24" width="24" height="24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const BADGE = '<i class="badge"><svg viewBox="0 0 22 14"><path d="M2 7 C5 1.5, 8 1.5, 11 7 S17 12.5, 20 7"/></svg></i>';
+
+/* ---------- home ---------- */
+const APPS = [['Clock', 'clock', '#3c6fd6'], ['Calendar', 'cal', '#2f6fb3'], ['Photos', 'photo', '#c2553d'], ['Maps', 'place', '#2c8a54'],
+  ['Mail', 'mail', '#b8483c'], ['Music', 'music', '#8b4fc2'], ['Notes', 'note', '#c99a1c'], ['Settings', 'tune', '#5b6670'],
+  ['Tip Splitter', 'calc', null]];
+const DOCK = [['Phone', 'phone', '#2f8a4a'], ['Messages', 'chat', '#3567c9'], ['Browser', 'globe', '#3b7fa6'], ['Camera', 'camera', '#55606a']];
+function cellHTML([name, ic, col], mini) {
+  const bg = col ? `background:${col}` : 'background:var(--tc,#c8e6ff)';
+  return `<div class="cell"><div class="ic" style="${bg}">${svg(ic)}${col ? '' : BADGE}</div>${mini === false ? '' : `<div class="lbl">${name}</div>`}</div>`;
+}
+function buildHome() {
+  const g = $('#grid');
+  g.innerHTML = APPS.map((a) => cellHTML(a)).join('') +
+    `<div class="cell" id="newCell"><div class="ic">${svg('drop')}<div class="ring"><svg viewBox="0 0 70 70"><circle cx="35" cy="35" r="34"/></svg></div>${BADGE}</div><div class="lbl">Water Counter</div></div>`;
+  $('#dock').innerHTML = DOCK.map((a) => cellHTML(a, false)).join('');
+  $('#fgrid').innerHTML = [...APPS, ...DOCK].slice(0, 12).map((a) => cellHTML(a)).join('');
+  $('#grid').querySelectorAll('.ic').forEach((el, i) => {
+    if (APPS[i] && !APPS[i][2]) { el.style.background = 'var(--tc-tip)'; }
+  });
+  document.documentElement.style.setProperty('--tc-tip', '#f2c94c');
+  $('#newCell .ic').addEventListener('click', () => { if ($('#newCell').classList.contains('born')) go(() => openApp()); });
+}
+
+/* ---------- the app (Water Counter) ---------- */
+const appState = { v: 1, big: false, green: false, count: 3 };
+let versions = [];
+function snapState() { return { v: appState.v, big: appState.big, green: appState.green }; }
+function renderApp() {
+  const b = $('#appBody');
+  b.className = (appState.v === 0 ? 'v0' : 'v1') + (appState.big ? ' big' : '') + (appState.green ? ' green' : '');
+  $('#n0').textContent = appState.count; $('#n1').textContent = appState.count;
+  const frac = Math.min(appState.count / 8, 1);
+  $('#prog').setAttribute('stroke-dashoffset', String(653.5 * (1 - frac)));
+  $('#glasses').innerHTML = Array.from({ length: 8 }, (_, i) => `<i class="glass${i < appState.count ? ' full' : ''}"></i>`).join('');
+}
+$('#plus').addEventListener('click', () => { appState.count = Math.min(appState.count + 1, 12); renderApp(); });
+$('#minus').addEventListener('click', () => { appState.count = Math.max(appState.count - 1, 0); renderApp(); });
+
+let ctx = 'home';   // 'home' | 'app'
+function rectOf(el) {
+  const s = screenEl.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / SW;
+  return { x: (r.left - s.left) / k, y: (r.top - s.top) / k, w: r.width / k, h: r.height / k };
+}
+async function openApp() {
+  const app = $('#app'), ic = rectOf($('#newCell .ic'));
+  app.style.transition = 'none';
+  app.style.clipPath = `inset(${ic.y}px ${SW - ic.x - ic.w}px ${SH - ic.y - ic.h}px ${ic.x}px round 18px)`;
+  app.classList.add('open');
+  void app.offsetWidth;
+  app.style.transition = `clip-path ${T(500)}ms cubic-bezier(.2,0,0,1)`;
+  app.style.clipPath = 'inset(0px 0px 0px 0px round 40px)';
+  $('#home').classList.add('behind');
+  ctx = 'app'; chrome();
+  if (bar.state === 'idle') barSet('idle');
+  else sizePill();
+  await sleep(500);
+}
+async function closeApp() {
+  if (ctx !== 'app') return;
+  const app = $('#app'), ic = rectOf($('#newCell .ic'));
+  app.style.transition = `clip-path ${T(400)}ms cubic-bezier(.3,0,.8,.15)`;
+  app.style.clipPath = `inset(${ic.y}px ${SW - ic.x - ic.w}px ${SH - ic.y - ic.h}px ${ic.x}px round 18px)`;
+  $('#home').classList.remove('behind');
+  ctx = 'home'; chrome(); wake();
+  if (bar.state === 'idle') barSet('idle'); else sizePill();
+  await sleep(400);
+  app.classList.remove('open');
+}
+function chrome() {
+  const onSurface = ctx === 'app' || $('#fallback').classList.contains('on');
+  $('#statusbar').classList.toggle('onapp', onSurface);
+  $('#navhandle').classList.toggle('onapp', onSurface);
+  pill.classList.toggle('home', ctx === 'home');
+}
+
+/* ============================================================
+   The wave (DESIGN 5.2), drawn on a canvas inside the pill.
+   ============================================================ */
+const LAYERS = [
+  { c: 'primary', a: 1.0, k: 1.5, s: 0.35, amp: 1.0, ph: 0, w: 2.5 },
+  { c: 'tertiary', a: 0.7, k: 2.2, s: 0.5, amp: 0.7, ph: 2.1, w: 2.0 },
+  { c: 'secondary', a: 0.45, k: 0.9, s: 0.22, amp: 0.5, ph: 4.2, w: 2.0 },
+];
+const wave = { mode: 'none', A: 0, At: 0, tauA: 200, alpha: 1, alphaT: 1, dir: 1, boost: 0, level: 0, levelT: 0, phase: [0, 0, 0], sparks: [], sweep: null, dots: 0, breathe: false, underText: true };
+const wc = $('#wave'), wx = wc.getContext('2d');
+function frontY(x, W, cy) {
+  const L = LAYERS[0], env = Math.pow(Math.sin(Math.PI * x / W), 1.5);
+  return cy + wave.A * L.amp * env * Math.sin(2 * Math.PI * L.k * x / W - wave.phase[0] + L.ph);
+}
+let last = performance.now(), tAbs = 0;
+function frame(now) {
+  let dt = (now - last) / 1000; last = now;
+  if (dt > 0.1) dt = 0.1;
+  const dts = REDUCED ? 0 : dt / TS;
+  tAbs += dts;
+  // smoothing
+  if (wave.mode === 'listen') {
+    const tau = wave.levelT > wave.level ? 0.05 : 0.2;
+    wave.level += (wave.levelT - wave.level) * (1 - Math.exp(-dts / tau));
+    wave.At = 2 + 7 * wave.level;
+    $('#voiceGlow').style.opacity = String(0.2 + 0.8 * wave.level);
+  }
+  let At = wave.At;
+  if (wave.breathe) At *= 1 + 0.15 * Math.sin(2 * Math.PI * tAbs / 2.4);
+  wave.A += (At * (1 + 0.3 * wave.boost) - wave.A) * (1 - Math.exp(-dts * 1000 / wave.tauA));
+  wave.alpha += (wave.alphaT - wave.alpha) * (1 - Math.exp(-dts / 0.12));
+  if (REDUCED) { wave.A = At; wave.alpha = wave.alphaT; }
+  wave.boost *= Math.exp(-dts / 0.6);
+  const sm = (wave.mode === 'listen' ? 1 + wave.level : 1) * (1 + wave.boost);
+  for (let i = 0; i < 3; i++) wave.phase[i] += 2 * Math.PI * LAYERS[i].s * sm * wave.dir * dts;
+  drawWave(); drawRest(); drawTether(); drawLiveMini();
+  requestAnimationFrame(frame);
+}
+function drawWave() {
+  const w = pill.clientWidth, h = pill.clientHeight, dpr = Math.min(window.devicePixelRatio || 1, 3);
+  if (wc.width !== Math.round(w * dpr) || wc.height !== Math.round(h * dpr)) { wc.width = Math.round(w * dpr); wc.height = Math.round(h * dpr); }
+  wx.setTransform(dpr, 0, 0, dpr, 0, 0); wx.clearRect(0, 0, w, h);
+  const W = w - 32, cy = h - 10;
+  if (W <= 8) return;
+  const ta = wave.underText ? 0.7 : 1;
+  // sweep (Done: left to right, Undo: right to left)
+  if (wave.sweep) {
+    const p = Math.min((performance.now() - wave.sweep.t0) / Math.max(T(wave.sweep.dur), 1), 1);
+    const e = 1 - Math.pow(1 - p, 3);
+    const fade = p > 0.7 ? 1 - (p - 0.7) / 0.3 : 1;
+    const edge = e * (w + 60);
+    const g = wave.sweep.dir > 0 ? wx.createLinearGradient(edge - 60, 0, edge, 0) : wx.createLinearGradient(w - edge + 60, 0, w - edge, 0);
+    const col = C[wave.sweep.c || 'primary'];
+    g.addColorStop(0, hexA(col, 0.22 * fade)); g.addColorStop(1, hexA(col, 0));
+    wx.fillStyle = hexA(col, 0.22 * fade);
+    if (wave.sweep.dir > 0) { wx.fillRect(0, 0, Math.max(edge - 60, 0), h); wx.fillStyle = g; wx.fillRect(edge - 60, 0, 60, h); }
+    else { wx.fillRect(w - edge + 60, 0, w, h); wx.fillStyle = g; wx.fillRect(w - edge, 0, 60, h); }
+    if (p >= 1) wave.sweep = null;
+  }
+  if (wave.mode === 'dots') {
+    const n = Math.floor(W / 9), col = C.attention;
+    for (let i = 0; i < n; i++) {
+      const x = 16 + (i * W) / (n - 1), f = i / (n - 1);
+      let a = f <= wave.dots ? 0.55 : 0.16;
+      if (Math.abs(f - wave.dots) < 0.5 / n + 0.02 && f > wave.dots) a = 0.16 + 0.3 * (0.5 + 0.5 * Math.sin(2 * Math.PI * tAbs / 2.4));
+      wx.fillStyle = hexA(col, a); wx.beginPath(); wx.arc(x, h - 12, 1.6, 0, 7); wx.fill();
+    }
+    return;
+  }
+  if (wave.mode === 'none' || wave.alpha < 0.01) return;
+  wx.lineCap = 'round'; wx.lineJoin = 'round';
+  for (let li = 2; li >= 0; li--) {
+    const L = LAYERS[li];
+    wx.strokeStyle = hexA(C[L.c], L.a * wave.alpha * ta); wx.lineWidth = L.w;
+    wx.beginPath();
+    for (let x = 0; x <= W + 0.01; x += 4) {
+      const env = Math.pow(Math.sin(Math.PI * Math.min(x, W) / W), 1.5);
+      const y = cy + wave.A * L.amp * env * Math.sin(2 * Math.PI * L.k * x / W - wave.phase[li] + L.ph);
+      x === 0 ? wx.moveTo(16 + x, y) : wx.lineTo(16 + x, y);
+    }
+    wx.stroke();
+  }
+  // sparks: one bright point rides the front wave for each step Claude takes
+  const now = performance.now();
+  wave.sparks = wave.sparks.filter((s) => now - s.t0 < T(900) + 1);
+  for (const s of wave.sparks) {
+    const p = Math.min((now - s.t0) / Math.max(T(900), 1), 1), e = 1 - Math.pow(1 - p, 2);
+    const x = e * W, y = frontY(x, W, cy), a = Math.sin(Math.PI * p);
+    wx.save(); wx.shadowColor = C.primary; wx.shadowBlur = 10;
+    wx.fillStyle = hexA(C.primary, a); wx.beginPath(); wx.arc(16 + x, y, 3, 0, 7); wx.fill(); wx.restore();
+  }
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+}
+/* the resting line (DESIGN 5.2a) */
+const rc = $('#rest'), rx = rc.getContext('2d');
+function drawRest() {
+  if (!$('#rest').classList.contains('on')) return;
+  rx.setTransform(2, 0, 0, 2, 0, 0); rx.clearRect(0, 0, 72, 24);
+  const W = 56, cy = 12, ph = 2 * Math.PI * 0.12 * tAbs;
+  const path = () => { rx.beginPath(); for (let x = 0; x <= W; x += 4) { const env = Math.pow(Math.sin(Math.PI * x / W), 1.5); const y = cy + 1.5 * env * Math.sin(2 * Math.PI * x / W - ph); x === 0 ? rx.moveTo(8 + x, y) : rx.lineTo(8 + x, y); } };
+  rx.lineCap = 'round';
+  rx.save(); rx.filter = 'blur(3px)'; rx.strokeStyle = hexA(C.primary, 0.22 * 0.7); rx.lineWidth = 6; path(); rx.stroke(); rx.restore();
+  rx.strokeStyle = hexA(C.primary, 0.7); rx.lineWidth = 2; path(); rx.stroke();
+}
+
+/* ============================================================
+   The bar: one pill, every state.
+   ============================================================ */
+const bar = { state: 'idle', status: '', lastStatus: 0, pendingStatus: null, statusTimer: 0, running: false, live: [], touched: 0, restTimer: 0 };
+function sizePill(w, h, radius) {
+  if (w == null) {
+    if (bar.state === 'idle') { w = (ctx === 'home' ? 168 : 96) + (bar.undo ? 92 : 0); h = 40; } else { w = EXP_W; h = bar.two ? 76 : EXP_H; }
+  }
+  pill.style.width = w + 'px'; pill.style.height = h + 'px';
+  pill.style.borderRadius = radius != null ? radius + 'px' : bar.two ? '28px' : '999px';
+}
+function setPillBottom() {
+  const kb = $('#kb').classList.contains('on') ? 300 : 0;
+  pill.style.bottom = (kb ? kb + GAP : BAR_BOTTOM) + 'px';
+  $('#chips').style.bottom = (kb ? kb + GAP + EXP_H + 8 : BAR_BOTTOM + EXP_H + 8) + 'px';
+  $('#heard').style.bottom = (kb ? kb + GAP + EXP_H + 12 : BAR_BOTTOM + EXP_H + 12) + 'px';
+}
+function setContent(html, enterAnim = true) {
+  const old = contentEl.querySelector('.status:not(.leave)');
+  if (old && enterAnim) { old.classList.add('leave'); setTimeout(() => old.remove(), T(160)); }
+  else contentEl.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'status' + (enterAnim ? ' enter' : '');
+  d.innerHTML = html;
+  contentEl.appendChild(d);
+  if (enterAnim) requestAnimationFrame(() => requestAnimationFrame(() => d.classList.remove('enter')));
+  return d;
+}
+function setStatus(text, force) {
+  // a status line stays at least 1.2 s so it can be read (DESIGN 5.3 Working)
+  const now = performance.now(), wait = T(1200) - (now - bar.lastStatus);
+  if (!force && wait > 0) { bar.pendingStatus = text; clearTimeout(bar.statusTimer); bar.statusTimer = setTimeout(() => { const t = bar.pendingStatus; bar.pendingStatus = null; if (t && bar.state === 'working') setStatus(t, true); }, wait); return; }
+  bar.status = text; bar.lastStatus = now; setContent(text);
+}
+function barSet(state, o = {}) {
+  const prev = bar.state;
+  bar.state = state; bar.two = !!o.two;
+  pill.classList.remove('idle', 'amber', 'red', 'muted', 'resting', 'limitDot');
+  $('#rest').classList.remove('on'); $('#restZone').classList.remove('on');
+  inEl.className = 'in';
+  wave.dir = 1; wave.breathe = false; wave.underText = true;
+  if (state !== 'listening') $('#voiceGlow').style.opacity = '0';
+  leadEl.innerHTML = ''; leadEl.style.color = ''; trailEl.innerHTML = ''; trailEl.className = 'trail';
+  bar.status = o.text || o.status || '';
+  if (state === 'idle') {
+    pill.classList.add('idle');
+    wave.mode = 'none'; wave.At = 0;
+    inEl.classList.add(ctx === 'home' ? 'L-idleHome' : 'L-idleApp');
+    leadEl.innerHTML = MARK;
+    contentEl.innerHTML = ctx === 'home' ? '<div class="askLbl">Ask Hatch</div>' : '';
+    if (o.limitDot || bar.limitDot) pill.classList.add('limitDot');
+    if (bar.undo) inEl.classList.add('withUndo');
+    sizePill(); placeUndo(); scheduleRest();
+    return;
+  }
+  clearTimeout(bar.restTimer);
+  if (bar.undo) hideUndo();
+  if (prev === 'idle' || prev === 'resting') haptic('expand');
+  if (state === 'typing') {
+    wave.mode = 'none'; inEl.classList.add('nolead');
+    contentEl.innerHTML = `<input id="field" autocomplete="off" placeholder="${o.placeholder || (ctx === 'home' ? 'Make an app, or find one' : 'What should change?')}">`;
+    trailEl.innerHTML = svg('mic'); trailEl.setAttribute('aria-label', 'Talk');
+    const f = $('#field');
+    f.value = o.value || '';
+    f.addEventListener('input', () => { updateTrail(); if (ctx === 'home') chipsFor(); });
+    f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && f.value.trim()) go(() => send(f.value.trim(), bar.target)); });
+    updateTrail();
+  } else if (state === 'listening') {
+    wave.mode = 'listen'; wave.level = 0; wave.levelT = 0; wave.alphaT = 1;
+    leadEl.innerHTML = svg('mic', 'style="fill:var(--primary)"');
+    inEl.classList.add('notrail');
+    setContent('<span style="color:var(--on-surf-v)">Listening…</span>', false);
+  } else if (state === 'working' || state === 'undoing') {
+    wave.mode = 'wave'; wave.At = 4; wave.breathe = true; wave.alphaT = 1; wave.tauA = 200;
+    if (state === 'undoing') wave.dir = -1;
+    if (o.icon) leadEl.innerHTML = `<div class="mini24">${svg('drop')}</div>`; else inEl.classList.add('nolead');
+    inEl.classList.add('notrail');
+    bar.lastStatus = 0; setStatus(o.status || 'Getting started…', true);
+  } else if (state === 'choosing') {
+    wave.mode = 'wave'; wave.At = 1.5; wave.alphaT = 0.6;
+    inEl.classList.add('nolead', 'notrail');
+    setContent('New app, or change your home screen?');
+  } else if (state === 'done') {
+    leadEl.innerHTML = CHECK; leadEl.style.color = 'var(--primary)';
+    inEl.classList.add('notrail');
+    setContent(o.text || 'Done');
+    requestAnimationFrame(() => { const c = leadEl.querySelector('.check'); if (c) c.classList.add('draw'); });
+  } else if (state === 'needs') {
+    pill.classList.add('amber'); wave.mode = 'none';
+    leadEl.innerHTML = svg(o.icon || 'person'); inEl.classList.add('notrail');
+    setContent(o.text);
+    pulse(); haptic('needsYou');
+  } else if (state === 'limit') {
+    pill.classList.add('amber'); wave.mode = 'dots'; wave.dots = o.dots ?? 0.62;
+    leadEl.innerHTML = svg('clock'); inEl.classList.add('notrail');
+    setContent(o.text || 'Claude needs a break. Back at 19:30.');
+    pulse(); haptic('needsYou');
+  } else if (state === 'gaveup') {
+    pill.classList.add('red'); wave.mode = 'none';
+    inEl.classList.add('nolead', 'notrail', 'two');
+    setContent(o.text, true);
+    haptic('error');
+  } else if (state === 'cancel') {
+    pill.classList.add('muted'); wave.mode = 'none';
+    inEl.classList.add('nolead', 'notrail');
+    setContent('<span style="display:block;text-align:center">Let go to cancel</span>', false);
+  }
+  sizePill();
+}
+function updateTrail() {
+  const f = $('#field'); if (!f) return;
+  const has = f.value.trim().length > 0;
+  trailEl.className = 'trail' + (has ? ' send' : '');
+  trailEl.innerHTML = svg(has ? 'send' : 'mic');
+}
+function pulse() {
+  if (REDUCED) return;
+  pill.animate([{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.03)' }, { transform: 'translateX(-50%) scale(1)' }],
+    { duration: T(600), easing: 'cubic-bezier(.2,0,0,1)' });
+}
+function step(text, liveText) {
+  wave.boost = Math.min(wave.boost + 1.5, 2.0);
+  wave.sparks.push({ t0: performance.now() });
+  if (text) setStatus(text);
+  bar.live.push(liveText || text);
+  if ($('#sheet').classList.contains('on')) renderSheet();
+}
+async function done(text, o = {}) {
+  // 1. settle: amplitude to zero, layers fade (280 ms)
+  wave.breathe = false; wave.At = 0; wave.tauA = 90; wave.alphaT = 0;
+  await sleep(280);
+  // 2. sweep + check + the done line (400 ms), haptic at the start
+  if (!o.quiet) haptic('done');
+  wave.sweep = { t0: performance.now(), dur: 420, dir: o.dir || 1 };
+  barSet('done', { text });
+  await sleep(1100);  // hold so the line can be read
+  // 3. collapse to idle, Undo chip lands with it
+  wave.mode = 'none'; wave.alphaT = 1;
+  bar.running = false; bar.live = [];
+  barSet('idle');
+  if (o.undo !== false) showUndo();
+}
+let undoTimer = 0;
+function placeUndo() {
+  // Undo lives inside the idle pill (right end), so it never covers the app
+  const w = (ctx === 'home' ? 168 : 96) + 92;
+  $('#undo').style.left = SW / 2 + w / 2 - 84 - 4 + 'px';
+}
+function showUndo() {
+  const u = $('#undo'), l = u.querySelector('.left');
+  bar.undo = true; if (bar.state === 'idle') { inEl.classList.add('withUndo'); sizePill(); }
+  placeUndo(); u.classList.add('on');
+  l.style.transition = 'none'; l.style.transform = 'scaleX(1)'; void l.offsetWidth;
+  l.style.transition = `transform ${T(10000)}ms linear`; l.style.transform = 'scaleX(0)';
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => { hideUndo(); scheduleRest(); }, T(10000));
+}
+function hideUndo() {
+  $('#undo').classList.remove('on'); clearTimeout(undoTimer);
+  if (bar.undo) { bar.undo = false; if (bar.state === 'idle') { inEl.classList.remove('withUndo'); sizePill(); } }
+}
+
+/* resting line in apps (DESIGN 5.2a): after 3 s untouched, and never while the Undo chip is up */
+function scheduleRest() {
+  clearTimeout(bar.restTimer);
+  if (ctx !== 'app' || bar.state !== 'idle') return;
+  bar.restTimer = setTimeout(() => { if (ctx === 'app' && bar.state === 'idle' && !bar.undo) rest(); else scheduleRest(); }, T(3000));
+}
+function rest() {
+  bar.state = 'resting';
+  sizePill(56, 8); pill.classList.add('resting');
+  $('#rest').classList.add('on'); $('#restZone').classList.add('on');
+}
+function wake() {
+  if (bar.state === 'resting') { bar.state = 'idle'; barSet('idle'); }
+}
+$('#restZone').addEventListener('pointerdown', () => wake());
+
+/* ---------- chips ---------- */
+function chipsFor() {
+  const f = $('#field'), empty = !f || !f.value.trim();
+  if (ctx === 'home' && empty && bar.state === 'typing') showChips(['Count my glasses of water today', 'A magic 8-ball I can shake'], (t) => go(() => chipSend(t)));
+  else showChips([]);
+}
+function showChips(list, onPick, cls = '') {
+  const c = $('#chips');
+  c.innerHTML = list.map((t, i) => `<button class="chip ${cls}" data-i="${i}">${t}</button>`).join('');
+  c.querySelectorAll('.chip').forEach((el, i) => {
+    setTimeout(() => el.classList.add('in'), T(i * 40));
+    el.addEventListener('click', () => onPick(list[i], el));
+  });
+}
+async function chipSend(t, el) {
+  await send(t.startsWith('Count') ? 'make me a water counter' : t);
+}
+
+/* ---------- keyboard ---------- */
+function kb(on) { $('#kb').classList.toggle('on', on); setPillBottom(); }
+
+/* ---------- sending ---------- */
+async function heardLift(text) {
+  // the words you said stay for a moment, then lift into the bar's status
+  const h = $('#heard'); h.querySelector('span').textContent = '"' + text + '"';
+  h.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none', offset: 0.25 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translateY(-12px)' }],
+    { duration: T(1300), easing: 'cubic-bezier(.2,0,0,1)' });
+}
+async function send(text, target) {
+  kb(false); showChips([]);
+  const f = $('#field'); if (f) f.blur();
+  haptic('talkSend');
+  heardLift(text);
+  hideUndo();
+  bar.request = text;
+  if (ctx === 'home') {
+    if (/water/i.test(text)) return makeWater(text);
+    if (/calm|round|dock|home|icon|weather|wallpaper|quiet/i.test(text)) return choose(text);
+    barSet('working', { status: 'Getting started…' });
+    await sleep(1400);
+    await done('In this preview, try: make me a water counter', { undo: false, quiet: true });
+    return;
+  }
+  if (/bigger|larger/i.test(text)) return changeBigger(text);
+  if (/green/i.test(text)) return changeGreen(text, target);
+  if (/yesterday|what did|changed/i.test(text)) return answer(text);
+  return changeGeneric(text);
+}
+
+/* ---------- making a new app ---------- */
+let birthed = false;
+async function birth() {
+  const fl = $('#flyer'), ic = rectOf($('#newCell .ic'));
+  const sx = SW / 2 - 6, sy = SH - BAR_BOTTOM - EXP_H / 2 - 6, tx = ic.x + ic.w / 2 - 6, ty = ic.y + ic.h / 2 - 6;
+  fl.style.left = '0px'; fl.style.top = '0px';
+  fl.animate([
+    { transform: `translate(${sx}px,${sy}px) scale(.6)`, opacity: 0 },
+    { transform: `translate(${(sx + tx) / 2 + 30}px,${Math.min(sy, ty) - 90}px) scale(1)`, opacity: 1, offset: 0.5 },
+    { transform: `translate(${tx}px,${ty}px) scale(1.6)`, opacity: 1, offset: 0.92 },
+    { transform: `translate(${tx}px,${ty}px) scale(3)`, opacity: 0 },
+  ], { duration: T(620), easing: 'cubic-bezier(.2,0,0,1)', fill: 'forwards' });
+  await sleep(560);
+  $('#newCell').classList.add('born', 'making');
+  haptic('born'); birthed = true;
+}
+async function makeWater(text) {
+  bar.running = true; bar.live = []; bar.liveReq = text;
+  barSet('working', { status: 'Making Water Counter…' });
+  await sleep(1300); step('Drawing the icon…');
+  await sleep(300); await birth();
+  barSet('working', { status: 'Drawing the icon…', icon: true }); bar.live.push('Drew the icon');
+  await sleep(1300); step('Making the main screen…');
+  await sleep(1600); step('First look. Still making it…', 'Opened a first look');
+  appState.v = 0; appState.count = 0; appState.big = false; appState.green = false; renderApp();
+  await sleep(700); await openApp();
+  await sleep(1200); step('Adding a glass for each drink…');
+  await sleep(1500);
+  appState.v = 1; appState.count = 0;
+  reveal(['ring', 'glasses', 'minus', 'tip'], () => renderApp());
+  await sleep(1100); step('Trying it out…');
+  await sleep(1300);
+  $('#newCell').classList.remove('making'); $('#newCell').classList.add('ready');
+  versions = [];
+  addTurn('make me a water counter', 'Made Water Counter. Tap Add a glass each time you drink.', ['Drew the icon', 'Made the main screen', 'Added a glass for each drink', 'Tried it out'], 'Made the main screen · 4 edits');
+  await done('Water Counter is ready');
+}
+
+/* ---------- changing an app ---------- */
+async function change(text, status, steps, mutate, hids, reply, line) {
+  bar.running = true; bar.live = []; bar.liveReq = text;
+  versions.push(snapState());
+  barSet('working', { status });
+  for (let i = 0; i < steps.length; i++) { await sleep(1300); step(steps[i]); }
+  await sleep(1200);
+  reveal(hids, mutate);
+  await sleep(900); step('Trying it out…');
+  await sleep(1000);
+  addTurn(text, reply, [...steps.map(pastTense), 'Tried it out'], line);
+  await done('Done');
+}
+function pastTense(s) { return s.replace('Looking at your app…', 'Looked at your app').replace('Changing', 'Changed').replace('…', ''); }
+function changeBigger(text) {
+  return change(text, 'Making your buttons bigger…', ['Looking at your app…', 'Changing the buttons…'],
+    () => { appState.big = true; renderApp(); }, ['plus', 'minus'], 'Made both buttons bigger and easier to hit.', 'Changed the buttons · 2 edits');
+}
+function changeGreen(text, target) {
+  const lbl = target ? target.dataset.lbl.replace('this ', 'the ') : 'the circle';
+  hidePoint();
+  return change(text, `Making ${lbl} green…`, ['Looking at your app…', `Changing ${lbl}…`],
+    () => { appState.green = true; renderApp(); }, ['ring', 'glasses'], `Made ${lbl} and the glasses green.`, `Changed ${lbl} · 1 edit`);
+}
+function changeGeneric(text) {
+  return change(text, 'Making changes…', ['Looking at your app…', 'Changing the main screen…'], () => {}, [], 'Done. Tell me if it should look different.', 'Changed the main screen · 1 edit');
+}
+async function answer(text) {
+  bar.running = true; barSet('working', { status: 'Looking back…' });
+  await sleep(1600); step();
+  await sleep(900);
+  addTurn(text, 'Today we made Water Counter, then made the buttons bigger.', [], null);
+  await done('We made it today, then made the buttons bigger.', { undo: false });
+}
+
+/* sweep + afterglow: show where the new version landed and exactly what changed */
+function reveal(hids, mutate) {
+  const body = $('#appBody');
+  const ghost = body.cloneNode(true); ghost.id = ''; ghost.style.pointerEvents = 'none';
+  ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+  body.parentNode.insertBefore(ghost, body.nextSibling);
+  mutate();
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: T(150), fill: 'forwards' }).onfinish = () => ghost.remove();
+  const sw = $('#sweep');
+  sw.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(-${SH + 220}px)`, opacity: 1, offset: 0.85 }, { transform: `translateY(-${SH + 220}px)`, opacity: 0 }],
+    { duration: T(700), easing: 'cubic-bezier(.05,.7,.1,1)' });
+  const els = hids.map((h) => $(`#appBody [data-hid="${h}"]`)).filter((e) => e && e.offsetParent);
+  if (els.length === 0 || els.length > 3) return;   // more than 3 changed: the sweep alone says it
+  // measure once the changed elements have finished their own layout transition (at most medium)
+  setTimeout(() => glowAround(els), T(320));
+}
+function glowAround(els) {
+  for (const el of els) {
+    const r = rectOf(el), rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 8, r.h / 2) + 4;
+    const g = document.createElement('div'); g.className = 'glow';
+    Object.assign(g.style, { left: r.x - 4 + 'px', top: r.y - 4 + 'px', width: r.w + 8 + 'px', height: r.h + 8 + 'px', borderRadius: rad + 'px' });
+    $('#glows').appendChild(g);
+    g.animate([{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'scale(1)', offset: 0.15 }, { opacity: 1, offset: 0.45 }, { opacity: 0 }],
+      { duration: T(1600), easing: 'cubic-bezier(.2,0,0,1)', fill: 'forwards' }).onfinish = () => g.remove();
+  }
+}
+
+/* ---------- Undo: the wave runs backwards ---------- */
+async function undo() {
+  if (!versions.length) return;
+  haptic('undo'); hideUndo();
+  barSet('undoing', { status: 'Undoing…' });
+  await sleep(900);
+  const prev = versions.pop();
+  const changed = [];
+  if (prev.big !== appState.big) changed.push('plus', 'minus');
+  if (prev.green !== appState.green) changed.push('ring', 'glasses');
+  reveal(changed, () => { Object.assign(appState, prev); renderApp(); });
+  addSys('Undid "' + (turns[turns.length - 1] || {}).req + '".', snapState());
+  await sleep(500);
+  wave.breathe = false; wave.At = 0; wave.tauA = 90; wave.alphaT = 0;
+  await sleep(280);
+  wave.sweep = { t0: performance.now(), dur: 420, dir: -1, c: 'secondary' };
+  barSet('done', { text: 'Undone. Water Counter is back how it was.' });
+  leadEl.innerHTML = svg('undo', 'style="fill:var(--primary)"');
+  await sleep(1300);
+  wave.mode = 'none'; wave.alphaT = 1; bar.running = false;
+  barSet('idle');
+}
+$('#undo').addEventListener('click', () => go(undo));
+
+/* ---------- choosing ("did you mean") ---------- */
+async function choose(text) {
+  barSet('choosing');
+  await sleep(150);
+  showChips(['Make a new app', 'Change my home screen'], (t, el) => go(async () => {
+    el.classList.add('pick'); await sleep(200); showChips([]);
+    if (t.startsWith('Change')) {
+      bar.running = true; barSet('working', { status: 'Calming your home screen…' });
+      await sleep(1300); step('Looking at your home screen…');
+      await sleep(1300); step('Changing the icons…');
+      await sleep(1200); $('#home').classList.add('calm');
+      $('#sweep').animate([{ transform: 'translateY(0)' }, { transform: `translateY(-${SH + 220}px)` }], { duration: T(700), easing: 'cubic-bezier(.05,.7,.1,1)' });
+      await sleep(600); await done('Done');
+    } else { barSet('working', { status: 'Getting started…' }); await sleep(1200); await done('In this preview, try: make me a water counter', { undo: false, quiet: true }); }
+  }));
+}
+
+/* ============================================================
+   Gestures on the pill: tap, hold to talk, swipe up, hold and drag up to point.
+   ============================================================ */
+let press = null;
+function local(e) { const s = screenEl.getBoundingClientRect(), k = s.width / SW; return { x: (e.clientX - s.left) / k, y: (e.clientY - s.top) / k }; }
+function finger(p, on) { const f = $('#finger'); if (!SHOW_TOUCH && !on) { f.classList.remove('on'); return; } if (p) { f.style.left = p.x + 'px'; f.style.top = p.y + 'px'; } f.classList.toggle('on', !!on); }
+function pDown(p) {
+  if (bar.state === 'typing' || bar.state === 'done') return false;
+  wake();
+  press = { x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now(), mode: 'pending', words: [], target: null };
+  const holdable = bar.state === 'idle';
+  if (holdable) {
+    const ch = $('#charge'), pr = rectOf(pill);
+    ch.style.left = p.x - pr.x + 'px'; ch.style.top = p.y - pr.y + 'px'; ch.style.width = ch.style.height = pr.w * 2.4 + 'px';
+    ch.style.transition = 'none'; ch.style.opacity = '0'; ch.style.transform = 'translate(-50%,-50%) scale(0)'; void ch.offsetWidth;
+    ch.style.transition = `transform ${T(250)}ms linear, opacity ${T(80)}ms linear`; ch.style.opacity = '.9'; ch.style.transform = 'translate(-50%,-50%) scale(1)';
+    press.timer = setTimeout(() => holdStart(), T(250));
+  }
+  return true;
+}
+function stopCharge() { const ch = $('#charge'); ch.style.transition = `opacity ${T(150)}ms linear`; ch.style.opacity = '0'; }
+function pMove(p) {
+  if (!press) return;
+  press.x = p.x; press.y = p.y;
+  const pillTop = SH - BAR_BOTTOM - (bar.state === 'idle' ? 40 : EXP_H);
+  if (press.mode === 'pending') {
+    if (press.y0 - p.y > 30) { clearTimeout(press.timer); stopCharge(); press.mode = 'swipe'; go(openSheet); }
+    return;
+  }
+  if (press.mode === 'listen' || press.mode === 'point' || press.mode === 'cancel') {
+    const inBand = p.y > pillTop - 8, pillMid = SH - BAR_BOTTOM - EXP_H / 2;
+    if (press.mode === 'point' && p.y > pillMid) {
+      // finger dropped back into the bar: let go to cancel
+      press.mode = 'cancel'; press.target = null; hidePoint(true); barSet('cancel');
+    } else if (press.mode === 'point' || (ctx === 'app' && p.y < pillTop - 24)) {
+      if (press.mode !== 'point') { enterPoint(); press.mode = 'point'; }
+      pointAt(p);
+      // over nothing: the bar says "Let go to cancel"; over something: back to listening
+      const want = press.target ? 'listening' : 'cancel';
+      if (bar.state !== want) { barSet(want); if (want === 'listening' && press.words.length) { const d = setContent(press.words.join(' '), false); d.classList.add('words'); } }
+    } else if (press.mode === 'listen' && Math.abs(p.x - press.x0) > 64) {
+      press.mode = 'cancel'; barSet('cancel');
+    } else if (press.mode === 'cancel' && Math.abs(p.x - press.x0) < 48 && inBand && !press.pointed) {
+      press.mode = 'listen'; barSet('listening'); if (press.words.length) setContent(press.words.join(' '), false);
+    }
+  }
+}
+function pUp() {
+  if (!press) return;
+  const pr = press; press = null;
+  clearTimeout(pr.timer); stopSpeech();
+  if (pr.mode === 'pending') { stopCharge(); tap(); return; }
+  if (pr.mode === 'cancel') { hidePoint(); barSet('idle'); return; }
+  if (pr.mode === 'listen') {
+    if (!pr.words.length) { go(async () => { barSet('needs', { text: "Didn't catch that. Try again?", icon: 'mic' }); pill.classList.remove('amber'); await sleep(1600); barSet('idle'); }); return; }
+    go(async () => { await sleep(500); send(pr.words.join(' ')); });
+    return;
+  }
+  if (pr.mode === 'point') {
+    if (!pr.target) { hidePoint(); barSet('idle'); return; }
+    if (pr.words.length) { go(() => send(pr.words.join(' '), pr.target)); return; }
+    bar.target = pr.target; $('#cross').classList.remove('on'); tetherOn = false;
+    barSet('typing', { placeholder: 'What should change here?' }); kb(true); setTimeout(() => $('#field') && $('#field').focus(), 50);
+  }
+}
+function tap() {
+  const s = bar.state;
+  if (s === 'idle' || s === 'resting') {
+    if (pill.classList.contains('limitDot')) { limitDialog(); return; }
+    barSet('typing'); kb(true); chipsFor(); setTimeout(() => $('#field') && $('#field').focus(), 50);
+  } else if (s === 'working' || s === 'undoing') go(openSheet);
+  else if (s === 'needs' && /Sign in/.test(bar.status)) go(async () => { barSet('working', { status: 'Opening Claude sign-in…' }); await sleep(1500); await done("You're in ✓", { undo: false }); });
+  else if (s === 'limit') limitDialog();
+}
+function holdStart() {
+  if (!press) return;
+  press.mode = 'listen'; stopCharge();
+  haptic('talkStart');
+  barSet('listening');
+  startSpeech();
+}
+pill.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('input')) return;
+  if (e.target.closest('.trail') && bar.state === 'typing') return;
+  if (!pDown(local(e))) return;
+  e.preventDefault(); pill.setPointerCapture(e.pointerId); finger(local(e), SHOW_TOUCH);
+});
+pill.addEventListener('pointermove', (e) => { if (press) { pMove(local(e)); finger(local(e), SHOW_TOUCH); } });
+pill.addEventListener('pointerup', () => { finger(null, false); pUp(); });
+pill.addEventListener('pointercancel', () => { finger(null, false); pUp(); });
+trailEl.addEventListener('click', () => {
+  if (bar.state !== 'typing') return;
+  const f = $('#field');
+  if (f && f.value.trim()) go(() => send(f.value.trim(), bar.target));
+  else go(async () => { kb(false); showChips([]); barSet('listening'); press = { words: [], mode: 'listen' }; startSpeech(); await sleep(2600); const w = press ? press.words : []; press = null; stopSpeech(); if (w.length) { await sleep(400); send(w.join(' ')); } else barSet('idle'); });
+});
+
+/* simulated speech: words arrive with a speech-like level */
+let speechT = 0, levelT = 0;
+function phrase() {
+  if (ctx === 'home') return 'make me a water counter';
+  if (press && press.mode === 'point') return 'make this green';
+  return 'make the buttons bigger';
+}
+function startSpeech() {
+  let words = null, i = 0;
+  clearInterval(speechT); clearInterval(levelT);
+  levelT = setInterval(() => { wave.levelT = words && i <= words.length ? 0.35 + 0.55 * Math.abs(Math.sin(performance.now() / 90)) * Math.random() : 0.04 * Math.random(); }, 60);
+  speechT = setTimeout(function next() {
+    if (!press) return;
+    if (!words) words = phrase().split(' ');
+    if (i < words.length) {
+      press.words.push(words[i++]);
+      if (bar.state === 'listening') { const w = press.words.join(' '); const d = contentEl.querySelector('.status') || setContent('', false); d.innerHTML = w; d.classList.add('words'); }
+      speechT = setTimeout(next, T(300));
+    }
+  }, T(600));
+}
+function stopSpeech() { clearTimeout(speechT); clearInterval(levelT); wave.levelT = 0; }
+
+/* ---------- point-at ---------- */
+let tetherOn = false, crossP = null;
+function enterPoint() {
+  haptic('pointEnter');
+  $('#point').classList.add('on'); $('#cross').classList.add('on'); tetherOn = true;
+  $('#voiceGlow').style.opacity = '0';
+}
+function pointAt(p) {
+  crossP = { x: p.x, y: p.y - 56 };
+  const c = $('#cross'); c.style.left = crossP.x + 'px'; c.style.top = crossP.y + 'px';
+  const t = hitTest(crossP);
+  if (t !== press.target) {
+    press.target = t; press.pointed = true;
+    if (t) { haptic('pointTarget'); outlineTo(t); } else { $('#outline').classList.remove('on'); $('#plabel').classList.remove('on'); }
+  }
+}
+function hitTest(p) {
+  const els = [...document.querySelectorAll('#appBody [data-hid]')].filter((e) => e.offsetParent);
+  let best = null, area = 1e9;
+  for (const el of els) {
+    const r = rectOf(el);
+    if (p.x >= r.x - 8 && p.x <= r.x + r.w + 8 && p.y >= r.y - 8 && p.y <= r.y + r.h + 8 && r.w * r.h < area) { best = el; area = r.w * r.h; }
+  }
+  return best;
+}
+function outlineTo(el) {
+  const r = rectOf(el), o = $('#outline'), l = $('#plabel');
+  const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 8, r.h / 2) + 4;
+  Object.assign(o.style, { left: r.x - 4 + 'px', top: r.y - 4 + 'px', width: r.w + 8 + 'px', height: r.h + 8 + 'px', borderRadius: rad + 'px' });
+  o.classList.add('on');
+  l.textContent = el.dataset.lbl; l.style.left = r.x + r.w / 2 + 'px'; l.style.top = r.y - 10 + 'px'; l.classList.add('on');
+}
+function hidePoint(keepTether) {
+  $('#outline').classList.remove('on'); $('#plabel').classList.remove('on'); $('#cross').classList.remove('on');
+  if (!keepTether) { $('#point').classList.remove('on'); tetherOn = false; }
+  bar.target = null;
+}
+function drawTether() {
+  const path = $('#tpath');
+  if (!tetherOn || !crossP) { path.setAttribute('d', ''); return; }
+  const x0 = SW / 2, y0 = SH - BAR_BOTTOM - EXP_H, x1 = crossP.x, y1 = crossP.y + 16;
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  let d = '';
+  for (let i = 0; i <= 30; i++) {
+    const s = i / 30, env = Math.pow(Math.sin(Math.PI * s), 1.5), off = 3 * env * Math.sin(2 * Math.PI * (len / 60) * s - 2 * Math.PI * 0.6 * tAbs);
+    const bx = x0 + dx * s, by = y0 + dy * s - Math.sin(Math.PI * s) * 20;
+    d += (i ? 'L' : 'M') + (bx + nx * off).toFixed(1) + ' ' + (by + ny * off).toFixed(1);
+  }
+  path.setAttribute('d', d);
+  const g = $('#tg'); g.setAttribute('x1', x0); g.setAttribute('y1', y0); g.setAttribute('x2', x1); g.setAttribute('y2', y1);
+}
+
+/* ============================================================
+   Conversation sheet: chat and timeline are one thing.
+   ============================================================ */
+let turns = [];
+function now() { return '18:0' + Math.min(2 + turns.length, 9); }
+function addTurn(req, reply, steps, line) { turns.forEach((t) => (t.past = false)); turns.push({ req, reply, steps, line, time: now(), snap: snapState() }); }
+function addSys(text, snap) { turns.push({ sys: text, time: now(), snap }); }
+function snapHTML(s) {
+  if (!s) return '';
+  if (s.v === 0) return '<i class="sn" style="top:26px"></i><i class="sb"></i>';
+  return `<i class="sr ${s.green ? 'g' : 'p'}"></i><i class="sx"></i><i class="sb${s.big ? ' big' : ''}"></i>`;
+}
+function renderSheet() {
+  const box = $('#turns');
+  let html = '';
+  turns.forEach((t, i) => {
+    const isNow = i === turns.length - 1 && !bar.running;
+    html += `<div class="turn${t.past ? ' past' : ''}${isNow ? ' now' : ''}"><i class="rail"></i><div class="node">${isNow ? '<span class="nowtag">Now</span>' : ''}<div class="snap" data-go="${i}">${snapHTML(t.snap)}</div></div><div class="tbody">`;
+    if (t.sys) html += `<div class="sys">${t.sys}</div>`;
+    else {
+      html += `<div class="you"><span>${t.req}</span></div><div class="reply">${t.reply}</div>`;
+      if (t.line) html += `<div class="steps">${t.line}${svg('expand')}</div><div class="stepList">${t.steps.map((s) => `<div>${svg('check')}${s}</div>`).join('')}</div>`;
+    }
+    html += `<div class="meta"><span class="time">${t.time}</span>${isNow ? '' : `<button class="textbtn" data-go="${i}">Go back to here</button>`}</div></div></div>`;
+  });
+  if (bar.running) {
+    const L = bar.live;
+    html += `<div class="turn now"><i class="rail"></i><div class="node"><span class="nowtag">Now</span><div class="snap" style="display:flex;align-items:center;justify-content:center"><canvas id="liveMini" width="56" height="32" style="width:28px;height:16px"></canvas></div></div><div class="tbody">
+      <div class="you"><span>${bar.liveReq || ''}</span></div><div class="live">${L.map((s, i) => `<div class="${i === L.length - 1 ? 'cur' : ''}">${i === L.length - 1 ? '<canvas class="lm" width="32" height="32"></canvas>' : svg('check')}${s.replace(/…$/, i === L.length - 1 ? '…' : '')}</div>`).join('')}</div>
+      <div class="stopRow"><button class="btn tonal" data-act="stop">${svg('stop')}Stop</button></div></div></div>`;
+  }
+  if (!turns.length && !bar.running) html = '<div class="sys" style="padding:0 24px">Ask for a change. It happens while you watch.</div>';
+  box.innerHTML = html;
+  box.querySelectorAll('.steps').forEach((s) => s.addEventListener('click', () => s.classList.toggle('open')));
+  box.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(() => goBack(+b.dataset.go))));
+  const st = box.querySelector('[data-act="stop"]'); if (st) st.addEventListener('click', () => go(stopTurn));
+  box.scrollTop = box.scrollHeight;
+}
+function drawLiveMini() {
+  const draw = (cv, W, H, A) => {
+    const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.lineCap = 'round';
+    for (let li = 2; li >= 0; li--) {
+      const L = LAYERS[li]; x.strokeStyle = hexA(C[L.c], L.a); x.lineWidth = L.w * (cv.width / W) * 0.8; x.beginPath();
+      for (let i = 0; i <= 16; i++) { const s = i / 16, env = Math.pow(Math.sin(Math.PI * s), 1.5), y = H / 2 + A * L.amp * env * Math.sin(2 * Math.PI * L.k * s - wave.phase[li] + L.ph); i ? x.lineTo(s * cv.width, y * cv.height / H) : x.moveTo(0, y * cv.height / H); }
+      x.stroke();
+    }
+  };
+  const lm = $('#liveMini'); if (lm) draw(lm, 28, 16, 4);
+  document.querySelectorAll('canvas.lm').forEach((c) => draw(c, 16, 16, 3));
+}
+async function openSheet() {
+  hideUndo();
+  if (ctx === 'home' && !bar.running) { recentSheet(); }
+  else { $('#sheetTitle').textContent = 'Water Counter'; $('[data-act="newConv"]').style.display = ''; renderSheet(); }
+  $('#scrim').classList.add('on'); $('#sheet').classList.add('on');
+  if (bar.state === 'idle') pill.style.opacity = '0';
+}
+function closeSheet() { $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); pill.style.opacity = ''; }
+function recentSheet() {
+  $('#sheetTitle').textContent = 'Recently made'; $('[data-act="newConv"]').style.display = 'none';
+  const row = (n, ic, bg, t) => `<div style="display:flex;align-items:center;gap:16px;padding:12px 24px"><div class="ic" style="width:40px;height:40px;border-radius:12px;background:${bg}">${svg(ic, 'style="width:22px;height:22px"')}</div><div style="flex:1"><div style="font-size:16px;line-height:24px">${n}</div><div style="font-size:14px;line-height:20px;color:var(--on-surf-v)">${t}</div></div></div>`;
+  $('#turns').innerHTML = (birthed ? row('Water Counter', 'drop', 'var(--water)', 'Made today, 18:02') : '') + row('Tip Splitter', 'calc', '#f2c94c', 'Made yesterday');
+}
+$('#scrim').addEventListener('click', closeSheet);
+(() => { // drag the sheet down to close
+  const h = $('#handle'), sh = $('#sheet'); let y0 = null, dy = 0;
+  h.addEventListener('pointerdown', (e) => { y0 = local(e).y; dy = 0; sh.classList.add('dragging'); h.setPointerCapture(e.pointerId); });
+  h.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, local(e).y - y0); sh.style.transform = `translateY(${dy}px)`; });
+  h.addEventListener('pointerup', () => { sh.classList.remove('dragging'); sh.style.transform = ''; if (dy > 120 || dy < 4) closeSheet(); y0 = null; });
+})();
+async function goBack(i) {
+  const t = turns[i]; if (!t || !t.snap) return;
+  versions.push(snapState());
+  const prev = snapState(), s = t.snap, changed = [];
+  if (prev.big !== s.big) changed.push('plus', 'minus');
+  if (prev.green !== s.green) changed.push('ring', 'glasses');
+  turns.forEach((x, j) => (x.past = j > i));
+  addSys(`Back to how it was at ${t.time}.`, s);
+  renderSheet();
+  haptic('undo');
+  await sleep(500); closeSheet();
+  await sleep(250);
+  barSet('undoing', { status: 'Going back…' });
+  await sleep(900);
+  reveal(changed, () => { Object.assign(appState, s); renderApp(); });
+  await done(`Back to how it was at ${t.time}.`, { quiet: true, dir: -1 });
+}
+async function stopTurn() {
+  RUN++;               // cancels the running turn
+  bar.running = false; bar.live = [];
+  if (versions.length) { const p = versions.pop(); Object.assign(appState, p); renderApp(); }
+  renderSheet();
+  closeSheet();
+  go(async () => { barSet('done', { text: 'Stopped. Your app is as it was.' }); leadEl.innerHTML = svg('stop', 'style="fill:var(--on-surf-v)"'); wave.mode = 'none'; await sleep(1400); barSet('idle'); });
+}
+
+/* ---------- dialogs ---------- */
+function dialog(html) { $('#dlg').innerHTML = html; $('#dlg').classList.add('on'); $('#dlgScrim').classList.add('on'); $('#dlg').querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeDialog)); }
+function closeDialog() { $('#dlg').classList.remove('on'); $('#dlgScrim').classList.remove('on'); }
+$('#dlgScrim').addEventListener('click', closeDialog);
+function limitDialog() {
+  dialog(`<h3>Claude needs a break</h3><p>You've used your Claude allowance for now. It refills at 19:30. All your apps still work.</p><div class="end"><button class="textbtn" data-close>OK</button><button class="btn tonal" data-close>Tell me when it's back</button></div>`);
+}
+function safeMenu() {
+  haptic('safeMode');
+  dialog(`<h3>Home screen options</h3><div class="col"><button class="btn filled" data-close>Undo last change</button><button class="btn tonal" data-close>Fix it</button><button class="btn tonal" data-close>Reset home</button><button class="textbtn" data-close>Close</button></div>`);
+}
+
+/* ---------- app chrome actions ---------- */
+screenEl.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  const act = a.dataset.act;
+  if (act === 'home') go(closeApp);
+  if (act === 'crashUndo') { $('#crash').classList.remove('on'); go(async () => { barSet('undoing', { status: 'Undoing…' }); await sleep(900); await done('Undone. Water Counter is back how it was.', { quiet: true, undo: false, dir: -1 }); }); }
+  if (act === 'crashFix') go(async () => { bar.running = true; barSet('working', { status: 'Fixing it…' }); await sleep(1500); step('Looking at what went wrong…'); await sleep(1300); $('#crash').classList.remove('on'); reveal([], () => {}); await done('Fixed'); });
+  if (act === 'safeUndo' || act === 'safeReset') go(async () => { $('#fallback').classList.remove('on'); chrome(); barSet('undoing', { status: 'Undoing…' }); await sleep(900); await done(act === 'safeUndo' ? 'Your home screen is back' : 'Home is reset', { quiet: true, undo: false, dir: -1 }); });
+  if (act === 'safeFix') go(async () => { bar.running = true; barSet('working', { status: 'Fixing your home screen…' }); await sleep(1400); step('Looking at what went wrong…'); await sleep(1400); $('#fallback').classList.remove('on'); chrome(); await done('Fixed'); });
+  if (act === 'newConv') dialog(`<h3>Start fresh?</h3><p>Claude keeps its notes about this app, but forgets this conversation.</p><div class="end"><button class="textbtn" data-close>Cancel</button><button class="textbtn" data-close>Start fresh</button></div>`);
+});
+$('#navZone').addEventListener('click', () => { closeSheet(); closeDialog(); kb(false); if (bar.state === 'typing') barSet('idle'); go(closeApp); });
+screenEl.addEventListener('pointerdown', (e) => {
+  if (ctx === 'app' && bar.state === 'idle') scheduleRest();
+  if (bar.state === 'typing' && !e.target.closest('#pill') && !e.target.closest('#kb') && !e.target.closest('#chips')) { kb(false); showChips([]); hidePoint(); barSet('idle'); }
+}, true);
+
+/* ============================================================
+   Scenes (state switcher) and the whole story.
+   ============================================================ */
+function reset(o = {}) {
+  RUN++;
+  screenEl.classList.add('instant');
+  press = null; stopSpeech(); closeSheet(); closeDialog(); kb(false); showChips([]); hideUndo(); hidePoint(); finger(null, false);
+  $('#glows').innerHTML = ''; $('#crash').classList.remove('on'); $('#fallback').classList.toggle('on', !!o.fallback);
+  $('#home').classList.toggle('calm', false);
+  wave.sparks = []; wave.sweep = null; wave.boost = 0; wave.A = 0; wave.mode = 'none';
+  bar.running = false; bar.live = []; bar.limitDot = false; bar.target = null;
+  pill.style.opacity = '';
+  Object.assign(appState, { v: 1, big: false, green: false, count: 3 }, o.app || {});
+  renderApp();
+  const nc = $('#newCell'); nc.className = 'cell'; birthed = !!o.born; if (o.born) nc.classList.add('born');
+  if (o.making) nc.classList.add('making');
+  const app = $('#app');
+  if (o.inApp) { app.classList.add('open'); app.style.transition = 'none'; app.style.clipPath = 'inset(0 round 40px)'; $('#home').classList.add('behind'); ctx = 'app'; }
+  else { app.classList.remove('open'); $('#home').classList.remove('behind'); ctx = 'home'; }
+  turns = []; versions = [];
+  if (o.history) {
+    turns = [
+      { req: 'make me a water counter', reply: 'Made Water Counter. Tap Add a glass each time you drink.', steps: ['Drew the icon', 'Made the main screen', 'Added a glass for each drink', 'Tried it out'], line: 'Made the main screen · 4 edits', time: '18:02', snap: { v: 1, big: false, green: false } },
+      { req: 'make the buttons bigger', reply: 'Made both buttons bigger and easier to hit.', steps: ['Looked at your app', 'Changed the buttons', 'Tried it out'], line: 'Changed the buttons · 2 edits', time: '18:04', snap: { v: 1, big: true, green: false } },
+    ];
+    versions = [{ v: 1, big: false, green: false }];
+  }
+  chrome(); setPillBottom();
+  barSet('idle');
+  requestAnimationFrame(() => requestAnimationFrame(() => screenEl.classList.remove('instant')));
+}
+const SCENES = [
+  ['home', 'Home, at rest', 'The bar reads "Ask Hatch". Tap it, hold it, or swipe it up. Wallpaper shows through a blurred 40 % fill.', () => reset({ born: true })],
+  ['typing', 'Tap: type, with example chips', 'The pill grows on the spatial spring and rides the keyboard. Example chips sit 8 dp above it while the field is empty. Tap a chip to make it at once.', async () => { reset({ born: false }); barSet('typing'); kb(true); chipsFor(); }],
+  ['listening', 'Hold: talk, live words', 'Hold 250 ms: a tonal fill grows from your finger, then the wave follows your voice and the bottom edge of the screen glows with it. Slide sideways 64 dp to cancel.', async () => { reset({ born: false }); press = { words: [], mode: 'listen' }; barSet('listening'); startSpeech(); }],
+  ['choosing', 'Did you mean (two choices)', 'When Hatch is not sure where a request goes, what you said floats above, the question sits in the bar and two chips rise from it.', async () => { reset({ born: true }); heardLift('make it calmer'); await choose('make it calmer'); }],
+  ['making', 'Making: the icon is born', 'A drop of the wave lifts out of the bar and lands on your home screen as the new icon, ringed with moving dots while it is being made. Steps roll up in the bar; a spark rides the wave for each one.', async () => { reset({ born: false }); await makeWater('make me a water counter'); }],
+  ['firstlook', 'Opens while being made', 'The app opens from its icon on its first good version, with the bar still working. Each new version washes up from the bar; new parts glow once.', async () => { reset({ born: true, making: true, inApp: true, app: { v: 0, count: 0 } }); bar.running = true; bar.liveReq = 'make me a water counter'; bar.live = ['Drew the icon', 'Made the main screen', 'Opened a first look']; barSet('working', { status: 'First look. Still making it…', icon: true }); await sleep(1500); step('Adding a glass for each drink…'); await sleep(1500); appState.v = 1; reveal(['ring', 'glasses', 'minus', 'tip'], renderApp); await sleep(1000); step('Trying it out…'); await sleep(1200); $('#newCell').classList.add('ready'); addTurn('make me a water counter', 'Made Water Counter.', [], null); await done('Water Counter is ready'); }],
+  ['done', 'Done: sweep, glow, Undo', 'The wave settles flat, a light sweeps the pill left to right as the check draws in, then it lands as idle with Undo. The Undo chip drains over 10 s, so you can see how long you have.', async () => { reset({ born: true, inApp: true }); versions = [snapState()]; turns = []; bar.running = true; barSet('working', { status: 'Making your buttons bigger…' }); await sleep(1000); reveal(['plus', 'minus'], () => { appState.big = true; renderApp(); }); await sleep(600); addTurn('make the buttons bigger', 'Made both buttons bigger.', [], null); await done('Done'); }],
+  ['resting', 'Resting line in the app', 'After 3 s untouched (and once Undo has gone), the pill shrinks into a short living wave line 16 dp above the gesture handle. Touch near it to bring the pill back.', async () => { reset({ born: true, inApp: true }); rest(); }],
+  ['changing', 'Change from inside (talk)', 'Inside the app: hold the bar, say "make the buttons bigger", let go. Your words stay for a beat, then lift into the bar as the status.', async () => { reset({ born: true, inApp: true }); await storyTalk(); }],
+  ['undo', 'Undo: the wave runs backwards', 'Undo plays time backwards: the wave flows right to left, the old version fades back in with the changed parts glowing, and the sweep runs right to left.', async () => { reset({ born: true, inApp: true, app: { big: true }, history: true }); await sleep(400); await undo(); }],
+  ['pointing', 'Point-at: dragging', 'Hold the bar and drag up: a crosshair 56 dp above your finger, a thread of wave back to the bar, and one outline that springs from thing to thing. Keep talking while you point.', async () => { reset({ born: true, inApp: true }); await storyPoint(false); }],
+  ['pointed', 'Point-at: "make this green"', 'Let go on the circle: the outline stays, the bar asks "What should change here?". Say or type it.', async () => { reset({ born: true, inApp: true }); await storyPoint(true); }],
+  ['sheetLive', 'Conversation, live, with Stop', 'Tap the bar while it works, or swipe it up. The running turn shows its steps as they happen, the current one with a tiny live wave, and Stop.', async () => { reset({ born: true, inApp: true, history: true }); go(() => changeGreen('make the circle green', null)); await sleep(1600); await openSheet(); }],
+  ['timeline', 'Conversation as a timeline', 'Chat and history are one thing: each turn hangs on a rail with a small picture of the app after it. Tap a picture or Go back to here. Tap a steps line to see each step.', async () => { reset({ born: true, inApp: true, history: true, app: { big: true } }); await openSheet(); }],
+  ['signin', 'Needs you: sign in', 'Amber, one short line, one soft pulse. Tap it to fix it.', async () => { reset({ born: true }); barSet('needs', { text: 'Sign in to Claude' }); }],
+  ['limit', 'Claude needs a break', 'The wave lies down as a row of dots that fill in as the reset time gets closer: a real clock, not a fake percentage. After 4 s the bar goes back to idle with a small amber dot; tap for details.', async () => { reset({ born: true, inApp: true }); barSet('limit'); await sleep(4000); bar.limitDot = true; barSet('idle'); }],
+  ['fixing', 'Fixing, calmly', 'When a change breaks and Hatch fixes it by itself, there is no red: the bar just says "Fixing a small problem…" and keeps going.', async () => { reset({ born: true, inApp: true }); versions = [snapState()]; bar.running = true; barSet('working', { status: 'Changing the buttons…' }); await sleep(1300); step('Fixing a small problem…'); await sleep(1600); step('Trying it out…'); await sleep(1200); reveal(['plus', 'minus'], () => { appState.big = true; renderApp(); }); await done('Done'); }],
+  ['gaveup', 'It did not work (red)', 'Red only when nothing more will happen by itself. Two lines, calm words, your app as it was.', async () => { reset({ born: true, inApp: true }); barSet('gaveup', { text: "That change didn't work, so your app is as it was. Try saying it another way.", two: true }); }],
+  ['crash', 'An app hit a snag', 'A broken app never shows a red error box: a still wave with a kink, plain words, Undo and Fix it.', async () => { reset({ born: true, inApp: true }); $('#crash').classList.add('on'); }],
+  ['safe', 'Safe mode home', 'If home fails, the built-in fallback appears at once, with a calm card and the same bar.', async () => { reset({ born: true, fallback: true }); }],
+  ['safemenu', 'Hold on home: home options', 'Holding the bar on home without speaking for 3 s opens home options, so a home you dislike is always one hold from fixed.', async () => { reset({ born: true }); safeMenu(); }],
+  ['recent', 'Home: Recently made', 'Swipe up on the bar on home: the apps you made, newest first.', async () => { reset({ born: true }); await openSheet(); }],
+];
+
+async function fingerPath(points, dur) {
+  // move the demo finger through points over dur ms, calling the real gesture handlers
+  const n = Math.max(2, Math.round(dur / 16));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, seg = t * (points.length - 1), k = Math.min(Math.floor(seg), points.length - 2), f = seg - k;
+    const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+    const p = { x: points[k].x + (points[k + 1].x - points[k].x) * e, y: points[k].y + (points[k + 1].y - points[k].y) * e };
+    pMove(p); finger(p, true);
+    await sleep(dur / n);
+  }
+}
+async function storyTalk() {
+  await sleep(600);
+  const p0 = { x: 206, y: SH - BAR_BOTTOM - 20 };
+  wake(); finger(p0, true); pDown(p0);
+  await sleep(2600);
+  finger(null, false); pUp();
+  await sleep(5200 + 2400);
+}
+async function storyPoint(release) {
+  await sleep(500);
+  const p0 = { x: 206, y: SH - BAR_BOTTOM - 20 };
+  wake(); finger(p0, true); pDown(p0);
+  await sleep(280);
+  const ring = rectOf($('.dial')), plus = rectOf($('#plus'));
+  await fingerPath([p0, { x: 250, y: 700 }, { x: plus.x + plus.w / 2, y: plus.y + plus.h / 2 + 56 }], 900);
+  await sleep(500);
+  await fingerPath([{ x: plus.x + plus.w / 2, y: plus.y + plus.h / 2 + 56 }, { x: 206, y: ring.y + 30 + 56 }], 900);
+  await sleep(release ? 300 : 99999);
+  stopSpeech(); press.words = [];
+  finger(null, false); pUp();
+  await sleep(700);
+  const f = $('#field');
+  for (const ch of 'make this green') { f.value += ch; updateTrail(); await sleep(55); }
+}
+async function playAll() {
+  reset({ born: false });
+  note('Ask: tap the bar, type "make me a water counter".');
+  await sleep(700);
+  barSet('typing'); kb(true); chipsFor();
+  await sleep(700);
+  for (const ch of 'make me a water counter') { $('#field').value += ch; updateTrail(); chipsFor(); await sleep(45); }
+  await sleep(400);
+  note('Making: the icon is born on home, then the app opens on its first good version while the bar keeps working.');
+  await send('make me a water counter');
+  await sleep(1200);
+  for (let i = 0; i < 3; i++) { $('#plus').click(); await sleep(250); }
+  note('Change it from inside: hold to talk, "make the buttons bigger".');
+  await sleep(600);
+  await storyTalk();
+  note('Undo: the wave runs backwards.');
+  await sleep(1200);
+  await undo();
+  await sleep(1400);
+  note('Swipe up: the conversation is a timeline, with a picture of the app after each turn.');
+  const p0 = { x: 206, y: SH - BAR_BOTTOM - 20 };
+  wake(); pDown(p0); finger(p0, true); await fingerPath([p0, { x: 206, y: p0.y - 60 }], 160); finger(null, false); pUp();
+  await sleep(3600); closeSheet();
+  await sleep(900);
+  note('Point at something: hold, drag up onto the circle, let go, say "make this green".');
+  await storyPoint(true);
+  await sleep(500);
+  await send('make this green', bar.target || $('.dial'));
+  await sleep(1500);
+  note('That is the whole loop. Jump to any state on the left.');
+}
+function note(t) { $('#note').textContent = t; }
+
+/* ---------- panel ---------- */
+function buildPanel() {
+  const box = $('#states');
+  box.innerHTML = SCENES.map(([id, label], i) => `<button data-s="${id}"><span>${String(i + 1).padStart(2, '0')}</span>${label}</button>`).join('');
+  box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scene(b.dataset.s)));
+  $('#playAll').addEventListener('click', () => { box.querySelectorAll('button').forEach((x) => x.classList.remove('on')); go(playAll); });
+  $('#tDark').addEventListener('click', (e) => { DARK = !DARK; e.target.classList.toggle('on', DARK); applyTheme(); });
+  $('#tSlow').addEventListener('click', (e) => { TS = TS === 1 ? 4 : 1; e.target.classList.toggle('on', TS !== 1); applyTiming(); });
+  $('#tReduce').addEventListener('click', (e) => { REDUCED = !REDUCED; e.target.classList.toggle('on', REDUCED); applyTiming(); });
+  $('#tFinger').addEventListener('click', (e) => { SHOW_TOUCH = !SHOW_TOUCH; e.target.classList.toggle('on', SHOW_TOUCH); });
+}
+function scene(id) {
+  const s = SCENES.find((x) => x[0] === id); if (!s) return;
+  document.querySelectorAll('#states button').forEach((b) => b.classList.toggle('on', b.dataset.s === id));
+  note(s[2]);
+  go(s[3]);
+  history.replaceState(null, '', '#' + id + (DARK ? '-dark' : ''));
+}
+function fit() {
+  const d = $('#device'), box = $('#deviceBox');
+  if (window.innerWidth <= 760) {
+    const k = Math.min(1, window.innerWidth / SW);
+    d.style.transform = `scale(${k})`; box.style.width = SW * k + 'px'; box.style.height = SH * k + 'px';
+  } else {
+    const k = Math.min(1, (window.innerHeight - 48) / 939);
+    d.style.transform = `scale(${k})`; box.style.width = 436 * k + 'px'; box.style.height = 939 * k + 'px';
+  }
+}
+window.addEventListener('resize', fit);
+
+/* ---------- boot ---------- */
+const q = new URLSearchParams(location.search);
+DARK = q.get('dark') === '1' || /-dark$/.test(location.hash);
+applyTheme(); applyTiming(); buildHome(); buildPanel(); fit(); renderApp();
+$('#tDark').classList.toggle('on', DARK);
+reset({ born: true });
+requestAnimationFrame(frame);
+const start = (q.get('state') || location.hash.slice(1).replace(/-dark$/, ''));
+if (start) scene(start); else note('Pick a state, or play the whole story. Everything on the phone is live: tap, hold and swipe the bar.');
+</script>
+</body>
+</html>
