@@ -8,6 +8,7 @@
 import React from 'react';
 import { Animated, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import hatch, { type InstalledApp, type MiniApp } from 'hatch';
 import {
   AppGrid,
@@ -678,11 +679,19 @@ export default function Home() {
 
   const drawerY = drawerP.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
   const homeFade = drawerP.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  // Home scales back a little as the drawer comes up (LAUNCHER_FEATURES 7).
+  const homeScale = drawerP.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] });
   const menuOpen = !!menu;
 
   return (
     <View style={styles.fill}>
-      <Animated.View style={[styles.fill, { opacity: homeFade, paddingTop: insets.top }]}>
+      {/* Top shadow: keeps the status bar readable on bright wallpapers. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0.28)', 'rgba(0,0,0,0)']}
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 48 }}
+      />
+      <Animated.View style={[styles.fill, { opacity: homeFade, paddingTop: insets.top, transform: [{ scale: homeScale }] }]}>
         {layout.glance ? <Glance /> : <View style={{ height: t.space.xl }} />}
         <View style={styles.fill} onLayout={(e) => setGridBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           <AppGrid

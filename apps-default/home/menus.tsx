@@ -4,7 +4,7 @@
 //   Mini-app: Change it, Send to nearby phone, Share as file, History, Delete.
 // Plus the empty-space menu: Widgets, Wallpaper, Home settings.
 import React from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import hatch, { type Shortcut } from 'hatch';
 import { Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
 
@@ -49,16 +49,29 @@ function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () 
   const t = useTheme();
   const { width, height } = useWindowDimensions();
   const [size, setSize] = React.useState({ w: 260, h: 0 });
+  // The menu pops from the icon: scale and fade from the icon's centre (spatialFast spring, native driver).
+  const pop = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    if (!size.h) return;
+    pop.setValue(0);
+    Animated.spring(pop, { toValue: 1, useNativeDriver: true, stiffness: 800, damping: 51, mass: 1 }).start();
+  }, [size.h, rect?.x, rect?.y, pop]);
   if (!rect) return null;
   const left = Math.max(t.space.sm, Math.min(width - size.w - t.space.sm, rect.x + rect.width / 2 - size.w / 2));
   const below = rect.y + rect.height + t.space.xs;
   const top = below + size.h > height - 96 ? Math.max(t.space.xl, rect.y - size.h - t.space.xs) : below;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={T.close} />
-      <View
+      <Animated.View
         onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         style={{
+          transformOrigin: [
+            Math.max(0, Math.min(260, rect.x + rect.width / 2 - left)),
+            top >= rect.y + rect.height ? 0 : size.h,
+            0,
+          ],
+          transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }],
           position: 'absolute',
           left,
           top,
@@ -68,11 +81,11 @@ function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () 
           backgroundColor: t.colors.surfaceContainer,
           paddingVertical: t.space.sm,
           elevation: 6,
-          opacity: size.h ? 1 : 0,
+          opacity: size.h ? pop : 0,
         }}
       >
         <ScrollView>{children}</ScrollView>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
