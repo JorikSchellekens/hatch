@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -92,6 +92,7 @@ jobs:
           git tag -f latest "$GITHUB_SHA"
           git push -f origin refs/tags/latest
           notes="Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Install hatch.apk on the phone; it updates over the last build."
+          if [ -f TESTING.md ]; then notes="${notes}"$'\n\n'"$(cat TESTING.md)"; fi
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --title "Hatch (latest build)" --notes "$notes"
           else
