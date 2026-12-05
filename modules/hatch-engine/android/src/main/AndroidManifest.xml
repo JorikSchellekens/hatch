@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- v2 engine: in the foreground while a turn runs, so One UI does not stop
+         Hatch (and hatchd, its child process) halfway through making an app. -->
+    <service
+      android:name="dev.hatch.engine.EngineService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
+  </application>
+</manifest>

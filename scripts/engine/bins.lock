@@ -1,0 +1,6 @@
+# The v2 engine's native files, built by scripts/engine/build-bins.sh and kept as a
+# release asset of this repo (Termux drops old package versions, so the upstream
+# pins do not stay downloadable). fetch-bins.sh checks this sha256.
+tag=engine-bins-1
+asset=engine-bins-1.tar.gz
+sha256=644f02f52fa3c91522bc30d589dc6f8b2e65cdfcf5468c48a632f5f46c4a00fe

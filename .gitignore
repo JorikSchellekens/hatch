@@ -14,3 +14,5 @@ examples/*/dist/
 modules/*/android/build/
 modules/*/android/.gradle/
 modules/*/android/.cxx/
+# v2 engine native files and caches (scripts/engine/fetch-bins.sh)
+/build/

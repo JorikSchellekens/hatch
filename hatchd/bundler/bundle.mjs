@@ -5,17 +5,17 @@
 // react-native-worklets plugin, at the same version the host runs.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import babel from '@babel/core';
+// Static imports (not require.resolve paths), so the v2 engine can ship hatchd
+// as one file built with `bun build` (scripts/engine/build-hatchd.sh).
+import workletsPlugin from 'react-native-worklets/plugin/index.js';
+import blockScopingPlugin from '@babel/plugin-transform-block-scoping';
+import externalsJson from './externals.json' with { type: 'json' };
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-export const externals = JSON.parse(fs.readFileSync(path.join(here, 'externals.json'), 'utf8')).modules;
+export const externals = externalsJson.modules;
 const externalSet = new Set(externals);
-const workletsPlugin = require.resolve('react-native-worklets/plugin');
-const blockScopingPlugin = require.resolve('@babel/plugin-transform-block-scoping');
 
 // Hermes compiles bundle source at runtime; keep syntax conservative.
 const TARGET = 'es2020';
@@ -130,7 +130,10 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
 }
 
 // CLI: node hatchd/bundler/bundle.mjs <appDir> [<appDir> ...]
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+// (Only when run as bundle.mjs itself: inside the single-file hatchd build,
+// import.meta.url is hatchd.js, which is also argv[1].)
+const self = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.basename(self) === 'bundle.mjs' && self === path.resolve(process.argv[1])) {
   const dirs = process.argv.slice(2);
   if (!dirs.length) {
     console.error('usage: bundle.mjs <appDir>...');
