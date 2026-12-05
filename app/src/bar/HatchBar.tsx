@@ -804,7 +804,7 @@ export default function HatchBar({
         ) : null}
       </View>
       {sheet ? (
-        <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} onClose={() => setSheet(null)} />
+        <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} onClose={() => setSheet(null)} from={appId} />
       ) : null}
       {limitTurn?.needs ? (
         <Dialog

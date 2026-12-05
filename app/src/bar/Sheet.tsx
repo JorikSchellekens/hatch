@@ -3,11 +3,16 @@
 // replies, steps collapsed into plain lines, "Go back to here" per turn), the
 // running turn live with Stop, New conversation, and History. On home:
 // "Recently made".
+// A5 (INTERACTION 4.11): chat and timeline are one view. Each turn hangs on a
+// rail with a small picture of the app after it (bar/snaps.ts); the newest
+// is "Now". Go back to here happens at once (it can be undone), dims the
+// later turns, closes the sheet and runs Going back in the bar.
 import React from 'react';
 import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, Dialog, Divider, IconButton, Text, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { Button, Dialog, Divider, Icon, IconButton, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { hasSnap, snapUri } from './snaps';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
@@ -32,11 +37,14 @@ export default function Sheet({
   name,
   mode: initialMode,
   onClose,
+  from,
 }: {
   appId: string | null;
   name: string;
   mode: SheetMode;
   onClose: () => void;
+  /** The window whose bar runs Going back (the app itself, or home for a home menu's History). */
+  from?: string | null;
 }) {
   const t = useTheme();
   const h = useHaptics();
@@ -49,6 +57,7 @@ export default function Sheet({
   const [recent, setRecent] = React.useState<engine.RecentItem[] | null>(null);
   const [confirmNew, setConfirmNew] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
+  const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const live = appId ? st.turns.find((x) => x.appId === appId && x.phase === 'working') ?? null : null;
@@ -75,10 +84,10 @@ export default function Sheet({
   // Open: slide up (emphasizedDecelerate, medium). Close: slide down, then unmount.
   const y = useSharedValue(height);
   React.useEffect(() => {
-    y.value = withTiming(0, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasizedDecelerate) });
+    y.value = withTiming(0, { duration: tokens.motion.duration.long, easing: Easing.bezier(...tokens.motion.easing.emphasizedDecelerate) });
   }, [y]);
   const close = React.useCallback(() => {
-    y.value = withTiming(height, { duration: tokens.motion.duration.short, easing: Easing.bezier(...tokens.motion.easing.emphasizedAccelerate) }, (fin) => {
+    y.value = withTiming(height, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasizedAccelerate) }, (fin) => {
       if (fin) runOnJS(onClose)();
     });
   }, [height, onClose, y]);
@@ -110,12 +119,13 @@ export default function Sheet({
   const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.32 * Math.max(0, 1 - y.value / height) }));
 
+  // No confirm: Go back can itself be undone from the bar (INTERACTION 4.11).
   const goBack = (commit: string, time: number) => {
     if (!appId) return;
     h.tap();
-    engine.restoreTo(appId, commit);
-    setNote(S.sheetWentBack(clock(time)));
-    setTimeout(() => setNote(null), 3000);
+    setWentBackTo(commit);
+    engine.restoreTo(appId, commit, { from: from === undefined ? appId : from, kind: 'goBack', doneText: S.sheetWentBack(clock(time)) });
+    setTimeout(close, 250);
   };
 
   const title = mode === 'recent' ? S.sheetRecent : mode === 'history' ? S.historyTitle : name;
@@ -176,8 +186,11 @@ export default function Sheet({
     const liveInLog = live ? items.some((x) => x.kind === 'turn' && x.requestId === live.requestId) : false;
     const turns = items.filter((x) => x.kind === 'turn');
     const lastCommit = [...turns].reverse().find((x) => x.kind === 'turn' && x.commit) as Extract<engine.ChatItem, { kind: 'turn' }> | undefined;
+    const backIdx = wentBackTo ? items.findIndex((x) => x.kind === 'turn' && x.commit === wentBackTo) : -1;
     content = (
-      <>
+      <View>
+        {/* The timeline rail. */}
+        {items.length || live ? <View style={[styles.rail, { backgroundColor: t.colors.outlineVariant }]} /> : null}
         {items.length === 0 && !live ? <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetEmpty}</Text> : null}
         {items.map((it, i) => {
           if (it.kind === 'newConversation') return <Divider key={`n${i}`} style={{ marginVertical: t.space.md }} />;
@@ -192,6 +205,11 @@ export default function Sheet({
           return (
             <Turn
               key={it.requestId ?? `t${i}`}
+              appId={appId}
+              commit={it.commit ?? null}
+              now={!live && it === lastCommit}
+              dim={backIdx >= 0 && i > backIdx}
+              time={it.t}
               prompt={it.prompt}
               steps={isLive ? live.steps : it.steps}
               answer={isLive ? live.answer : it.answer || (it.status === 'stopped' ? S.stopped : it.status === 'error' ? S.errorShort : '')}
@@ -202,9 +220,9 @@ export default function Sheet({
           );
         })}
         {live && !liveInLog ? (
-          <Turn prompt={live.text} steps={live.steps} answer={live.answer} running onStop={() => engine.cancel(live.requestId)} />
+          <Turn appId={appId} commit={null} time={live.t} prompt={live.text} steps={live.steps} answer={live.answer} running onStop={() => engine.cancel(live.requestId)} />
         ) : null}
-      </>
+      </View>
     );
   }
 
@@ -274,6 +292,11 @@ export default function Sheet({
 }
 
 function Turn({
+  appId,
+  commit,
+  now,
+  dim,
+  time,
   prompt,
   steps,
   answer,
@@ -281,6 +304,11 @@ function Turn({
   onStop,
   onGoBack,
 }: {
+  appId: string | null;
+  commit: string | null;
+  now?: boolean;
+  dim?: boolean;
+  time: number;
   prompt: string;
   steps: string[];
   answer: string;
@@ -289,29 +317,108 @@ function Turn({
   onGoBack?: () => void;
 }) {
   const t = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const pic = appId && commit && hasSnap(appId, commit) ? snapUri(appId, commit) : null;
+  const summary = steps.length ? steps[steps.length - 1] : '';
   return (
-    <View style={{ marginTop: t.space.lg, gap: t.space.xs }}>
-      <View style={{ alignSelf: 'flex-end', maxWidth: '85%', backgroundColor: t.colors.primaryContainer, borderRadius: t.radius.md, paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
-        <Text style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
+    <View style={[styles.turn, { marginTop: t.space.lg, opacity: dim ? 0.45 : 1 }]}>
+      {/* Rail node: the live wave, or the picture of the app after this turn. */}
+      <View style={styles.node}>
+        {running ? (
+          <View style={[styles.liveNode, { backgroundColor: t.colors.surfaceContainerHigh }]}>
+            <Wave width={28} height={16} amplitude={2} />
+          </View>
+        ) : (
+          <Pressable
+            disabled={!onGoBack}
+            onPress={onGoBack}
+            accessibilityRole={onGoBack ? 'button' : undefined}
+            accessibilityLabel={onGoBack ? S.sheetGoBack : undefined}
+            style={[
+              styles.pic,
+              {
+                borderColor: now ? t.colors.primary : t.colors.outlineVariant,
+                backgroundColor: t.colors.surfaceContainerHighest,
+                boxShadow: now ? `0 0 0 3px ${t.colors.primary}40` : undefined,
+              } as object,
+            ]}
+          >
+            {pic ? <Image source={{ uri: pic }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+          </Pressable>
+        )}
+        {now ? (
+          <Text variant="small" style={{ color: t.colors.primary, marginTop: 2 }}>
+            {S.sheetNow}
+          </Text>
+        ) : null}
       </View>
-      {steps.map((line, i) => (
-        <Text key={i} variant="label" color="onSurfaceVariant">
-          {line}
-        </Text>
-      ))}
-      {answer ? <Text>{answer}</Text> : null}
-      <View style={[styles.row, { justifyContent: 'flex-start', gap: t.space.sm }]}>
-        {running && onStop ? <Button title={S.stop} variant="tonal" onPress={onStop} /> : null}
-        {onGoBack ? <Button title={S.sheetGoBack} variant="text" onPress={onGoBack} /> : null}
+      <View style={{ flex: 1, gap: t.space.xs }}>
+        <View style={{ alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.colors.primaryContainer, borderRadius: t.radius.md, paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
+          <Text style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
+        </View>
+        {answer ? <Text>{answer}</Text> : null}
+        {running ? (
+          steps.map((line, i) => (
+            <Animated.View key={i} entering={stepIn} style={[styles.row, { gap: t.space.sm }]}>
+              {i === steps.length - 1 ? <Wave width={16} height={12} amplitude={1.5} /> : <Icon name="check" size={16} color="primary" />}
+              <Text variant="label" color="onSurfaceVariant" style={{ flex: 1 }}>
+                {line}
+              </Text>
+            </Animated.View>
+          ))
+        ) : summary ? (
+          <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" style={[styles.row, { gap: t.space.xs }]}>
+            <Text variant="label" color="onSurfaceVariant" numberOfLines={1} style={{ flex: 1 }}>
+              {steps.length > 1 ? steps.slice(1).join(' · ') : summary}
+            </Text>
+            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} />
+          </Pressable>
+        ) : null}
+        {open && !running
+          ? steps.map((line, i) => (
+              <View key={i} style={[styles.row, { gap: t.space.sm }]}>
+                <Icon name="check" size={16} color="primary" />
+                <Text variant="label" color="onSurfaceVariant" style={{ flex: 1 }}>
+                  {line}
+                </Text>
+              </View>
+            ))
+          : null}
+        <View style={[styles.row, { justifyContent: 'flex-start', gap: t.space.sm }]}>
+          {running && onStop ? <Button title={S.stop} variant="tonal" onPress={onStop} /> : null}
+          {!running ? (
+            <Text variant="small" color="onSurfaceVariant">
+              {clock(time)}
+            </Text>
+          ) : null}
+          {onGoBack ? <Button title={S.sheetGoBack} variant="text" onPress={onGoBack} /> : null}
+        </View>
       </View>
     </View>
   );
 }
+
+/** Live steps rise 8 dp and fade in over `medium`. */
+const stepIn = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: 8 }] },
+    animations: {
+      opacity: withTiming(1, { duration: tokens.motion.duration.medium }),
+      transform: [{ translateY: withTiming(0, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasizedDecelerate) }) }],
+    },
+  };
+};
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   handle: { alignSelf: 'center', width: 32, height: 4, borderRadius: 2, opacity: 0.4 },
   row: { flexDirection: 'row', alignItems: 'center' },
+  turn: { flexDirection: 'row', alignItems: 'flex-start' },
+  node: { width: 64, alignItems: 'center' },
+  rail: { position: 'absolute', left: 31, top: 0, bottom: 0, width: 2 },
+  pic: { width: 34, height: 70, borderRadius: 7, borderWidth: 1, overflow: 'hidden' },
+  liveNode: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', paddingVertical: 32 },
 });
