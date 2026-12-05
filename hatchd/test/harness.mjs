@@ -68,7 +68,7 @@ function wait(match, ms = 15000) {
     setTimeout(() => reject(new Error('timeout waiting')), ms);
   });
 }
-const settle = (requestId) => wait((m) => m.requestId === requestId && ['done', 'error', 'needs'].includes(m.type), 30000);
+const settle = (requestId) => wait((m) => m.requestId === requestId && ['done', 'error', 'needs'].includes(m.type), process.env.HATCH_REAL ? 120000 : 30000);
 
 // ---- the phone ----------------------------------------------------------
 const open = new Set();
@@ -192,7 +192,9 @@ async function fakeRun() {
   ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');
 
   // 12. Theme: from inside an app, "make everything rounder" edits theme.json; Undo puts it back.
+  const tq = Date.now();
   const t = await ask('make everything rounder', id);
+  ok(Date.now() - tq < 2000, `common theme requests skip claude (${Date.now() - tq} ms)`);
   const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
   ok(t.end.type === 'done' && t.end.appId === 'theme' && theme.roundness === 1.5, `theme.json = ${JSON.stringify(theme)} (change ${t.end.commit})`);
   const t2 = await ask('make all my apps dark', null);
@@ -214,11 +216,12 @@ async function fakeRun() {
 }
 
 async function realRun() {
-  // One small real call: the theme patch (Haiku, no tools).
+  // One small real call: a theme request the rules cannot decide goes to
+  // claude (Haiku, no tools, JSON schema).
   const t0 = Date.now();
-  const t = await ask('make everything rounder', null);
+  const t = await ask('make everything look like a cosy old library, with a serif font', null);
   const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
-  ok(t.end.type === 'done' && theme.roundness > 1, `real theme turn in ${Date.now() - t0} ms: ${JSON.stringify(theme)}`);
+  ok(t.end.type === 'done' && Object.keys(theme).length > 0, `real theme turn in ${Date.now() - t0} ms: ${JSON.stringify(theme)}`);
 }
 
 try {

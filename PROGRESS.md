@@ -22,6 +22,94 @@
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
 ## Done
+### A3: "Change an app" (2026-12-05)
+- **Hatch bar in every mini-app** (app/src/bar/HatchBar.tsx), host-rendered above the surface:
+  - Resting (DESIGN 5.2a): after 3 s idle in an app the pill morphs (300 ms) into RestingLine.tsx,
+    a 56 dp living wave line with a blurred glow, 16 dp above the navigation inset. It is mounted
+    only while resting. A touch within 48 dp brings the pill back: MiniAppHost sees every touch start
+    with onStartShouldSetResponderCapture (returns false, so it never takes the touch) and sends
+    `bar:touch`. "Remove animations" draws the line still.
+  - app.json `"bar": "hidden"`: nothing shows while idle; the bar appears for Working, Done, Needs
+    and Error. useHatchBarInset() and `<Screen>` drop the 64 dp reserve (kit HatchBarProvider).
+  - Two-finger long-press anywhere in an app (RNGH 3 useLongPressGesture, 2 pointers, 500 ms) opens
+    Typing via the bus (`bar:open`).
+  - Swipe up on the bar (PanResponder capture, vertical only) opens the sheet. Tap while Working
+    opens the sheet to watch live (DESIGN 5.6).
+  - Auto-fix: hatchd sends `fixing`; the bar shows Error ("That didn't work.") for 2 s, then
+    Working "Fixing it…".
+  - Bus `bar:sheet` {appId, mode, target?, targetName?} opens the sheet from elsewhere (for A4's home
+    long-press History).
+  - Screen gets a `top` prop (pads the status bar when there is no AppBar).
+- **Prompts inside an app** go to that app's persistent session (A2 wiring; the harness checks the
+  session id stays the same and is marked started).
+- **Conversation sheet** (app/src/bar/Sheet.tsx): chat from `.hatch/chat.jsonl` via hatchd `chat`
+  (now also returns `turns`: one entry per turn, steps collapsed by hatchd into COPY.md lines such as
+  "Changed the main screen · 2 edits"). Live turn with Stop. "Go back to here" per turn (restores
+  that turn's commit; hidden on the newest). New conversation with the COPY.md confirm dialog (a new
+  session id; NOTES.md stays; a divider marks it). History mode (one row per change, Go back to here).
+  On home: "Recently made" (hatchd `recent`, apps by newest change; tap opens). Back closes it;
+  drag the handle down to close.
+- **Undo and History:** the Done Undo chip for 10 s (A2) now also undoes theme changes. Restore =
+  git checkout <commit> -- <id>/, rebundle, commit (A2), checked again by the harness.
+- **Auto-fix hardening** (hatchd/src/engine.mjs):
+  - Once per turn, with the error and the tail of logs/<id>.log.
+  - Live bundles stop before the end-of-turn bundle (one used to land after it and race it).
+  - Every bundle starts with `// hatch-bundle <seq>`; the host reports renders with that seq, and
+    hatchd ignores reports about older builds.
+  - The host counts a build as good after 1 s without any error (render, effect, timer or handler);
+    an error in that window reports `rendered ok:false` and puts the last good build back on screen.
+  - A change that still fails after the fix is discarded and the last commit is rebuilt, so a bundle
+    that built but failed to render never stays on disk.
+- **Error boundaries and the crash screen** (MiniAppHost.tsx, errors.ts, guard.ts): crash.* copy with
+  Undo last change (restores History's second row; hidden when there is none), Fix it (hatchd `fix`:
+  one turn with the error and the log tail, shown in the chat and History as "Fix it"), Try again and
+  Close. Errors in event handlers and timers are attributed per app in the shared instance: each
+  bundle gets its own React (createElement), react/jsx-runtime and timers (setTimeout, setInterval,
+  requestAnimationFrame, setImmediate, queueMicrotask, passed as function parameters). Every on*
+  function prop is wrapped (cached per function, so identity is stable; worklets and functions with
+  own properties are left alone). A caught error goes to that app's crash screen and is not
+  rethrown. A rejected async handler is logged to the app's log, not a crash. Unattributed errors
+  fall back to the sourceURL marker, then to the only open app.
+- **theme.json** (packages/kit/src/theme.tsx, HatchRuntimeModule readTheme/watchTheme):
+  - The kit reads /sdcard/Hatch/theme.json natively and watches it with a FileObserver on
+    /sdcard/Hatch (CLOSE_WRITE, MOVED_TO, DELETE; 100 ms debounce) -> `onThemeChanged`. Every
+    ThemeProvider re-renders, so every open app restyles live. A broken file keeps the last good look.
+  - Overrides (DESIGN 10): mode, seed, colorfulness (Neutral, TonalSpot, Vibrant, Expressive),
+    roundness (radius sm/md/lg; Paper roundness), density (space x0.75/1/1.25), textScale, fontFamily.
+  - Seed precedence: `<ThemeProvider seed>` prop, then theme.json seed, then the wallpaper.
+  - Amber attention family: tokens.attention.seed harmonized to the current primary
+    (Blend.harmonize), tones 40/100/90/10 light and 80/20/30/90 dark.
+  - **Routing in hatchd** (hatchd/src/theme.mjs): "make everything rounder" (on home or inside an
+    app: "everything/all my apps" plus a look word, and no dock/icons/grid words) becomes a theme
+    turn. Common requests (rounder, squarer, denser, roomier, dark, light, bigger or smaller text,
+    more or less colourful) are decided by rules with no claude call; anything else (a colour, a font,
+    "cosy library") is one tool-less Haiku call with a JSON schema. hatchd validates and clamps, then
+    writes theme.json atomically. theme.json is outside the git repo, so hatchd keeps its own history
+    in /sdcard/Hatch/.theme-history.json; Undo restores `<id>^`, History works with appId "theme".
+
+### A3 tests
+- **hatchd harness** (hatchd/test/harness.mjs + fake-claude.mjs; part of `bun run check`, so CI
+  runs it). A fake claude speaks stream-json and edits files; the harness plays the phone (opens
+  apps, reports renders late and out of order on purpose). About 20 s. 33 checks pass, including:
+  new app, change in the same session, live and stored collapsed steps, Undo and Go back to here
+  (files and bundle), render error -> fixing -> fixed, BREAK_ALWAYS -> exactly one fix -> calm
+  give-up with the working bundle and source back, bundle error fixed, Fix it committed as "Fix it",
+  New conversation (new id, NOTES.md kept), cancel, theme turns from an app and from home (rules,
+  2 ms), theme Undo, clamping of bad values, Recently made. It found two real bugs, both fixed: a
+  live bundle landing after the final one, and a render-broken bundle left on disk after a give-up.
+- **Real claude, once:** "make everything look like a cosy old library, with a serif font" style theme
+  request through hatchd with the real CLI: done, theme.json written. An earlier real run of the
+  theme call took 44153 ms on the Mac (n=1); that is why common requests now skip claude. Needs
+  measuring on the S23.
+- **Kit:** bun tests for validOverrides, token scaling (rounder/roomier/bigger text/font),
+  colorfulness, the jade-teal primary #056B5B, and the attention family (theme.test.ts). Guard tests
+  (app/src/runtime/test/guard.test.ts): handler and timer errors are attributed and swallowed,
+  wrappers keep identity, worklets are untouched, async rejections are logged.
+- Typecheck (app, sdk) passes.
+- **Not tested on a device:** no emulator run (host swap 6.2 of 7.2 GB used). The bar, resting line,
+  sheet, crash screen, two-finger gesture, theme FileObserver and the guards inside Hermes are only
+  proven by typecheck, unit tests and the CI build.
+
 ### A2: "Ask for an app" (2026-12-05)
 - **hatchd** (hatchd/src, Node, ws 8.23.1). Protocol header in index.mjs:
   - Connects on ws://127.0.0.1:7457. Hello token auth against /sdcard/Hatch/.token (timingSafeEqual;
@@ -210,6 +298,9 @@
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- A3: frame rate and battery of the resting line (DESIGN 5.2a says drop the blur first if it costs).
+- A3: theme request time through claude (44 s on the Mac, n=1) and FileObserver delay to restyle.
+- A3: cost of the per-app jsx prop wrapping on a long list.
 - A2: setup.sh total time on Wi-Fi (target under 3 min, SPEC §5). The download is about
   575 MiB (see above).
 - A2: first-turn latency through proot (cold) vs a warm turn, and hatchd start time in Termux.
@@ -240,9 +331,21 @@
   names). Symbols added after Material Icons froze fall back to the letter.
 - A2: Claude sometimes writes files through Bash heredocs instead of Write/Edit. hatchd parses the
   command to show "Changing the main screen…" and re-bundles after Bash steps too.
-- Errors are attributed to an app only by the `//# sourceURL=hatch-app/<id>/app.js` marker in the stack.
+- A3: errors in gesture-handler callbacks and Reanimated worklets are not wrapped per app; they fall
+  back to the sourceURL marker, then to the only open app. Whether Hermes keeps the sourceURL name
+  for `new Function` code is not verified.
+- A3: theme.json changes made by Claude inside an app session (not through the theme turn) have no
+  Undo entry.
+- A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- A3: theme requests are routed before the home/new classification, from home and from inside apps.
+  Rules first, then a tool-less Haiku call; not a full claude session (no files to edit but one).
+- A3: theme.json history lives in /sdcard/Hatch/.theme-history.json (last 200), ids are short hex so
+  the existing restore message works with appId "theme". "theme" is a reserved app id like "home".
+- A3: the crash screen keeps "Try again" and "Close" next to Undo and Fix it.
+- A3: "Go back to here" restores the commit made by that turn (the app as it was right after it).
+- A3: a build is "good" after 1 s with no error; errors in that window count as a failed render.
 - A2: the login check uses `claude auth status --json` (no turn spent).
 - A2: a placeholder app.json (guessed name, palette colour) is written before Claude runs, so the
   icon can appear at once.

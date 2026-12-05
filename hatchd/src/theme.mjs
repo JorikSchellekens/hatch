@@ -134,9 +134,42 @@ const PROMPT = (text, current) =>
   `Return the complete new set of overrides: keep the current values they did not ask to change, change only what they asked for. ` +
   `Go relative from the current value when they say "more" or "less".`;
 
-/** Asks claude for the new overrides. Returns {ok, theme} or {ok:false, error, login?}. */
+const COLORS = ['calm', 'default', 'vivid', 'wild'];
+const DENS = ['compact', 'default', 'roomy'];
+const step = (list, cur, d) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(cur ?? 'default') + d))];
+
+/**
+ * The common requests, decided here in microseconds with no claude call:
+ * rounder/squarer, denser/roomier, dark/light, bigger/smaller text, more or
+ * less colourful. Returns null when anything else is asked (a colour, a font,
+ * "back to normal"), so claude decides those.
+ */
+export function themeByRules(text, current = {}) {
+  const t = String(text || '').toLowerCase();
+  if (/\b(font|typeface|serif|mono|colou?rs?|green|blue|red|pink|purple|orange|yellow|teal|normal|default|reset|undo|back)\b/.test(t)) return null;
+  const next = { ...current };
+  let hit = 0;
+  const r = current.roundness ?? 1;
+  if (/\b(round(er)?|softer|curv(y|ier))\b/.test(t)) (next.roundness = Math.min(2, r + 0.5)), hit++;
+  if (/\b(squar(e|er)|sharp(er)?|boxier)\b/.test(t)) (next.roundness = Math.max(0, r - 0.5)), hit++;
+  if (/\b(dens(e|er)|compact|tighter|more on (the )?screen)\b/.test(t)) (next.density = step(DENS, current.density, -1)), hit++;
+  if (/\b(roomy|roomier|spacious|airier|more space)\b/.test(t)) (next.density = step(DENS, current.density, 1)), hit++;
+  if (/\b(dark( mode)?|darker)\b/.test(t)) (next.mode = 'dark'), hit++;
+  if (/\b(light( mode)?|lighter|brighter)\b/.test(t)) (next.mode = 'light'), hit++;
+  if (/\b(bigger|larger|huge) (text|type|writing|letters)\b|\btext bigger\b/.test(t)) (next.textScale = Math.min(1.3, (current.textScale ?? 1) + 0.15)), hit++;
+  if (/\b(smaller|tiny) (text|type|writing|letters)\b|\btext smaller\b/.test(t)) (next.textScale = Math.max(0.85, (current.textScale ?? 1) - 0.15)), hit++;
+  if (/\b(more colou?rful|vivid|brighter colou?rs|wild(er)?|bolder)\b/.test(t)) (next.colorfulness = step(COLORS, current.colorfulness, 1)), hit++;
+  if (/\b(calm(er)?|muted|less colou?rful|subtle(r)?)\b/.test(t)) (next.colorfulness = step(COLORS, current.colorfulness, -1)), hit++;
+  if (!hit || (next.mode === 'dark' && /\b(light|lighter|brighter)\b/.test(t) && /\bdark/.test(t))) return null;
+  return validTheme(next);
+}
+
+/** The new overrides for a request: rules first, then claude. Returns {ok, theme, ms, by} or {ok:false, error, login?}. */
 export async function themeFromRequest(text) {
+  const t0 = Date.now();
   const current = readTheme();
+  const quick = themeByRules(text, current);
+  if (quick) return { ok: true, theme: quick, ms: Date.now() - t0, by: 'rules' };
   const r = await claudeOnce(
     config.root,
     ['-p', '--model', config.classifyModel, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA), '--tools', '', '--no-session-persistence', PROMPT(text, current)],
@@ -150,7 +183,7 @@ export async function themeFromRequest(text) {
     const next = { ...current, ...out };
     if (next.seed === '') delete next.seed;
     if (next.fontFamily === '') delete next.fontFamily;
-    return { ok: true, theme: validTheme(next) };
+    return { ok: true, theme: validTheme(next), ms: Date.now() - t0, by: 'claude' };
   } catch {
     return { ok: false, error: (r.stderr || r.stdout).trim().slice(-300) || 'no answer' };
   }

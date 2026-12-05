@@ -6,7 +6,8 @@
 // chip for 10 s), Needs you, Error (then "Fixing it…" when auto-fix runs) and
 // Choosing. Swipe up: the conversation sheet (on home: Recently made).
 // Bus events in: 'bar:open' (appId: open Typing; the two-finger long-press),
-// 'bar:sheet' ({appId, mode}: open the sheet, e.g. History from a home menu),
+// 'bar:sheet' ({appId, mode, target?, targetName?}: open the sheet; `target`
+//   shows another app's chat or History, e.g. History from a home long-press menu),
 // 'bar:touch' ({appId, x, y}: a touch somewhere in the app; wakes the resting bar).
 // Voice and point-at arrive in A5.
 import React from 'react';
@@ -59,7 +60,7 @@ export default function HatchBar({
   const h = useHaptics();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [sheet, setSheet] = React.useState<SheetMode | null>(null);
+  const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string } | null>(null);
   const [resting, setResting] = React.useState(false);
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
@@ -118,11 +119,11 @@ export default function HatchBar({
   }, [h]);
 
   const openSheet = React.useCallback(
-    (mode?: SheetMode) => {
+    (mode?: SheetMode, target?: string, targetName?: string) => {
       Keyboard.dismiss();
       setTyping(false);
       setResting(false);
-      setSheet(mode ?? (appId === null ? 'recent' : 'chat'));
+      setSheet({ mode: mode ?? (appId === null && !target ? 'recent' : 'chat'), target, targetName });
     },
     [appId]
   );
@@ -131,7 +132,9 @@ export default function HatchBar({
   React.useEffect(() => {
     const offs = [
       on('bar:open', (id: string | null) => id === appId && openTyping()),
-      on('bar:sheet', (e: { appId: string | null; mode?: SheetMode }) => e?.appId === appId && openSheet(e.mode)),
+      on('bar:sheet', (e: { appId: string | null; mode?: SheetMode; target?: string; targetName?: string }) => {
+        if (e?.appId === appId) openSheet(e.mode, e.target, e.targetName);
+      }),
       on('bar:touch', (e: { appId: string; x: number; y: number }) => {
         if (e?.appId !== appId) return;
         // Within touchZone dp of the bar's area at the bottom centre (DESIGN 5.2a).
@@ -384,7 +387,14 @@ export default function HatchBar({
         </Animated.View>
         ) : null}
       </View>
-      {sheet ? <Sheet appId={appId} name={name ?? appId ?? ''} mode={sheet} onClose={() => setSheet(null)} /> : null}
+      {sheet ? (
+        <Sheet
+          appId={sheet.target ?? appId}
+          name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''}
+          mode={sheet.mode}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
     </View>
   );
 }
