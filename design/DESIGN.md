@@ -17,7 +17,10 @@ levels, 3 durations, 3 springs.
 
 - **Source:** Android's Material You system palette (wallpaper colours) on
   Android 12+. Scheme variant: **TonalSpot** (the Pixel default).
-- **Fallback seed:** `#4C5FD5` when no system palette is available.
+- **Fallback seed:** `#1F9E89` (jade-teal) when no system palette is available.
+  TonalSpot gives `primary` `#056B5B` light / `#84D6C3` dark: contrast 6.1:1 and
+  10.9:1 on `surface`, hue 180, well clear of amber `attention` (hue 79 to 94)
+  and `error` red (hue 25).
 - **Only role names in code.** Never hex values in kit components or mini-apps.
   Roles: the standard M3 set (`primary`, `onPrimary`, `primaryContainer`,
   `secondary...`, `tertiary...`, `error...`, `surface`, `surfaceContainer*`,
@@ -163,12 +166,35 @@ Implementation note: drive time from Skia's frame clock or a Reanimated frame
 callback; build the three paths in one `useDerivedValue` worklet. Level and
 boost live in shared values so the JS thread never touches a frame.
 
+### 5.2a Resting: the living line (inside apps)
+
+After 3 s untouched inside an app, the pill collapses into a tiny piece of the
+Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
+
+- **Shape:** front layer only (`primary`), 56 dp long, `A = 1.5` dp, `k = 1`
+  (one gentle crest), `speed = 0.12` cycles/s drifting left to right, same
+  `env(x)` taper so the ends fade to points. Stroke 2 dp, round caps.
+- **Glow:** the same path drawn first with a 6 dp stroke at 22 % alpha and a
+  Skia `BlurMask` (normal, sigma 3 dp). Whole line at 70 % opacity.
+- **Position:** horizontally centred; the 72 x 24 dp canvas sits 16 dp above
+  the top of the navigation inset, so there is always a clear gap above
+  Android's gesture handle.
+- **Never a second gesture bar:** it is coloured, wavy, moving and shorter than
+  the handle; the handle is flat, grey and still.
+- **Back to the pill:** any touch within 48 dp morphs it back (300 ms): the line
+  stretches to the pill width while the pill fill fades in.
+- **Cost:** one small canvas (72 x 24 dp), two paths of about 15 points, one
+  blur. Rebuild only the path each frame; reuse the `Paint` objects. If the S23
+  shows any frame drops or battery drain from the always-on loop (needs
+  measuring), drop the glow to the plain 6 dp stroke without blur first.
+- **Remove animations on:** the line is drawn still.
+
 ### 5.3 States
 
 | State | Look | Motion | Haptic |
 |---|---|---|---|
 | **Idle (home)** | 168 x 40 pill. Fill `surfaceContainerHigh` at 40 %, label "Ask Hatch" in `label` / `onSurface` at full opacity, small Hatch mark (3 short static wave strokes) at left. Background blur behind the pill so the label reads on any wallpaper. | Still. | - |
-| **Idle (in an app)** | 96 x 40 pill, mark only, fill at 40 %. | After 3 s untouched, morphs (`medium`, `emphasized`) into **Resting**: a 40 x 6 dp line in `onSurface` at 20 %. Any touch within 48 dp of it brings the pill back. | - |
+| **Idle (in an app)** | 96 x 40 pill, mark only, fill at 40 %. | After 3 s untouched, the pill morphs (300 ms, `emphasized`) into **Resting** (5.2a): a short living wave line. Any touch within 48 dp of it brings the pill back. | - |
 | **Typing** | Expanded. Text field fills the pill: placeholder in `onSurfaceVariant`, mic button at right (becomes a send arrow in `primary` once there is text). Keyboard up; the bar rides on top of the keyboard. Example chips (on home, empty) sit 8 dp above the bar. | Expand on the `spatial` spring. No wave. | `expand` |
 | **Listening** | Expanded. Mic glyph left in `primary`. Live partial words centred in `body`, single line, newest words win (text scrolls left). Wave behind. | Wave driven by mic level. Dragging the finger 64 dp away turns the pill `surfaceContainerHighest` and shows "Let go to cancel". | `talkStart` on start, `talkSend` on release |
 | **Choosing** | Expanded. A short question and two chips ("Make a new app" / "Change my home screen"). | Chips fade in over `short`. Wave paused at low amplitude. | - |
@@ -376,3 +402,17 @@ it in five seconds? What that removed:
 - No icon-only buttons in the Hatch chrome except the mic and send arrow, which
   everyone already knows.
 - Point-at says "this button", never a component name.
+
+---
+
+## 12. Owner decisions 2026-12-05
+
+1. **Example prompts:** keep both two-phone prompts, Rock paper scissors and
+   Pong, beside the everyday and silly ones. Both stay hidden until
+   `hatch.nearby` ships.
+2. **Resting bar in apps:** a short, living wave line with a soft glow, 16 dp
+   above the navigation inset (5.2a). Replaces the plain 20 % line.
+3. **"Pro or Max plan" copy** stays; engineering verifies it before A2.
+4. **Mic range** (-2 to 10 dB) stays a starting value, measured on the S23 in A5.
+5. **Fallback seed** is jade-teal `#1F9E89`. Checked in light and dark: reads
+   well and stays distinct from amber and red, so no shade change was needed.

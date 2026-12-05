@@ -30,8 +30,9 @@ The first onboarding screen uses the short form (see `COPY.md`, `onboarding.hell
 > **Say what you need. Get an app.**
 > Hatch is your home screen, plus any app you can describe.
 
-## Three example prompts
+## Example prompts
 
+Owner decision 2026-12-05: four chips, two of them for two phones.
 Shown as tappable chips on the last onboarding screen and in the empty Hatch
 bar on home. The chip text is exactly what gets sent.
 
@@ -40,6 +41,7 @@ bar on home. The chip text is exactly what gets sent.
 | Everyday | Count my glasses of water today |
 | Silly | A magic 8-ball I can shake |
 | The phone next to you | Rock paper scissors with the phone next to me |
+| The phone next to you | Pong across two phones, side by side |
 
-Note for engineering: the third chip needs `hatch.nearby`. Until that ships,
-hide it (show two chips), so the finale never fails.
+Note for engineering: both two-phone chips need `hatch.nearby`. Until that
+ships, hide them (show two chips), so the finale never fails.

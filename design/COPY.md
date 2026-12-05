@@ -122,6 +122,9 @@ one main button.
 | `onboarding.first.chip.everyday` | Count my glasses of water today |
 | `onboarding.first.chip.silly` | A magic 8-ball I can shake |
 | `onboarding.first.chip.nearby` | Rock paper scissors with the phone next to me |
+| `onboarding.first.chip.pong` | Pong across two phones, side by side |
+
+The two phone-to-phone chips stay hidden until sending to nearby phones works.
 
 ### Welcome back (restored from Google)
 
