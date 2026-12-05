@@ -1,2 +1,49 @@
-<manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Background mode (SPEC 8): keeps apps with "background": true running with the screen off. -->
+    <service
+      android:name="dev.hatch.runtime.BackgroundService"
+      android:exported="false"
+      android:foregroundServiceType="connectedDevice|dataSync" />
+
+    <!-- Opens .hatch files (SPEC 6.5 "Share as file"). -->
+    <activity
+      android:name="dev.hatch.runtime.ImportActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <!-- Shared to Hatch from the share sheet. -->
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="application/octet-stream" />
+        <data android:mimeType="application/zip" />
+      </intent-filter>
+      <!-- Opened from a chat app or file manager, which mostly report these types. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="content" />
+        <data android:scheme="file" />
+        <data android:mimeType="application/octet-stream" />
+        <data android:mimeType="application/zip" />
+        <data android:mimeType="application/x-zip-compressed" />
+      </intent-filter>
+      <!-- Paths ending in .hatch, whatever type the sender gave them. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="content" />
+        <data android:scheme="file" />
+        <data android:host="*" />
+        <data android:mimeType="*/*" />
+        <data android:pathPattern=".*\\.hatch" />
+        <data android:pathPattern=".*\\..*\\.hatch" />
+        <data android:pathPattern=".*\\..*\\..*\\.hatch" />
+      </intent-filter>
+    </activity>
+  </application>
 </manifest>

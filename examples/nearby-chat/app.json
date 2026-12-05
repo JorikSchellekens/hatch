@@ -1,0 +1,10 @@
+{
+  "id": "nearby-chat",
+  "name": "Nearby Chat",
+  "icon": "forum",
+  "color": "#3B6EA8",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": true,
+  "origin": "local"
+}

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
+import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import java.lang.ref.WeakReference
 
@@ -23,9 +24,18 @@ class MiniAppActivity : ReactActivity() {
 
   override fun getMainComponentName(): String = "HatchMiniApp"
 
+  /** Apps from other people run in their own React instance (SPEC 6.4, 13). Decided once per activity. */
+  private val received: Boolean by lazy { HatchPaths.isValidId(appId) && ReceivedApps.isReceived(this, appId) }
+
   override fun createReactActivityDelegate(): ReactActivityDelegate =
     object : DefaultReactActivityDelegate(this, mainComponentName) {
-      override fun getLaunchOptions(): Bundle = Bundle().apply { putString("appId", appId) }
+      override fun getLaunchOptions(): Bundle = Bundle().apply {
+        putString("appId", appId)
+        putString("origin", if (received) "received" else "local")
+      }
+
+      override fun getReactHost(): ReactHost? =
+        if (received) Instances.hostFor(application, appId) else super.getReactHost()
     }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,11 +43,20 @@ class MiniAppActivity : ReactActivity() {
     super.onCreate(null)
     running[appId] = WeakReference(this)
     applyTaskDescription()
+    // Background mode (SPEC 8): keep this app running with the screen off.
+    if (BackgroundService.wantsBackground(appId)) BackgroundService.add(this, appId, title?.toString() ?: appId)
   }
 
   override fun onDestroy() {
     if (running[appId]?.get() === this) running.remove(appId)
     super.onDestroy()
+    if (isFinishing) {
+      BackgroundService.stop(this, appId)
+      if (received) {
+        Grants.endSession(Instances.RECEIVED_PREFIX + appId)
+        Instances.release(appId)
+      }
+    }
   }
 
   override fun onNewIntent(intent: Intent) {

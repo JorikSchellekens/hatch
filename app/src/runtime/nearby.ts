@@ -1,0 +1,101 @@
+// hatch.nearby and hatch.share facades (SPEC 6.5, 7), built per app.
+// The grants check happens natively in each call; nothing here can skip it.
+import { fromBase64, toBase64, utf8Decode, utf8Encode } from './bytes';
+import { onRelease } from './resources';
+
+export type NearbyEventMap = {
+  'nearby:found': { endpointId: string; name: string; serviceId: string };
+  'nearby:lost': { endpointId: string };
+  'nearby:connected': { endpointId: string; name: string };
+  'nearby:disconnected': { endpointId: string };
+  'nearby:payload': { endpointId: string; bytes: Uint8Array; text: string };
+  'nearby:stopped': { what: 'advertise' | 'discover' };
+};
+
+/** The native module's shape (native), injectable for tests. */
+export type NearbyNativeLike = {
+  maxBytes: number;
+  advertise(serviceId: string, name: string | null): Promise<void>;
+  discover(serviceId: string): Promise<void>;
+  stopAdvertising(): Promise<void>;
+  stopDiscovery(): Promise<void>;
+  connect(endpointId: string, name: string | null): Promise<void>;
+  send(endpointId: string, base64: string): Promise<void>;
+  disconnect(endpointId: string): Promise<void>;
+  stopAll(): Promise<void>;
+  addListener(event: string, fn: (e: any) => void): { remove(): void };
+};
+
+export type ShareNativeLike = {
+  sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
+  shareFile(appId: string): Promise<void>;
+};
+
+export function createNearby(native: NearbyNativeLike, appId: string, register: (appId: string, fn: () => void) => () => void = onRelease) {
+  let used = false;
+  const use = () => {
+    if (!used) {
+      used = true;
+      // Closed when the app closes or reloads (resources.ts).
+      register(appId, () => {
+        used = false;
+        native.stopAll().catch(() => {});
+      });
+    }
+  };
+
+  return {
+    /** Largest Uint8Array send() takes. */
+    maxBytes: native.maxBytes as number,
+    /** Be findable by phones discovering `serviceId`. `name` defaults to this phone's name. */
+    advertise: (serviceId: string, name?: string) => {
+      use();
+      return native.advertise(serviceId, name ?? null);
+    },
+    /** Look for phones advertising `serviceId`: "nearby:found" / "nearby:lost". */
+    discover: (serviceId: string) => {
+      use();
+      return native.discover(serviceId);
+    },
+    stopAdvertising: () => native.stopAdvertising(),
+    stopDiscovery: () => native.stopDiscovery(),
+    /** Connect to a found endpoint. Resolves once connected. Incoming connections are accepted automatically. */
+    connect: (endpointId: string, name?: string) => {
+      use();
+      return native.connect(endpointId, name ?? null);
+    },
+    /** Send bytes (or a string, as UTF-8) to a connected endpoint: "nearby:payload" on the other side. */
+    send: (endpointId: string, data: Uint8Array | string) =>
+      native.send(endpointId, toBase64(typeof data === 'string' ? utf8Encode(data) : data)),
+    disconnect: (endpointId: string) => native.disconnect(endpointId),
+    stopAll: () => native.stopAll(),
+    /** Listen for a nearby event. Returns an unsubscribe function. */
+    on: <E extends keyof NearbyEventMap>(event: E, fn: (e: NearbyEventMap[E]) => void): (() => void) => {
+      const sub =
+        event === 'nearby:payload'
+          ? native.addListener('nearby:payload', (e) => {
+              const bytes = fromBase64(e.bytes);
+              let text = '';
+              try {
+                text = utf8Decode(bytes);
+              } catch {}
+              (fn as (x: NearbyEventMap['nearby:payload']) => void)({ endpointId: e.endpointId, bytes, text });
+            })
+          : native.addListener(event, fn as (e: any) => void);
+      const untrack = register(appId, () => sub.remove());
+      return () => {
+        sub.remove();
+        untrack();
+      };
+    },
+  };
+}
+
+export function createShare(native: ShareNativeLike) {
+  return {
+    /** Send one of your apps to a phone next to you (SPEC 6.5). Shows Hatch's send sheet. */
+    sendNearby: (appId: string) => native.sendNearby(appId),
+    /** Share one of your apps as a .hatch file through the share sheet. */
+    shareFile: (appId: string) => native.shareFile(appId),
+  };
+}

@@ -229,6 +229,16 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.ble`: Bluetooth LE. `scan` / `stopScan`, `connect(id)`, `services`,
   `read`, `write`, `subscribe`, `advertise` / `stopAdvertise`, and
   `gattServer.start` / `notify` to be a device. It asks for permission itself.
+- `hatch.nearby`: phone to phone with no internet (Nearby Connections).
+  `advertise(serviceId, name?)`, `discover(serviceId)`, `connect(endpointId)`,
+  `send(endpointId, bytes | string)` (at most `maxBytes`), `disconnect`, `stopAll`,
+  and `on('nearby:found' | 'nearby:lost' | 'nearby:connected' | 'nearby:disconnected' | 'nearby:payload', fn)`.
+  Incoming connections are accepted automatically. Use your own serviceId,
+  like `dev.hatch.<app id>`. One app at a time can advertise and discover.
+- Background: `"background": true` in app.json keeps the app running with the
+  screen off (Hatch shows a notification with Stop). Events and promises keep
+  working; `setTimeout`/`setInterval` pause while the app is not on screen, so
+  react to events instead of polling.
 
 Bytes are `Uint8Array`. Events come through each module's `on(name, fn)`, which
 returns an unsubscribe function: subscribe in a `useEffect` before you open
@@ -236,7 +246,7 @@ anything, and unsubscribe and close in its cleanup. Hatch also closes an app's
 sockets and Bluetooth connections when the app closes or reloads. Errors carry a
 `code` (for example `ERR_BLE_OFF`): turn them into a calm sentence for the person.
 
-Not available yet (calling them throws): `hatch.nearby`, `hatch.wifiDirect`,
+Not available yet (calling them throws): `hatch.wifiDirect`,
 `hatch.fs`, `hatch.shell`, `hatch.app.ask`. If the person asks for something that
 needs one of these, say in one plain sentence that it is coming soon.
 
@@ -267,6 +277,24 @@ const h = await hatch.ble.connect(device.id);
 const level = (await hatch.ble.read(h, '180f', '2a19'))[0]; // percent
 const off = await hatch.ble.subscribe(h, '180d', '2a37'); // values arrive as 'ble:notify'
 ```
+
+```tsx
+// hatch.nearby: both phones advertise and discover; one connects (see examples/nearby-chat)
+React.useEffect(() => {
+  const offs = [
+    hatch.nearby.on('nearby:found', (e) => { if (shouldConnect(e.name)) hatch.nearby.connect(e.endpointId); }),
+    hatch.nearby.on('nearby:payload', (e) => addMessage(e.text)),
+  ];
+  hatch.nearby.advertise('dev.hatch.my-game', myName);
+  hatch.nearby.discover('dev.hatch.my-game');
+  return () => { offs.forEach((off) => off()); hatch.nearby.stopAll(); };
+}, []);
+// later: hatch.nearby.send(endpointId, JSON.stringify(move))
+```
+
+Apps sent by other people run locked: Hatch asks the person before they use
+Bluetooth, nearby phones, the camera and so on. Write apps so a "No" (an error
+with code `ERR_HATCH_NOT_ALLOWED`) shows a calm sentence, not a crash.
 
 ## House style
 

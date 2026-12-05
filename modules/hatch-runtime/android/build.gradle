@@ -20,4 +20,6 @@ android {
 dependencies {
   // MiniAppActivity extends ReactActivity; the version is pinned by the app's RN Gradle plugin.
   implementation 'com.facebook.react:react-android'
+  // hatch.nearby and Send to nearby phone (SPEC 6.5, 7). Needs Google Play services on the phone.
+  implementation 'com.google.android.gms:play-services-nearby:19.3.0'
 }

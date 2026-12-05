@@ -6,6 +6,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch } from './hatch';
 import { detachApp } from './resources';
+export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
 
 export type LoadedApp = {
@@ -39,12 +40,21 @@ function safeJson(v: unknown) {
   }
 }
 
-export function evaluateBundle(appId: string, code: string): LoadedApp {
+function deniedModule(name: string, real: Record<string, unknown>) {
+  const deny = () => {
+    throw new Error(`Not allowed: ${name}. The owner said no to this app using it.`);
+  };
+  const stub: Record<string, unknown> = {};
+  for (const k of Object.keys(real)) stub[k] = typeof real[k] === 'function' ? deny : real[k];
+  return stub;
+}
+
+export function evaluateBundle(appId: string, code: string, denied?: Set<string>): LoadedApp {
   const t0 = Date.now();
   // Sockets and BLE connections of the version on screen close only if this one loads.
   const previous = detachApp(appId);
   try {
-    const loaded = evaluateInto(appId, code);
+    const loaded = evaluateInto(appId, code, denied);
     previous.release();
     return { ...loaded, evalMs: Date.now() - t0 };
   } catch (e) {
@@ -53,7 +63,7 @@ export function evaluateBundle(appId: string, code: string): LoadedApp {
   }
 }
 
-function evaluateInto(appId: string, code: string): Omit<LoadedApp, 'evalMs'> {
+function evaluateInto(appId: string, code: string, denied?: Set<string>): Omit<LoadedApp, 'evalMs'> {
   const { console: appConsole, write } = makeAppConsole(appId);
   const hatch = createHatch(appId, write);
   const guards = makeGuards(appId, write);
@@ -63,6 +73,7 @@ function evaluateInto(appId: string, code: string): Omit<LoadedApp, 'evalMs'> {
     if (name in cache) return cache[name];
     const get = hostModules[name];
     if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
+    if (denied?.has(name)) return (cache[name] = deniedModule(name, get() as Record<string, unknown>));
     // This app's own React and jsx-runtime tag its event handlers (guard.ts).
     if (name === 'react') return (cache[name] = guards.wrapReact(get()));
     if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));

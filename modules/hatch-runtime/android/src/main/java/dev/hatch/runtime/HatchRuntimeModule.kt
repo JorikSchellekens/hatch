@@ -28,7 +28,8 @@ class HatchRuntimeModule : Module() {
 
     Events("onBundleChanged", "onReloadRequest", "onThemeChanged")
 
-    OnCreate { instance = WeakReference(this@HatchRuntimeModule) }
+    // Only a trusted instance receives the scripting intents' reload events.
+    OnCreate { if (!locked) instance = WeakReference(this@HatchRuntimeModule) }
 
     OnDestroy {
       watchers.values.forEach { it.stop() }
@@ -78,6 +79,7 @@ class HatchRuntimeModule : Module() {
     }
 
     Function("requestAllFilesAccess") {
+      hatchOnly()
       val ctx = appContext.currentActivity ?: context
       val pkgUri = Uri.parse("package:" + ctx.packageName)
       val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri)
@@ -93,11 +95,14 @@ class HatchRuntimeModule : Module() {
 
     /** Copies shipped mini-apps from APK assets into /sdcard/Hatch/apps, skipping ids that already exist. */
     AsyncFunction("installDefaults") {
+      hatchOnly()
       DefaultApps.install(context)
     }
 
     AsyncFunction("listApps") {
-      val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) } ?: emptyList()
+      // A received app sees only itself.
+      val only = if (locked) (ownAppId() ?: "/") else null
+      val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) && (only == null || it.name == only) } ?: emptyList()
       dirs.sortedBy { it.name }.map { dir ->
         val manifest = File(dir, "app.json")
         mapOf(
@@ -109,7 +114,7 @@ class HatchRuntimeModule : Module() {
     }
 
     AsyncFunction("readBundle") { id: String ->
-      requireId(id)
+      requireOwn(id)
       val f = HatchPaths.bundle(id)
       if (!f.isFile) throw CodedException("ERR_NO_BUNDLE", "No bundle at ${f.absolutePath}", null)
       f.readText()
@@ -117,16 +122,19 @@ class HatchRuntimeModule : Module() {
 
     Function("openApp") { id: String, name: String?, color: String? ->
       requireId(id)
-      openMiniApp(appContext.currentActivity ?: context, id, name, color)
+      val ctx = appContext.currentActivity ?: context
+      if (locked && id != ownAppId()) whenGranted(Grants.OPEN_APPS) { openMiniApp(ctx, id, name, color) }
+      else openMiniApp(ctx, id, name, color)
     }
 
     Function("closeApp") { id: String ->
+      requireOwn(id)
       MiniAppActivity.running[id]?.get()?.finishAndRemoveTask()
       Unit
     }
 
     Function("watchBundle") { id: String ->
-      requireId(id)
+      requireOwn(id)
       watchers.remove(id)?.stop()
       watchers[id] = BundleWatcher(id) { changed ->
         sendEvent("onBundleChanged", mapOf("appId" to changed))
@@ -138,6 +146,7 @@ class HatchRuntimeModule : Module() {
     }
 
     Function("appendLog") { id: String, line: String ->
+      requireOwn(id)
       AppLog.append(id, line)
     }
 
@@ -156,30 +165,33 @@ class HatchRuntimeModule : Module() {
     }
 
     // ---- per-app state in private storage (SPEC 6.6) ----
-    Function("sharedLoad") { id: String -> requireId(id); LocalState.sharedLoad(context, id) }
-    Function("sharedAppend") { id: String, update: String -> requireId(id); LocalState.sharedAppend(context, id, update) }
-    Function("sharedCompact") { id: String, state: String -> requireId(id); LocalState.sharedCompact(context, id, state) }
-    Function("storeRead") { id: String -> requireId(id); LocalState.storeRead(context, id) }
-    Function("storeWrite") { id: String, json: String -> requireId(id); LocalState.storeWrite(context, id, json) }
+    Function("sharedLoad") { id: String -> requireOwn(id); LocalState.sharedLoad(context, id) }
+    Function("sharedAppend") { id: String, update: String -> requireOwn(id); LocalState.sharedAppend(context, id, update) }
+    Function("sharedCompact") { id: String, state: String -> requireOwn(id); LocalState.sharedCompact(context, id, state) }
+    Function("storeRead") { id: String -> requireOwn(id); LocalState.storeRead(context, id) }
+    Function("storeWrite") { id: String, json: String -> requireOwn(id); LocalState.storeWrite(context, id, json) }
 
     // ---- the engine (Termux + hatchd) ----
-    Function("engineToken") { Engine.token(context) }
+    // The engine can run anything (Claude with all tools): never for received apps (SPEC 13 "never the shell").
+    Function("engineToken") { hatchOnly(); Engine.token(context) }
     // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
     Function("appIcon") { id: String, size: Int ->
       if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
     }
-    Function("termuxStatus") { Engine.termuxStatus(context) }
-    AsyncFunction("installEngineFiles") { Engine.installFiles(context) }
+    Function("termuxStatus") { hatchOnly(); Engine.termuxStatus(context) }
+    AsyncFunction("installEngineFiles") { hatchOnly(); Engine.installFiles(context) }
     AsyncFunction("requestRunCommandPermission") { promise: Promise ->
+      hatchOnly()
       Permissions.askForPermissionsWithPermissionsManager(appContext.permissions, promise, Engine.RUN_COMMAND_PERMISSION)
     }
-    Function("startHatchd") { restart: Boolean -> Engine.startHatchd(context, restart) }
-    Function("openTermux") { Engine.openTermux(appContext.currentActivity ?: context) }
+    Function("startHatchd") { restart: Boolean -> hatchOnly(); Engine.startHatchd(context, restart) }
+    Function("openTermux") { hatchOnly(); Engine.openTermux(appContext.currentActivity ?: context) }
 
     Function("launchApp") { pkg: String ->
       val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return@Function false
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      context.startActivity(intent)
+      val ctx = context
+      if (locked) whenGranted(Grants.OPEN_APPS) { ctx.startActivity(intent) } else ctx.startActivity(intent)
       true
     }
 
@@ -200,8 +212,35 @@ class HatchRuntimeModule : Module() {
       }
       val ctx = appContext.currentActivity ?: context
       if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      ctx.startActivity(intent)
+      if (locked) whenGranted(Grants.START_INTENT) { ctx.startActivity(intent) } else ctx.startActivity(intent)
     }
+  }
+
+  // ---- grants (SPEC 13): this module is per React instance ----
+  private val instanceId: String get() = Instances.idOf(appContext.reactContext)
+  private val locked: Boolean get() = Instances.isLocked(instanceId)
+  private fun ownAppId(): String? = Instances.appIdOf(instanceId)
+
+  /** Engine and setup calls: never from a received app. */
+  private fun hatchOnly() {
+    if (locked) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Apps from other people cannot do that", null)
+  }
+
+  /** App-scoped calls: a received app may only name itself. */
+  private fun requireOwn(id: String) {
+    requireId(id)
+    if (locked && id != ownAppId()) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Apps from other people can only reach their own data", null)
+  }
+
+  /**
+   * For calls that are synchronous in JS (openApp, launchApp, startIntent):
+   * runs [action] now if allowed, else asks and runs it on the main thread
+   * once the owner allows. A "No" drops it.
+   */
+  private fun whenGranted(capability: String, action: () -> Unit) {
+    val id = instanceId
+    if (Grants.isGranted(id, capability)) return action()
+    Grants.checkGrantAsync(id, capability) { ok -> if (ok) action() }
   }
 
   private fun requireId(id: String) {
