@@ -29,7 +29,10 @@ const env = {
   HATCH_RENDER_WAIT_MS: '1500',
 };
 if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.join(here, 'fake-claude.mjs')]);
-const daemon = spawn('node', [path.join(here, '..', 'src', 'index.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+// HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's
+// single-file Bun build: HATCHD_CMD='["bun","build/engine/hatchd/hatchd.js"]'.
+const [dCmd, ...dArgs] = process.env.HATCHD_CMD ? JSON.parse(process.env.HATCHD_CMD) : ['node', path.join(here, '..', 'src', 'index.mjs')];
+const daemon = spawn(dCmd, dArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] });
 let daemonLog = '';
 daemon.stdout.on('data', (d) => (daemonLog += d));
 daemon.stderr.on('data', (d) => (daemonLog += d));

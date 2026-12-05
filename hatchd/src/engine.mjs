@@ -496,13 +496,21 @@ export class Engine {
 }
 
 /**
- * Keeps the phone's CPU awake while any turn runs (Termux's wake lock; a
- * no-op off Termux). Taken when the first turn starts, released after the last.
+ * Keeps the phone's CPU awake while any turn runs. Taken when the first turn
+ * starts, released after the last. In Termux: termux-wake-lock. In the v2
+ * engine (inside Hatch): a "@@hatch:wake:1|0" line on stdout, which Hatch reads
+ * to hold a wake lock and its foreground service. Elsewhere a no-op.
  */
 let locked = false;
 function wakeLock(working) {
   const want = working > 0;
-  if (want === locked || !process.env.TERMUX_VERSION) return;
+  if (want === locked) return;
+  if (process.env.HATCH_ENGINE === 'v2') {
+    locked = want;
+    console.log(`@@hatch:wake:${want ? 1 : 0}`);
+    return;
+  }
+  if (!process.env.TERMUX_VERSION) return;
   locked = want;
   try {
     const p = spawn(want ? 'termux-wake-lock' : 'termux-wake-unlock', [], { stdio: 'ignore', detached: true });

@@ -39,6 +39,8 @@ module.exports = {
       '@react-native-community/datetimepicker',
       './plugins/withHatch',
       './plugins/withHatchLauncher',
+      // v2 engine: bundled runtime in jniLibs, hatchd asset, backup excludes.
+      './plugins/withHatchEngine',
     ],
   },
 };

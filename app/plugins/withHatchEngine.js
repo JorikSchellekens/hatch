@@ -1,0 +1,113 @@
+// v2 engine (SPEC 1 "Runtime", 11 "Then" item 6): packs the bundled runtime into the APK.
+// - jniLibs: bun, esbuild, git, bash, libclaudeexe.so (patched musl loader) and their
+//   libraries, from build/engine-bins (scripts/engine/fetch-bins.sh). Android only lets
+//   an app execute files from nativeLibraryDir, so they must be extracted on install
+//   (useLegacyPackaging) and must not be stripped.
+// - assets/engine-v2/hatchd: hatchd as one file built with `bun build`, plus tools.mjs.
+// - Auto Backup rules: Claude's sign-in and sessions (files/home), the engine
+//   (files/engine, about 400 MB) and the hatchd token never go to Google backup (SPEC 13).
+// Claude Code itself is never packed: the phone downloads it (EngineV2.kt).
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { withAndroidManifest, withGradleProperties, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const BINS = path.join(REPO_ROOT, 'build/engine-bins/lib/arm64-v8a');
+
+function withEngineBins(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const dest = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/jniLibs/arm64-v8a');
+      fs.rmSync(dest, { recursive: true, force: true });
+      if (!fs.existsSync(BINS)) {
+        if (process.env.HATCH_ENGINE_BINS === 'skip') {
+          console.warn('withHatchEngine: no engine binaries (HATCH_ENGINE_BINS=skip); the v2 engine will fall back to Termux.');
+        } else {
+          throw new Error('withHatchEngine: build/engine-bins missing. Run scripts/engine/fetch-bins.sh (or set HATCH_ENGINE_BINS=skip).');
+        }
+      } else {
+        fs.mkdirSync(dest, { recursive: true });
+        for (const f of fs.readdirSync(BINS)) fs.copyFileSync(path.join(BINS, f), path.join(dest, f));
+      }
+
+      const assets = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/assets/engine-v2');
+      fs.rmSync(assets, { recursive: true, force: true });
+      const out = path.join(assets, 'hatchd');
+      fs.mkdirSync(out, { recursive: true });
+      execFileSync('bun', ['build', path.join(REPO_ROOT, 'hatchd/src/index.mjs'), '--target=bun', `--outfile=${path.join(out, 'hatchd.js')}`], {
+        stdio: ['ignore', 'ignore', 'inherit'],
+      });
+      fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/engine/tools.mjs'), path.join(out, 'tools.mjs'));
+      fs.copyFileSync(path.join(REPO_ROOT, 'scripts/engine/NOTICE.txt'), path.join(assets, 'NOTICE.txt'));
+
+      const xml = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+      fs.mkdirSync(xml, { recursive: true });
+      fs.writeFileSync(path.join(xml, 'hatch_data_extraction_rules.xml'), DATA_EXTRACTION_RULES);
+      fs.writeFileSync(path.join(xml, 'hatch_backup_rules.xml'), FULL_BACKUP_CONTENT);
+      return cfg;
+    },
+  ]);
+}
+
+// Keeps expo-secure-store's rules (shared prefs except SecureStore) and adds the
+// engine excludes. Whoever adds the backup mirror (SPEC 13) adds its <include> here
+// and keeps these excludes.
+const EXCLUDES = `
+    <exclude domain="sharedpref" path="SecureStore"/>
+    <!-- v2 engine: Claude's sign-in and sessions, the engine files, the hatchd token. -->
+    <exclude domain="file" path="home/"/>
+    <exclude domain="file" path="engine/"/>
+    <exclude domain="file" path="hatchd-token"/>`;
+const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup, Android 12 and higher. Written by app/plugins/withHatchEngine.js. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <include domain="sharedpref" path="."/>${EXCLUDES}
+  </cloud-backup>
+  <device-transfer>
+    <include domain="sharedpref" path="."/>${EXCLUDES}
+  </device-transfer>
+</data-extraction-rules>
+`;
+const FULL_BACKUP_CONTENT = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup, Android 11 and lower. Written by app/plugins/withHatchEngine.js. -->
+<full-backup-content>
+  <include domain="sharedpref" path="."/>${EXCLUDES}
+</full-backup-content>
+`;
+
+function withEngineManifest(config) {
+  return withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults.manifest;
+    manifest.$['xmlns:tools'] = manifest.$['xmlns:tools'] || 'http://schemas.android.com/tools';
+    const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
+    app.$['android:extractNativeLibs'] = 'true';
+    app.$['android:allowBackup'] = 'true';
+    app.$['android:dataExtractionRules'] = '@xml/hatch_data_extraction_rules';
+    app.$['android:fullBackupContent'] = '@xml/hatch_backup_rules';
+    const replace = new Set((app.$['tools:replace'] || '').split(',').filter(Boolean));
+    for (const a of ['android:dataExtractionRules', 'android:fullBackupContent', 'android:extractNativeLibs']) replace.add(a);
+    app.$['tools:replace'] = [...replace].join(',');
+    return cfg;
+  });
+}
+
+const NO_STRIP = ['libbun.so', 'libesbuild.so', 'libtgit.so', 'libtbash.so', 'libclaudeexe.so'];
+
+function withEngineGradle(config) {
+  return withGradleProperties(config, (cfg) => {
+    const drop = new Set(['expo.useLegacyPackaging', 'android.packagingOptions.doNotStrip']);
+    const props = cfg.modResults.filter((p) => !(p.type === 'property' && drop.has(p.key)));
+    // Extract .so files on install: the engine's executables must exist as files in nativeLibraryDir.
+    props.push({ type: 'property', key: 'expo.useLegacyPackaging', value: 'true' });
+    props.push({ type: 'property', key: 'android.packagingOptions.doNotStrip', value: NO_STRIP.map((f) => `**/${f}`).join(',') });
+    cfg.modResults = props;
+    return cfg;
+  });
+}
+
+module.exports = function withHatchEngine(config) {
+  return withEngineGradle(withEngineManifest(withEngineBins(config)));
+};

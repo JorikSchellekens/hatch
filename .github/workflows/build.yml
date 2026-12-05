@@ -70,6 +70,13 @@ jobs:
         working-directory: app
         run: bunx tsc --noEmit
 
+      # v2 engine binaries (bun, esbuild, git, bash, the claude loader): a pinned
+      # release asset of this repo, see scripts/engine/bins.lock.
+      - name: Fetch engine binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/engine/fetch-bins.sh
+
       - name: Expo prebuild
         working-directory: app
         run: bunx expo prebuild --platform android --clean --no-install

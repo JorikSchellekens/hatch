@@ -36,6 +36,8 @@ import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+// Which engine runs this hatchd: "v2" (inside Hatch, set by EngineV2.kt) or "termux".
+const ENGINE = process.env.HATCH_ENGINE === 'v2' ? 'v2' : process.env.TERMUX_VERSION ? 'termux' : 'other';
 
 function readToken() {
   try {
@@ -111,7 +113,7 @@ async function handle(ws, msg) {
     case 'ping':
       return send(ws, { type: 'pong', t: Date.now() });
     case 'status':
-      return send(ws, { type: 'status', version: VERSION, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
+      return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
     case 'prompt':
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
       if (state.loggedIn === false) {
@@ -183,7 +185,11 @@ async function main() {
     }
     log('server error', e);
   });
-  wss.on('listening', () => log(`hatchd ${VERSION} on ws://${config.host}:${config.port}, apps at ${config.apps}, claude: ${JSON.stringify(config.claude)}`));
+  wss.on('listening', () => {
+    log(`hatchd ${VERSION} (${ENGINE} engine) on ws://${config.host}:${config.port}, apps at ${config.apps}, claude: ${JSON.stringify(config.claude)}`);
+    // The v2 engine (EngineV2.kt) waits for this line before it reports "ready".
+    console.log('@@hatch:ready');
+  });
   wss.on('connection', (ws) => {
     let authed = false;
     const authTimer = setTimeout(() => !authed && ws.close(4001, 'auth'), 5000);
@@ -199,7 +205,7 @@ async function main() {
           authed = true;
           clearTimeout(authTimer);
           clients.add(ws);
-          send(ws, { type: 'hello', ok: true, version: VERSION, loggedIn: state.loggedIn, turns: engine.liveTurns() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');

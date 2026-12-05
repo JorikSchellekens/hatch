@@ -1,0 +1,65 @@
+Hatch engine: open source components
+(generated from app/src/engine/licenses.ts)
+
+Hatch's engine includes the open source software listed here. For the GPL and LGPL parts, the source code is at the links shown. Claude Code is not part of Hatch: Hatch downloads the official CLI from Anthropic onto this phone, and Anthropic's terms apply to it.
+
+Bun 1.4.5
+  Licence: MIT; includes JavaScriptCore (WebKit), LGPL-2.1
+  Source: https://github.com/oven-sh/bun/tree/bun-v1.4.5 and https://github.com/oven-sh/WebKit
+  Binary: Official Android build (bun-linux-aarch64-android.zip)
+
+esbuild 0.28.2
+  Licence: MIT
+  Source: https://github.com/evanw/esbuild/tree/v0.28.2
+  Binary: npm @esbuild/android-arm64
+
+musl (dynamic loader, patched) 1.2.5
+  Licence: MIT
+  Source: https://musl.libc.org/releases/musl-1.2.5.tar.gz plus Hatch's patch (research/v2-runtime/musl-claude-exe)
+  Binary: Built by Hatch
+
+Git 2.56.1
+  Licence: GPL-2.0-only
+  Source: https://mirrors.edge.kernel.org/pub/software/scm/git/ and https://github.com/termux/termux-packages/tree/master/packages/git
+  Binary: Termux package git 2.56.1-1
+
+GNU Bash 5.3.20
+  Licence: GPL-3.0-or-later
+  Source: https://ftp.gnu.org/gnu/bash/ and https://github.com/termux/termux-packages/tree/master/packages/bash
+  Binary: Termux package bash 5.3.20
+
+GNU Readline 8.3.6
+  Licence: GPL-3.0-or-later
+  Source: https://ftp.gnu.org/gnu/readline/ and https://github.com/termux/termux-packages/tree/master/packages/readline
+  Binary: Termux package readline 8.3.6
+
+ncurses 6.5.20250830
+  Licence: X11 (MIT-style)
+  Source: https://invisible-island.net/ncurses/ and https://github.com/termux/termux-packages/tree/master/packages/ncurses
+  Binary: Termux package ncurses
+
+PCRE2 10.49
+  Licence: BSD-3-Clause with the PCRE2 exception
+  Source: https://github.com/PCRE2Project/pcre2 and https://github.com/termux/termux-packages/tree/master/packages/pcre2
+  Binary: Termux package pcre2 10.49
+
+GNU libiconv 1.19.1
+  Licence: LGPL-2.1-or-later
+  Source: https://ftp.gnu.org/gnu/libiconv/ and https://github.com/termux/termux-packages/tree/master/packages/libiconv
+  Binary: Termux package libiconv 1.19.1
+
+zlib 1.4
+  Licence: Zlib
+  Source: https://zlib.net/ and https://github.com/termux/termux-packages/tree/master/packages/zlib
+  Binary: Termux package zlib 1.4
+
+OpenSSL (libcrypto) 3.6.5
+  Licence: Apache-2.0
+  Source: https://github.com/openssl/openssl and https://github.com/termux/termux-packages/tree/master/packages/openssl
+  Binary: Termux package openssl 3.6.5
+
+libandroid-support 29
+  Licence: MIT and Apache-2.0
+  Source: https://github.com/termux/libandroid-support
+  Binary: Termux package libandroid-support 29-1
+

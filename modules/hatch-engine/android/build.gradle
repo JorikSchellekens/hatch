@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.hatch.engine'
+version = '0.1.0'
+
+android {
+  namespace "dev.hatch.engine"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Reuses the engine token, the grants check and the Termux RUN_COMMAND helper (v1 fallback).
+  implementation project(':hatch-runtime')
+  implementation 'com.facebook.react:react-android'
+}

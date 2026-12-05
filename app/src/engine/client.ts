@@ -3,6 +3,7 @@
 // share it, so a turn started on the grid keeps showing Working inside the
 // app it opens.
 import HatchRuntime from '../../../modules/hatch-runtime';
+import { hatchEngine, restartV2 } from './hatchEngine';
 
 export type BarPhase = 'idle' | 'working' | 'done' | 'needs' | 'error' | 'choosing';
 
@@ -86,7 +87,7 @@ const STATUS_GOING_BACK = 'Going back…'; // bar.status.goingBack
 const STOPPED_KEPT = 'Stopped. Your app is as it was.'; // bar.stopped.kept
 const DONE_FIXED = 'Fixed'; // bar.done.fixed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.4.0';
+export const HATCHD_VERSION = '0.5.0';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -185,11 +186,7 @@ function handle(m: any) {
         upgradeTried = true;
         HatchRuntime.installEngineFiles()
           .catch(() => 0)
-          .then(() => {
-            try {
-              if (HatchRuntime.termuxStatus().permission) HatchRuntime.startHatchd(true);
-            } catch {}
-          });
+          .then(() => startEngine(true));
       }
       // Tell hatchd which apps are on screen (watch mode survives reconnects).
       for (const a of openApps.keys()) ws?.send(JSON.stringify({ type: 'open', appId: a }));
@@ -244,8 +241,50 @@ function handle(m: any) {
   }
 }
 
+/**
+ * Starts (restart: restarts) hatchd in the engine in use: the v2 engine inside
+ * Hatch (hatchEngine), or Termux through RUN_COMMAND when Hatch fell back to it.
+ */
+function startEngine(restart: boolean) {
+  try {
+    if (hatchEngine.status().engine === 'v2') {
+      if (restart) restartV2();
+      else hatchEngine.start();
+      return;
+    }
+    if (HatchRuntime.termuxStatus().permission) HatchRuntime.startHatchd(restart);
+  } catch {}
+}
+
+/** The v2 engine is still downloading or starting: not "down", just not there yet. */
+function v2Busy() {
+  try {
+    const s = hatchEngine.status();
+    return s.engine === 'v2' && s.phase !== 'ready' && s.phase !== 'failed';
+  } catch {
+    return false;
+  }
+}
+
+let engineStarted = false;
+
 export function connect() {
   wanted = true;
+  if (!engineStarted) {
+    engineStarted = true;
+    // Hatch starts its engine at launch; when it reports ready, connect at once.
+    hatchEngine.onStatus((s) => {
+      if (s.phase === 'ready' && (!ws || ws.readyState > 1)) {
+        failures = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        if (wanted) connect();
+      }
+    });
+    startEngine(false);
+  }
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   if (reconnectTimer) return;
   let token: string;
@@ -268,14 +307,12 @@ export function connect() {
     if (ws === sock) ws = null;
     if (state.connected) set({ connected: false });
     failures++;
-    // After a few failed tries, start hatchd through Termux (silently, at most once a minute).
+    // After a few failed tries, start hatchd again (silently, at most once a minute).
     if (failures >= 2 && Date.now() - restartedAt > 60_000) {
       restartedAt = Date.now();
-      try {
-        if (HatchRuntime.termuxStatus().permission) HatchRuntime.startHatchd(false);
-      } catch {}
+      startEngine(false);
     }
-    if (failures >= 4 && !state.down) set({ down: true });
+    if (failures >= 4 && !state.down && !v2Busy()) set({ down: true });
     scheduleReconnect();
   };
   sock.onerror = () => {};
@@ -304,9 +341,7 @@ function scheduleReconnect() {
 /** Restart hatchd now (bar.needs.engineDown tap). */
 export function restartEngine() {
   restartedAt = Date.now();
-  try {
-    HatchRuntime.startHatchd(true);
-  } catch {}
+  startEngine(true);
   failures = 0;
   set({ down: false });
   setTimeout(connect, 1500);
