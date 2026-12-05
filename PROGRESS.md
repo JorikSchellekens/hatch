@@ -40,6 +40,10 @@
   - Bus `bar:sheet` {appId, mode, target?, targetName?} opens the sheet from elsewhere (for A4's home
     long-press History).
   - Screen gets a `top` prop (pads the status bar when there is no AppBar).
+- **Hatch updates reach hatchd:** start.sh only syncs new hatchd files when hatchd starts, so after an
+  APK update the old daemon kept running. hatchd VERSION is now 0.3.0; when `hello` reports another
+  version, the app copies the engine files and restarts hatchd once (`bun run check` keeps the two
+  version strings equal).
 - **Prompts inside an app** go to that app's persistent session (A2 wiring; the harness checks the
   session id stays the same and is marked started).
 - **Conversation sheet** (app/src/bar/Sheet.tsx): chat from `.hatch/chat.jsonl` via hatchd `chat`
@@ -90,7 +94,7 @@
 ### A3 tests
 - **hatchd harness** (hatchd/test/harness.mjs + fake-claude.mjs; part of `bun run check`, so CI
   runs it). A fake claude speaks stream-json and edits files; the harness plays the phone (opens
-  apps, reports renders late and out of order on purpose). About 20 s. 33 checks pass, including:
+  apps, reports renders late and out of order on purpose). About 20 s. 29 checks pass, including:
   new app, change in the same session, live and stored collapsed steps, Undo and Go back to here
   (files and bundle), render error -> fixing -> fixed, BREAK_ALWAYS -> exactly one fix -> calm
   give-up with the working bundle and source back, bundle error fixed, Fix it committed as "Fix it",

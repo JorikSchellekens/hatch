@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const VERSION = '0.2.0';
+// Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
+// running hatchd is older, the app restarts it so a Hatch update takes effect.
+export const VERSION = '0.3.0';
 
 const root = process.env.HATCH_ROOT || '/sdcard/Hatch';
 

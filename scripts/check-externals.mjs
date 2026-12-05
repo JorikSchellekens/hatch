@@ -49,3 +49,12 @@ if (!implKeys.length || JSON.stringify(implKeys) !== JSON.stringify(dtsKeys)) {
   process.exit(1);
 }
 console.log(`hatch.d.ts ok: ${implKeys.join(', ')}`);
+
+// The app restarts hatchd when the running one is older than the one it ships.
+const daemonVersion = /export const VERSION = '([^']+)'/.exec(fs.readFileSync('hatchd/src/config.mjs', 'utf8'))?.[1];
+const appVersion = /export const HATCHD_VERSION = '([^']+)'/.exec(fs.readFileSync('app/src/engine/client.ts', 'utf8'))?.[1];
+if (!daemonVersion || daemonVersion !== appVersion) {
+  console.error('hatchd VERSION and HATCHD_VERSION in app/src/engine/client.ts differ:', { daemonVersion, appVersion });
+  process.exit(1);
+}
+console.log(`hatchd version ok: ${daemonVersion}`);

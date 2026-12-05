@@ -63,6 +63,9 @@ type MsgListener = (m: any) => void;
 
 const URL = 'ws://127.0.0.1:7457';
 const ERROR_TINT_MS = 2000; // tokens.bar.errorTintFor
+/** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
+export const HATCHD_VERSION = '0.3.0';
+let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
 
@@ -132,6 +135,18 @@ function handle(m: any) {
     case 'hello':
       failures = 0;
       set({ connected: true, down: false, loggedIn: m.loggedIn ?? state.loggedIn });
+      // After a Hatch update the old hatchd keeps running (start.sh only syncs
+      // the new files when it starts). Copy the files, then restart it once.
+      if (m.version !== HATCHD_VERSION && !upgradeTried) {
+        upgradeTried = true;
+        HatchRuntime.installEngineFiles()
+          .catch(() => 0)
+          .then(() => {
+            try {
+              if (HatchRuntime.termuxStatus().permission) HatchRuntime.startHatchd(true);
+            } catch {}
+          });
+      }
       // Tell hatchd which apps are on screen (watch mode survives reconnects).
       for (const a of openApps.keys()) ws?.send(JSON.stringify({ type: 'open', appId: a }));
       while (queue.length) ws?.send(JSON.stringify(queue.shift()));
