@@ -1,6 +1,6 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared. The rest arrive in later steps and
+// Implemented: app, device, store, shared, net, ble. The rest arrive in later steps and
 // throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
 import * as Device from 'expo-device';
@@ -10,6 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { appDoc, appStore } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
+import { createBleFor, createNetFor } from './hardware';
 
 export type AppMessage = { from: string; channel: string; data: unknown };
 
@@ -102,10 +103,10 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     device,
     store,
     shared,
-    ble: notYet('ble'),
+    ble: createBleFor(appId),
     nearby: notYet('nearby'),
     wifiDirect: notYet('wifiDirect'),
-    net: notYet('net'),
+    net: createNetFor(appId),
     fs: notYet('fs'),
     shell: notYet('shell'),
   };

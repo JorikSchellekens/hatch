@@ -3,5 +3,13 @@
   "compilerOptions": {
     "strict": true
   },
-  "include": ["**/*.ts", "**/*.tsx", "../packages/kit/src/**/*", "../modules/hatch-runtime/index.ts"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../packages/kit/src/**/*",
+    "../modules/hatch-runtime/index.ts"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
 }

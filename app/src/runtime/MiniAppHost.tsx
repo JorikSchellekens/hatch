@@ -10,6 +10,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { evaluateBundle, makeAppConsole, type LoadedApp } from './loader';
 import { on } from './bus';
 import { registerSurface } from './errors';
+import { releaseApp } from './resources';
 import { S } from '../strings';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
@@ -132,6 +133,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
     const offReload = on('app:reload', (id: string) => id === appId && load('reload'));
     const offCrash = registerSurface(appId, (error) => setState({ kind: 'error', error }));
     return () => {
+      releaseApp(appId); // close the app's sockets and BLE connections
       HatchRuntime.unwatchBundle(appId);
       subs.forEach((s) => s.remove());
       offReload();

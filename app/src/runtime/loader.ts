@@ -5,6 +5,7 @@ import type React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch } from './hatch';
+import { detachApp } from './resources';
 
 export type LoadedApp = { Component: React.ComponentType<any>; evalMs: number };
 
@@ -34,6 +35,19 @@ function safeJson(v: unknown) {
 
 export function evaluateBundle(appId: string, code: string): LoadedApp {
   const t0 = Date.now();
+  // Sockets and BLE connections of the version on screen close only if this one loads.
+  const previous = detachApp(appId);
+  try {
+    const loaded = evaluateInto(appId, code);
+    previous.release();
+    return { ...loaded, evalMs: Date.now() - t0 };
+  } catch (e) {
+    previous.restore();
+    throw e;
+  }
+}
+
+function evaluateInto(appId: string, code: string): Omit<LoadedApp, 'evalMs'> {
   const { console: appConsole, write } = makeAppConsole(appId);
   const hatch = createHatch(appId, write);
   const cache: Record<string, unknown> = {};
@@ -57,7 +71,7 @@ export function evaluateBundle(appId: string, code: string): LoadedApp {
   if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {
     throw new Error('index.tsx must default-export a React component');
   }
-  return { Component, evalMs: Date.now() - t0 };
+  return { Component };
 }
 
 /** App id named in an error's stack via the sourceURL marker, if any. */
