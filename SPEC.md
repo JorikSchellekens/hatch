@@ -289,7 +289,7 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 
 ### 4.3 hatchd protocol
 - **Where it runs:** hatchd is a Node daemon shipped in the APK (`assets/hatchd/`). Setup copies it into Termux.
-- **Connection:** it listens on `ws://127.0.0.1:7457`. Hatch generates a random token on first run (`/sdcard/Hatch/.token`) and sends it as the first message.
+- **Connection:** it listens on `ws://127.0.0.1:7457`. Hatch generates a random token on first run, keeps it in its private storage (never on /sdcard, where other apps could read it), hands it to hatchd when starting it, and sends it as the first message. (Changed 2026-12-05: a received app could read /sdcard.)
 - **Client → hatchd:**
   - `{type:"prompt", appId|null, text, pick?, requestId}`
   - `{type:"cancel", requestId}`

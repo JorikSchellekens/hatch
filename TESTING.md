@@ -8,6 +8,28 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## A3: change an app (APK from 2026-12-05 22:20 onward)
+
+Needs A2's engine set up first (A2 steps 3 to 7). Never run on a phone yet.
+
+1. [ ] Install over the old build, open Hatch, wait up to a minute. The bar should connect
+       on its own (no Termux prompt). Behind the scenes the engine's key moved somewhere safer.
+2. [ ] Open Tip Splitter and leave it alone 3 s: the bar shrinks to a thin moving wave line.
+       Touch near the bottom: the full bar comes back.
+3. [ ] Type: make the total bigger. While it works, tap the status line: a sheet shows it live
+       with Stop. When done, tap Undo within 10 s: it goes back.
+4. [ ] Swipe up on the bar: the chat shows your requests with short step lines. Try
+       "Go back to here" on an older one, open History, try New conversation.
+5. [ ] In any app, press and hold with two fingers: the bar opens for typing.
+6. [ ] Ask an app: add a button that crashes when tapped. Tap it. Expect a friendly screen with
+       "Undo last change" and "Fix it". Tap Fix it: the bar says "Fixing it..." and it works again.
+7. [ ] On the home grid say: make everything rounder. Then: make all my apps dark.
+       Open apps restyle without restarting; Undo reverts each.
+8. [ ] Swipe up on "Ask Hatch" on home: "Recently made" lists your apps.
+9. [ ] With a file manager, check that /sdcard/Hatch/.token no longer exists.
+
+---
+
 ## Bluetooth and network (in builds from 2026-12-05 21:27 onward)
 
 Two new apps appear on the grid: BLE Scanner and UDP Ping. Never run on a phone yet.
