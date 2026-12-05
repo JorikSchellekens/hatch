@@ -21,7 +21,8 @@ module.exports = {
       predictiveBackGestureEnabled: false,
     },
     plugins: [
-      ['expo-build-properties', { android: { minSdkVersion: 29 } }],
+      // No R8: mini-apps reach native APIs dynamically at runtime, and R8 broke WorkManager's Room init.
+      ['expo-build-properties', { android: { minSdkVersion: 29, enableMinifyInReleaseBuilds: false, enableShrinkResourcesInReleaseBuilds: false } }],
       'expo-audio',
       'expo-image',
       'expo-sharing',

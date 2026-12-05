@@ -28,6 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / && free -h && nproc
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -66,7 +71,12 @@ jobs:
 
       - name: Gradle assembleRelease
         working-directory: app/android
-        run: ./gradlew assembleRelease --console=plain
+        # Capped workers: parallel C++ builds (Skia, Reanimated, worklets) can
+        # exhaust a hosted runner, which then gets cancelled with no error.
+        run: |
+          ./gradlew assembleRelease --console=plain --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            || { df -h /; free -h; exit 1; }
 
       - name: Publish to the rolling "latest" release
         env:
