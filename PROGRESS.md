@@ -14,6 +14,10 @@
 - 2026-12-05: A2 started. The owner did not reply within 30 minutes of the A1 link, so work
   continued (SPEC §11).
 
+- 2026-12-05: website files added (SPEC §14): site/index.html (explainer for hatch.mempoolsurfer.com,
+  status line: early, step A2) and site/card.html (card for the mempoolsurfer.com landing page).
+  Not deployed: Caddy config, copying the files and adding the card are the owner's job.
+
 ## Done
 ### A2: "Ask for an app" (2026-12-05)
 - **hatchd** (hatchd/src, Node, ws 8.23.1). Protocol header in index.mjs:

@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hatch</title>
+<meta name="description" content="An Android home screen that makes any app you ask for. It runs on your own Claude subscription. Early.">
+<meta property="og:title" content="Hatch">
+<meta property="og:description" content="An Android home screen that makes any app you ask for.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23056b5b'/%3E%3Cpath d='M5 16c2.5-5 5.5-5 8 0s5.5 5 8 0 4-4 6-2' stroke='%23a0f2de' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    /* Material 3 TonalSpot from the Hatch seed #1F9E89 (design/tokens.ts) */
+    --surface: #f5fbf7;
+    --container: #e9efec;
+    --container-high: #e3eae6;
+    --ink: #171d1b;
+    --muted: #3f4946;
+    --line: #bec9c5;
+    --primary: #056b5b;
+    --on-primary: #ffffff;
+    --primary-container: #a0f2de;
+    --on-primary-container: #005144;
+    --secondary: #4a635d;
+    --tertiary: #436278;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, Georgia, serif;
+    --sans: "Avenir Next", Avenir, Seravek, "Gill Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #0e1513;
+      --container: #1b211f;
+      --container-high: #252b29;
+      --ink: #dee4e0;
+      --muted: #bec9c5;
+      --line: #3f4946;
+      --primary: #84d6c3;
+      --on-primary: #00382f;
+      --primary-container: #005144;
+      --on-primary-container: #a0f2de;
+      --secondary: #b1ccc4;
+      --tertiary: #abcae4;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--surface); }
+  body {
+    margin: 0;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 40rem; margin: 0 auto; padding: 0 1.25rem; }
+  a { color: var(--ink); text-decoration-color: var(--primary); text-underline-offset: 3px; }
+
+  header { padding: 2.4rem 0 0.4rem; }
+  .back {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .back b { font-weight: normal; color: var(--primary); }
+  h1 { font-size: 2.6rem; font-weight: 500; line-height: 1.1; margin: 1.2rem 0 0.5rem; }
+  .pitch { font-size: 1.25rem; margin: 0 0 0.9rem; }
+  .promise {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--muted);
+    margin: 0;
+  }
+  .promise b { font-weight: normal; color: var(--primary); }
+
+  /* ---------- the bar and the icon ---------- */
+  .stage {
+    position: relative;
+    margin: 2rem 0 0.5rem;
+    height: 15rem;
+    border-radius: 28px;
+    background: var(--container);
+    overflow: hidden;
+  }
+  .icon {
+    position: absolute;
+    left: 50%;
+    top: 2.6rem;
+    width: 4.5rem;
+    margin-left: -2.25rem;
+    text-align: center;
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  .icon .tile {
+    display: block;
+    width: 3.5rem;
+    height: 3.5rem;
+    margin: 0 auto 0.35rem;
+    border-radius: 50%;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    display: grid;
+    place-items: center;
+  }
+  .icon .name { font-family: var(--sans); font-size: 0.75rem; color: var(--ink); }
+  .icon.in {
+    opacity: 1;
+    transform: scale(1);
+    transition: opacity 150ms linear, transform 500ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  }
+  .icon.out {
+    opacity: 0;
+    transform: scale(1);
+    transition: opacity 300ms cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+  .bar {
+    position: absolute;
+    left: 50%;
+    bottom: 1.25rem;
+    width: min(18rem, calc(100% - 2.5rem));
+    height: 56px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: var(--container-high);
+    overflow: hidden;
+  }
+  .bar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .bar .status {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: var(--sans);
+    font-size: 0.9rem;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  /* ---------- sections ---------- */
+  section { padding: 1.6rem 0 0.4rem; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+  h2 {
+    font-family: var(--sans);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 0.8rem;
+  }
+  ol, ul { margin: 0 0 1.2rem; padding-left: 1.3rem; }
+  li { margin-bottom: 0.5rem; }
+  p { margin: 0 0 1rem; }
+  .soon {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.05rem 0.5rem;
+    margin-left: 0.35rem;
+    white-space: nowrap;
+    vertical-align: 0.1em;
+  }
+  .chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .chips li {
+    margin: 0;
+    font-family: var(--sans);
+    font-size: 0.88rem;
+    padding: 0.4rem 0.9rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+  .chips li.live { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
+  .chips li.later { color: var(--muted); border-style: dashed; }
+  .facts { list-style: none; padding: 0; }
+  .facts li { padding-left: 1.3rem; text-indent: -1.3rem; }
+  .facts li b { font-family: var(--mono); font-weight: normal; color: var(--primary); margin-right: 0.5rem; }
+
+  .get { padding: 1.8rem 0 1.4rem; }
+  .button {
+    display: inline-block;
+    font-family: var(--sans);
+    font-size: 1rem;
+    font-weight: 500;
+    padding: 0.8rem 1.5rem;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    text-decoration: none;
+  }
+  .button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+  .note { font-size: 0.88rem; color: var(--muted); margin: 0.8rem 0 0; }
+
+  /* footer: same wording and shape as mempoolsurfer.com */
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 1.1rem 0 2.4rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1.1rem 2rem;
+    flex-wrap: wrap;
+  }
+  footer p { margin: 0; font-size: 0.85rem; line-height: 1.6; color: var(--muted); }
+  footer .machine { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+
+  @media (max-width: 560px) {
+    h1 { font-size: 2.2rem; }
+    .pitch { font-size: 1.12rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .icon, .icon.in, .icon.out { opacity: 1; transform: none; transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <a class="back" href="https://mempoolsurfer.com"><b>&#8866;</b> mempool surfer</a>
+    <h1>Hatch</h1>
+    <p class="pitch">An Android home screen that makes any app you ask for.</p>
+    <p class="promise"><b>&#8866;</b> every app you make can be undone, one change at a time</p>
+  </header>
+
+  <div class="stage" aria-hidden="true">
+    <div class="icon" id="icon">
+      <span class="tile">
+        <svg width="26" height="26" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.7c-.3 0-.5.1-.7.4C9.6 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-4.1-9.1-5.8-11.4-.2-.3-.4-.4-.7-.4Z"/></svg>
+      </span>
+      <span class="name">Water</span>
+    </div>
+    <div class="bar">
+      <canvas id="wave"></canvas>
+      <span class="status" id="status">Count my glasses of water today</span>
+    </div>
+  </div>
+
+  <main>
+    <section>
+      <h2>How it works</h2>
+      <ol>
+        <li>Type what you need into the bar at the bottom: a water counter, a tip splitter, a small game.</li>
+        <li>Claude makes it. When it's ready, it's on your Hatch screen and opens, working.</li>
+        <li>Say what to change. It changes while you watch, and any change can be undone.</li>
+        <li>Reshape the home screen itself the same way. <span class="soon">coming</span></li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Things to ask for</h2>
+      <ul class="chips">
+        <li class="live">Count my glasses of water today</li>
+        <li class="live">A magic 8-ball I can shake</li>
+        <li class="later">Rock paper scissors with the phone next to me</li>
+        <li class="later">Pong across two phones, side by side</li>
+      </ul>
+      <p>The two on the right need two phones. They work once sharing does.</p>
+    </section>
+
+    <section>
+      <h2>The phone next to you <span class="soon">coming</span></h2>
+      <p>Send an app you made to a friend's phone, nearby, and play games across both. Not built yet.</p>
+    </section>
+
+    <section>
+      <h2>Plain facts</h2>
+      <ul class="facts">
+        <li><b>&#8866;</b>Android only: 64-bit phones on Android 10 or newer.</li>
+        <li><b>&#8866;</b>It runs on your own Claude subscription (Pro, Max, Team or Enterprise). You sign in to Claude on the phone. Hatch has no servers of its own.</li>
+        <li><b>&#8866;</b>Setup installs the Hatch engine on your phone, a download of about 575 MB.</li>
+        <li><b>&#8866;</b>It's early. Step A2 of the plan works: ask for an app, change it, undo it. Becoming your phone's real home screen comes next. Expect rough edges.</li>
+      </ul>
+    </section>
+
+    <div class="get">
+      <a class="button" href="https://github.com/JorikSchellekens/hatch/releases/tag/latest">Download for Android</a>
+      <p class="note">Downloads are invite-only for now. The link works if you've been added on GitHub.</p>
+    </div>
+  </main>
+
+  <footer>
+    <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>.
+    One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
+    <div class="machine">served by caddy from one small machine</div>
+  </footer>
+</div>
+
+<script>
+/* The Hatch bar wave, per design/DESIGN.md 5.2 and design/tokens.ts wave.
+   y = cy + A*amp*env(x)*sin(2pi(k x/W - speed t) + phase), env = sin(pi x/W)^1.5 */
+(function () {
+  var canvas = document.getElementById('wave');
+  var status = document.getElementById('status');
+  var icon = document.getElementById('icon');
+  var ctx = canvas.getContext('2d');
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var LAYERS = [ // drawn 3, 2, 1
+    { c: '--secondary', a: 0.45, k: 0.9, s: 0.22, amp: 0.5, ph: 4.2, w: 2.0 },
+    { c: '--tertiary',  a: 0.7,  k: 2.2, s: 0.5,  amp: 0.7, ph: 2.1, w: 2.0 },
+    { c: '--primary',   a: 1.0,  k: 1.5, s: 0.35, amp: 1.0, ph: 0.0, w: 2.5 }
+  ];
+  var STEPS = ['Count my glasses of water today', 'Making your app…', 'Adding a counter…', 'Picking colours…', 'Done'];
+  var colours = {}, dpr = 1, W = 0, H = 0;
+  function readColours() {
+    var cs = getComputedStyle(document.documentElement);
+    LAYERS.forEach(function (l) { colours[l.c] = cs.getPropertyValue(l.c).trim(); });
+  }
+  function size() {
+    dpr = window.devicePixelRatio || 1;
+    W = canvas.clientWidth; H = canvas.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+  var boost = 0, last = 0, cycle = 0, step = -1, working = false;
+  function draw(t, A, speedMul, alphaMul) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var x0 = 16, w = W - 32, cy = H / 2;
+    LAYERS.forEach(function (l) {
+      ctx.beginPath();
+      for (var x = 0; x <= w; x += 4) {
+        var env = Math.pow(Math.sin(Math.PI * x / w), 1.5);
+        var y = cy + A * l.amp * env * Math.sin(2 * Math.PI * (l.k * x / w - l.s * speedMul * t) + l.ph);
+        if (x === 0) ctx.moveTo(x0 + x, y); else ctx.lineTo(x0 + x, y);
+      }
+      ctx.strokeStyle = colours[l.c];
+      ctx.globalAlpha = l.a * alphaMul;
+      ctx.lineWidth = l.w;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+  function setStep(i) {
+    if (i === step) return;
+    step = i;
+    status.textContent = STEPS[i];
+    if (i >= 1 && i <= 3) boost = Math.min(boost + 1.5, 2.0); // a step kick
+    if (i === 4) { icon.className = 'icon in'; }
+  }
+  // One loop: 2 s prompt, 6 s working with three steps, 4 s done and the icon, fade.
+  function frame(now) {
+    var t = now / 1000, dt = last ? now - last : 16;
+    last = now;
+    boost *= Math.exp(-dt / 600);
+    var c = t % 12.5;
+    if (c < cycle) { icon.className = 'icon'; step = -1; }
+    cycle = c;
+    if (c < 2) setStep(0);
+    else if (c < 4) setStep(1);
+    else if (c < 6) setStep(2);
+    else if (c < 8) setStep(3);
+    else setStep(4);
+    if (c > 11.8 && icon.className === 'icon in') icon.className = 'icon out';
+    working = step >= 1 && step <= 3;
+    if (working) {
+      draw(t, 5 * (1 + 0.15 * Math.sin(2 * Math.PI * t / 2.4)) * (1 + 0.3 * boost), 1 + boost, 0.45);
+    } else {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    requestAnimationFrame(frame);
+  }
+  readColours(); size();
+  window.addEventListener('resize', function () { size(); if (still) draw(0, 5, 1, 0.45); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+    readColours(); if (still) draw(0, 5, 1, 0.45);
+  });
+  if (still) {
+    status.textContent = 'Done';
+    icon.className = 'icon in';
+    draw(0, 5, 1, 0.45);
+  } else {
+    requestAnimationFrame(frame);
+  }
+})();
+</script>
+</body>
+</html>
