@@ -10,3 +10,6 @@ app/ios/
 apps-default/*/dist/
 *.apk
 .env*.local
+modules/*/android/build/
+modules/*/android/.gradle/
+modules/*/android/.cxx/
