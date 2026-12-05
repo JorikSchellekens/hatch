@@ -16,3 +16,36 @@ if (missing.length || extra.length || notInstalled.length) {
   process.exit(1);
 }
 console.log(`externals ok: ${want.length} host modules + hatch`);
+
+// sdk/kit.d.ts must declare exactly what packages/kit exports (SPEC 6.3).
+const kitIndex = fs.readFileSync('packages/kit/src/index.ts', 'utf8');
+const kitNames = new Set();
+for (const m of kitIndex.matchAll(/export (?:type )?\{([^}]*)\}/g)) {
+  for (const n of m[1].split(',').map((s) => s.trim()).filter(Boolean)) kitNames.add(n.split(/\s+as\s+/).pop());
+}
+const kitDts = fs.readFileSync('sdk/kit.d.ts', 'utf8');
+const dtsNames = new Set(
+  [...kitDts.matchAll(/^\s*export (?:declare )?(?:function|const|type|class)\s+([A-Za-z0-9_]+)/gm)].map((m) => m[1])
+);
+dtsNames.delete('TextStyle');
+dtsNames.delete('TextVariant'); // declared for prop types, exported by components.tsx too
+const kitMissing = [...kitNames].filter((n) => !dtsNames.has(n));
+const kitExtra = [...dtsNames].filter((n) => !kitNames.has(n));
+if (kitMissing.length || kitExtra.length) {
+  console.error('sdk/kit.d.ts out of step with packages/kit/src/index.ts:', { missing: kitMissing, extra: kitExtra });
+  process.exit(1);
+}
+console.log(`kit.d.ts ok: ${kitNames.size} exports`);
+
+// sdk/hatch.d.ts must list the same top-level modules as createHatch() returns (SPEC 7).
+const hatchSrc = fs.readFileSync('app/src/runtime/hatch.ts', 'utf8');
+const ret = /return \{\s*([\s\S]*?)\s*\};\s*\}\s*\n\s*export type Hatch/.exec(hatchSrc);
+const implKeys = ret ? ret[1].split(',').map((s) => s.trim().split(':')[0]).filter(Boolean).sort() : [];
+const hatchDts = fs.readFileSync('sdk/hatch.d.ts', 'utf8');
+const typeBlock = /export type Hatch = \{([\s\S]*?)\};/.exec(hatchDts);
+const dtsKeys = typeBlock ? [...typeBlock[1].matchAll(/^\s*([a-zA-Z]+):/gm)].map((m) => m[1]).sort() : [];
+if (!implKeys.length || JSON.stringify(implKeys) !== JSON.stringify(dtsKeys)) {
+  console.error('sdk/hatch.d.ts out of step with app/src/runtime/hatch.ts:', { impl: implKeys, dts: dtsKeys });
+  process.exit(1);
+}
+console.log(`hatch.d.ts ok: ${implKeys.join(', ')}`);

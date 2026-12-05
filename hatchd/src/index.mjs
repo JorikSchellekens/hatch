@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+// hatchd: the Hatch engine daemon (SPEC 4.3). ws://127.0.0.1:7457, token auth.
+//
+// Client -> hatchd (first message must be hello):
+//   {type:"hello", token}
+//   {type:"prompt", appId|null, text, pick?, requestId}
+//   {type:"cancel", requestId}
+//   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}]}
+//   {type:"restore", appId, commit, requestId?} -> {type:"restored", ...}
+//   {type:"chat", appId}               -> {type:"chat", appId, items}
+//   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
+//   {type:"login"}                     -> {type:"login", stage:"url"|"done"|"failed", url?, ok?}
+//   {type:"loginCode", code}           (pasted code fallback)
+//   {type:"status"}                    -> {type:"status", loggedIn, version, ...}
+//   {type:"open"|"close", appId}       (watch mode while an app is on screen)
+//   {type:"rendered", appId, ok, error?} (first render after a bundle)
+//   {type:"ping"}                      -> {type:"pong"}
+// hatchd -> client (broadcast): text, tool, bundled, bundleError, done, error,
+//   needs, started, appCreated, appReady, choose, restored.
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { WebSocketServer } from 'ws';
+import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
+import { authStatus } from './claude.mjs';
+import { Engine } from './engine.mjs';
+import * as apps from './apps.mjs';
+import * as git from './git.mjs';
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+function readToken() {
+  try {
+    return fs.readFileSync(config.tokenFile, 'utf8').trim();
+  } catch {
+    return null;
+  }
+}
+
+function sameToken(a, b) {
+  if (!a || !b) return false;
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const clients = new Set();
+const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+const broadcast = (msg) => {
+  for (const ws of clients) send(ws, msg);
+};
+
+const engine = new Engine((msg) => {
+  if (msg.type === 'needs' && msg.kind === 'login') state.loggedIn = false;
+  broadcast(msg);
+});
+const state = { loggedIn: null, authMethod: null, login: null };
+
+async function checkLogin() {
+  const s = await authStatus();
+  state.loggedIn = s.loggedIn;
+  state.authMethod = s.authMethod;
+  log('login check:', s.loggedIn ? `signed in (${s.authMethod})` : `not signed in (${s.authMethod}${s.error ? ': ' + s.error : ''})`);
+  if (!s.loggedIn) broadcast({ type: 'needs', kind: 'login' });
+  return s;
+}
+
+/** `claude auth login --claudeai` (subscription login), headless. */
+function startLogin() {
+  if (state.login && state.login.proc.exitCode === null) {
+    if (state.login.url) broadcast({ type: 'login', stage: 'url', url: state.login.url });
+    return;
+  }
+  const { cmd, args, spawnCwd } = claudeArgv(config.root, ['auth', 'login', '--claudeai']);
+  // BROWSER=true: never try to open a browser in Termux; Hatch opens the URL in a Custom Tab.
+  const proc = spawn(cmd, args, { cwd: spawnCwd, env: { ...claudeEnv(), BROWSER: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const login = { proc, url: null, out: '' };
+  state.login = login;
+  const onData = (d) => {
+    login.out = (login.out + d).slice(-8000);
+    const m = /https:\/\/\S+/.exec(login.out);
+    if (m && !login.url) {
+      login.url = m[0];
+      broadcast({ type: 'login', stage: 'url', url: login.url });
+    }
+  };
+  proc.stdout.on('data', onData);
+  proc.stderr.on('data', onData);
+  proc.stdin.on('error', () => {});
+  const timer = setTimeout(() => proc.kill('SIGTERM'), 15 * 60 * 1000);
+  proc.on('exit', async (code) => {
+    clearTimeout(timer);
+    const s = await authStatus();
+    state.loggedIn = s.loggedIn;
+    log('login finished, code', code, 'signed in:', s.loggedIn);
+    broadcast({ type: 'login', stage: s.loggedIn ? 'done' : 'failed', ok: s.loggedIn });
+    if (state.login === login) state.login = null;
+  });
+}
+
+async function handle(ws, msg) {
+  switch (msg.type) {
+    case 'ping':
+      return send(ws, { type: 'pong', t: Date.now() });
+    case 'status':
+      return send(ws, { type: 'status', version: VERSION, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
+    case 'prompt':
+      if (!msg.requestId) msg.requestId = crypto.randomUUID();
+      if (state.loggedIn === false) {
+        // Re-check in case the person signed in from Termux directly.
+        const s = await checkLogin();
+        if (!s.loggedIn) return send(ws, { type: 'needs', requestId: msg.requestId, kind: 'login' });
+      }
+      engine.prompt(msg).catch((e) => log('prompt failed', e));
+      return;
+    case 'cancel':
+      return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
+    case 'history':
+      return send(ws, { type: 'history', appId: msg.appId, items: apps.ID_RE.test(msg.appId) ? await git.history(msg.appId) : [] });
+    case 'restore':
+      if (!apps.ID_RE.test(msg.appId) || !/^[0-9a-f]{4,40}(\^|~\d+)?$/.test(String(msg.commit))) {
+        return send(ws, { type: 'error', requestId: msg.requestId, message: 'bad restore request' });
+      }
+      engine.restore({ ...msg, requestId: msg.requestId || crypto.randomUUID() }).catch((e) =>
+        send(ws, { type: 'error', requestId: msg.requestId, appId: msg.appId, message: String(e?.message || e) })
+      );
+      return;
+    case 'chat':
+      return send(ws, { type: 'chat', appId: msg.appId, items: apps.isApp(msg.appId) ? apps.readChat(msg.appId) : [] });
+    case 'newConversation':
+      if (!apps.isApp(msg.appId)) return send(ws, { type: 'newConversation', appId: msg.appId, ok: false });
+      engine.newConversation(msg.appId);
+      return send(ws, { type: 'newConversation', appId: msg.appId, ok: true });
+    case 'login':
+      return startLogin();
+    case 'loginCode':
+      if (state.login?.proc.exitCode === null) state.login.proc.stdin.write(String(msg.code).trim() + '\n');
+      return;
+    case 'open':
+      return engine.openApp(msg.appId);
+    case 'close':
+      return engine.closeApp(msg.appId);
+    case 'rendered':
+      return engine.rendered(msg);
+    default:
+      return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
+  }
+}
+
+async function main() {
+  fs.mkdirSync(config.apps, { recursive: true });
+  fs.mkdirSync(config.logs, { recursive: true });
+  await git.ensureRepo();
+  const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
+  wss.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      log(`port ${config.port} is in use: another hatchd is running`);
+      process.exit(0);
+    }
+    log('server error', e);
+  });
+  wss.on('listening', () => log(`hatchd ${VERSION} on ws://${config.host}:${config.port}, apps at ${config.apps}, claude: ${JSON.stringify(config.claude)}`));
+  wss.on('connection', (ws) => {
+    let authed = false;
+    const authTimer = setTimeout(() => !authed && ws.close(4001, 'auth'), 5000);
+    ws.on('message', async (data) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (!authed) {
+        if (msg.type === 'hello' && sameToken(msg.token, readToken())) {
+          authed = true;
+          clearTimeout(authTimer);
+          clients.add(ws);
+          send(ws, { type: 'hello', ok: true, version: VERSION, loggedIn: state.loggedIn });
+          if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
+        } else {
+          ws.close(4001, 'auth');
+        }
+        return;
+      }
+      try {
+        await handle(ws, msg);
+      } catch (e) {
+        log('handler error', e);
+        send(ws, { type: 'error', requestId: msg.requestId, message: String(e?.message || e) });
+      }
+    });
+    ws.on('close', () => clients.delete(ws));
+  });
+  checkLogin().catch((e) => log('login check failed', e));
+  const stop = () => {
+    engine.shutdown();
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+main().catch((e) => {
+  log('fatal', e);
+  process.exit(1);
+});

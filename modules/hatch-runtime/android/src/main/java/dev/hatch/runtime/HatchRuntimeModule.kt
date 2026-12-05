@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import expo.modules.interfaces.permissions.Permissions
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -121,6 +123,27 @@ class HatchRuntimeModule : Module() {
       }
       out
     }
+
+    // ---- per-app state in private storage (SPEC 6.6) ----
+    Function("sharedLoad") { id: String -> requireId(id); LocalState.sharedLoad(context, id) }
+    Function("sharedAppend") { id: String, update: String -> requireId(id); LocalState.sharedAppend(context, id, update) }
+    Function("sharedCompact") { id: String, state: String -> requireId(id); LocalState.sharedCompact(context, id, state) }
+    Function("storeRead") { id: String -> requireId(id); LocalState.storeRead(context, id) }
+    Function("storeWrite") { id: String, json: String -> requireId(id); LocalState.storeWrite(context, id, json) }
+
+    // ---- the engine (Termux + hatchd) ----
+    Function("engineToken") { Engine.token() }
+    // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
+    Function("appIcon") { id: String, size: Int ->
+      if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
+    }
+    Function("termuxStatus") { Engine.termuxStatus(context) }
+    AsyncFunction("installEngineFiles") { Engine.installFiles(context) }
+    AsyncFunction("requestRunCommandPermission") { promise: Promise ->
+      Permissions.askForPermissionsWithPermissionsManager(appContext.permissions, promise, Engine.RUN_COMMAND_PERMISSION)
+    }
+    Function("startHatchd") { restart: Boolean -> Engine.startHatchd(context, restart) }
+    Function("openTermux") { Engine.openTermux(appContext.currentActivity ?: context) }
 
     Function("launchApp") { pkg: String ->
       val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return@Function false

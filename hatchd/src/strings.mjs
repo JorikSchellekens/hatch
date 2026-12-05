@@ -1,0 +1,64 @@
+// Status lines hatchd sends to the bar. Text and keys from design/COPY.md.
+export const S = {
+  start: 'Getting started…', // bar.status.start
+  looking: 'Looking at your app…', // bar.status.looking
+  changing: 'Making changes…', // bar.status.changing
+  changingPart: (part) => `Changing ${part}…`, // bar.status.changingPart
+  newApp: (name) => `Making ${name}…`, // bar.status.newApp
+  icon: 'Drawing the icon…', // bar.status.icon
+  tryingIt: 'Trying it out…', // bar.status.tryingIt
+  fixing: 'Fixing a small problem…', // bar.status.fixing
+  queued: 'Next in line…', // bar.status.queued
+  queuedBusy: 'Two apps are being made. Yours is next.', // bar.status.queuedBusy
+  chooseQuestion: 'New app, or change your home screen?', // bar.choose.question
+  chooseNew: 'Make a new app', // bar.choose.newApp
+  chooseHome: 'Change my home screen', // bar.choose.home
+  gaveUp: "That change didn't work, so your app is as it was. Try saying it another way.", // bar.error.gaveUp
+  couldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
+};
+
+/** A plain name for the part of the app a file holds ("the main screen"); never a file name. */
+export function partFor(file) {
+  const base = String(file || '').split('/').pop().replace(/\.[^.]+$/, '');
+  if (!base || base === 'index' || base === 'App') return 'the main screen';
+  const words = base.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase().trim();
+  if (/screen$/.test(words)) return `the ${words}`;
+  if (/(theme|colou?rs?|style)/.test(words)) return 'the colours';
+  return `the ${words}`;
+}
+
+/** One status line per tool step, or null for steps the person need not see. */
+export function stepLine(tool) {
+  const file = tool.input?.file_path || tool.input?.path || tool.input?.notebook_path || '';
+  switch (tool.name) {
+    case 'Read':
+    case 'Glob':
+    case 'Grep':
+    case 'LS':
+      return S.looking;
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      if (/app\.json$/.test(file)) return S.icon;
+      if (/(NOTES|PREFERENCES)\.md$/.test(file)) return null;
+      if (/theme\.json$/.test(file)) return S.changingPart('the look');
+      return S.changingPart(partFor(file));
+    case 'Bash': {
+      // Claude sometimes writes files through the shell; describe what it does, not that it ran a command.
+      const cmd = String(tool.input?.command || '');
+      const target = /(?:>|tee\s+(?:-a\s+)?)\s*["']?([\w./-]+\.(?:json|tsx|ts|jsx|js|md))\b/.exec(cmd)?.[1];
+      if (target) {
+        if (/app\.json$/.test(target)) return S.icon;
+        if (/(NOTES|PREFERENCES)\.md$/.test(target)) return null;
+        if (/theme\.json$/.test(target)) return S.changingPart('the look');
+        return S.changingPart(partFor(target));
+      }
+      if (/\bsed\s+-i|\bmv\s|\bcp\s|\brm\s/.test(cmd)) return S.changing;
+      if (/^\s*(cd\s+\S+\s*[;&]+\s*)?(cat|ls|grep|rg|sed\s+-n|head|tail|find|wc)\b/.test(cmd)) return S.looking;
+      return S.tryingIt;
+    }
+    default:
+      return null;
+  }
+}

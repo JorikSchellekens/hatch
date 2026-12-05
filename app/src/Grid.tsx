@@ -1,13 +1,25 @@
-// A1 launcher-in-an-app: a simple grid of mini-apps. Replaced by the `home`
-// mini-app in A4.
+// A1 launcher-in-an-app: a simple grid of mini-apps, with the Hatch bar
+// (A2). Replaced by the `home` mini-app in A4.
 import React from 'react';
-import { AppState, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Text, tokens, toneOf, useTheme } from '@hatch/kit';
+import { Button, Card, Text, tokens, toneOf, useHatchBarInset, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../modules/hatch-runtime';
 import { S } from './strings';
+import HatchBar from './bar/HatchBar';
+import EngineSetup, { useEngineStage } from './engine/EngineSetup';
+import * as engine from './engine/client';
 
-type Tile = { id: string; name: string; color: string; ready: boolean };
+type Tile = { id: string; name: string; color: string; ready: boolean; icon: string | null };
+
+/** The generated icon (same as Recents, DESIGN 8), or null to draw a letter. */
+function iconUri(id: string): string | null {
+  try {
+    return HatchRuntime.appIcon(id, Math.round(PixelRatio.getPixelSizeForLayoutSize(tokens.home.iconSize)));
+  } catch {
+    return null;
+  }
+}
 
 async function loadTiles(): Promise<Tile[]> {
   await HatchRuntime.installDefaults();
@@ -17,7 +29,7 @@ async function loadTiles(): Promise<Tile[]> {
     try {
       m = a.manifest ? JSON.parse(a.manifest) : {};
     } catch {}
-    return { id: a.id, name: m.name ?? a.id, color: m.color ?? tokens.seed, ready: a.hasBundle };
+    return { id: a.id, name: m.name ?? a.id, color: m.color ?? tokens.seed, ready: a.hasBundle, icon: iconUri(a.id) };
   });
 }
 
@@ -33,11 +45,15 @@ function AppTile({ tile }: { tile: Tile }) {
       onPress={() => HatchRuntime.openApp(tile.id, tile.name, tile.color)}
       style={({ pressed }) => [styles.tile, { transform: [{ scale: pressed ? 0.96 : 1 }], opacity: tile.ready ? 1 : 0.5 }]}
     >
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: fg, fontSize: size * tokens.icon.letterScale * 1.4, fontWeight: tokens.icon.letterWeight }}>
-          {tile.name.trim().charAt(0).toUpperCase()}
-        </Text>
-      </View>
+      {tile.icon ? (
+        <Image source={{ uri: tile.icon }} style={{ width: size, height: size }} />
+      ) : (
+        <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: fg, fontSize: size * tokens.icon.letterScale * 1.4, fontWeight: tokens.icon.letterWeight }}>
+            {tile.name.trim().charAt(0).toUpperCase()}
+          </Text>
+        </View>
+      )}
       <Text variant="small" numberOfLines={1} style={{ marginTop: tokens.home.labelGap, textAlign: 'center' }}>
         {tile.name}
       </Text>
@@ -50,6 +66,10 @@ export default function Grid() {
   const insets = useSafeAreaInsets();
   const [access, setAccess] = React.useState(HatchRuntime.hasAllFilesAccess());
   const [tiles, setTiles] = React.useState<Tile[] | null>(null);
+  const barInset = useHatchBarInset();
+  const { stage } = useEngineStage();
+  const [setupOpen, setSetupOpen] = React.useState(false);
+  const [setupSkipped, setSetupSkipped] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
     const ok = HatchRuntime.hasAllFilesAccess();
@@ -59,9 +79,35 @@ export default function Grid() {
 
   React.useEffect(() => {
     refresh();
+    HatchRuntime.installEngineFiles().catch(() => {});
+    engine.connect();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
-    return () => sub.remove();
+    // New apps, changed names or icons, undo: redraw the grid.
+    const off = engine.onMessage((m) => {
+      if (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored') refresh();
+    });
+    return () => {
+      sub.remove();
+      off();
+    };
   }, [refresh]);
+
+  // Engine not set up yet: show setup first (once per launch; the bar offers it again).
+  const needsSetup = access && stage !== 'ready' && stage !== 'starting' && !setupSkipped;
+  if (access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn')))) {
+    return (
+      <EngineSetup
+        onDone={() => {
+          setSetupOpen(false);
+          setSetupSkipped(true);
+        }}
+        onSkip={() => {
+          setSetupOpen(false);
+          setSetupSkipped(true);
+        }}
+      />
+    );
+  }
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface, paddingTop: insets.top + t.space.xl }]}>
@@ -81,10 +127,11 @@ export default function Grid() {
           keyExtractor={(x) => x.id}
           numColumns={tokens.home.columns}
           renderItem={({ item }) => <AppTile tile={item} />}
-          contentContainerStyle={{ paddingHorizontal: t.space.sm, paddingBottom: insets.bottom + t.space.xl, rowGap: t.space.lg }}
+          contentContainerStyle={{ paddingHorizontal: t.space.sm, paddingBottom: barInset + t.space.xl, rowGap: t.space.lg }}
           ListEmptyComponent={tiles ? <Text color="onSurfaceVariant" style={{ padding: t.space.lg }}>{S.emptyApps}</Text> : undefined}
         />
       )}
+      {access ? <HatchBar appId={null} onOpenSetup={() => setSetupOpen(true)} /> : null}
     </View>
   );
 }

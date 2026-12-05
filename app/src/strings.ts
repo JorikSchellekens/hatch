@@ -11,4 +11,59 @@ export const S = {
   filesBody: 'Files: so Hatch can keep your apps on this phone', // onboarding.perms.files
   filesButton: 'Allow', // PLACEHOLDER
   emptyApps: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
+
+  // The Hatch bar (COPY.md section 2)
+  barIdleHome: 'Ask Hatch', // bar.idle.home
+  barPlaceholderHome: 'Make an app, or find one', // bar.placeholder.home
+  barPlaceholderApp: 'What should change?', // bar.placeholder.app
+  barA11ySend: 'Send', // bar.a11y.send
+  barA11y: 'Hatch bar. Tap to type, hold to talk.', // bar.a11y.bar
+  statusStart: 'Getting started…', // bar.status.start
+  statusWaking: 'Waking the Hatch engine…', // bar.status.waking
+  done: 'Done', // bar.done
+  doneNewApp: (name: string) => `${name} is ready`, // bar.done.newApp
+  undo: 'Undo', // bar.undo
+  stop: 'Stop', // sheet.stop
+  needsSignIn: 'Sign in to Claude', // bar.needs.signin
+  needsLimit: (time: string) => `Claude needs a break. Back at ${time}.`, // bar.needs.limit
+  needsLimitNoTime: 'Claude needs a break. Try again soon.', // bar.needs.limitNoTime
+  needsNoEngine: 'Set up the Hatch engine to make changes', // bar.needs.noEngine
+  needsEngineDown: "The Hatch engine isn't answering. Tap to restart it.", // bar.needs.engineDown
+  errorShort: "That didn't work.", // bar.error.short
+  errorCouldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
+
+  // Engine setup and sign-in (COPY.md section 1, screens 2 to 4)
+  engineTitle: 'First, the Hatch engine', // onboarding.engine.title
+  engineBody: "It's the part that makes your apps. It's free and takes about a minute.", // onboarding.engine.body
+  engineButton: 'Get it', // onboarding.engine.button
+  engineInstall: 'Tap Install, then come straight back.', // onboarding.engine.install
+  swapTitle: "Let's swap one thing", // onboarding.engine.swap.title
+  swapBody: 'This phone has an older Hatch engine from the Play Store. Hatch needs the newer one.', // onboarding.engine.swap.body
+  swapStep1: 'Tap Uninstall on the next screen.', // onboarding.engine.swap.step1
+  swapStep2: 'Then come back and tap Get it.', // onboarding.engine.swap.step2
+  swapButton: 'Uninstall the old one', // onboarding.engine.swap.button
+  setupTitle: 'Setting up the engine', // onboarding.setup.title
+  setupBody: 'This takes a minute or two. Stay on Wi-Fi if you can.', // onboarding.setup.body
+  setupStatus: ['Unpacking…', 'Getting the tools…', 'Teaching it to make apps…', 'Almost there…'], // onboarding.setup.status.1-4
+  pasteTitle: 'One quick step', // onboarding.setup.paste.title
+  pasteBody: 'Tap and hold, then Paste. Then come straight back.', // onboarding.setup.paste.body
+  pasteButton: 'Open it', // onboarding.setup.paste.button
+  pasteComeBack: 'Done pasting? Come back to Hatch.', // onboarding.setup.paste.comeBack
+  setupDone: 'Ready ✓', // onboarding.setup.done
+  setupStuck: "Setup got stuck. Let's try that again.", // onboarding.setup.stuck
+  permsTitle: 'A few permissions', // onboarding.perms.title
+  permsButton: 'Allow everything', // onboarding.perms.button
+  notNow: 'Not now', // onboarding.perms.skip
+  permsEngine: 'Hatch engine: so Hatch can make your apps', // PLACEHOLDER (the RUN_COMMAND permission)
+  signinTitle: 'Sign in with Claude', // onboarding.signin.title
+  signinBody: "Hatch makes apps with your Claude subscription. There's nothing else to pay for.", // onboarding.signin.body
+  signinButton: 'Sign in', // onboarding.signin.button
+  signinCopyCode: 'Copy the code, then come back.', // onboarding.signin.copyCode
+  signinSuccess: "You're in ✓", // onboarding.signin.success
+  signinFailed: "That didn't go through.", // onboarding.signin.failed
+  signinRetry: 'Try again', // onboarding.signin.retry
+  signinPasteCode: 'Paste the code', // PLACEHOLDER
+  firstTitle: 'Make your first app', // onboarding.first.title
+  firstBody: 'Tap one, or say your own.', // onboarding.first.body
+  chips: ['Count my glasses of water today', 'A magic 8-ball I can shake'], // onboarding.first.chip.everyday, .silly
 };

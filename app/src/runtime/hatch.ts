@@ -1,11 +1,13 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// A1 implements hatch.app and hatch.device; the rest arrive in later steps.
+// Implemented: app, device, store, shared. The rest arrive in later steps and
+// throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
 import * as Device from 'expo-device';
 import * as Application from 'expo-application';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Notifications from 'expo-notifications';
+import { appDoc, appStore } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
 
@@ -83,15 +85,28 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     launchApp: (pkg: string) => HatchRuntime.launchApp(pkg),
   };
 
+  // Same data as the kit's useStore (this phone only, Hatch private storage).
+  const kv = appStore(appId);
+  const store = {
+    get: <T = unknown>(key: string): T | undefined => kv.get<T>(key),
+    set: (key: string, value: unknown) => kv.set(key, value),
+    delete: (key: string) => kv.delete(key),
+    all: () => kv.all(),
+  };
+
+  // The app's own Y.Doc, the same one useShared / useSharedList / useSharedText use.
+  const shared = { doc: () => appDoc(appId) };
+
   return {
     app,
     device,
+    store,
+    shared,
     ble: notYet('ble'),
     nearby: notYet('nearby'),
     wifiDirect: notYet('wifiDirect'),
     net: notYet('net'),
     fs: notYet('fs'),
-    store: notYet('store'),
     shell: notYet('shell'),
   };
 }

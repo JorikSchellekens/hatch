@@ -14,3 +14,36 @@ export {
   Text,
   useHatchBarInset,
 } from './components';
+export {
+  Switch,
+  FAB,
+  Chip,
+  Divider,
+  Badge,
+  Avatar,
+  Section,
+  EmptyState,
+  SegmentedButtons,
+  Slider,
+  Progress,
+  IconButton,
+  Icon,
+  Dialog,
+  Toast,
+  useHaptics,
+} from './extra';
+export { Wave } from './wave';
+export type { WaveProps } from './wave';
+export {
+  HatchAppProvider,
+  useAppId,
+  useShared,
+  useSharedList,
+  useSharedText,
+  useStore,
+  appDoc,
+  appStore,
+  toBase64,
+  fromBase64,
+} from './shared';
+export type { SharedList } from './shared';

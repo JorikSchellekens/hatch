@@ -8,6 +8,6 @@
   ],
   "scripts": {
     "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/hello apps-default/tip-splitter",
-    "check": "node scripts/check-externals.mjs"
+    "check": "node scripts/check-externals.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test && node --check hatchd/src/index.mjs"
   }
 }

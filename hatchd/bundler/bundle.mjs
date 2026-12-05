@@ -72,9 +72,10 @@ const workletTransform = (stats) => ({
 
 /**
  * Bundle one app folder. Writes dist/app.js only if the build succeeds, so a
- * broken edit never replaces a working bundle (SPEC 6.2).
+ * broken edit never replaces a working bundle (SPEC 6.2). `verify(code)` may
+ * return {ok:false, error} to reject a bundle that built but is not usable.
  */
-export async function bundleApp(appDir, { minify = false } = {}) {
+export async function bundleApp(appDir, { minify = false, verify } = {}) {
   const t0 = Date.now();
   const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
   const entry = path.join(appDir, manifest.entry || 'index.tsx');
@@ -109,6 +110,11 @@ export async function bundleApp(appDir, { minify = false } = {}) {
     plugins: [blockScopingPlugin],
   });
   const code = lowered.code;
+  // Optional check before anything is written (hatchd's smoke check).
+  if (verify) {
+    const v = verify(code);
+    if (v && !v.ok) throw new Error(v.error);
+  }
   const distDir = path.join(appDir, 'dist');
   fs.mkdirSync(distDir, { recursive: true });
   const tmp = path.join(distDir, '.app.js.tmp');

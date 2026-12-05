@@ -1,0 +1,16 @@
+{
+  "$comment": "Typechecks mini-apps against sdk/kit.d.ts and sdk/hatch.d.ts only (not the kit source): bun run check:sdk",
+  "compilerOptions": {
+    "strict": true,
+    "jsx": "react-jsx",
+    "target": "es2020",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": { "@hatch/kit": ["./__ambient__"], "hatch": ["./__ambient__"] }
+  },
+  "files": ["kit.d.ts", "hatch.d.ts"],
+  "include": ["../apps-default/*/*.tsx", "../apps-default/*/*.ts"]
+}

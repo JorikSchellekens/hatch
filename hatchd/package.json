@@ -1,12 +1,13 @@
 {
   "name": "hatchd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "dependencies": {
     "@babel/core": "7.29.17",
     "@babel/plugin-transform-block-scoping": "7.29.17",
     "esbuild": "0.28.2",
-    "react-native-worklets": "0.13.0"
+    "react-native-worklets": "0.13.0",
+    "ws": "8.23.1"
   }
 }

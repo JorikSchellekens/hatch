@@ -4,10 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import com.facebook.react.ReactActivity
@@ -43,15 +40,48 @@ class MiniAppActivity : ReactActivity() {
     super.onDestroy()
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    applyTaskDescription()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // app.json may have changed (new name, icon or colour) since the task was made.
+    applyTaskDescription()
+  }
+
+  /**
+   * Name, icon and colour of this app's card in Recents. The icon is the same
+   * generated icon the home grid shows (AppIcon). TaskDescription.Builder only
+   * takes a bitmap Icon from API 37 (setIcon(Icon) is absent from the API
+   * 33-36 SDKs); below that the bitmap constructor is the only way.
+   */
   private fun applyTaskDescription() {
-    val name = intent?.getStringExtra(EXTRA_NAME) ?: appId
-    val color = parseColor(intent?.getStringExtra(EXTRA_COLOR))
-    title = name
-    val icon = letterIcon(name, color)
-    // The Builder only takes icon resource ids publicly; the bitmap
-    // constructor is deprecated but works on every API level we support.
+    val spec = AppIcon.spec(appId, intent?.getStringExtra(EXTRA_NAME), intent?.getStringExtra(EXTRA_COLOR))
+    val key = "${spec.name}|${spec.icon}|${spec.color}|${AppIcon.isDark(this)}"
+    if (key == appliedKey) return
+    appliedKey = key
+    title = spec.name
+    val size = (resources.displayMetrics.density * 48).toInt().coerceAtLeast(96)
+    val icon = AppIcon.render(this, spec, size)
+    val primary = AppIcon.colors(spec, AppIcon.isDark(this)).first
+    val desc = if (android.os.Build.VERSION.SDK_INT >= 37) builderWithIcon(spec.name, icon, primary) else null
     @Suppress("DEPRECATION")
-    setTaskDescription(ActivityManager.TaskDescription(name, icon, color))
+    setTaskDescription(desc ?: ActivityManager.TaskDescription(spec.name, icon, primary))
+  }
+
+  private var appliedKey: String? = null
+
+  /** API 37+: Builder.setIcon(Icon), by reflection so the module compiles against older SDKs. */
+  private fun builderWithIcon(label: String, icon: Bitmap, primary: Int): ActivityManager.TaskDescription? = try {
+    val b = ActivityManager.TaskDescription.Builder().setLabel(label).setPrimaryColor(primary)
+    ActivityManager.TaskDescription.Builder::class.java
+      .getMethod("setIcon", android.graphics.drawable.Icon::class.java)
+      .invoke(b, android.graphics.drawable.Icon.createWithBitmap(icon))
+    b.build()
+  } catch (_: Exception) {
+    null
   }
 
   companion object {
@@ -73,23 +103,6 @@ class MiniAppActivity : ReactActivity() {
       if (hex.isNullOrBlank()) Color.parseColor("#6750A4") else Color.parseColor(hex)
     } catch (_: IllegalArgumentException) {
       Color.parseColor("#6750A4")
-    }
-
-    /** Placeholder icon for Recents: a filled circle with the first letter. */
-    fun letterIcon(name: String, color: Int, size: Int = 192): Bitmap {
-      val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-      val c = Canvas(bmp)
-      val p = Paint(Paint.ANTI_ALIAS_FLAG)
-      p.color = color
-      c.drawCircle(size / 2f, size / 2f, size / 2f, p)
-      p.color = Color.WHITE
-      p.textSize = size * 0.5f
-      p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-      p.textAlign = Paint.Align.CENTER
-      val letter = name.trim().take(1).uppercase().ifEmpty { "?" }
-      val y = size / 2f - (p.descent() + p.ascent()) / 2f
-      c.drawText(letter, size / 2f, y, p)
-      return bmp
     }
   }
 }

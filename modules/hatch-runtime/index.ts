@@ -26,6 +26,28 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
     package?: string;
     extras?: Record<string, string | number | boolean>;
   }): void;
+  sharedLoad(appId: string): string[];
+  sharedAppend(appId: string, update: string): void;
+  sharedCompact(appId: string, state: string): void;
+  storeRead(appId: string): string | null;
+  storeWrite(appId: string, json: string): void;
+  engineToken(): string;
+  /** Generated icon for an app (DESIGN 8) as a file:// PNG URI, `size` in px. */
+  appIcon(id: string, size: number): string | null;
+  termuxStatus(): TermuxStatus;
+  installEngineFiles(): Promise<number>;
+  requestRunCommandPermission(): Promise<{ granted: boolean; status: string }>;
+  startHatchd(restart: boolean): void;
+  openTermux(): boolean;
 }
+
+export type TermuxStatus = {
+  installed: boolean;
+  versionName: string;
+  playBuild: boolean;
+  permission: boolean;
+  /** Contents of /sdcard/Hatch/engine/status.json written by setup.sh, if any. */
+  setupStatus: string | null;
+};
 
 export default requireNativeModule<HatchRuntimeNative>('HatchRuntime');

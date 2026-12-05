@@ -5,12 +5,14 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Button, Text, ThemeProvider, useTheme } from '@hatch/kit';
+import { Button, HatchAppProvider, Text, ThemeProvider, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { evaluateBundle, makeAppConsole, type LoadedApp } from './loader';
 import { on } from './bus';
 import { registerSurface } from './errors';
 import { S } from '../strings';
+import HatchBar from '../bar/HatchBar';
+import * as engine from '../engine/client';
 
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
 const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
@@ -30,6 +32,8 @@ class AppErrorBoundary extends React.Component<
   }
   componentDidCatch(error: Error) {
     makeAppConsole(this.props.appId).write('error', ['Render error:', error]);
+    // hatchd waits for this after a turn and auto-fixes once (SPEC 4.3).
+    engine.reportRender(this.props.appId, false, String(error?.stack || error).slice(0, 2000));
   }
   render() {
     if (this.state.error) {
@@ -60,6 +64,15 @@ function CrashScreen({ appId, name, onRetry }: { appId: string; name: string; on
       </View>
     </View>
   );
+}
+
+/** Reports a successful first render of each loaded generation to hatchd. */
+function RenderedOk({ appId }: { appId: string }) {
+  React.useEffect(() => {
+    const id = setTimeout(() => engine.reportRender(appId, true), 300);
+    return () => clearTimeout(id);
+  }, [appId]);
+  return null;
 }
 
 function Blank() {
@@ -95,6 +108,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
       } catch (e) {
         const error = e instanceof Error ? e : new Error(String(e));
         makeAppConsole(appId).write('error', [`[hatch] ${reason} failed:`, error]);
+        engine.reportRender(appId, false, String(error.stack || error).slice(0, 2000));
         // A broken bundle never replaces a working one (SPEC 6.2).
         if (reason === 'reload' && current.current.kind === 'ready') return;
         setState({ kind: 'error', error });
@@ -102,6 +116,11 @@ export default function MiniAppHost({ appId }: { appId: string }) {
     },
     [appId]
   );
+
+  React.useEffect(() => {
+    engine.appOpened(appId);
+    return () => engine.appClosed(appId);
+  }, [appId]);
 
   React.useEffect(() => {
     load('open');
@@ -128,6 +147,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
     body = (
       <AppErrorBoundary key={state.generation} appId={appId} name={name} onRetry={() => load('reload')}>
         <C />
+        <RenderedOk appId={appId} />
       </AppErrorBoundary>
     );
   }
@@ -135,7 +155,13 @@ export default function MiniAppHost({ appId }: { appId: string }) {
   return (
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaProvider>
-        <ThemeProvider>{body}</ThemeProvider>
+        <ThemeProvider>
+          <HatchAppProvider appId={appId}>
+            <View style={styles.fill}>{body}</View>
+          </HatchAppProvider>
+          {/* Host-rendered, outside the mini-app's tree (SPEC 4.0). */}
+          <HatchBar appId={appId} />
+        </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

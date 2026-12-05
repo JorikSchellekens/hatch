@@ -177,6 +177,35 @@ function withDefaultApps(config) {
   ]);
 }
 
+// The Hatch engine files (hatchd, the Termux scripts), the mini-app guide and
+// SDK types, and the icon font for generated app icons. Engine.installFiles
+// copies them to /sdcard/Hatch on start.
+function withEngineFiles(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const assets = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/assets');
+      const engine = path.join(assets, 'engine');
+      fs.rmSync(engine, { recursive: true, force: true });
+      const hatchd = path.join(REPO_ROOT, 'hatchd');
+      for (const f of ['src', 'bundler', 'package.json', 'package-lock.json']) {
+        if (!fs.existsSync(path.join(hatchd, f))) throw new Error(`withHatch: hatchd/${f} missing`);
+        fs.cpSync(path.join(hatchd, f), path.join(engine, 'hatchd', f), { recursive: true });
+      }
+      for (const f of ['setup.sh', 'start.sh']) fs.cpSync(path.join(hatchd, 'termux', f), path.join(engine, f));
+      fs.cpSync(path.join(REPO_ROOT, 'sdk/miniapp-CLAUDE.md'), path.join(assets, 'miniapp-CLAUDE.md'));
+      fs.rmSync(path.join(assets, 'sdk'), { recursive: true, force: true });
+      for (const f of ['kit.d.ts', 'hatch.d.ts']) fs.cpSync(path.join(REPO_ROOT, 'sdk', f), path.join(assets, 'sdk', f));
+      const icons = path.join(REPO_ROOT, 'node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons');
+      const iconDest = path.join(assets, 'hatch-icons');
+      fs.mkdirSync(iconDest, { recursive: true });
+      fs.cpSync(path.join(icons, 'Fonts/MaterialIcons.ttf'), path.join(iconDest, 'MaterialIcons.ttf'));
+      fs.cpSync(path.join(icons, 'glyphmaps/MaterialIcons.json'), path.join(iconDest, 'MaterialIcons.json'));
+      return cfg;
+    },
+  ]);
+}
+
 module.exports = function withHatch(config) {
-  return withDefaultApps(withAbi(withSigning(withManifest(config))));
+  return withEngineFiles(withDefaultApps(withAbi(withSigning(withManifest(config)))));
 };
