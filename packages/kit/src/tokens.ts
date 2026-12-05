@@ -18,7 +18,8 @@ export type ColorRole =
 
 export const tokens = {
   // Fallback seed when the phone gives no wallpaper colours. Scheme variant: TonalSpot.
-  seed: '#4C5FD5',
+  // Jade-teal. TonalSpot primary: light #056B5B, dark #84D6C3 (hue 180; amber 79-94, error 25).
+  seed: '#1F9E89',
 
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
 
@@ -73,11 +74,10 @@ export const tokens = {
     sideMargin: 16,          // expanded width = screen width - 2 * sideMargin
     bottomGap: 8,            // gap above the system navigation inset
     touchHeight: 48,         // touch target is never smaller than this
-    restingLine: { width: 40, height: 6 },
+    // Resting state inside apps: a short living wave line. See wave.resting.
     // useHatchBarInset() = navigationInset + reserve (constant, so content never jumps)
     reserve: 64,
     idleFillOpacity: 0.4,    // pill fill only; label and glyph stay fully opaque
-    restingOpacity: 0.2,
     restAfter: 3000,
     undoChipFor: 10000,
     errorTintFor: 2000,
@@ -119,6 +119,21 @@ export const tokens = {
     done: { settle: 280, pulse: 400, collapse: 350, pulseFill: 0.24, pulseStrokeMax: 4 },
     needsYou: { pulse: 600, scale: 1.03 },
     hero: { height: 160, A: 40 },           // onboarding size
+    // Resting (in apps, after bar.restAfter): front layer only, plus a glow stroke.
+    resting: {
+      width: 56,              // dp, wave length on screen (Android's gesture handle is wider and flat grey)
+      canvas: { width: 72, height: 24 }, // dp, Skia canvas incl. room for the glow
+      gapAboveNavInset: 16,   // dp from the top of the navigation inset to the canvas bottom
+      A: 1.5,                 // dp
+      k: 1.0,                 // one gentle crest across the line
+      speed: 0.12,            // cycles/s, slow drift left to right
+      color: 'primary',
+      opacity: 0.7,           // whole line
+      stroke: 2,              // dp, round caps, env(x) taper as the big wave
+      glow: { stroke: 6, alpha: 0.22, blurSigma: 3 }, // same path, drawn first; BlurMask sigma in dp
+      touchZone: 48,          // dp: any touch within this distance brings the pill back
+      morph: 300,             // ms, pill <-> line (duration.medium, emphasized)
+    },
   },
 
   // Haptic events. `android` = HapticFeedbackConstants name; `expo` = fallback.

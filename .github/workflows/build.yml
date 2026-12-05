@@ -3,6 +3,12 @@ name: build
 on:
   push:
     branches: [main]
+    # Docs and design-only pushes do not change the APK; skipping them also
+    # stops them from cancelling a shell build that is in progress.
+    paths-ignore:
+      - 'design/**'
+      - 'site/**'
+      - '**.md'
   workflow_dispatch:
 
 concurrency:
