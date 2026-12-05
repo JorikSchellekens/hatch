@@ -173,7 +173,9 @@ function measureOne(e: Entry): Promise<{ e: Entry; x: number; y: number; w: numb
 export async function measureTags(appId: string): Promise<TagRect[]> {
   const set = apps.get(appId);
   if (!set || set.size === 0) return [];
-  const got = (await Promise.all([...set].map(measureOne))).filter((m): m is NonNullable<typeof m> => !!m);
+  // Only elements from the app's own source: the host's chrome (the bar) uses kit components too.
+  const own = [...set].filter((e) => e.source?.fileName);
+  const got = (await Promise.all(own.map(measureOne))).filter((m): m is NonNullable<typeof m> => !!m);
   got.sort((a, b) => a.y - b.y || a.x - b.x || a.e.seq - b.e.seq);
   const counts = new Map<string, number>();
   return got.map(({ e, x, y, w, h }) => {

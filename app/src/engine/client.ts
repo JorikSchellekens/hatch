@@ -208,6 +208,9 @@ function handle(m: any) {
       return id && updateTurn(id, { phase: 'working', fixing: true, status: STATUS_FIXING });
     case 'text':
       return id && updateTurn(id, (t) => ({ answer: t.answer ? `${t.answer}\n${m.delta}` : m.delta }));
+    case 'appCreated':
+      // The placeholder app.json is written: home shows the icon (and the drop flies to it).
+      return id && updateTurn(id, { appId: m.appId, isNew: true, name: m.name ?? null });
     case 'appReady':
       // A new app opens as soon as it has app.json and a first bundle (SPEC 4.2).
       if (id) updateTurn(id, (t) => (t.isNew ? { firstLook: true, status: STATUS_FIRST_LOOK } : {}));

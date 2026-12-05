@@ -41,6 +41,37 @@ export const S = {
   barA11ySend: 'Send', // bar.a11y.send
   barA11y: 'Hatch bar. Tap to type, hold to talk.', // bar.a11y.bar
   statusStart: 'Getting started…', // bar.status.start
+  // Builder interaction (COPY.md "Builder interaction", A5)
+  listening: 'Listening…', // bar.listening
+  didntCatch: "Didn't catch that. Try again?", // bar.didntCatch
+  cancelHint: 'Let go to cancel', // bar.cancel
+  pointHint: 'Talk, or drag up onto something', // bar.listening.pointHint
+  placeholderPointAt: 'What should change here?', // bar.placeholder.pointAt
+  safeHint: 'Keep holding for home options', // bar.safe.hint
+  stoppedKept: 'Stopped. Your app is as it was.', // bar.stopped.kept
+  doneFixed: 'Fixed', // bar.done.fixed
+  undoA11y: (n: number) => `Undo. ${n} seconds left.`, // bar.a11y.undo
+  limitTitle: 'Claude needs a break', // bar.needs.limit.title
+  limitDetail: (time: string) => `You've used your Claude allowance for now. It refills at ${time}. All your apps still work.`, // bar.needs.limit.detail
+  limitRemind: "Tell me when it's back", // bar.needs.limit.remind
+  limitOk: 'OK', // bar.needs.limit.ok
+  signingIn: 'Opening Claude sign-in…', // bar.status.signingIn
+  pointThis: {
+    button: 'this button',
+    text: 'this text',
+    number: 'this number',
+    circle: 'this circle',
+    row: 'this row',
+    list: 'this list',
+    card: 'this card',
+    picture: 'this picture',
+    switch: 'this switch',
+    field: 'this box',
+    icon: 'this icon',
+    part: 'this part',
+  } as Record<string, string>, // point.this.*
+  sheetNow: 'Now', // sheet.now
+  sheetUndid: (q: string) => `Undid "${q}".`, // sheet.undid
   statusWaking: 'Waking the Hatch engine…', // bar.status.waking
   done: 'Done', // bar.done
   doneNewApp: (name: string) => `${name} is ready`, // bar.done.newApp

@@ -23,6 +23,8 @@ import { registerSurface } from './errors';
 import { releaseApp } from './resources';
 import { S } from '../strings';
 import HatchBar from '../bar/HatchBar';
+import Reveal from '../bar/Reveal';
+import { registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
 
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
@@ -132,6 +134,12 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
     return () => sub.remove();
   }, [appId, received]);
   const [manifest, setManifest] = React.useState<Manifest>({});
+  // The app's own view (not the bar), for the timeline's pictures.
+  const appView = React.useRef<React.ComponentRef<typeof View>>(null);
+  React.useEffect(() => {
+    registerSnapView(appId, appView);
+    return () => registerSnapView(appId, null);
+  }, [appId]);
   const name = manifest.name ?? appId;
   const generation = React.useRef(0);
   const current = React.useRef<State>(state);
@@ -274,6 +282,8 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
         <ThemeProvider>
           <GestureDetector gesture={twoFinger}>
             <View
+              ref={appView}
+              collapsable={false}
               style={styles.fill}
               // Sees every touch start without taking it: the resting bar
               // comes back on a touch near it (DESIGN 5.2a).
@@ -287,6 +297,8 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
               </HatchAppProvider>
             </View>
           </GestureDetector>
+          {/* A new version: the wash and the afterglow (INTERACTION 3.6). */}
+          {!received && state.kind === 'ready' ? <Reveal appId={appId} generation={state.generation} /> : null}
           {/* Host-rendered, outside the mini-app's tree (SPEC 4.0). */}
           {received ? null : <HatchBar appId={appId} hidden={hidden} name={name} />}
         </ThemeProvider>

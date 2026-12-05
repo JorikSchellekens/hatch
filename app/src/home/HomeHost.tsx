@@ -19,7 +19,7 @@ import React from 'react';
 import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { HatchAppProvider, HatchBarProvider, ThemeProvider, useHaptics, wallpaperSeed } from '@hatch/kit';
+import { HatchAppProvider, HatchBarProvider, ThemeProvider, wallpaperSeed } from '@hatch/kit';
 import { useThemeOverrides } from '../../../packages/kit/src/theme';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -35,8 +35,6 @@ const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
 const RENDER_SETTLE_MS = 1000;
 /** Holding the Hatch bar this long opens the safe-mode menu (SPEC 3.3). */
-const ESCAPE_HOLD_MS = 3000;
-const ESCAPE_SLOP = 24;
 
 installGlobalErrorHandler();
 
@@ -79,43 +77,6 @@ function LiveTheme({ children }: { children: React.ReactNode }) {
   }, []);
   // theme.json's seed still wins over the wallpaper (DESIGN 10).
   return <ThemeProvider seed={o.seed ?? seed}>{children}</ThemeProvider>;
-}
-
-/**
- * Wraps the Hatch bar and watches its touches without taking them: a
- * 3 s hold that stays put opens the safe-mode menu.
- */
-function EscapeHold({ onEscape, children }: { onEscape: () => void; children: React.ReactNode }) {
-  const h = useHaptics();
-  const st = React.useRef({ x: 0, y: 0, timer: null as ReturnType<typeof setTimeout> | null });
-  const clear = () => {
-    if (st.current.timer) clearTimeout(st.current.timer);
-    st.current.timer = null;
-  };
-  React.useEffect(() => clear, []);
-  return (
-    <View
-      style={StyleSheet.absoluteFill}
-      pointerEvents="box-none"
-      onTouchStart={(e) => {
-        clear();
-        st.current.x = e.nativeEvent.pageX;
-        st.current.y = e.nativeEvent.pageY;
-        st.current.timer = setTimeout(() => {
-          st.current.timer = null;
-          h.error(); // the strongest buzz the kit has: "safeMode" (DESIGN 5.7)
-          onEscape();
-        }, ESCAPE_HOLD_MS);
-      }}
-      onTouchMove={(e) => {
-        if (Math.abs(e.nativeEvent.pageX - st.current.x) > ESCAPE_SLOP || Math.abs(e.nativeEvent.pageY - st.current.y) > ESCAPE_SLOP) clear();
-      }}
-      onTouchEnd={clear}
-      onTouchCancel={clear}
-    >
-      {children}
-    </View>
-  );
 }
 
 export default function HomeHost() {
@@ -306,9 +267,8 @@ export default function HomeHost() {
           </View>
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
-            <EscapeHold onEscape={() => setMenu(true)}>
-              <HatchBar appId={null} />
-            </EscapeHold>
+            // A silent 3 s hold on the bar opens home options (owner decision 4).
+            <HatchBar appId={null} onHomeOptions={() => setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
         </LiveTheme>
