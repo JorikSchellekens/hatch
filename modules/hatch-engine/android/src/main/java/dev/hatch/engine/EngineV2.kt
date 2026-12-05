@@ -288,17 +288,54 @@ object EngineV2 {
     // Hatch updates claude itself, by pin (see CLAUDE_VERSION).
     "DISABLE_AUTOUPDATER" to "1",
     "HATCH_ENGINE" to "v2",
-    "HATCH_CLAUDE" to "[\"claude\"]",
+    "HATCH_CLAUDE" to claudePrefix(),
     // Hatch's private storage (Engine.token), never /sdcard (SPEC 4.3).
     "HATCH_TOKEN_FILE" to File(files, "hatchd-token").path,
     "HATCH_ROOT" to HatchPaths.root.path,
   )
+
+  /**
+   * TEST ONLY: `adb shell setprop debug.hatch.mock_api http://10.0.2.2:47123` points
+   * claude at a local stand-in for the Messages API (scripts/engine/test/mock-api.mjs),
+   * so a whole turn can be tested on an emulator without anyone's login. Only adb
+   * (shell) can set debug.* properties, and only loopback or the emulator's host
+   * address is accepted, so this can never send a real account's work or bill an
+   * API key. Unset in normal use: claude runs with no ANTHROPIC_* at all (SPEC 4.1).
+   */
+  private fun prop(name: String): String = try {
+    ProcessBuilder("/system/bin/getprop", name).start().inputStream.bufferedReader().readText().trim()
+  } catch (_: Exception) {
+    ""
+  }
+
+  private fun mockApi(): String? = prop("debug.hatch.mock_api").takeIf { Regex("""^http://(127\.0\.0\.1|10\.0\.2\.2):\d+$""").matches(it) }
+
+  /**
+   * TEST ONLY, and only together with the mock API: `debug.hatch.test_token` (16+
+   * chars) is a second hello token, so an adb-forwarded test driver
+   * (scripts/engine/test/turn.mjs) can send a turn without reading Hatch's private token.
+   */
+  private fun testEnv(): Map<String, String> {
+    if (mockApi() == null) return emptyMap()
+    val t = prop("debug.hatch.test_token")
+    return if (t.length >= 16) mapOf("HATCH_TEST_TOKEN" to t) else emptyMap()
+  }
+
+  private fun claudePrefix(): String {
+    val mock = mockApi() ?: ""
+    if (mock.isNotEmpty()) {
+      Log.w(TAG, "TEST: claude uses the mock API at $mock")
+      return "[\"/system/bin/env\",\"ANTHROPIC_BASE_URL=$mock\",\"CLAUDE_CODE_OAUTH_TOKEN=mock-test\",\"claude\"]"
+    }
+    return "[\"claude\"]"
+  }
 
   private fun process(cmd: List<String>): ProcessBuilder {
     val pb = ProcessBuilder(cmd)
     val e = pb.environment()
     e.keys.filter { it.startsWith("ANTHROPIC_") || it.startsWith("CLAUDE") }.forEach { e.remove(it) }
     e.putAll(env())
+    e.putAll(testEnv())
     return pb
   }
 

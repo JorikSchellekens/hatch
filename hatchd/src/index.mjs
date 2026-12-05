@@ -201,7 +201,9 @@ async function main() {
         return;
       }
       if (!authed) {
-        if (msg.type === 'hello' && sameToken(msg.token, readToken())) {
+        // HATCH_TEST_TOKEN: emulator tests only, set by EngineV2 when the mock API is on.
+        const testToken = process.env.HATCH_TEST_TOKEN;
+        if (msg.type === 'hello' && (sameToken(msg.token, readToken()) || (testToken?.length >= 16 && sameToken(msg.token, testToken)))) {
           authed = true;
           clearTimeout(authTimer);
           clients.add(ws);
