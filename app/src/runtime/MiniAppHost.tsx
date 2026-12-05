@@ -1,6 +1,8 @@
 // Root component of every mini-app surface ("HatchMiniApp"). Each
-// MiniAppActivity mounts one of these with initialProps {appId}; they all live
-// in the same React instance.
+// MiniAppActivity mounts one of these with initialProps {appId, origin}.
+// Local apps all live in the shared React instance. An app from someone else
+// (origin "received") runs in its own instance (SPEC 6.4, 13) with no Hatch
+// bar and no engine: it never gets the hatchd token.
 //
 // Errors (SPEC 3.3, 6.2, 6.4):
 //   - A new build that fails within RENDER_SETTLE_MS of loading (render,
@@ -14,7 +16,8 @@ import { GestureHandlerRootView, GestureDetector, useLongPressGesture } from 're
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, HatchAppProvider, HatchBarProvider, Text, ThemeProvider, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
-import { evaluateBundle, makeAppConsole, type LoadedApp } from './loader';
+import { BLOCKED_FOR_RECEIVED, evaluateBundle, GATED_MODULES, gatedRequires, makeAppConsole, type LoadedApp } from './loader';
+import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import { emit, on } from './bus';
 import { registerSurface } from './errors';
 import { releaseApp } from './resources';
@@ -49,15 +52,21 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+/** Render results go to hatchd for auto-fix (SPEC 4.3); received apps never talk to the engine. */
+function reportRender(received: boolean, appId: string, ok: boolean, error?: string, seq?: number | null) {
+  if (!received) engine.reportRender(appId, ok, error, seq);
+}
+
 function errorText(e: Error) {
   return String(e?.stack || e).slice(0, 2000);
 }
 
-function CrashScreen({ appId, name, error, onRetry }: { appId: string; name: string; error: Error; onRetry: () => void }) {
+function CrashScreen({ appId, name, error, onRetry, received }: { appId: string; name: string; error: Error; onRetry: () => void; received: boolean }) {
   const t = useTheme();
   const [undoTo, setUndoTo] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   React.useEffect(() => {
+    if (received) return;
     let live = true;
     // "Undo last change" = the app as it was one change ago (History's second row).
     engine.history(appId).then((items) => {
@@ -66,7 +75,7 @@ function CrashScreen({ appId, name, error, onRetry }: { appId: string; name: str
     return () => {
       live = false;
     };
-  }, [appId]);
+  }, [appId, received]);
   return (
     <View style={[styles.center, { backgroundColor: t.colors.surface, padding: t.space.xl, gap: t.space.md }]}>
       <Text variant="headline" style={styles.textCenter}>{S.crashTitle(name)}</Text>
@@ -83,7 +92,7 @@ function CrashScreen({ appId, name, error, onRetry }: { appId: string; name: str
             }}
           />
         ) : null}
-        <Button
+        {received ? null : <Button
           title={S.crashFix}
           variant={undoTo ? 'tonal' : 'filled'}
           disabled={busy}
@@ -91,7 +100,7 @@ function CrashScreen({ appId, name, error, onRetry }: { appId: string; name: str
             setBusy(true);
             engine.fixApp(appId, errorText(error));
           }}
-        />
+        />}
         <Button title={S.retry} variant="text" onPress={onRetry} />
         <Button title={S.crashClose} variant="text" onPress={() => HatchRuntime.closeApp(appId)} />
       </View>
@@ -106,7 +115,8 @@ function Blank() {
 
 type Manifest = { name?: string; bar?: string };
 
-export default function MiniAppHost({ appId }: { appId: string }) {
+export default function MiniAppHost({ appId, origin }: { appId: string; origin?: 'local' | 'received' }) {
+  const received = origin === 'received';
   const [state, setState] = React.useState<State>({ kind: 'loading' });
   const [manifest, setManifest] = React.useState<Manifest>({});
   const name = manifest.name ?? appId;
@@ -134,10 +144,10 @@ export default function MiniAppHost({ appId }: { appId: string }) {
         if (trial.current !== tr || tr.reported) return;
         tr.reported = true;
         lastGood.current = app;
-        engine.reportRender(appId, true, undefined, app.seq);
+        reportRender(received, appId, true, undefined, app.seq);
       }, RENDER_SETTLE_MS);
     },
-    [appId, showApp]
+    [appId, showApp, received]
   );
 
   /** Every error from this app's code ends up here. */
@@ -150,7 +160,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
         // and keep the last good build on screen if there is one.
         tr.reported = true;
         if (tr.timer) clearTimeout(tr.timer);
-        engine.reportRender(appId, false, errorText(error), tr.app.seq);
+        reportRender(received, appId, false, errorText(error), tr.app.seq);
         if (lastGood.current && lastGood.current !== tr.app) {
           showApp(lastGood.current);
           return;
@@ -158,7 +168,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
       }
       setState({ kind: 'error', error });
     },
-    [appId, showApp]
+    [appId, showApp, received]
   );
 
   const load = React.useCallback(
@@ -173,7 +183,15 @@ export default function MiniAppHost({ appId }: { appId: string }) {
           } catch {}
         }
         const code = await HatchRuntime.readBundle(appId);
-        const app = evaluateBundle(appId, code);
+        // Locked libraries a received app uses: ask before it runs (SPEC 13).
+        const denied = new Set<string>();
+        if (received) {
+          BLOCKED_FOR_RECEIVED.forEach((m) => denied.add(m));
+          for (const mod of gatedRequires(code)) {
+            if (!(await HatchGrants.check(GATED_MODULES[mod]))) denied.add(mod);
+          }
+        }
+        const app = evaluateBundle(appId, code, denied);
         tryBuild(app);
         makeAppConsole(appId).write('info', [
           `[hatch] ${reason} (runtime ${RUNTIME_ID}): read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`,
@@ -181,19 +199,20 @@ export default function MiniAppHost({ appId }: { appId: string }) {
       } catch (e) {
         const error = e instanceof Error ? e : new Error(String(e));
         makeAppConsole(appId).write('error', [`[hatch] ${reason} failed:`, error]);
-        engine.reportRender(appId, false, errorText(error));
+        reportRender(received, appId, false, errorText(error));
         // A broken bundle never replaces a working one (SPEC 6.2).
         if (reason === 'reload' && current.current.kind === 'ready') return;
         setState({ kind: 'error', error });
       }
     },
-    [appId, tryBuild]
+    [appId, tryBuild, received]
   );
 
   React.useEffect(() => {
+    if (received) return;
     engine.appOpened(appId);
     return () => engine.appClosed(appId);
-  }, [appId]);
+  }, [appId, received]);
 
   React.useEffect(() => {
     load('open');
@@ -225,7 +244,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
 
   let body: React.ReactNode;
   if (state.kind === 'loading') body = <Blank />;
-  else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('reload')} />;
+  else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('reload')} received={received} />;
   else {
     const C = state.app.Component;
     body = (
@@ -256,7 +275,7 @@ export default function MiniAppHost({ appId }: { appId: string }) {
             </View>
           </GestureDetector>
           {/* Host-rendered, outside the mini-app's tree (SPEC 4.0). */}
-          <HatchBar appId={appId} hidden={hidden} name={name} />
+          {received ? null : <HatchBar appId={appId} hidden={hidden} name={name} />}
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

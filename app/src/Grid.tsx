@@ -1,7 +1,7 @@
 // A1 launcher-in-an-app: a simple grid of mini-apps, with the Hatch bar
 // (A2). Replaced by the `home` mini-app in A4.
 import React from 'react';
-import { AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Text, tokens, toneOf, useHatchBarInset, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../modules/hatch-runtime';
@@ -9,6 +9,7 @@ import { S } from './strings';
 import HatchBar from './bar/HatchBar';
 import EngineSetup, { useEngineStage } from './engine/EngineSetup';
 import * as engine from './engine/client';
+import { HatchShare } from '../../modules/hatch-runtime/sharing';
 
 type Tile = { id: string; name: string; color: string; ready: boolean; icon: string | null };
 
@@ -19,6 +20,18 @@ function iconUri(id: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Until A4's home has its long-press menu: Send to nearby phone and Share as
+ * file from the A1 grid (SPEC 6.5). Strings: home.menu.send, home.menu.shareFile.
+ */
+function shareMenu(tile: Tile) {
+  if (!tile.ready) return;
+  Alert.alert(tile.name, undefined, [
+    { text: 'Send to nearby phone', onPress: () => void HatchShare.sendNearby(tile.id) },
+    { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
+  ], { cancelable: true });
 }
 
 async function loadTiles(): Promise<Tile[]> {
@@ -44,6 +57,7 @@ function AppTile({ tile }: { tile: Tile }) {
       accessibilityRole="button"
       accessibilityLabel={tile.name}
       onPress={() => HatchRuntime.openApp(tile.id, tile.name, tile.color)}
+      onLongPress={() => shareMenu(tile)}
       style={({ pressed }) => [styles.tile, { transform: [{ scale: pressed ? 0.96 : 1 }], opacity: tile.ready ? 1 : 0.5 }]}
     >
       {tile.icon ? (
@@ -83,12 +97,15 @@ export default function Grid() {
     HatchRuntime.installEngineFiles().catch(() => {});
     engine.connect();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    // An app arrived from a nearby phone or a .hatch file.
+    const received = HatchShare.addListener('onAppsChanged', () => refresh());
     // New apps, changed names or icons, undo: redraw the grid.
     const off = engine.onMessage((m) => {
       if (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored') refresh();
     });
     return () => {
       sub.remove();
+      received.remove();
       off();
     };
   }, [refresh]);

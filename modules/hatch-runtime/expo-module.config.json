@@ -1,6 +1,11 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["dev.hatch.runtime.HatchRuntimeModule"]
+    "modules": [
+      "dev.hatch.runtime.HatchRuntimeModule",
+      "dev.hatch.runtime.HatchGrantsModule",
+      "dev.hatch.runtime.HatchNearbyModule",
+      "dev.hatch.runtime.HatchShareModule"
+    ]
   }
 }

@@ -20,4 +20,6 @@ android {
 dependencies {
   // OkHttp (hatch.net.http) comes from react-android's api dependencies; the version is pinned by RN.
   implementation 'com.facebook.react:react-android'
+  // The grants check lives with the React instances it is keyed by (hatch-runtime).
+  implementation project(':hatch-runtime')
 }

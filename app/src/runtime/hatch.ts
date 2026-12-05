@@ -1,7 +1,7 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared, net, ble, launcher. The rest arrive in later steps and
-// throw until then. sdk/hatch.d.ts must match this file exactly.
+// Implemented: app, device, store, shared, net, ble, launcher, nearby, share. The rest
+// arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
 import * as Device from 'expo-device';
 import * as Application from 'expo-application';
@@ -11,6 +11,8 @@ import { appDoc, appStore } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
 import { createBleFor, createNetFor } from './hardware';
+import { createNearby, createShare } from './nearby';
+import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { createLauncher, type Launcher } from './launcher';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
@@ -102,6 +104,10 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   // The app's own Y.Doc, the same one useShared / useSharedList / useSharedText use.
   const shared = { doc: () => appDoc(appId) };
 
+  // Phone to phone (SPEC 7) and sending apps (SPEC 6.5); grants are checked natively.
+  const nearby = createNearby(HatchNearby, appId);
+  const share = createShare(HatchShare);
+
   return {
     app,
     device,
@@ -109,7 +115,8 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     shared,
     launcher: (launcherApi ??= createLauncher()),
     ble: createBleFor(appId),
-    nearby: notYet('nearby'),
+    nearby,
+    share,
     wifiDirect: notYet('wifiDirect'),
     net: createNetFor(appId),
     fs: notYet('fs'),

@@ -1,9 +1,11 @@
 package dev.hatch.runtime
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
 import java.lang.ref.WeakReference
@@ -14,6 +16,18 @@ import java.lang.ref.WeakReference
  *   am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
  */
 class HatchRuntimePackage : Package {
+  // Process start: track the screen on top (native dialogs), listen for apps
+  // from nearby phones while Hatch is open, and warm a spare instance for
+  // received apps if there are any (SPEC 6.4, 6.5).
+  override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
+    listOf(object : ApplicationLifecycleListener {
+      override fun onCreate(application: Application) {
+        Foreground.init(application)
+        Share.startReceiver(application)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Instances.warmSpare(application) }, 5_000)
+      }
+    })
+
   override fun createReactActivityLifecycleListeners(activityContext: Context?): List<ReactActivityLifecycleListener> =
     listOf(IntentListener())
 

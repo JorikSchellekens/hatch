@@ -1,0 +1,178 @@
+package dev.hatch.runtime
+
+import android.app.Application
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.facebook.react.ReactHost
+import com.facebook.react.ReactInstanceEventListener
+import com.facebook.react.ReactPackage
+import com.facebook.react.ReactPackageTurboModuleManagerDelegate
+import com.facebook.react.bridge.JSBundleLoader
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.common.annotations.UnstableReactNativeAPI
+import com.facebook.react.defaults.DefaultComponentsRegistry
+import com.facebook.react.defaults.DefaultTurboModuleManagerDelegate
+import com.facebook.react.fabric.ComponentFactory
+import com.facebook.react.runtime.BindingsInstaller
+import com.facebook.react.runtime.JSRuntimeFactory
+import com.facebook.react.runtime.ReactHostDelegate
+import com.facebook.react.runtime.ReactHostImpl
+import com.facebook.react.runtime.hermes.HermesInstance
+import expo.modules.core.interfaces.Package
+import expo.modules.core.interfaces.ReactNativeHostHandler
+
+/**
+ * React instances for apps from other people (SPEC 6.4, 13).
+ *
+ * Each received app runs in its own ReactHost, loading the same host bundle as
+ * the shared instance. The native grants check identifies the caller by the
+ * ReactContext its module belongs to, so a received app cannot pass itself off
+ * as a local app: its JS never runs in the shared instance.
+ *
+ * One spare instance is kept warm once there is at least one received app, so
+ * opening a received app does not pay for a cold Hermes start. A spare is
+ * already "received" (locked for everything) before it is assigned to an app.
+ *
+ * Built like expo's ExpoReactHostFactory, minus its process-wide singleton
+ * (the same approach as hatch-launcher's HomeHost).
+ */
+@OptIn(UnstableReactNativeAPI::class)
+object Instances {
+  private const val TAG = "HatchInstances"
+  private val main = Handler(Looper.getMainLooper())
+
+  /** appId -> its own host. */
+  private val byApp = HashMap<String, ReactHost>()
+  private var spare: ReactHost? = null
+  private var spareSeq = 0
+  /** Every host this object made, with its instance id ("received:<appId>" or "spare:<n>"). */
+  private val ids = HashMap<ReactHost, String>()
+  /** Every ReactContext one of those hosts ever made. Weak, so dead contexts go away. */
+  private val contexts = java.util.WeakHashMap<ReactContext, ReactHost>()
+
+  const val LOCAL = "local"
+  const val RECEIVED_PREFIX = "received:"
+
+  /**
+   * Instance id of the React instance a module belongs to.
+   * "received:<appId>" for a received app, "spare:<n>" for a warm spare not yet
+   * given to an app, and "local" for every instance Hatch itself trusts (the
+   * shared instance and home).
+   */
+  @Synchronized
+  fun idOf(reactContext: Context?): String {
+    if (reactContext != null) {
+      for ((host, id) in ids) {
+        if (host.currentReactContext === reactContext) return id
+      }
+      // A context from a received host that is being torn down stays locked.
+      if (reactContext is ReactContext && contexts.containsKey(reactContext)) {
+        return ids[contexts[reactContext]] ?: "${RECEIVED_PREFIX}"
+      }
+    }
+    return LOCAL
+  }
+
+  fun appIdOf(instanceId: String): String? =
+    if (instanceId.startsWith(RECEIVED_PREFIX)) instanceId.removePrefix(RECEIVED_PREFIX).ifEmpty { null } else null
+
+  fun isLocked(instanceId: String) = instanceId != LOCAL
+
+  /** The host for a received app, taking the warm spare if there is one. Main thread. */
+  @Synchronized
+  fun hostFor(app: Application, appId: String): ReactHost {
+    byApp[appId]?.let { return it }
+    val host = spare?.also { spare = null } ?: create(app)
+    ids[host] = RECEIVED_PREFIX + appId
+    byApp[appId] = host
+    Log.i(TAG, "received app $appId runs in its own instance")
+    // Keep one spare ready for the next received app.
+    main.post { warmSpare(app) }
+    return host
+  }
+
+  /** Destroys a received app's instance (its activity finished). Its handles close with it. */
+  @Synchronized
+  fun release(appId: String) {
+    val host = byApp.remove(appId) ?: return
+    main.post {
+      try {
+        host.destroy("received app closed", null)
+      } catch (e: Throwable) {
+        Log.w(TAG, "destroy failed", e)
+      }
+      synchronized(this) { ids.remove(host) }
+    }
+  }
+
+  /** Starts a spare instance if received apps exist and none is warm. */
+  @Synchronized
+  fun warmSpare(app: Application) {
+    if (spare != null || !ReceivedApps.any(app)) return
+    try {
+      val host = create(app)
+      spareSeq += 1
+      ids[host] = "spare:$spareSeq"
+      spare = host
+      host.start()
+      Log.i(TAG, "spare instance warming")
+    } catch (e: Throwable) {
+      Log.e(TAG, "could not warm a spare instance", e)
+    }
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun packages(app: Application): List<ReactPackage> {
+    val cls = Class.forName("com.facebook.react.PackageList")
+    val list = cls.getConstructor(Application::class.java).newInstance(app)
+    return cls.getMethod("getPackages").invoke(list) as List<ReactPackage>
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun expoHostHandlers(context: Context): List<ReactNativeHostHandler> = try {
+    val cls = Class.forName("expo.modules.ExpoModulesPackageList")
+    val list = cls.getMethod("getPackageList").invoke(null) as List<Package>
+    list.flatMap { it.createReactNativeHostHandlers(context) }
+  } catch (e: Throwable) {
+    Log.w(TAG, "no expo host handlers", e)
+    emptyList()
+  }
+
+  private fun create(app: Application): ReactHost {
+    val context: Context = app.applicationContext
+    val hostHandlers = expoHostHandlers(context)
+    val componentFactory = ComponentFactory()
+    DefaultComponentsRegistry.register(componentFactory)
+    hostHandlers.forEach { it.onWillCreateReactInstance(false) }
+    val impl = ReactHostImpl(context, Delegate(context, packages(app)), componentFactory, false, false)
+    hostHandlers.forEach { it.onDidCreateReactHost(context, impl) }
+    impl.addReactInstanceEventListener(object : ReactInstanceEventListener {
+      override fun onReactContextInitialized(context: ReactContext) {
+        synchronized(this@Instances) { contexts[context] = impl }
+        hostHandlers.forEach { it.onDidCreateReactInstance(false, context) }
+      }
+    })
+    return impl
+  }
+
+  private class Delegate(
+    private val context: Context,
+    private val packageList: List<ReactPackage>,
+  ) : ReactHostDelegate {
+    override val jsMainModulePath: String = ".expo/.virtual-metro-entry"
+    override val bindingsInstaller: BindingsInstaller? = null
+    override val reactPackages: List<ReactPackage> get() = packageList
+    override val jsRuntimeFactory: JSRuntimeFactory = HermesInstance()
+    override val jsBundleLoader: JSBundleLoader
+      get() = JSBundleLoader.createAssetLoader(context, "assets://index.android.bundle", true)
+    override val turboModuleManagerDelegateBuilder: ReactPackageTurboModuleManagerDelegate.Builder =
+      DefaultTurboModuleManagerDelegate.Builder()
+
+    // A received app must never take Hatch down: log and let its screen show the error.
+    override fun handleInstanceException(error: Exception) {
+      Log.e(TAG, "received instance error", error)
+    }
+  }
+}

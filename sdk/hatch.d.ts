@@ -428,6 +428,51 @@ declare module 'hatch' {
     on(event: LauncherEvent, fn: (payload: any) => void): () => void;
   };
 
+  export type NearbyEventMap = {
+    /** A phone advertising the service you discover. */
+    'nearby:found': { endpointId: string; name: string; serviceId: string };
+    'nearby:lost': { endpointId: string };
+    /** A connection is up (you connected, or a phone connected to you: incoming ones are accepted automatically). */
+    'nearby:connected': { endpointId: string; name: string };
+    'nearby:disconnected': { endpointId: string };
+    /** Bytes from a connected phone; `text` is the same bytes read as UTF-8. */
+    'nearby:payload': { endpointId: string; bytes: Uint8Array; text: string };
+    /** Another app took over advertising or discovery (one of each at a time on a phone). */
+    'nearby:stopped': { what: 'advertise' | 'discover' };
+  };
+
+  /**
+   * Phone to phone with no internet (Nearby Connections, P2P_CLUSTER). Typical use:
+   * both phones advertise and discover the same serviceId, and one connects.
+   * Everything opened is closed when the app closes.
+   */
+  export type HatchNearby = {
+    /** Largest Uint8Array send() takes; split bigger data. */
+    readonly maxBytes: number;
+    /** Be findable. `name` defaults to the phone's name. */
+    advertise(serviceId: string, name?: string): Promise<void>;
+    /** Look for phones advertising serviceId: "nearby:found" / "nearby:lost". */
+    discover(serviceId: string): Promise<void>;
+    stopAdvertising(): Promise<void>;
+    stopDiscovery(): Promise<void>;
+    /** Connect to a found phone. Resolves when connected. */
+    connect(endpointId: string, name?: string): Promise<void>;
+    /** Send bytes, or a string as UTF-8. Arrives as "nearby:payload". */
+    send(endpointId: string, data: Uint8Array | string): Promise<void>;
+    disconnect(endpointId: string): Promise<void>;
+    stopAll(): Promise<void>;
+    /** Returns an unsubscribe function. */
+    on<E extends keyof NearbyEventMap>(event: E, fn: (e: NearbyEventMap[E]) => void): () => void;
+  };
+
+  /** Sending apps to other people (used by the home screen). */
+  export type HatchShare = {
+    /** Shows Hatch's send sheet for one of your apps. */
+    sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
+    /** Shares one of your apps as a .hatch file through the share sheet. */
+    shareFile(appId: string): Promise<void>;
+  };
+
   /** Modules that arrive in later versions of Hatch. Calling them throws. */
   type NotYet = () => never;
 
@@ -438,7 +483,8 @@ declare module 'hatch' {
     shared: HatchShared;
     launcher: HatchLauncher;
     ble: HatchBle;
-    nearby: NotYet;
+    nearby: HatchNearby;
+    share: HatchShare;
     wifiDirect: NotYet;
     net: HatchNet;
     fs: NotYet;
@@ -454,4 +500,6 @@ declare module 'hatch' {
   export const launcher: HatchLauncher;
   export const net: HatchNet;
   export const ble: HatchBle;
+  export const nearby: HatchNearby;
+  export const share: HatchShare;
 }

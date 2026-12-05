@@ -24,6 +24,76 @@
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
 ## Done
+### Then 2: nearby, sharing and the sandbox (2026-12-05)
+Status: builds in CI (see below). **Needs a two-device test** for everything Nearby; the
+one-phone parts (.hatch round trip, locked-app prompts) need the owner on the S23. Not run on
+an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonged to another agent.
+- **New Google Play services dependency:** `com.google.android.gms:play-services-nearby:19.3.0`
+  in modules/hatch-runtime (19.4.0 and later are built with Kotlin metadata 2.3/2.4, which the
+  project's Kotlin 2.2 cannot read). Nearby (hatch.nearby and Send to nearby phone) needs Play services on
+  the phone. The S23 has them; a de-Googled phone or F-Droid build would not.
+- **hatch.nearby** (HatchNearbyModule + NearbyHub, Kotlin): P2P_CLUSTER, every incoming
+  connection accepted. advertise, discover (`nearby:found` / `nearby:lost`), connect, send
+  (`nearby:payload`, at most `maxBytes` = Nearby's BYTES limit), disconnect, stopAll, plus
+  `nearby:connected` / `nearby:disconnected` / `nearby:stopped`. One client per process; Nearby
+  allows one advertising and one discovery session per app, so the last caller takes over and
+  the other gets `nearby:stopped`. Bytes cross the bridge as base64. It asks for the Android
+  Nearby permissions itself. Everything an app opened closes when it closes or reloads.
+  `dev.hatch.share` is reserved for Hatch.
+- **Grants** (dev.hatch.runtime.Grants, native): keyed by the calling React instance
+  (`Instances.idOf(reactContext)`): "local" for the shared instance and home (pass everything),
+  "received:<appId>" for an app from someone else, "spare:<n>" for a warm spare (denied).
+  Locked for received apps: shell, files, ble, nearby, wifiDirect, net (raw sockets), startIntent,
+  openApps, location, camera, mic, contacts, calendar, ask. First use shows a native dialog
+  "<App> wants to use <thing>. Allow?" with Allow once / Always / No (COPY.md section 6).
+  Allow once and No last for that run of the app. Always is saved in Hatch's private storage
+  (files/hatch/grants/<id>.json), which is what the check reads, and mirrored to
+  `<app>/.hatch/grants.json` (never read back: the app's own folder is writable by the app).
+  `shell` is never granted ("asked for something Hatch never allows").
+  - `suspend fun checkGrant(instanceId: String, capability: String): Boolean` (runtime) and
+    `Grants.checkGrantAsync(...)`. hatch-core's `Grants.checkGrant(instanceId, capability)` keeps
+    its synchronous shape and now delegates: it waits for the answer off the main thread (Expo
+    AsyncFunction bodies) and never waits on the main thread. hatch-core maps "net.socket" and
+    "net.mdns" to the net grant; "net.http" and "net.info" need none.
+  - HatchRuntime checks too: a received app can only name itself in readBundle, listApps, logs,
+    shared state and store; it never gets the engine token or any Termux/setup call (the engine
+    is a shell); openApp (other apps), launchApp and startIntent ask first.
+- **Received apps run in their own React instance** (Instances.kt, like A4's HomeHost):
+  MiniAppActivity uses a per-app ReactHost when the app is in Hatch's private received list
+  (files/hatch/received.json), not when app.json says so. One spare instance is warmed 5 s after
+  start when any received app exists, and again after one is used. The instance is destroyed
+  when the app's activity finishes. The app gets `origin: "received"` as a launch prop: no Hatch
+  bar, no engine calls, and no Fix it on its crash screen.
+- **Send to nearby phone** (Share.kt): `hatch.share.sendNearby(appId)` zips the app folder
+  (source, NOTES.md, app.json, dist/app.js; never .hatch/, node_modules/, .git) and shows a
+  native sheet: "Send <App>" / looking / phones found (tap one) / "Sending to <phone>…" /
+  "Sent to <phone> ✓", or "That didn't send…" with Try again. Over `dev.hatch.share` it sends a
+  JSON header, then the zip as a FILE payload; the receiver acks when the file is in.
+  The receiver listens only while a Hatch screen is in front and no app is advertising. It shows
+  "<phone name> sent you <App>. Add it?" (the sender is the phone's device name). Add it unpacks
+  (safe paths only, 64 MB cap, needs app.json and dist/app.js), picks a free id
+  (tip-splitter-2 if taken), sets app.json origin "received" and from, and toasts
+  "<App> is on your home screen." The first time a Hatch screen opens without the Nearby
+  permissions, Hatch asks for them once, so a phone can receive without having sent first.
+- **Share as file**: `hatch.share.shareFile(appId)` writes `<App>.hatch` to the cache and opens
+  the share sheet (through expo-sharing's FileProvider). ImportActivity opens .hatch files
+  (VIEW for octet-stream/zip and paths ending .hatch; SEND for octet-stream/zip): "Add <App>?" /
+  "Someone sent you this as a file. It starts locked."
+- **The A1 grid** has a long-press menu (Send to nearby phone, Share as file) until A4's home
+  takes over, and redraws on `HatchShare` `onAppsChanged`.
+- **Background mode, the part nearby-chat needs** (BackgroundService): opening an app with
+  `"background": true` starts a foreground service (type connectedDevice; the manifest declares
+  connectedDevice|dataSync) and a partial wake lock. The notification "Running in the background"
+  lists the apps, with a Stop action each (first three). Stop closes that app. The service stops
+  when the last background app closes.
+- **examples/nearby-chat** (`background: true`): both phones advertise and discover
+  `dev.hatch.example.chat`; the smaller random tag connects. Messages are JSON; the last 200
+  stay on the phone. When a message arrives and the app is not on screen, it posts a
+  notification. Ships as a default app (bundle:defaults).
+- **Tests:** `bun run check` passes, with new bun tests (app/src/runtime/test/nearby.test.ts:
+  facade bytes and strings, release on close, gated-require scan) and d.ts conformance for
+  hatch.nearby and hatch.share. App typecheck passes.
+
 ### Then 1: hatch.net + udp-ping, hatch.ble + ble-scanner (2026-12-05)
 - **modules/hatch-core** (Kotlin, Expo modules; first CI build with them: run 47568498051, success):
   - `HatchNet`: tcpConnect, tcpListen (net:accept), udpBind with multicastGroup (net:data), send,
@@ -423,6 +493,9 @@
 - Open time per app (emulator read+eval was 56 to 2048 ms under heavy host load; not meaningful).
 - Memory per MiniAppActivity instance (SPEC §6).
 - The S23 was not connected to adb during A1.
+- Then 2: memory of a received app's own React instance and of the warm spare; open time of a
+  received app with and without the spare; Send to nearby phone time for a typical app; whether
+  nearby-chat keeps receiving for 10 minutes with the screen off (SPEC 12 item 15).
 
 ## Next
 - Finish A1: get the staged fixes committed and pushed (blocked on GPG/SSH agent), then green CI and
@@ -445,6 +518,20 @@
 - A4: dragging an icon out of an open folder is not supported; the menu has "Move to home screen".
 - A4: live wallpaper colours reach home only. Other open mini-apps re-read the palette on the next
   light/dark change (kit ThemeProvider, A3's area).
+- Sandbox gaps (received apps), found while building the grants:
+  - **Expo libraries are gated in JS, not natively.** For received apps, expo-location, -camera,
+    -audio, -contacts, -calendar, -file-system, -media-library and -intent-launcher are asked for before the bundle runs, and a "No" swaps in a stub. A
+    bundle that reaches `globalThis.expo.modules` or React Native's NativeModules directly gets
+    past that (react-native-ble-plx is always stubbed for received apps; they use hatch.ble). Closing it needs a per-instance native filter (for example a filtered Expo module
+    registry in Instances.create).
+- Background mode is the minimum for nearby-chat. Still to do from SPEC 8: keep the service up
+  while an app holds an open BLE, Nearby or socket handle (not only `background: true`); the
+  headless `backgroundTask` per app; Stop for more than three apps; a monochrome Hatch glyph for
+  the notification (it uses a system sync icon); JS timers pause while the app is not on screen
+  (React Native's timer manager follows the host's pause), so background apps must be event driven.
+- Updating a received app (same app sent again) installs a second copy (`-2`), it does not replace.
+- The share receiver does not listen while an app on that phone advertises with hatch.nearby.
+- Sending needs Hatch open on the receiving phone (a Hatch screen in front).
 - Release APK is about 115 MB: R8 is off (it removed WorkManager's WorkDatabase_Impl constructor and
   the app crashed at start). A keep-rules pass can bring R8 back later.
 - The GitHub runner for private repos has about 7.7 GB RAM; the Gradle build was OOM-killed (exit 143).
@@ -454,8 +541,7 @@
   needs a check on the S23.
 - Local Gradle builds need JAVA_HOME set to Android Studio's JBR; the zerobrew JDK lacks harfbuzz and
   lintVitalAnalyzeRelease crashes.
-- hatch.app.ask, ble, nearby, wifiDirect, net, fs and shell throw "not available yet" (app, device,
-  store and shared work).
+- hatch.app.ask, wifiDirect, fs and shell throw "not available yet".
 - A2: the app.json `icon` uses Material Symbols names, drawn with the Material Icons font (classic
   names). Symbols added after Material Icons froze fall back to the letter.
 - A2: Claude sometimes writes files through Bash heredocs instead of Write/Edit. hatchd parses the
