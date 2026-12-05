@@ -8,11 +8,31 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
-## A2: ask for an app (build in progress)
+## A2: ask for an app (ready 2026-12-05, build from commit 631663c onward)
 
-Exact steps follow as soon as this build is checked. Expect: a one-time engine
-setup (install Termux, one paste), Claude sign-in, then typing a request in the
-Hatch bar and watching a new app appear.
+First time on a real phone. The engine setup and sign-in were only tested on the Mac,
+so those are the steps most likely to break. If one fails, tell me which step and what you saw.
+
+1. [ ] Install the new hatch.apk over the old one. Your Hello and Tip Splitter are still there.
+2. [ ] Open Hello, go home, open Recents: does Hello's card now show its own icon (a letter on a
+       colour) instead of Hatch's? (If not, One UI may ignore app task icons; tell me.)
+3. [ ] Engine: Hatch offers to get the engine. Tap it. It downloads Termux (from GitHub, not
+       the Play Store) and Android asks to install it. Tap Install, then come back to Hatch.
+       If you already have the Play Store Termux, Hatch shows how to swap it.
+4. [ ] Allow the permission Hatch asks for (it lets Hatch start the engine).
+5. [ ] Hatch copies one line and opens Termux. Tap and hold in Termux, tap Paste, then press
+       Enter. Go back to Hatch. This is the only time you see Termux.
+6. [ ] Wait for the setup progress to finish. It downloads about 575 MB. Please time it
+       (start to finish, and whether you were on Wi-Fi). The spec target is under 3 minutes.
+7. [ ] Sign in with Claude: tap the button, log in on the page that opens. It should come back
+       to Hatch on its own. If the page shows a code instead, copy it and go back to Hatch.
+8. [ ] On the grid, tap the bar and type: Count my glasses of water today. Send.
+       Expect: an icon appears quickly, the bar shows a moving wave and a status line,
+       and the new app opens by itself while it is still being made, then Done.
+       Please note roughly how long until it opened and until Done.
+9. [ ] Inside the new app, tap the bar and type: make the buttons bigger.
+       Expect: it changes in place. Then tap Undo within 10 seconds: it goes back.
+10. [ ] Anything that felt slow, ugly or confusing: one line each.
 
 ---
 
@@ -23,4 +43,4 @@ Hatch bar and watching a new app appear.
 - [x] Recents shows them as separate cards with their own names
 - [x] Hello's animation is smooth
 - [x] Apps open fast from the grid
-- [ ] Recents cards show each app's own icon (they showed Hatch's icon; fix is coming in A2)
+- [ ] Recents cards show each app's own icon (they showed Hatch's icon; see A2 step 2)
