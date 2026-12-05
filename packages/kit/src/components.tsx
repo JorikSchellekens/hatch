@@ -1,0 +1,283 @@
+import React from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text as RNText,
+  View,
+  type StyleProp,
+  type TextProps as RNTextProps,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
+import {
+  Appbar,
+  Button as PaperButton,
+  Card as PaperCard,
+  IconButton,
+  List as PaperList,
+  TextInput,
+} from 'react-native-paper';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { tokens } from './tokens';
+import { useTheme } from './theme';
+
+type Layout = { style?: StyleProp<ViewStyle> };
+
+/** Space kept free at the bottom for the Hatch bar (DESIGN 5.1). */
+export function useHatchBarInset(): number {
+  const insets = useSafeAreaInsets();
+  return insets.bottom + tokens.bar.reserve;
+}
+
+export type TextVariant = keyof typeof tokens.type;
+export function Text({
+  variant = 'body',
+  color,
+  style,
+  ...rest
+}: RNTextProps & { variant?: TextVariant; color?: 'onSurface' | 'onSurfaceVariant' | 'primary' | 'error' }) {
+  const t = useTheme();
+  return <RNText {...rest} style={[t.type[variant] as TextStyle, { color: t.colors[color ?? 'onSurface'] }, style]} />;
+}
+
+export function Screen({
+  children,
+  scroll = true,
+  padded = true,
+  style,
+}: { children?: React.ReactNode; scroll?: boolean; padded?: boolean } & Layout) {
+  const t = useTheme();
+  const bottom = useHatchBarInset();
+  const inner: ViewStyle = { paddingHorizontal: padded ? t.space.lg : 0, paddingBottom: bottom, gap: t.space.md };
+  return (
+    <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
+      {scroll ? (
+        <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.fill, inner]}>{children}</View>
+      )}
+    </View>
+  );
+}
+
+export function AppBar({
+  title,
+  onBack,
+  actions = [],
+}: {
+  title: string;
+  onBack?: () => void;
+  actions?: { icon: string; onPress: () => void; label: string }[];
+}) {
+  const t = useTheme();
+  return (
+    <Appbar.Header style={{ backgroundColor: t.colors.surface }} statusBarHeight={useSafeAreaInsets().top}>
+      {onBack ? <Appbar.BackAction onPress={onBack} accessibilityLabel="Back" /> : null}
+      <Appbar.Content title={title} titleStyle={[t.type.title as TextStyle, { color: t.colors.onSurface }]} />
+      {actions.slice(0, 2).map((a) => (
+        <Appbar.Action key={a.label} icon={a.icon} onPress={a.onPress} accessibilityLabel={a.label} />
+      ))}
+    </Appbar.Header>
+  );
+}
+
+const BUTTON_MODE = { filled: 'contained', tonal: 'contained-tonal', text: 'text' } as const;
+
+export function Button({
+  title,
+  onPress,
+  variant = 'filled',
+  icon,
+  size = 'normal',
+  disabled,
+  style,
+}: {
+  title: string;
+  onPress?: () => void;
+  variant?: keyof typeof BUTTON_MODE;
+  icon?: string;
+  size?: 'normal' | 'large';
+  disabled?: boolean;
+} & Layout) {
+  const t = useTheme();
+  const large = size === 'large';
+  return (
+    <PaperButton
+      mode={BUTTON_MODE[variant]}
+      onPress={onPress}
+      icon={icon}
+      disabled={disabled}
+      accessibilityLabel={title}
+      style={[{ borderRadius: t.radius.full, minHeight: tokens.touch.min, justifyContent: 'center' }, style]}
+      contentStyle={{ height: large ? 56 : 40 }}
+      labelStyle={large ? (t.type.body as TextStyle) : (t.type.label as TextStyle)}
+    >
+      {title}
+    </PaperButton>
+  );
+}
+
+export function Card({
+  children,
+  onPress,
+  variant = 'default',
+  style,
+}: { children?: React.ReactNode; onPress?: () => void; variant?: 'default' | 'filled' } & Layout) {
+  const t = useTheme();
+  return (
+    <PaperCard
+      mode="contained"
+      onPress={onPress}
+      style={[
+        {
+          borderRadius: t.radius.md,
+          backgroundColor: variant === 'filled' ? t.colors.surfaceContainerHighest : t.colors.surfaceContainerLow,
+        },
+        style,
+      ]}
+    >
+      <View style={{ padding: t.space.lg, gap: t.space.sm }}>{children}</View>
+    </PaperCard>
+  );
+}
+
+export function List({ children, style }: { children?: React.ReactNode } & Layout) {
+  const t = useTheme();
+  return (
+    <View style={[{ backgroundColor: t.colors.surfaceContainerLow, borderRadius: t.radius.md, overflow: 'hidden' }, style]}>
+      {children}
+    </View>
+  );
+}
+
+export function ListItem({
+  title,
+  supporting,
+  icon,
+  trailing,
+  onPress,
+}: {
+  title: string;
+  supporting?: string;
+  icon?: string;
+  trailing?: React.ReactNode;
+  onPress?: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <PaperList.Item
+      title={title}
+      description={supporting}
+      onPress={onPress}
+      accessibilityLabel={supporting ? `${title}, ${supporting}` : title}
+      style={{ minHeight: supporting ? 72 : 56, justifyContent: 'center' }}
+      titleStyle={[t.type.body as TextStyle, { color: t.colors.onSurface }]}
+      descriptionStyle={[t.type.label as TextStyle, { color: t.colors.onSurfaceVariant }]}
+      left={icon ? (p) => <PaperList.Icon {...p} icon={icon} /> : undefined}
+      right={trailing ? () => <View style={styles.center}>{trailing}</View> : undefined}
+    />
+  );
+}
+
+export function TextField({
+  label,
+  value,
+  onChangeText,
+  error,
+  multiline,
+  placeholder,
+  keyboardType,
+  style,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (s: string) => void;
+  error?: string;
+  multiline?: boolean;
+  placeholder?: string;
+  keyboardType?: 'default' | 'numeric' | 'decimal-pad' | 'email-address' | 'phone-pad';
+} & Layout) {
+  const t = useTheme();
+  return (
+    <View style={style}>
+      <TextInput
+        mode="flat"
+        label={label}
+        value={value}
+        onChangeText={onChangeText}
+        error={!!error}
+        multiline={multiline}
+        placeholder={placeholder}
+        keyboardType={keyboardType}
+        accessibilityLabel={label}
+        style={{ backgroundColor: t.colors.surfaceContainerHighest, borderTopLeftRadius: t.radius.sm, borderTopRightRadius: t.radius.sm }}
+      />
+      {error ? <Text variant="small" color="error" style={{ marginTop: 4, marginLeft: t.space.lg }}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/** A TextField for numbers, with minus / plus steppers. `value` is null when the field is empty. */
+export function NumberField({
+  label,
+  value,
+  onChange,
+  step = 1,
+  min,
+  max,
+  decimals = 0,
+  style,
+}: {
+  label: string;
+  value: number | null;
+  onChange: (n: number | null) => void;
+  step?: number;
+  min?: number;
+  max?: number;
+  decimals?: number;
+} & Layout) {
+  const t = useTheme();
+  const [text, setText] = React.useState(value == null ? '' : String(value));
+  React.useEffect(() => {
+    const parsed = text === '' ? null : Number(text.replace(',', '.'));
+    if (parsed !== value) setText(value == null ? '' : String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
+  const round = (n: number) => Number(n.toFixed(decimals));
+  const bump = (d: number) => onChange(clamp(round((value ?? 0) + d)));
+  return (
+    <View style={[styles.row, { gap: t.space.xs }, style]}>
+      <IconButton icon="minus" mode="contained-tonal" onPress={() => bump(-step)} accessibilityLabel={`Less ${label}`} />
+      <TextInput
+        mode="flat"
+        label={label}
+        value={text}
+        keyboardType={decimals > 0 ? 'decimal-pad' : 'number-pad'}
+        accessibilityLabel={label}
+        onChangeText={(s) => {
+          setText(s);
+          if (s.trim() === '') return onChange(null);
+          const n = Number(s.replace(',', '.'));
+          if (Number.isFinite(n)) onChange(clamp(n));
+        }}
+        style={{
+          flex: 1,
+          backgroundColor: t.colors.surfaceContainerHighest,
+          borderTopLeftRadius: t.radius.sm,
+          borderTopRightRadius: t.radius.sm,
+          fontVariant: ['tabular-nums'],
+        }}
+      />
+      <IconButton icon="plus" mode="contained-tonal" onPress={() => bump(step)} accessibilityLabel={`More ${label}`} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  center: { justifyContent: 'center' },
+});

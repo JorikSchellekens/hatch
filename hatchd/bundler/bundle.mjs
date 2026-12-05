@@ -1,0 +1,119 @@
+// Mini-app bundler shared by the build scripts (Mac, CI) and hatchd (phone, A2).
+// esbuild bundles <app>/index.tsx into <app>/dist/app.js as a CommonJS function
+// body. Host-supplied modules (externals.json) stay as require() calls. Files
+// that use worklets or Reanimated hooks also go through Babel with the
+// react-native-worklets plugin, at the same version the host runs.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import * as esbuild from 'esbuild';
+import babel from '@babel/core';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+export const externals = JSON.parse(fs.readFileSync(path.join(here, 'externals.json'), 'utf8')).modules;
+const externalSet = new Set(externals);
+const workletsPlugin = require.resolve('react-native-worklets/plugin');
+
+// Hermes compiles bundle source at runtime; keep syntax conservative.
+const TARGET = 'es2020';
+const WORKLET_HINT = /['"]worklet['"]|useAnimated|useDerivedValue|useFrameCallback|useScrollViewOffset|runOnUI|scheduleOnUI|runOnJS|scheduleOnRN|withTiming|withSpring|withDecay|Gesture\.|useEvent|createWorkletRuntime/;
+
+function isExternal(spec) {
+  if (externalSet.has(spec)) return true;
+  // Deep imports of an external package (e.g. "react-native-reanimated/src/...") are also host-owned.
+  return externals.some((e) => spec.startsWith(e + '/'));
+}
+
+const hostExternals = {
+  name: 'hatch-externals',
+  setup(build) {
+    build.onResolve({ filter: /^[^./]/ }, (args) => {
+      if (isExternal(args.path)) return { path: args.path, external: true };
+      return undefined;
+    });
+  },
+};
+
+const workletTransform = (stats) => ({
+  name: 'hatch-worklets',
+  setup(build) {
+    build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
+      if (args.path.includes(`${path.sep}node_modules${path.sep}`)) return undefined;
+      const source = await fs.promises.readFile(args.path, 'utf8');
+      if (!WORKLET_HINT.test(source)) return undefined;
+      const ext = path.extname(args.path).slice(1);
+      const loader = ext.startsWith('ts') ? (ext.endsWith('x') ? 'tsx' : 'ts') : ext.endsWith('x') ? 'jsx' : 'js';
+      // Strip TS/JSX first so worklet code strings captured by the plugin are plain JS.
+      const stripped = await esbuild.transform(source, {
+        loader,
+        format: 'esm',
+        jsx: 'automatic',
+        target: TARGET,
+        sourcefile: args.path,
+      });
+      const out = await babel.transformAsync(stripped.code, {
+        filename: args.path,
+        babelrc: false,
+        configFile: false,
+        sourceType: 'module',
+        plugins: [[workletsPlugin, {}]],
+      });
+      stats.workletFiles.push(path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path));
+      return { contents: out.code, loader: 'js', resolveDir: path.dirname(args.path) };
+    });
+  },
+});
+
+/**
+ * Bundle one app folder. Writes dist/app.js only if the build succeeds, so a
+ * broken edit never replaces a working bundle (SPEC 6.2).
+ */
+export async function bundleApp(appDir, { minify = false } = {}) {
+  const t0 = Date.now();
+  const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
+  const entry = path.join(appDir, manifest.entry || 'index.tsx');
+  const stats = { workletFiles: [] };
+  const result = await esbuild.build({
+    entryPoints: [entry],
+    absWorkingDir: appDir,
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'neutral',
+    mainFields: ['react-native', 'browser', 'module', 'main'],
+    conditions: ['react-native'],
+    target: TARGET,
+    jsx: 'automatic',
+    minify,
+    legalComments: 'none',
+    define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },
+    plugins: [hostExternals, workletTransform(stats)],
+    logLevel: 'silent',
+  });
+  const distDir = path.join(appDir, 'dist');
+  fs.mkdirSync(distDir, { recursive: true });
+  const tmp = path.join(distDir, '.app.js.tmp');
+  fs.writeFileSync(tmp, result.outputFiles[0].text);
+  fs.renameSync(tmp, path.join(distDir, 'app.js'));
+  return { ms: Date.now() - t0, bytes: result.outputFiles[0].contents.length, workletFiles: stats.workletFiles };
+}
+
+// CLI: node hatchd/bundler/bundle.mjs <appDir> [<appDir> ...]
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const dirs = process.argv.slice(2);
+  if (!dirs.length) {
+    console.error('usage: bundle.mjs <appDir>...');
+    process.exit(2);
+  }
+  for (const d of dirs) {
+    try {
+      const r = await bundleApp(path.resolve(d));
+      console.log(`${path.basename(d)}: ${r.bytes} bytes in ${r.ms} ms${r.workletFiles.length ? `, worklets: ${r.workletFiles.join(', ')}` : ''}`);
+    } catch (e) {
+      console.error(`${path.basename(d)}: ${e.message}`);
+      process.exitCode = 1;
+    }
+  }
+}
