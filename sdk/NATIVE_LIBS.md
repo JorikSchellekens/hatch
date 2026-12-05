@@ -84,6 +84,11 @@ Versions are exact pins from app/package.json (Expo SDK 58.1.1, React Native 0.8
 |---|---|
 | `react-native-ble-plx` | 3.5.1 |
 
+Mini-apps should use `hatch.ble`, which wraps it. ble-plx has one `BleManager`
+per JS runtime, shared by every app in the shared instance; an app that calls
+`destroy()` on it breaks Bluetooth for the others. Advertising and the GATT
+server are Hatch's own native code (modules/hatch-core).
+
 ## 3D / WebGL
 
 | Import | Version |

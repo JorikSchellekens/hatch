@@ -158,14 +158,15 @@ function withDefaultApps(config) {
   return withDangerousMod(config, [
     'android',
     async (cfg) => {
-      const src = path.join(REPO_ROOT, 'apps-default');
       const dest = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/assets/apps-default');
       fs.rmSync(dest, { recursive: true, force: true });
-      for (const id of fs.readdirSync(src)) {
-        const appDir = path.join(src, id);
+      // examples/ (udp-ping, ble-scanner) ship the same way, installed when missing.
+      const dirs = ['apps-default', 'examples'].map((d) => path.join(REPO_ROOT, d));
+      for (const appDir of dirs.flatMap((src) => fs.readdirSync(src).map((id) => path.join(src, id)))) {
+        const id = path.basename(appDir);
         if (!fs.statSync(appDir).isDirectory()) continue;
         if (!fs.existsSync(path.join(appDir, 'dist/app.js'))) {
-          throw new Error(`withHatch: apps-default/${id}/dist/app.js missing. Run "bun run bundle:defaults" first.`);
+          throw new Error(`withHatch: ${path.relative(REPO_ROOT, appDir)}/dist/app.js missing. Run "bun run bundle:defaults" first.`);
         }
         fs.cpSync(appDir, path.join(dest, id), {
           recursive: true,

@@ -1,0 +1,10 @@
+{
+  "id": "udp-ping",
+  "name": "UDP Ping",
+  "icon": "wifi_tethering",
+  "color": "#3A6EA5",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}

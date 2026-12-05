@@ -12,5 +12,5 @@
     "paths": { "@hatch/kit": ["./__ambient__"], "hatch": ["./__ambient__"] }
   },
   "files": ["kit.d.ts", "hatch.d.ts"],
-  "include": ["../apps-default/*/*.tsx", "../apps-default/*/*.ts"]
+  "include": ["../apps-default/*/*.tsx", "../apps-default/*/*.ts", "../examples/*/*.tsx", "../examples/*/*.ts"]
 }

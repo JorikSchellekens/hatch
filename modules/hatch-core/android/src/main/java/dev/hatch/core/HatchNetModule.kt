@@ -221,6 +221,7 @@ class HatchNetModule : Module() {
           try {
             val s = MulticastSocket(null as java.net.SocketAddress?)
             s.reuseAddress = true
+            s.broadcast = true
             s.bind(InetSocketAddress(port))
             if (iface != null) s.networkInterface = iface
             s.joinGroup(InetSocketAddress(group, 0), iface)

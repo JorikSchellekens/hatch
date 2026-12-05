@@ -7,7 +7,7 @@
     "hatchd"
   ],
   "scripts": {
-    "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/hello apps-default/tip-splitter",
+    "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/hello apps-default/tip-splitter examples/udp-ping examples/ble-scanner",
     "check": "node scripts/check-externals.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && node --check hatchd/src/index.mjs"
   }
 }

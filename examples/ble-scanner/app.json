@@ -1,0 +1,10 @@
+{
+  "id": "ble-scanner",
+  "name": "BLE Scanner",
+  "icon": "bluetooth_searching",
+  "color": "#5B4FB0",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}

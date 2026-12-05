@@ -8,6 +8,7 @@ app/android/
 app/ios/
 # mini-app bundles are built by `bun run bundle:defaults` (CI does this before prebuild)
 apps-default/*/dist/
+examples/*/dist/
 *.apk
 .env*.local
 modules/*/android/build/

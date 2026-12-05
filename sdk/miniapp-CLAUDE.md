@@ -102,7 +102,9 @@ install anything with native code: it will not work.
      `expo-localization`, `expo-sms`, `expo-mail-composer`, `expo-print`, `expo-sqlite`,
      `expo-secure-store`, `expo-local-authentication`, `expo-screen-orientation`,
      `expo-intent-launcher`, `expo-application`, `expo-constants`, `expo-font`
-   - Bluetooth: `react-native-ble-plx`. 3D: `expo-gl` (with pure-JS `three`).
+   - Bluetooth: use `hatch.ble`. It wraps `react-native-ble-plx`, whose one
+     `BleManager` all your apps share: never create or destroy your own.
+     3D: `expo-gl` (with pure-JS `three`).
 3. **Pure-JS npm packages are fine**: `npm i <pkg>` in the app folder (this
    creates `package.json`); Hatch bundles them in. Check it has no native code
    first. Prefer writing 20 lines yourself over adding a package.
@@ -215,15 +217,50 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.shared.doc()`: the app's own Yjs `Y.Doc`, for custom shared structures
   (`useShared*` covers almost everything; prefer them).
 
-Not available yet (calling them throws): `hatch.ble`, `hatch.nearby`,
-`hatch.wifiDirect`, `hatch.net`, `hatch.fs`, `hatch.shell`, `hatch.app.ask`. If
-the person asks for something that needs one of these, use the preinstalled
-libraries instead where you can (`react-native-ble-plx` for Bluetooth,
-`fetch` for the internet), or say in one plain sentence that it is coming soon.
+- `hatch.net`: raw sockets and the local network. `tcpConnect`, `tcpListen`,
+  `udpBind(port, {multicastGroup?})`, `send(h, bytes, {host?, port?})`, `close(h)`,
+  `http(req)` (no CORS limits), `mdns.register` / `mdns.discover`,
+  `localAddresses()`, `on(event, fn)`, and `text(bytes)` / `bytes(text)` for UTF-8.
+- `hatch.ble`: Bluetooth LE. `scan` / `stopScan`, `connect(id)`, `services`,
+  `read`, `write`, `subscribe`, `advertise` / `stopAdvertise`, and
+  `gattServer.start` / `notify` to be a device. It asks for permission itself.
+
+Bytes are `Uint8Array`. Events come through each module's `on(name, fn)`, which
+returns an unsubscribe function: subscribe in a `useEffect` before you open
+anything, and unsubscribe and close in its cleanup. Hatch also closes an app's
+sockets and Bluetooth connections when the app closes or reloads. Errors carry a
+`code` (for example `ERR_BLE_OFF`): turn them into a calm sentence for the person.
+
+Not available yet (calling them throws): `hatch.nearby`, `hatch.wifiDirect`,
+`hatch.fs`, `hatch.shell`, `hatch.app.ask`. If the person asks for something that
+needs one of these, say in one plain sentence that it is coming soon.
 
 ```tsx
 hatch.device.notify({ title: 'Time for water', body: 'Glass number 4' });
 hatch.app.log('loaded', items.length);
+```
+
+```tsx
+// hatch.net: UDP on the local Wi-Fi (the examples/udp-ping app does this in full)
+React.useEffect(() => {
+  let h: number | null = null;
+  const off = hatch.net.on('net:data', (e) => setLast(`${e.host}: ${hatch.net.text(e.data)}`));
+  hatch.net.udpBind(45454, { multicastGroup: '239.255.72.80' }).then((r) => (h = r.handle));
+  return () => { off(); if (h != null) hatch.net.close(h); };
+}, []);
+// later: hatch.net.send(h, 'hello', { host: '239.255.72.80', port: 45454 })
+
+const res = await hatch.net.http({ url: 'https://example.org/data.json' });
+const data = res.json<{ items: string[] }>();
+```
+
+```tsx
+// hatch.ble: find a heart-rate strap and read its battery (see examples/ble-scanner)
+React.useEffect(() => hatch.ble.on('ble:device', (d) => addDevice(d)), []);
+await hatch.ble.scan({ services: ['180d'], durationMs: 10000 });
+const h = await hatch.ble.connect(device.id);
+const level = (await hatch.ble.read(h, '180f', '2a19'))[0]; // percent
+const off = await hatch.ble.subscribe(h, '180d', '2a37'); // values arrive as 'ble:notify'
 ```
 
 ## House style
