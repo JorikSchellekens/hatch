@@ -162,7 +162,12 @@ declare module '@hatch/kit' {
     action?: { label: string; onPress: () => void };
     duration?: number;
   }): React.JSX.Element;
-  export function useHaptics(): { tap(): void; toggle(): void; done(): void; error(): void };
+  /** Haptics by meaning. Apps use tap, toggle, done and error; the rest are the Hatch bar's own. */
+  export type HapticName =
+    | 'tap' | 'toggle' | 'done' | 'error' | 'expand' | 'talkStart' | 'talkSend' | 'needsYou'
+    | 'pointEnter' | 'pointTarget' | 'undo' | 'safeMode' | 'born';
+  export function useHaptics(): Record<HapticName, () => void>;
+  export function playHaptic(name: HapticName): void;
 
   // ---- motion -------------------------------------------------------------
 

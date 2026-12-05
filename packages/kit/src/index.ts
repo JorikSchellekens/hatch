@@ -42,7 +42,9 @@ export {
   Dialog,
   Toast,
   useHaptics,
+  playHaptic,
 } from './extra';
+export type { HapticName } from './extra';
 export { Wave } from './wave';
 export type { WaveProps } from './wave';
 export {

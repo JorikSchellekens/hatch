@@ -20,6 +20,7 @@ import {
 } from 'react-native-paper';
 import RNSlider from '@react-native-community/slider';
 import * as Haptics from 'expo-haptics';
+import { requireOptionalNativeModule } from 'expo';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { Text, Button, useHatchBarInset } from './components';
@@ -230,20 +231,59 @@ export function Toast({ message, onDismiss, action, duration = 3000 }: { message
   );
 }
 
-type HapticName = 'tap' | 'toggle' | 'done' | 'error';
+type HapticSpec = { android: string; expo: string };
+/** `born` (INTERACTION 6): the new app's icon lands on home. Used until tokens.haptics has it. */
+const EXTRA_HAPTICS: Record<string, HapticSpec> = { born: { android: 'CONTEXT_CLICK', expo: 'impact:light' } };
+const HAPTICS: Record<string, HapticSpec> = { ...EXTRA_HAPTICS, ...(tokens.haptics as unknown as Record<string, HapticSpec>) };
+export type HapticName = keyof typeof tokens.haptics | 'born';
 
-/** Haptics by meaning: tap (important presses), toggle (switches), done (finished), error. */
+type Voice = { performHaptic(name: string): boolean };
+const voice = requireOptionalNativeModule<Voice>('HatchVoice');
+
+const IMPACT: Record<string, Haptics.ImpactFeedbackStyle> = {
+  light: Haptics.ImpactFeedbackStyle.Light,
+  medium: Haptics.ImpactFeedbackStyle.Medium,
+  heavy: Haptics.ImpactFeedbackStyle.Heavy,
+  soft: Haptics.ImpactFeedbackStyle.Soft,
+  rigid: Haptics.ImpactFeedbackStyle.Rigid,
+};
+const NOTIFY: Record<string, Haptics.NotificationFeedbackType> = {
+  success: Haptics.NotificationFeedbackType.Success,
+  warning: Haptics.NotificationFeedbackType.Warning,
+  error: Haptics.NotificationFeedbackType.Error,
+};
+
+/** Plays an expo-haptics fallback spec: 'impact:light', 'double:light:90', 'notification:error', 'selection'. */
+function playExpo(spec: string) {
+  const [kind, a, b] = spec.split(':');
+  const ignore = () => {};
+  if (kind === 'impact') void Haptics.impactAsync(IMPACT[a] ?? Haptics.ImpactFeedbackStyle.Light).catch(ignore);
+  else if (kind === 'double') {
+    const style = IMPACT[a] ?? Haptics.ImpactFeedbackStyle.Light;
+    void Haptics.impactAsync(style).catch(ignore);
+    setTimeout(() => void Haptics.impactAsync(style).catch(ignore), Number(b) || 90);
+  } else if (kind === 'notification') void Haptics.notificationAsync(NOTIFY[a] ?? Haptics.NotificationFeedbackType.Error).catch(ignore);
+  else void Haptics.selectionAsync().catch(ignore);
+}
+
+/** One haptic by meaning (DESIGN 5.7): the Android constant when this phone has it, else expo-haptics. */
+export function playHaptic(name: HapticName) {
+  const spec = HAPTICS[name];
+  if (!spec) return;
+  try {
+    if (voice?.performHaptic(spec.android)) return;
+  } catch {}
+  playExpo(spec.expo);
+}
+
+/**
+ * Haptics by meaning: tap (important presses), toggle (switches), done
+ * (finished), error, plus every Hatch bar event in tokens.haptics and `born`.
+ */
 export function useHaptics(): Record<HapticName, () => void> {
-  return React.useMemo(
-    () => ({
-      tap: () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
-      toggle: () => void Haptics.selectionAsync().catch(() => {}),
-      done: () => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}), 90);
-      },
-      error: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {}),
-    }),
-    []
-  );
+  return React.useMemo(() => {
+    const out = {} as Record<HapticName, () => void>;
+    for (const n of Object.keys(HAPTICS) as HapticName[]) out[n] = () => playHaptic(n);
+    return out;
+  }, []);
 }

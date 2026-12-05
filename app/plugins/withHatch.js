@@ -91,9 +91,11 @@ function withManifest(config) {
           },
         ],
       },
+      // Hold to talk (modules/hatch-voice): Android 11+ hides speech services otherwise.
+      { intent: [{ action: [{ $: { 'android:name': 'android.speech.RecognitionService' } }] }] },
     ];
 
-    const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
+    const app =AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     app.$['android:usesCleartextTraffic'] = 'true';
     app.activity = app.activity || [];
     const main = app.activity.find((a) => a.$['android:name'] === '.MainActivity');
