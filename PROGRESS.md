@@ -1,6 +1,9 @@
 # Hatch progress
 
 ## Status
+- 2026-12-05: A5 ("Make it feel unbelievably good") built: voice, the full Hatch bar, point-at,
+  timeline sheet, onboarding for the v2 engine, Change it opens the bar. CI only: no device or
+  emulator run (the Mac's swap was nearly full), so nothing here is measured on the S23 yet.
 - 2026-12-05: A4 (launcher) built: HOME activity, HatchLauncher module, kit launcher components,
   the `home` app and safe mode. Not yet tried on the S23 (see TESTING.md owner steps).
 - 2026-12-05: repo created. Manager session running agents per SPEC §11.
@@ -24,6 +27,57 @@
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
 ## Done
+### A5: "Make it feel unbelievably good" (2026-12-05)
+Built to design/interaction/INTERACTION.md with the owner decisions in its section 10 (manager
+defaults). DESIGN.md, tokens.ts (design and kit copy) and COPY.md carry INTERACTION section 9.
+- Bar (app/src/bar): HatchBar rewritten. BarWave draws the wave on the pill's lower edge, a spark
+  per step, the Done sweep (reverse and secondary for Undo and Go back), the usage-limit dots and
+  the hold charge in one Skia canvas per pill. One Reanimated frame callback integrates phases,
+  amplitude, mic level and step boost; it runs only while the pill is expanded or listening.
+  Status lines roll (10 dp in and out) and hold 1.2 s each; the heard capsule lifts the sent words.
+  Done = settle 280 ms, sweep 420 ms with a drawn check and the `done` haptic at 280 ms, hold to
+  1.8 s, then idle with Undo inside the pill (92 dp wider, 84 x 32 chip, 2 dp line draining over
+  10 s). Undo and Go back are reverse turns ending in Done with Undo. Auto-fix is calm Working
+  ("Fixing a small problem…"); red only when Hatch gave up (two lines, 76 dp, 4 s). Stop shows
+  "Stopped. Your app is as it was." (hatchd already discards the half-done change). Usage limit:
+  amber dots for 4 s, then idle with an 8 dp amber dot; tap opens the detail with "Tell me when
+  it's back" (bar/notify.ts schedules the notification).
+- Gestures: one Gesture Handler pan (worklets) on the idle pill: tap types, a 250 ms hold talks
+  (charge circle, `talkStart`, voice glow), 64 dp sideways cancels, drag up 24 dp above the pill
+  points at (apps only), swipe up opens the sheet. Home: a silent hold shows "Keep holding for
+  home options" at 1.5 s and opens the menu at 3 s (replaces HomeHost's EscapeHold).
+- Point-at (bar/PointAt.tsx): crosshair 56 dp above the finger, one outline gliding on `spatial`
+  with a 12 % scrim cut-out, label chip, wavy thread back to the bar; cancel when the crosshair is
+  over nothing or the finger drops below the pill's centre line; release with no words keeps the
+  outline and opens typing "What should change here?". The hit test runs on the UI thread against
+  rects measured from JS on entry and every 100 ms.
+- Sources and tags: hatchd's bundler builds with esbuild jsxDev; the host's react/jsx-dev-runtime
+  (app/src/runtime/jsxDev.ts) passes `hatchSource` to kit components and wraps Pressable, Image,
+  TextInput, Switch and the Touchables. packages/kit/src/registry.ts registers every tagged
+  element (kind, key props, source) and gives measureTags, changedTags and outermost. hatchd
+  appends the target to Claude's prompt only; the chat keeps the person's words (harness checks).
+- New app on home: a drop flies from the bar to the new icon (bar/Birth.tsx, `born` haptic, kit
+  markBorn and the dotted ring from making.ts); the first look opens from the pill with a clip
+  reveal; the app's bar is already Working because hatchd's hello now carries running turns and
+  the client adopts turns started by another window.
+- What changed (bar/Reveal.tsx): version wash down the screen and up to three afterglows on new,
+  moved or restyled elements, measured before and 320 ms after the reload.
+- Timeline sheet: rail with a picture of the app after each turn (bar/snaps.ts: quarter-size JPEG
+  at <apps>/<id>/.hatch/snaps/<commit>.jpg), Now marker, live steps with a tiny wave, Stop, steps
+  checklist, Go back to here without a confirm (dims later turns, closes the sheet, the bar runs
+  Going back).
+- Voice, Change it, onboarding and launcher polish: see the entries below from the same step.
+
+### A5 decisions
+- hatchd 0.4.0: `prompt` takes `target` (point-at), `hello` returns `turns` (running turns for a
+  late window), the tool event keeps `turn.status`. Bundles are built with jsxDev, so they
+  require `react/jsx-dev-runtime` (in externals.json and hostModules).
+- No cross-fade from a picture of the old version: Fabric swaps the new tree in one commit, so the
+  wash carries the change.
+- Elements without a source location (the host's own chrome) are never pointable or glowed.
+- The new-app lead in Working is a letter tile, not the generated icon (no extra native call
+  per render).
+
 ### Then 2: nearby, sharing and the sandbox (2026-12-05)
 Status: builds in CI (see below). **Needs a two-device test** for everything Nearby; the
 one-phone parts (.hatch round trip, locked-app prompts) need the owner on the S23. Not run on
@@ -473,6 +527,17 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- A5: frame times of the bar while Working with sparks, while listening (mic level at about 10
+  updates a second), during point-at (outline spring + thread + UI-thread hit test), and during
+  the wash and afterglow. Nothing has been measured; INTERACTION 8.1 fallbacks if a state drops
+  frames: sparks without glow, thread as a straight line, measure tags on entry only, no
+  afterglow boxShadow blur.
+- A5: cost of measureTags every 100 ms while pointing in an app with many elements.
+- A5: timeline picture size and time per change: the app log has "snap <commit> <bytes> B <ms> ms".
+- A5: mic level mapping (floorDb -2, ceilDb 10 are starting values) and speech recognizer start
+  latency with EXTRA_PREFER_OFFLINE.
+- A5: that Fabric views from mini-apps give measureInWindow coordinates matching Gesture Handler's
+  absoluteX/Y (edge-to-edge window), so the crosshair lands on what is under it.
 - Then 1 (needs device test): udp-ping between two phones on one Wi-Fi (multicast through the
   MulticastLock, broadcast fallback, round trip in ms), and ble-scanner (scan, connect, read,
   Live notify, and "Be a test device": advertise + GATT server). None of it has run on a phone.
@@ -512,8 +577,6 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   (double tap to lock, shade fallback). Onboarding must walk through this step before the switch.
 - A4: Home settings and menu strings marked PLACEHOLDER have no COPY.md key yet (remove, add to
   home screen, move to home screen, resize, widget settings, settings rows, shape names). res/values/strings.xml hatch_accessibility_description is placeholder copy.
-- A4: "Change it" on a mini-app opens it; it does not open its bar for typing (the bar lives in the
-  other instance).
 - A4: dragging an icon out of an open folder is not supported; the menu has "Move to home screen".
 - A4: live wallpaper colours reach home only. Other open mini-apps re-read the palette on the next
   light/dark change (kit ThemeProvider, A3's area).
