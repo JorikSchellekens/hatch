@@ -38,6 +38,7 @@ module.exports = {
       'expo-background-task',
       '@react-native-community/datetimepicker',
       './plugins/withHatch',
+      './plugins/withHatchLauncher',
     ],
   },
 };

@@ -371,59 +371,63 @@ conflict with it. Resolution for each:
 Every P0 and P1 native item above (including the native half of "JS + native" rows).
 Tick these off in step A4. P2 and LIMIT items are left out on purpose.
 
+A4 status: `[x]` built and in the APK, `[~]` partial (the note says what is
+missing). Built is not the same as tried: nothing here has run on the S23 yet;
+the owner test steps in TESTING.md are the first real check.
+
 **Home activity and system**
-- [ ] P0 HOME activity with `windowShowWallpaper` and a transparent React root
-- [ ] P0 `system.isDefaultHome()` and `system.openHomePicker()` (`RoleManager`, `ROLE_HOME`)
-- [ ] P0 `home:pressed` event from `onNewIntent` while resumed
-- [ ] P0 `home:back` event via `OnBackPressedDispatcher` / `OnBackInvokedCallback`; home never finishes
-- [ ] P0 Handle config changes (`uiMode`, orientation, palette) without recreating the activity
-- [ ] P1 Restart the home instance from native (shared with safe mode)
+- [x] P0 HOME activity with `windowShowWallpaper` and a transparent React root
+- [x] P0 `system.isDefaultHome()` and `system.openHomePicker()` (`RoleManager`, `ROLE_HOME`)
+- [x] P0 `home:pressed` event from `onNewIntent` while resumed
+- [x] P0 `home:back` event via `OnBackPressedDispatcher` / `OnBackInvokedCallback`; home never finishes
+- [x] P0 Handle config changes (`uiMode`, orientation, palette) without recreating the activity
+- [x] P1 Restart the home instance from native (shared with safe mode)
 
 **Apps**
-- [ ] P0 `apps.list()` across all profiles (`LauncherApps.getActivityList`, `getProfiles`), including `user`, `category`, `suspended`
-- [ ] P0 `apps:changed` events from `LauncherApps.Callback` (added, removed, changed, suspended, unsuspended)
-- [ ] P0 `apps.launch(pkg, {fromRect, user})` with `LauncherApps.startMainActivity` + `ActivityOptions.makeClipRevealAnimation` / `makeScaleUpAnimation`
-- [ ] P0 `apps.info(pkg)` (`LauncherApps.startAppDetailsActivity`) and `apps.uninstall(pkg)` (`ACTION_DELETE`, `REQUEST_DELETE_PACKAGES`)
-- [ ] P0 `apps.shortcuts(pkg)`, shortcut icons and `apps.launchShortcut(...)` (`LauncherApps.getShortcuts`, `getShortcutIconDrawable`, `startShortcut`)
-- [ ] P1 `apps.pinShortcut(...)` (`LauncherApps.pinShortcuts`)
-- [ ] P1 Confirm activity for `ACTION_CONFIRM_PIN_SHORTCUT` and `ACTION_CONFIRM_PIN_APPWIDGET`, emitting `pin:request` (`PinItemRequest.accept`)
-- [ ] P1 Work profile: badged icons (`getUserBadgedIcon`) and `profiles.setPaused(user, bool)` (`UserManager.requestQuietModeEnabled`, `isQuietModeEnabled`)
-- [ ] P1 Usage data for suggestions: `usage.recent()` via `UsageStatsManager`, plus `system.openUsageAccess()` (`ACTION_USAGE_ACCESS_SETTINGS`)
+- [x] P0 `apps.list()` across all profiles (`LauncherApps.getActivityList`, `getProfiles`), including `user`, `category`, `suspended`
+- [x] P0 `apps:changed` events from `LauncherApps.Callback` (added, removed, changed, suspended, unsuspended)
+- [x] P0 `apps.launch(pkg, {fromRect, user})` with `LauncherApps.startMainActivity` + `ActivityOptions.makeClipRevealAnimation` / `makeScaleUpAnimation` (scale-up only: clip reveal looks the same from a launcher without Quickstep's window morph)
+- [x] P0 `apps.info(pkg)` (`LauncherApps.startAppDetailsActivity`) and `apps.uninstall(pkg)` (`ACTION_DELETE`, `REQUEST_DELETE_PACKAGES`)
+- [x] P0 `apps.shortcuts(pkg)`, shortcut icons and `apps.launchShortcut(...)` (`LauncherApps.getShortcuts`, `getShortcutIconDrawable`, `startShortcut`)
+- [x] P1 `apps.pinShortcut(...)` (`LauncherApps.pinShortcuts`)
+- [x] P1 Confirm activity for `ACTION_CONFIRM_PIN_SHORTCUT` and `ACTION_CONFIRM_PIN_APPWIDGET`, emitting `pin:request` (`PinItemRequest.accept`)
+- [x] P1 Work profile: badged icons (`getUserBadgedIcon`) and `profiles.setPaused(user, bool)` (`UserManager.requestQuietModeEnabled`, `isQuietModeEnabled`)
+- [x] P1 Usage data for suggestions: `usage.recent()` via `UsageStatsManager`, plus `system.openUsageAccess()` (`ACTION_USAGE_ACCESS_SETTINGS`)
 
 **Icons**
-- [ ] P0 `apps.icon(pkg, {shape, size, user})`: cached PNG URI, adaptive icon masking, invalidated on package change
-- [ ] P1 Shape presets and custom corner shapes as an `apps.icon` parameter
-- [ ] P1 Legacy icon wrapping onto a shaped background
-- [ ] P1 Themed (monochrome) icons tinted with the system palette (`AdaptiveIconDrawable.getMonochrome`)
-- [ ] P1 Icon packs: `iconPacks.list()`, `iconPacks.icons(pack)`, and `apps.icon(..., {pack})` (ADW/Nova `appfilter.xml`)
+- [x] P0 `apps.icon(pkg, {shape, size, user})`: cached PNG URI, adaptive icon masking, invalidated on package change
+- [~] P1 Shape presets and custom corner shapes as an `apps.icon` parameter (Android app icons only; mini-app icons come from the runtime's generator in the system shape, so the grid matches Recents)
+- [x] P1 Legacy icon wrapping onto a shaped background
+- [x] P1 Themed (monochrome) icons tinted with the system palette (`AdaptiveIconDrawable.getMonochrome`)
+- [x] P1 Icon packs: `iconPacks.list()`, `iconPacks.icons(pack)`, and `apps.icon(..., {pack})` (ADW/Nova `appfilter.xml`)
 
 **Widgets**
-- [ ] P0 `AppWidgetHost` lifecycle (`startListening` / `stopListening`), id allocate and delete
-- [ ] P0 `<HatchWidget id>` native view that survives JS reloads and self-edits
-- [ ] P0 `widgets.providers()` with labels and previews, plus `<HatchWidgetPreview>` for `previewLayout`
-- [ ] P0 Bind flow (`bindAppWidgetIdIfAllowed`, `ACTION_APPWIDGET_BIND`)
-- [ ] P0 Configure flow (`startAppWidgetConfigureActivityForResult`), tested on the S23 (Android 14+ regression in Lawnchair)
-- [ ] P0 Resize: `AppWidgetHostView.updateAppWidgetSize` and provider size limits exposed to JS
-- [ ] P0 Restore widget ids after backup (`ACTION_APPWIDGET_HOST_RESTORED`)
-- [ ] P1 Reconfigure for `WIDGET_FEATURE_RECONFIGURABLE` widgets
-- [ ] P1 Rounded corners prop on `<HatchWidget>` (`clipToOutline`)
-- [ ] P1 Pass light/dark and palette changes to widget views
+- [x] P0 `AppWidgetHost` lifecycle (`startListening` / `stopListening`), id allocate and delete
+- [x] P0 `<HatchWidget id>` native view that survives JS reloads and self-edits
+- [x] P0 `widgets.providers()` with labels and previews, plus `<HatchWidgetPreview>` for `previewLayout`
+- [x] P0 Bind flow (`bindAppWidgetIdIfAllowed`, `ACTION_APPWIDGET_BIND`)
+- [~] P0 Configure flow (`startAppWidgetConfigureActivityForResult`), tested on the S23 (Android 14+ regression in Lawnchair) (built; the S23 test is still to do)
+- [x] P0 Resize: `AppWidgetHostView.updateAppWidgetSize` and provider size limits exposed to JS
+- [x] P0 Restore widget ids after backup (`ACTION_APPWIDGET_HOST_RESTORED`)
+- [x] P1 Reconfigure for `WIDGET_FEATURE_RECONFIGURABLE` widgets
+- [x] P1 Rounded corners prop on `<HatchWidget>` (`clipToOutline`)
+- [~] P1 Pass light/dark and palette changes to widget views (widgets get `updateAppWidgetOptions` on every config change so they re-layout; widgets that cache their colours until their own update are not forced)
 
 **Notifications and media**
-- [ ] P0 `NotificationListenerService` emitting `notifications:counts` per package and user (respect `canShowBadge`)
-- [ ] P0 `system.openNotificationAccess()` (`ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS`) and `notifications.hasAccess()`; check the restricted-settings step on the S23
-- [ ] P1 `media:changed` now-playing events and `media.open()` (`MediaSessionManager.getActiveSessions` via the listener)
+- [x] P0 `NotificationListenerService` emitting `notifications:counts` per package and user (respect `canShowBadge`)
+- [~] P0 `system.openNotificationAccess()` (`ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS`) and `notifications.hasAccess()`; check the restricted-settings step on the S23 (built; the restricted-settings step on the S23 is still to check, see PROGRESS.md)
+- [x] P1 `media:changed` now-playing events and `media.open()` (`MediaSessionManager.getActiveSessions` via the listener)
 
 **Wallpaper and colours**
-- [ ] P0 `wallpaper.colors()` with Material You tones (`system_accent*`, `system_neutral*`) and colour hints
-- [ ] P0 Live `wallpaper:changed` / `colors:changed` events (`addOnColorsChangedListener` + config changes)
-- [ ] P1 `wallpaper.setOffsets(x, steps)` for page scroll (`setWallpaperOffsets`, `setWallpaperOffsetSteps`)
-- [ ] P1 `system.openWallpaperPicker()` (`ACTION_SET_WALLPAPER`)
+- [x] P0 `wallpaper.colors()` with Material You tones (`system_accent*`, `system_neutral*`) and colour hints
+- [x] P0 Live `wallpaper:changed` / `colors:changed` events (`addOnColorsChangedListener` + config changes)
+- [x] P1 `wallpaper.setOffsets(x, steps)` for page scroll (`setWallpaperOffsets`, `setWallpaperOffsetSteps`)
+- [x] P1 `system.openWallpaperPicker()` (`ACTION_SET_WALLPAPER`)
 
 **Gestures and system actions**
-- [ ] P0 `system.expandNotifications()` (reflection on `StatusBarManager`, `EXPAND_STATUS_BAR`), with accessibility fallback
-- [ ] P1 `system.lockScreen()` for double tap to sleep via an accessibility service (`GLOBAL_ACTION_LOCK_SCREEN`), plus `system.openAccessibilitySettings()`
+- [x] P0 `system.expandNotifications()` (reflection on `StatusBarManager`, `EXPAND_STATUS_BAR`), with accessibility fallback
+- [x] P1 `system.lockScreen()` for double tap to sleep via an accessibility service (`GLOBAL_ACTION_LOCK_SCREEN`), plus `system.openAccessibilitySettings()`
 
 **At a Glance data**
-- [ ] P1 `system.nextAlarm()` and `alarm:changed` (`AlarmManager.getNextAlarmClock`)
-- [ ] P1 `battery:changed` (`ACTION_BATTERY_CHANGED`), unless `hatch.device` already covers it
+- [x] P1 `system.nextAlarm()` and `alarm:changed` (`AlarmManager.getNextAlarmClock`)
+- [x] P1 `battery:changed` (`ACTION_BATTERY_CHANGED`), unless `hatch.device` already covers it

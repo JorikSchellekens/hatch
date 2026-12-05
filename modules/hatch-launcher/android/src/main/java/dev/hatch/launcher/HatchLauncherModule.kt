@@ -1,0 +1,458 @@
+package dev.hatch.launcher
+
+import android.app.ActivityOptions
+import android.app.WallpaperManager
+import android.app.role.RoleManager
+import android.app.usage.UsageStatsManager
+import android.app.AppOpsManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Color
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Process
+import android.os.UserManager
+import android.provider.Settings
+import android.util.Log
+import android.view.View
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+
+/**
+ * HatchLauncher: everything the home screen needs from Android (SPEC 3.1,
+ * LAUNCHER_FEATURES "Native items"). One instance per React instance; shared
+ * state and events live in [Launcher]. JS facade: modules/hatch-launcher/index.ts.
+ */
+class HatchLauncherModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+
+  fun emit(name: String, body: Map<String, Any?>) = sendEvent(name, body)
+
+  override fun definition() = ModuleDefinition {
+    Name("HatchLauncher")
+
+    Events(
+      "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
+      "onHomePressed", "onHomeBack", "onHomeShown", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
+      "onWidgetsRestored",
+    )
+
+    OnCreate {
+      Launcher.init(context)
+      Launcher.register(this@HatchLauncherModule)
+    }
+
+    OnDestroy { Launcher.unregister(this@HatchLauncherModule) }
+
+    OnActivityResult { activity, payload ->
+      Widgets.onActivityResult(activity, payload.requestCode, payload.resultCode)
+    }
+
+    // ---- apps ---------------------------------------------------------
+    AsyncFunction("listApps") { Launcher.listApps() }
+
+    AsyncFunction("icon") { pkg: String, opts: Map<String, Any?>? ->
+      IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+    }
+
+    AsyncFunction("clearIconCache") { IconCache.clear(context) }
+
+    Function("launch") { pkg: String, opts: Map<String, Any?>? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      val user = Launcher.userFor(opts?.get("user") as? Number)
+      val activity = opts?.get("activity") as? String
+      val info = la.getActivityList(pkg, user).let { l -> l.firstOrNull { activity == null || it.componentName.className == activity } ?: l.firstOrNull() }
+        ?: return@Function false
+      val (bounds, options) = transition(opts?.get("rect"))
+      try {
+        la.startMainActivity(info.componentName, user, bounds, options)
+        true
+      } catch (e: Exception) {
+        Log.w(TAG, "launch $pkg failed", e)
+        false
+      }
+    }
+
+    /** Opens a mini-app from its icon, with the same grow-from-icon transition. */
+    Function("launchMiniApp") { id: String, opts: Map<String, Any?>? ->
+      requireId(id)
+      val ctx = appContext.currentActivity ?: context
+      val intent = Intent().apply {
+        setClassName(context.packageName, "dev.hatch.runtime.MiniAppActivity")
+        data = Uri.parse("hatch://app/$id")
+        action = Intent.ACTION_VIEW
+        putExtra("dev.hatch.extra.NAME", opts?.get("name") as? String ?: id)
+        putExtra("dev.hatch.extra.COLOR", opts?.get("color") as? String)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      val (_, options) = transition(opts?.get("rect"))
+      ctx.startActivity(intent, options)
+      true
+    }
+
+    AsyncFunction("shortcuts") { pkg: String, opts: Map<String, Any?>? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      if (!la.hasShortcutHostPermission()) return@AsyncFunction emptyList<Map<String, Any?>>()
+      val user = Launcher.userFor(opts?.get("user") as? Number)
+      val q = LauncherApps.ShortcutQuery().setPackage(pkg).setQueryFlags(
+        LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+      )
+      val list = try {
+        la.getShortcuts(q, user) ?: emptyList()
+      } catch (e: Exception) {
+        Log.w(TAG, "shortcuts $pkg failed", e)
+        emptyList()
+      }
+      val o = iconOptions(opts)
+      list.filter { it.isEnabled && (it.isDynamic || it.isDeclaredInManifest || it.isPinned) }
+        .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
+        .take(8)
+        .map { s ->
+          mapOf(
+            "id" to s.id,
+            "package" to s.`package`,
+            "shortLabel" to s.shortLabel?.toString(),
+            "longLabel" to s.longLabel?.toString(),
+            "pinned" to s.isPinned,
+            "user" to Launcher.userSerial(s.userHandle),
+            "icon" to IconCache.shortcutIcon(context, s, o),
+          )
+        }
+    }
+
+    Function("launchShortcut") { pkg: String, id: String, opts: Map<String, Any?>? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      val (bounds, options) = transition(opts?.get("rect"))
+      try {
+        la.startShortcut(pkg, id, bounds, options, Launcher.userFor(opts?.get("user") as? Number))
+        true
+      } catch (e: Exception) {
+        Log.w(TAG, "shortcut $pkg/$id failed", e)
+        false
+      }
+    }
+
+    /** Pins (or unpins) a shortcut so it survives app updates while it is on the home screen. */
+    Function("pinShortcut") { pkg: String, id: String, pinned: Boolean, userSerial: Double? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      if (!la.hasShortcutHostPermission()) return@Function false
+      val user = Launcher.userFor(userSerial)
+      val q = LauncherApps.ShortcutQuery().setPackage(pkg).setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+      val ids = (la.getShortcuts(q, user) ?: emptyList()).map { it.id }.toMutableSet()
+      if (pinned) ids.add(id) else ids.remove(id)
+      la.pinShortcuts(pkg, ids.toList(), user)
+      true
+    }
+
+    Function("appInfo") { pkg: String, opts: Map<String, Any?>? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      val user = Launcher.userFor(opts?.get("user") as? Number)
+      val activity = (opts?.get("activity") as? String) ?: la.getActivityList(pkg, user).firstOrNull()?.componentName?.className
+      if (activity == null) return@Function false
+      val (bounds, options) = transition(opts?.get("rect"))
+      la.startAppDetailsActivity(ComponentName(pkg, activity), user, bounds, options)
+      true
+    }
+
+    Function("uninstall") { pkg: String, userSerial: Double? ->
+      val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply {
+        putExtra("android.intent.extra.USER", Launcher.userFor(userSerial))
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    }
+
+    // ---- profiles and usage --------------------------------------------
+    Function("profiles") {
+      val um = context.getSystemService(UserManager::class.java)
+      val me = Process.myUserHandle()
+      context.getSystemService(LauncherApps::class.java).profiles.map {
+        mapOf("user" to Launcher.userSerial(it), "work" to (it != me), "paused" to (it != me && um.isQuietModeEnabled(it)))
+      }
+    }
+
+    Function("setProfilePaused") { userSerial: Double, paused: Boolean ->
+      val user = Launcher.userFor(userSerial)
+      if (user == Process.myUserHandle()) return@Function false
+      try {
+        context.getSystemService(UserManager::class.java).requestQuietModeEnabled(paused, user)
+      } catch (e: Exception) {
+        Log.w(TAG, "quiet mode failed", e)
+        false
+      }
+    }
+
+    Function("hasUsageAccess") { hasUsageAccess() }
+
+    Function("openUsageAccess") { open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+
+    /** Apps used in the last `days` days, most recent first: for the suggestions row. */
+    AsyncFunction("recentUsage") { days: Int ->
+      if (!hasUsageAccess()) return@AsyncFunction emptyList<Map<String, Any?>>()
+      val usm = context.getSystemService(UsageStatsManager::class.java)
+      val now = System.currentTimeMillis()
+      val stats = usm.queryAndAggregateUsageStats(now - days.coerceIn(1, 30) * 86_400_000L, now)
+      stats.values.filter { it.totalTimeInForeground > 0 }
+        .sortedByDescending { it.lastTimeUsed }
+        .take(50)
+        .map { mapOf("package" to it.packageName, "lastUsed" to it.lastTimeUsed.toDouble(), "totalMs" to it.totalTimeInForeground.toDouble()) }
+    }
+
+    // ---- icon packs ----------------------------------------------------
+    AsyncFunction("iconPacks") { IconPacks.list(context) }
+    AsyncFunction("iconPackIcons") { pack: String -> IconPacks.icons(context, pack) }
+    AsyncFunction("iconPackDrawable") { pack: String, name: String, size: Int -> IconCache.packDrawable(context, pack, name, size) }
+
+    // ---- widgets -------------------------------------------------------
+    AsyncFunction("widgetProviders") { Widgets.providers(context) }
+    AsyncFunction("widgetPreview") { provider: String, userSerial: Double?, maxSize: Int ->
+      Widgets.preview(context, provider, userSerial, maxSize)
+    }
+    AsyncFunction("addWidget") { provider: String, userSerial: Double?, promise: Promise ->
+      Widgets.add(appContext.currentActivity, context, provider, userSerial, promise)
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("removeWidget") { id: Int -> Widgets.remove(context, id) }.runOnQueue(Queues.MAIN)
+    Function("reconfigureWidget") { id: Int -> Widgets.reconfigure(appContext.currentActivity, context, id) }
+    Function("widgetInfo") { id: Int -> Widgets.info(context, id) }
+    Function("widgetIds") { Widgets.allocatedIds(context) }
+    Function("takeRestoredWidgetIds") { WidgetsRestoredReceiver.take(context) }
+    Function("takePinRequests") { Launcher.takePins() }
+
+    View(HatchWidgetView::class) {
+      Prop("widgetId") { view: HatchWidgetView, id: Int -> view.setWidgetId(id) }
+      Prop("cornerRadius") { view: HatchWidgetView, r: Float? -> view.setCornerRadius(r ?: 0f) }
+    }
+
+    // ---- notifications and media ---------------------------------------
+    Function("hasNotificationAccess") { HatchNotificationListener.hasAccess(context) }
+    Function("notificationCounts") { HatchNotificationListener.counts }
+    Function("openNotificationAccess") {
+      val me = ComponentName(context, HatchNotificationListener::class.java)
+      val detail = if (Build.VERSION.SDK_INT >= 30) {
+        Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, me.flattenToString())
+      } else null
+      (detail != null && open(detail)) || open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+    /** Hatch's own App info: where "Allow restricted settings" lives on Android 13+. */
+    Function("openHatchAppInfo") {
+      open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    }
+    Function("media") { HatchNotificationListener.media }
+    Function("openMedia") { HatchNotificationListener.openMedia(context) }
+    Function("mediaPlayPause") { HatchNotificationListener.playPause() }
+
+    // ---- wallpaper and colours -----------------------------------------
+    Function("wallpaperColors") { Launcher.colors(context) }
+    AsyncFunction("setWallpaperOffsets") { x: Float, xStep: Float ->
+      val view = HomeActivity.current?.get()?.window?.decorView ?: return@AsyncFunction false
+      val token = view.windowToken ?: return@AsyncFunction false
+      val wm = WallpaperManager.getInstance(context)
+      wm.setWallpaperOffsetSteps(xStep, 1f)
+      wm.setWallpaperOffsets(token, x.coerceIn(0f, 1f), 0.5f)
+      true
+    }.runOnQueue(Queues.MAIN)
+    Function("openWallpaperPicker") {
+      open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+    }
+
+    // ---- system ---------------------------------------------------------
+    Function("isDefaultHome") { isDefaultHome() }
+    Function("openHomePicker") {
+      val act = appContext.currentActivity
+      val rm = context.getSystemService(RoleManager::class.java)
+      if (act != null && rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+        try {
+          act.startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_HOME_ROLE)
+          return@Function true
+        } catch (e: Exception) {
+          Log.w(TAG, "role request failed", e)
+        }
+      }
+      open(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+    Function("expandNotifications") { expandStatusBar("expandNotificationsPanel", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }
+    Function("expandQuickSettings") { expandStatusBar("expandSettingsPanel", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS) }
+    Function("lockScreen") { HatchAccessibilityService.lockScreen() }
+    Function("hasAccessibility") { HatchAccessibilityService.isEnabled(context) }
+    Function("openAccessibilitySettings") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    Function("openSettings") { action: String? -> open(Intent(action ?: Settings.ACTION_SETTINGS)) }
+    Function("nextAlarm") { Launcher.nextAlarm() }
+    Function("battery") { Launcher.battery() }
+
+    // ---- home instance and safe mode (SPEC 3.3) ---------------------------
+    Function("homeCrashState") {
+      val s = SafeState.state(context)
+      mapOf("recent" to s.recentCount, "safe" to s.safe, "lastError" to s.lastError)
+    }
+    Function("recordHomeCrash") { error: String? ->
+      val s = SafeState.recordCrash(context, error)
+      mapOf("recent" to s.recentCount, "safe" to s.safe, "lastError" to s.lastError)
+    }
+    Function("clearHomeCrashes") { SafeState.clear(context) }
+    Function("restartHome") { HomeHost.reload("restart") }
+    Function("homeInstance") { if (HomeHost.current() != null) "separate" else "shared" }
+    Function("setHomeInstanceSeparate") { separate: Boolean -> SafeState.setSeparateInstance(context, separate) }
+    /** Reset home: the shipped default comes back from the APK; .hatch (session, chat) is kept. */
+    AsyncFunction("resetHome") { resetHome() }
+    /** layout.json and other files of the home app (apps/home/<name>, no folders). Null if missing. */
+    AsyncFunction("readHomeFile") { name: String ->
+      val f = homeFile(name)
+      if (f.isFile) f.readText() else null
+    }
+    AsyncFunction("writeHomeFile") { name: String, text: String ->
+      val f = homeFile(name)
+      f.parentFile?.mkdirs()
+      val tmp = File(f.parentFile, ".$name.tmp")
+      tmp.writeText(text)
+      if (!tmp.renameTo(f)) {
+        f.writeText(text)
+        tmp.delete()
+      }
+      true
+    }
+    AsyncFunction("deleteMiniApp") { id: String ->
+      requireId(id)
+      if (id == "home") throw CodedException("ERR_HOME", "The home screen cannot be deleted", null)
+      File(appsDir(), id).deleteRecursively()
+    }
+  }
+
+  private fun requireId(id: String) {
+    if (!Regex("^[a-z0-9][a-z0-9._-]{0,63}$").matches(id)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $id", null)
+  }
+
+  private fun homeFile(name: String): File {
+    if (!Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$").matches(name)) throw CodedException("ERR_BAD_NAME", "Not a valid file name: $name", null)
+    return File(File(appsDir(), "home"), name)
+  }
+
+  private fun appsDir() = File(Environment.getExternalStorageDirectory(), "Hatch/apps")
+
+  private fun resetHome(): Boolean {
+    val dest = File(appsDir(), "home")
+    dest.mkdirs()
+    dest.listFiles()?.forEach { if (it.name != ".hatch") it.deleteRecursively() }
+    copyAssets("apps-default/home", dest)
+    SafeState.clear(context)
+    return File(dest, "dist/app.js").isFile
+  }
+
+  private fun copyAssets(path: String, dest: File) {
+    val am = context.assets
+    val children = am.list(path) ?: emptyArray()
+    if (children.isEmpty()) {
+      dest.parentFile?.mkdirs()
+      am.open(path).use { input -> dest.outputStream().use { input.copyTo(it) } }
+      return
+    }
+    dest.mkdirs()
+    for (c in children) copyAssets("$path/$c", File(dest, c))
+  }
+
+  private fun iconOptions(opts: Map<String, Any?>?): IconCache.Options {
+    val d = context.resources.displayMetrics.density
+    val sizeDp = (opts?.get("size") as? Number)?.toFloat() ?: 56f
+    val themed = opts?.get("themed") as? Map<*, *>
+    return IconCache.Options(
+      size = (sizeDp * d).toInt().coerceIn(16, 512),
+      shape = (opts?.get("shape") as? String) ?: "system",
+      themedBg = (themed?.get("background") as? String)?.let(::parseColor),
+      themedFg = (themed?.get("foreground") as? String)?.let(::parseColor),
+      pack = opts?.get("pack") as? String,
+      wrapLegacy = (opts?.get("wrapLegacy") as? Boolean) ?: true,
+    )
+  }
+
+  private fun parseColor(s: String): Int? = try {
+    Color.parseColor(s)
+  } catch (_: Exception) {
+    null
+  }
+
+  /**
+   * The best open animation a third-party launcher has: scale up from the
+   * icon's bounds (Quickstep's window morph needs system permissions).
+   * `rect` is in dp, window coordinates (measureInWindow).
+   */
+  private fun transition(rect: Any?): Pair<Rect?, android.os.Bundle?> {
+    val r = rect as? Map<*, *> ?: return Pair(null, null)
+    val d = context.resources.displayMetrics.density
+    val x = ((r["x"] as? Number)?.toFloat() ?: return Pair(null, null)) * d
+    val y = ((r["y"] as? Number)?.toFloat() ?: 0f) * d
+    val w = ((r["width"] as? Number)?.toFloat() ?: 0f) * d
+    val h = ((r["height"] as? Number)?.toFloat() ?: 0f) * d
+    val source: View? = HomeActivity.current?.get()?.window?.decorView ?: appContext.currentActivity?.window?.decorView
+    val loc = IntArray(2)
+    source?.getLocationOnScreen(loc)
+    val bounds = Rect((loc[0] + x).toInt(), (loc[1] + y).toInt(), (loc[0] + x + w).toInt(), (loc[1] + y + h).toInt())
+    val opts = source?.let {
+      ActivityOptions.makeScaleUpAnimation(it, x.toInt(), y.toInt(), w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
+    }
+    return Pair(bounds, opts?.toBundle())
+  }
+
+  private fun open(intent: Intent): Boolean {
+    val act = appContext.currentActivity
+    if (act == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+      (act ?: context).startActivity(intent)
+      true
+    } catch (e: Exception) {
+      Log.w(TAG, "could not open ${intent.action}", e)
+      false
+    }
+  }
+
+  private fun isDefaultHome(): Boolean {
+    val rm = context.getSystemService(RoleManager::class.java)
+    if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) return rm.isRoleHeld(RoleManager.ROLE_HOME)
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    return context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == context.packageName
+  }
+
+  private fun hasUsageAccess(): Boolean {
+    val ops = context.getSystemService(AppOpsManager::class.java)
+    val mode = if (Build.VERSION.SDK_INT >= 29) {
+      ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+    } else {
+      @Suppress("DEPRECATION")
+      ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+    }
+    return mode == AppOpsManager.MODE_ALLOWED
+  }
+
+  /**
+   * Swipe down: StatusBarManager.expandNotificationsPanel by reflection
+   * (hidden API, EXPAND_STATUS_BAR), falling back to the accessibility
+   * service's global action when the reflection is blocked.
+   */
+  private fun expandStatusBar(method: String, globalAction: Int): Boolean {
+    try {
+      @Suppress("WrongConstant")
+      val sbm = context.getSystemService("statusbar")
+      if (sbm != null) {
+        sbm.javaClass.getMethod(method).invoke(sbm)
+        return true
+      }
+    } catch (e: Throwable) {
+      Log.w(TAG, "$method by reflection failed", e)
+    }
+    return HatchAccessibilityService.perform(globalAction)
+  }
+
+  companion object {
+    private const val TAG = "HatchLauncher"
+    const val REQ_HOME_ROLE = 0x4810
+  }
+}

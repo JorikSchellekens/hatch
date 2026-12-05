@@ -1,0 +1,192 @@
+// JS facade for the native HatchLauncher module (modules/hatch-launcher,
+// SPEC 3.1). Host code imports this; mini-apps reach the same functions
+// through `hatch.launcher` and the kit's launcher components.
+import { NativeModule, requireOptionalNativeModule, requireNativeView } from 'expo';
+import type { ComponentType } from 'react';
+import type { ViewProps } from 'react-native';
+
+/** Pixel rect in dp, window coordinates (from measureInWindow). */
+export type Rect = { x: number; y: number; width: number; height: number };
+
+export type InstalledApp = {
+  /** Stable key: "pkg/.Activity#userSerial". */
+  key: string;
+  package: string;
+  activity: string;
+  label: string;
+  /** User serial: 0 for the main profile on most phones. */
+  user: number;
+  work: boolean;
+  /** Work profile paused. */
+  paused: boolean;
+  /** ApplicationInfo.category: game, audio, video, image, social, news, maps, productivity, accessibility, or null. */
+  category: string | null;
+  /** Paused by Digital Wellbeing / focus mode. */
+  suspended: boolean;
+  system: boolean;
+  installed: number;
+  /** Hatch's own entry (the app list and settings). */
+  hatch: boolean;
+};
+
+export type IconOptions = {
+  activity?: string;
+  user?: number;
+  /** dp, default 56. */
+  size?: number;
+  /** "system" (default), "circle", "squircle", "rounded", "square", "teardrop", or "corners:tl,tr,br,bl" in percent. */
+  shape?: string;
+  /** Themed (monochrome) icons: background and foreground as hex. */
+  themed?: { background: string; foreground: string } | null;
+  /** Icon pack package name. */
+  pack?: string | null;
+  wrapLegacy?: boolean;
+};
+
+export type Shortcut = {
+  id: string;
+  package: string;
+  shortLabel: string | null;
+  longLabel: string | null;
+  pinned: boolean;
+  user: number;
+  icon: string | null;
+};
+
+export type WidgetProvider = {
+  provider: string;
+  package: string;
+  label: string;
+  appLabel: string;
+  user: number;
+  minWidth: number;
+  minHeight: number;
+  minResizeWidth: number;
+  minResizeHeight: number;
+  maxResizeWidth: number;
+  maxResizeHeight: number;
+  targetCellWidth: number;
+  targetCellHeight: number;
+  resizeHorizontal: boolean;
+  resizeVertical: boolean;
+  configurable: boolean;
+  reconfigurable: boolean;
+  hasPreviewLayout: boolean;
+  description: string | null;
+};
+
+export type WallpaperColors = {
+  primary: string | null;
+  secondary: string | null;
+  tertiary: string | null;
+  supportsDarkText: boolean;
+  supportsDarkTheme: boolean;
+  dark: boolean;
+  palette: Record<string, string> | null;
+};
+
+export type Media = { package: string; title: string | null; artist: string | null; playing: boolean } | null;
+export type Battery = { level: number | null; charging: boolean; full: boolean };
+
+export type PinRequest =
+  | { type: 'shortcut'; package: string; shortcutId: string; label: string; user: number }
+  | { type: 'widget'; widgetId: number; info: WidgetProvider };
+
+export type CrashState = { recent: number; safe: boolean; lastError: string | null };
+
+type Events = {
+  onAppsChanged(e: { reason: string; packages: string[]; user: number }): void;
+  onShortcutsChanged(e: { package: string; user: number }): void;
+  onNotificationCounts(e: { counts: Record<string, number> }): void;
+  onMediaChanged(e: { media: Media }): void;
+  onColorsChanged(e: WallpaperColors): void;
+  onHomePressed(e: { alreadyOnHome: boolean }): void;
+  onHomeBack(e: { t: number }): void;
+  onHomeShown(e: { t: number }): void;
+  onPinRequest(e: PinRequest): void;
+  onAlarmChanged(e: { nextAlarm: number | null }): void;
+  onBatteryChanged(e: Battery): void;
+  onWidgetsRestored(e: { pending: boolean }): void;
+};
+
+declare class HatchLauncherNative extends NativeModule<Events> {
+  listApps(): Promise<InstalledApp[]>;
+  icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;
+  clearIconCache(): Promise<void>;
+  launch(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null } | null): boolean;
+  launchMiniApp(id: string, opts?: { name?: string; color?: string; rect?: Rect | null } | null): boolean;
+  shortcuts(pkg: string, opts?: IconOptions | null): Promise<Shortcut[]>;
+  launchShortcut(pkg: string, id: string, opts?: { user?: number; rect?: Rect | null } | null): boolean;
+  pinShortcut(pkg: string, id: string, pinned: boolean, user: number | null): boolean;
+  appInfo(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null } | null): boolean;
+  uninstall(pkg: string, user: number | null): boolean;
+  profiles(): { user: number; work: boolean; paused: boolean }[];
+  setProfilePaused(user: number, paused: boolean): boolean;
+  hasUsageAccess(): boolean;
+  openUsageAccess(): boolean;
+  recentUsage(days: number): Promise<{ package: string; lastUsed: number; totalMs: number }[]>;
+  iconPacks(): Promise<{ package: string; label: string }[]>;
+  iconPackIcons(pack: string): Promise<string[]>;
+  iconPackDrawable(pack: string, name: string, size: number): Promise<string | null>;
+  widgetProviders(): Promise<WidgetProvider[]>;
+  widgetPreview(provider: string, user: number | null, maxSize: number): Promise<string | null>;
+  addWidget(provider: string, user: number | null): Promise<{ widgetId: number; info: WidgetProvider | null } | null>;
+  removeWidget(id: number): Promise<void>;
+  reconfigureWidget(id: number): boolean;
+  widgetInfo(id: number): WidgetProvider | null;
+  widgetIds(): number[];
+  takeRestoredWidgetIds(): Record<string, number>;
+  takePinRequests(): PinRequest[];
+  hasNotificationAccess(): boolean;
+  notificationCounts(): Record<string, number>;
+  openNotificationAccess(): boolean;
+  openHatchAppInfo(): boolean;
+  media(): Media;
+  openMedia(): boolean;
+  mediaPlayPause(): boolean;
+  wallpaperColors(): WallpaperColors;
+  setWallpaperOffsets(x: number, xStep: number): Promise<boolean>;
+  openWallpaperPicker(): boolean;
+  isDefaultHome(): boolean;
+  openHomePicker(): boolean;
+  expandNotifications(): boolean;
+  expandQuickSettings(): boolean;
+  lockScreen(): boolean;
+  hasAccessibility(): boolean;
+  openAccessibilitySettings(): boolean;
+  openSettings(action: string | null): boolean;
+  nextAlarm(): number | null;
+  battery(): Battery | null;
+  homeCrashState(): CrashState;
+  recordHomeCrash(error: string | null): CrashState;
+  clearHomeCrashes(): void;
+  restartHome(): void;
+  homeInstance(): 'separate' | 'shared';
+  setHomeInstanceSeparate(separate: boolean): void;
+  resetHome(): Promise<boolean>;
+  deleteMiniApp(id: string): Promise<boolean>;
+  readHomeFile(name: string): Promise<string | null>;
+  writeHomeFile(name: string, text: string): Promise<boolean>;
+}
+
+/** Null on platforms or builds without the module (tests, web). */
+const HatchLauncher = requireOptionalNativeModule<HatchLauncherNative>('HatchLauncher');
+export default HatchLauncher;
+
+export type HatchWidgetProps = ViewProps & { widgetId: number; cornerRadius?: number };
+export type HatchWidgetPreviewProps = ViewProps & { provider: string; user?: number | null };
+
+let widgetView: ComponentType<HatchWidgetProps> | null = null;
+let previewView: ComponentType<HatchWidgetPreviewProps> | null = null;
+
+/** <HatchWidget>: a live Android widget by id (native view, survives JS reloads). */
+export function getHatchWidget(): ComponentType<HatchWidgetProps> | null {
+  if (!widgetView && HatchLauncher) widgetView = requireNativeView<HatchWidgetProps>('HatchLauncher');
+  return widgetView;
+}
+
+/** <HatchWidgetPreview>: an Android 12+ widget previewLayout, for the picker. */
+export function getHatchWidgetPreview(): ComponentType<HatchWidgetPreviewProps> | null {
+  if (!previewView && HatchLauncher) previewView = requireNativeView<HatchWidgetPreviewProps>('HatchWidgetPreview');
+  return previewView;
+}

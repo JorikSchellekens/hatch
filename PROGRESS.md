@@ -1,6 +1,8 @@
 # Hatch progress
 
 ## Status
+- 2026-12-05: A4 (launcher) built: HOME activity, HatchLauncher module, kit launcher components,
+  the `home` app and safe mode. Not yet tried on the S23 (see TESTING.md owner steps).
 - 2026-12-05: repo created. Manager session running agents per SPEC §11.
   Parallel tracks started: Design & Voice, Launcher Research, A1 engineering.
 - 2026-12-05: A1 verified on the emulator (runtime loading, separate tasks, worklets, reload, crash
@@ -22,6 +24,58 @@
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
 ## Done
+### A4: "Become the launcher" (2026-12-05)
+- **HOME activity** (modules/hatch-launcher, `dev.hatch.launcher.HomeActivity`; manifest and theme from
+  app/plugins/withHatchLauncher.js): MAIN + HOME + DEFAULT, singleTask, own task affinity, not in
+  Recents, `windowShowWallpaper` with a transparent window and React root. Every config change is
+  declared, so palette, dark mode, density and font scale never recreate it.
+  - Its own React instance (HomeHost.kt: a second ReactHostImpl built like ExpoReactHostFactory,
+    packages from the generated PackageList by reflection). It is never destroyed. If it cannot be
+    built, home falls back to the shared instance; `setHomeInstanceSeparate(false)` forces that.
+  - Home pressed while on home: `onHomePressed {alreadyOnHome}` from onNewIntent (Launcher3's
+    focus + BROUGHT_TO_FRONT test). Back: JS BackHandler first, then `onHomeBack`; home never finishes.
+- **Native module** `HatchLauncher` (JS facade modules/hatch-launcher/index.ts, mini-apps get it as
+  `hatch.launcher`, typed in sdk/hatch.d.ts). Every P0 and P1 item in design/LAUNCHER_FEATURES.md
+  "Native items" is built; four are partial (marked there). Highlights:
+  - apps.list across profiles with category, suspended, work, paused; `onAppsChanged` from
+    LauncherApps.Callback; launch with a scale-up from the icon rect; shortcuts, pin, info, uninstall.
+  - Icon cache (cacheDir/hatch-icons, PNG per package + options, dropped on package change):
+    system mask, circle, squircle, rounded, square, teardrop, custom corners; legacy icons wrapped;
+    themed (monochrome) icons; work badge; ADW/Nova icon packs (appfilter.xml).
+  - AppWidgetHost (id 0x48A7): bind (silent, else ACTION_APPWIDGET_BIND), configure, reconfigure,
+    resize (SizeF list on 12+), restore after backup, pin requests. `<HatchWidget>` views are kept
+    natively by id, so they survive JS reloads and self-edits.
+  - NotificationListenerService: counts per "pkg" / "pkg@user" (skips ongoing, group summaries and
+    canShowBadge=false), now playing from media sessions.
+  - Wallpaper colours with live `onColorsChanged`, wallpaper offsets for page scroll, the picker.
+  - isDefaultHome / openHomePicker (RoleManager ROLE_HOME, fallback ACTION_HOME_SETTINGS);
+    expandNotifications by StatusBarManager reflection, fallback to Hatch's accessibility service,
+    which also does double tap to lock. Next alarm, battery.
+- **Kit launcher components** (packages/kit/src/launcher.tsx, sdk/kit.d.ts): AppIcon, AppGrid, Dock,
+  Folder + FolderIcon, Drawer (A-Z, letter scroller, search ranking), WidgetSlot (+ resize
+  handles), WidgetPreview, NotificationDot, ItemCell (tap / long-press / drag / swipe), hooks
+  useInstalledApps, useNotificationCounts, useIconUri. Mini-app icons are HatchRuntime.appIcon, the
+  same PNG Recents shows.
+- **Default `home` app** (apps-default/home): At a Glance (date, alarm, charging, now playing),
+  4 x 5 pages with dots and wallpaper scroll, dock, folders, widgets with picker and resize, dots,
+  swipe-up A-Z drawer, swipe down for the shade, long-press menus (app: shortcuts, App info,
+  Uninstall, Hide; mini-app: Change it, Send to nearby phone (a "later version" toast), History with
+  Go back to here, Delete), drag and drop (move, dock, folder, remove, page flip at the edge),
+  Home settings (grid, labels, shape, themed icons, icon pack, dots, double tap to lock, hidden
+  apps, use as home screen). Search is the Hatch bar: typing filters the drawer, the last row is
+  "Make: <text>", Enter opens an exactly named app (app/src/runtime/barSearch.ts) or goes to Claude.
+  `layout.json` holds where things sit (schema in layout.ts and miniapp-CLAUDE.md).
+- **Safe mode** (SPEC 3.3, app/src/home): the fallback home (SafeHome.tsx) is compiled into the APK:
+  an A-Z grid of every app plus the banner Undo last change / Fix it / Reset home. It takes over when
+  the home bundle fails to load, throws while rendering (a new build that breaks while an older good
+  one is on screen keeps the older one instead), or the home instance crashes twice in 30 s
+  (SafeState.kt, counted natively). Holding the Hatch bar 3 s opens the same menu on any home.
+  Undo = restore to History's second row; Fix it = hatchd fix turn with the error; Reset = copy
+  apps-default/home back from the APK (keeps .hatch).
+- **Self-editing home**: hatchd's classifier already routes home requests to `home`. The home rules
+  in sdk/miniapp-CLAUDE.md now give the layout.json schema and say never remove the drawer or the
+  ability to open apps.
+
 ### A3: "Change an app" (2026-12-05)
 - **Hatch bar in every mini-app** (app/src/bar/HatchBar.tsx), host-rendered above the surface:
   - Resting (DESIGN 5.2a): after 3 s idle in an app the pill morphs (300 ms) into RestingLine.tsx,
@@ -302,6 +356,10 @@
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- A4: home shown within 400 ms of pressing Home (SPEC target). Not measured anywhere yet.
+- A4: memory of the second (home) React instance.
+- A4: widget configure flow on Android 14+ (Lawnchair had a regression there), and that widgets
+  come back after a JS reload of home.
 - A3: frame rate and battery of the resting line (DESIGN 5.2a says drop the blur first if it costs).
 - A3: theme request time through claude (44 s on the Mac, n=1) and FileObserver delay to restyle.
 - A3: cost of the per-app jsx prop wrapping on a long list.
@@ -320,6 +378,21 @@
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
 
 ## Known issues
+- A4, transitions: a third-party launcher cannot use Quickstep's window morph (icon to app and back,
+  swipe-up-to-home animation into the icon). Opening uses ActivityOptions.makeScaleUpAnimation from
+  the icon rect; going home uses the system's default animation. Recents stays the system's.
+- A4, notification dots need notification access. On Android 13+ a sideloaded app's request is
+  blocked as a "restricted setting" until the owner opens Hatch's App info, taps the three dots at
+  the top, and taps "Allow restricted settings". The same applies to the accessibility service
+  (double tap to lock, shade fallback). Onboarding must walk through this step before the switch.
+- A4: Home settings and menu strings marked PLACEHOLDER have no COPY.md key yet (remove, add to
+  home screen, move to home screen, resize, widget settings, settings rows, shape names, the
+  "Send to nearby phone" toast). res/values/strings.xml hatch_accessibility_description is placeholder copy.
+- A4: "Change it" on a mini-app opens it; it does not open its bar for typing (the bar lives in the
+  other instance).
+- A4: dragging an icon out of an open folder is not supported; the menu has "Move to home screen".
+- A4: live wallpaper colours reach home only. Other open mini-apps re-read the palette on the next
+  light/dark change (kit ThemeProvider, A3's area).
 - Release APK is about 115 MB: R8 is off (it removed WorkManager's WorkDatabase_Impl constructor and
   the app crashed at start). A keep-rules pass can bring R8 back later.
 - The GitHub runner for private repos has about 7.7 GB RAM; the Gradle build was OOM-killed (exit 143).
@@ -343,6 +416,15 @@
 - A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- A4: HomeActivity is separate from MainActivity. MainActivity keeps the LAUNCHER entry (app list,
+  onboarding, engine setup); `home` is hidden from that list.
+- A4: the home host does not put `home` in hatchd watch mode, so drags (layout.json writes) do not
+  rebuild it. When a rebuild's code is unchanged apart from the build banner, home is not reloaded,
+  only told to re-read layout.json.
+- A4: layout.json is read and written through readHomeFile / writeHomeFile (apps/home only,
+  plain file names, tmp + rename).
+- A4: new installs and new mini-apps get a home screen icon (Pixel default); mini-apps always,
+  Android apps when "Add new apps" is on.
 - A3: theme requests are routed before the home/new classification, from home and from inside apps.
   Rules first, then a tool-less Haiku call; not a full claude session (no files to edit but one).
 - A3: theme.json history lives in /sdcard/Hatch/.theme-history.json (last 200), ids are short hex so

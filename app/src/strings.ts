@@ -88,4 +88,17 @@ export const S = {
   firstTitle: 'Make your first app', // onboarding.first.title
   firstBody: 'Tap one, or say your own.', // onboarding.first.body
   chips: ['Count my glasses of water today', 'A magic 8-ball I can shake'], // onboarding.first.chip.everyday, .silly
+
+  // Safe mode (COPY.md "Safe mode (home screen)")
+  safeTitle: 'Your home screen hit a snag', // safe.title
+  safeBody: "Here's a simple one for now. All your apps are safe.", // safe.body
+  safeUndo: 'Undo last change', // safe.undo
+  safeFix: 'Fix it', // safe.fix
+  safeReset: 'Reset home', // safe.reset
+  safeMenuTitle: 'Home screen options', // safe.menu.title
+  safeMenuClose: 'Close', // safe.menu.close
+  safeResetTitle: 'Reset your home screen?', // safe.reset.confirm.title
+  safeResetBody: 'It goes back to how Hatch first looked. Your apps stay.', // safe.reset.confirm.body
+  safeResetYes: 'Reset', // safe.reset.confirm.yes
+  safeResetNo: 'Cancel', // safe.reset.confirm.no
 };

@@ -1,0 +1,1098 @@
+// Launcher components (SPEC 6.3, design/KIT.md "Launcher components"): used by
+// the `home` mini-app and available to any app. AppIcon, AppGrid, Dock,
+// Folder, Drawer, WidgetSlot, NotificationDot, plus the hooks they share.
+//
+// Touch: grids, the dock, folders and the drawer own the touches on their
+// items (tap, long-press, drag) through one small responder per cell, so a
+// long-press can open a menu and then turn into a drag without a second
+// gesture. The screen that uses them decides what a drop means.
+import React from 'react';
+import {
+  Animated,
+  Image,
+  Modal,
+  PixelRatio,
+  Pressable,
+  ScrollView,
+  SectionList,
+  StyleSheet,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewStyle,
+} from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
+import HatchLauncher, {
+  getHatchWidget,
+  getHatchWidgetPreview,
+  type InstalledApp,
+  type Rect,
+} from '../../../modules/hatch-launcher';
+import { tokens } from './tokens';
+import { toneOf, useTheme } from './theme';
+import { Text } from './components';
+import { useHaptics } from './extra';
+
+type Runtime = { appIcon(id: string, size: number): string | null };
+const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
+type ViewRef = React.ComponentRef<typeof View>;
+
+export type Point = { x: number; y: number };
+export type { Rect };
+
+/** Anything that can sit in a grid cell, the dock, a folder or the drawer. */
+export type LauncherItem =
+  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
+  | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean }
+  | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
+
+export type IconLook = {
+  /** dp, default 56. */
+  size?: number;
+  /** Adaptive icon shape for Android apps (see hatch.launcher IconOptions). */
+  shape?: string;
+  /** Themed (monochrome) icons in the kit's primaryContainer colours. */
+  themed?: boolean;
+  /** Icon pack package. */
+  pack?: string | null;
+};
+
+/** Touch callbacks shared by AppGrid, Dock, Folder and Drawer. */
+export type ItemHandlers<T> = {
+  onPress?: (item: T, rect: Rect) => void;
+  onLongPress?: (item: T, rect: Rect) => void;
+  /** The finger moved after a long-press: the item is being dragged. */
+  onDragStart?: (item: T, at: Point, rect: Rect) => void;
+  onDragMove?: (item: T, at: Point) => void;
+  onDragEnd?: (item: T, at: Point) => void;
+  onDragCancel?: (item: T) => void;
+  /** A vertical swipe that started on an item (swipe up for the drawer works everywhere). */
+  onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+};
+
+const LONG_PRESS_MS = 400;
+const SLOP = 8;
+
+// ---- icons --------------------------------------------------------------
+
+type IconListener = () => void;
+const iconUris = new Map<string, string | null>();
+const iconListeners = new Set<IconListener>();
+let iconEventsHooked = false;
+
+function hookIconEvents() {
+  if (iconEventsHooked || !HatchLauncher) return;
+  iconEventsHooked = true;
+  HatchLauncher.addListener('onAppsChanged', (e) => {
+    // Updated or removed apps: drop their cached URIs so icons reload.
+    for (const k of [...iconUris.keys()]) if (e.packages.some((p) => k.startsWith(`app|${p}|`))) iconUris.delete(k);
+    iconListeners.forEach((l) => l());
+  });
+  HatchLauncher.addListener('onColorsChanged', () => {
+    // Themed icons follow the palette.
+    for (const k of [...iconUris.keys()]) if (k.includes('|themed:')) iconUris.delete(k);
+    iconListeners.forEach((l) => l());
+  });
+}
+
+function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> & { pack: string | null }, themed: string): string {
+  switch (item.type) {
+    case 'app':
+      return `app|${item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
+    case 'mini':
+      return `mini|${item.id}|${look.size}|${item.label}|${item.color ?? ''}`;
+    case 'shortcut':
+      return `sc|${item.package}|${item.shortcutId}|${item.icon ?? ''}`;
+  }
+}
+
+/** The icon image for a launcher item: a cached file URI, or null while loading or when there is none. */
+export function useIconUri(item: LauncherItem, look: IconLook = {}): string | null {
+  const t = useTheme();
+  const size = look.size ?? tokens.home.iconSize;
+  const shape = look.shape ?? 'system';
+  const pack = look.pack ?? null;
+  const themed = look.themed ? `themed:${t.colors.primaryContainer}:${t.colors.onPrimaryContainer}` : 'plain';
+  const key = itemIconKey(item, { size, shape, themed: !!look.themed, pack }, themed);
+  const [, force] = React.useReducer((x: number) => x + 1, 0);
+
+  React.useEffect(() => {
+    hookIconEvents();
+    iconListeners.add(force);
+    return () => {
+      iconListeners.delete(force);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (iconUris.has(key)) return;
+    let live = true;
+    const done = (uri: string | null) => {
+      iconUris.set(key, uri);
+      if (live) force();
+    };
+    if (item.type === 'mini') {
+      // The same generated icon Recents shows (DESIGN 8).
+      try {
+        done(runtime?.appIcon(item.id, Math.round(PixelRatio.getPixelSizeForLayoutSize(size))) ?? null);
+      } catch {
+        done(null);
+      }
+    } else if (item.type === 'shortcut') {
+      done(item.icon ?? null);
+    } else if (HatchLauncher) {
+      HatchLauncher.icon(item.package, {
+        activity: item.activity,
+        user: item.user,
+        size,
+        shape,
+        pack,
+        themed: look.themed ? { background: t.colors.primaryContainer, foreground: t.colors.onPrimaryContainer } : null,
+      }).then(done, () => done(null));
+    } else done(null);
+    return () => {
+      live = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return iconUris.get(key) ?? null;
+}
+
+/** Launches an item the standard way, growing it out of `rect`. */
+export function launchItem(item: LauncherItem, rect?: Rect | null): boolean {
+  if (!HatchLauncher) return false;
+  switch (item.type) {
+    case 'app':
+      return HatchLauncher.launch(item.package, { activity: item.activity, user: item.user, rect: rect ?? null });
+    case 'mini':
+      return HatchLauncher.launchMiniApp(item.id, { name: item.label, color: item.color ?? undefined, rect: rect ?? null });
+    case 'shortcut':
+      return HatchLauncher.launchShortcut(item.package, item.shortcutId, { user: item.user, rect: rect ?? null });
+  }
+}
+
+/** Notification count for an Android app item ("pkg", or "pkg@user" for work apps). */
+export function dotKey(item: LauncherItem): string | null {
+  if (item.type !== 'app') return null;
+  return item.work && item.user != null ? `${item.package}@${item.user}` : item.package;
+}
+
+/** 8 dp `tertiary` dot at the icon's top right; a small count when `count` is shown. */
+export function NotificationDot({ count, showCount = false, style }: { count?: number; showCount?: boolean; style?: ViewStyle }) {
+  const t = useTheme();
+  if (!count) return null;
+  const size = tokens.home.dotSize;
+  if (showCount) {
+    return (
+      <View style={[styles.dotCount, { backgroundColor: t.colors.tertiary, borderRadius: t.radius.full }, style]}>
+        <Text variant="small" style={{ color: t.colors.onTertiary, fontSize: 10, lineHeight: 14 }}>
+          {count > 99 ? '99+' : String(count)}
+        </Text>
+      </View>
+    );
+  }
+  return <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.tertiary }, style]} />;
+}
+
+function MadeBadge({ size }: { size: number }) {
+  const t = useTheme();
+  const b = tokens.home.badgeSize;
+  return (
+    <View
+      accessibilityLabel="Made with Hatch"
+      style={{
+        position: 'absolute',
+        right: (56 - size) / 2 - 2,
+        bottom: -2,
+        width: b,
+        height: b,
+        borderRadius: b / 2,
+        backgroundColor: t.colors.primaryContainer,
+        borderWidth: 2,
+        borderColor: t.colors.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: t.colors.onPrimaryContainer }} />
+    </View>
+  );
+}
+
+/** Label style on the wallpaper: white with a soft shadow (Pixel), or a theme colour. */
+function labelStyle(labelColor: string | undefined) {
+  return labelColor
+    ? { color: labelColor }
+    : { color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 };
+}
+
+export type AppIconProps = {
+  item: LauncherItem;
+  look?: IconLook;
+  /** Show the name under the icon (default true). */
+  label?: boolean;
+  /** Label colour; default is white with a shadow, for the wallpaper. */
+  labelColor?: string;
+  /** Notification count: a dot when > 0. */
+  dot?: number;
+  showDotCount?: boolean;
+  /** Mini-app badge (default: on for mini-apps). */
+  badge?: boolean;
+  /** Pressed look (scale 0.96), set by the cell that owns the touch. */
+  pressed?: boolean;
+  /** Lifted look while dragging (scale 1.1). */
+  lifted?: boolean;
+  /** When set, AppIcon handles its own taps (standalone use). */
+  onPress?: (rect: Rect) => void;
+  onLongPress?: (rect: Rect) => void;
+  style?: ViewStyle;
+};
+
+/** A 56 dp icon in the system shape with a one-line label, a dot and the mini-app badge. */
+export function AppIcon({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, onPress, onLongPress, style }: AppIconProps) {
+  const t = useTheme();
+  const size = look?.size ?? tokens.home.iconSize;
+  const uri = useIconUri(item, look);
+  const ref = React.useRef<ViewRef>(null);
+  const showBadge = badge ?? item.type === 'mini';
+  const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
+  const scale = lifted ? 1.1 : pressed ? 0.96 : 1;
+
+  let image: React.ReactNode;
+  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} />;
+  else if (item.type === 'mini') {
+    // Until the generated icon arrives: the same letter tile (DESIGN 8).
+    const base = item.color ?? tokens.seed;
+    const bg = toneOf(base, t.dark ? tokens.icon.darkBgTone : tokens.icon.lightBgTone);
+    const fg = toneOf(base, t.dark ? tokens.icon.darkFgTone : tokens.icon.lightFgTone);
+    image = (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: fg, fontSize: size * tokens.icon.letterScale * 1.4, fontWeight: tokens.icon.letterWeight }}>
+          {item.label.trim().charAt(0).toUpperCase()}
+        </Text>
+      </View>
+    );
+  } else image = <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: 0.6 }} />;
+
+  const body = (
+    <View
+      ref={ref}
+      collapsable={false}
+      style={[styles.icon, { opacity: dim ? 0.5 : 1, transform: [{ scale }] }, style]}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+    >
+      <View style={{ width: size, height: size }}>
+        {image}
+        <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
+        {showBadge ? <MadeBadge size={size} /> : null}
+      </View>
+      {label ? (
+        <Text variant="small" numberOfLines={1} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(labelColor)]}>
+          {item.label}
+        </Text>
+      ) : null}
+    </View>
+  );
+  if (!onPress && !onLongPress) return body;
+  const rectThen = (fn?: (r: Rect) => void) => () => measure(ref.current, (r) => fn?.(r));
+  return (
+    <Pressable onPress={rectThen(onPress)} onLongPress={rectThen(onLongPress)} delayLongPress={LONG_PRESS_MS}>
+      {({ pressed: p }) => React.cloneElement(body as React.ReactElement<any>, { style: [styles.icon, { transform: [{ scale: p ? 0.96 : 1 }] }, style] })}
+    </Pressable>
+  );
+}
+
+function measure(v: ViewRef | null, cb: (r: Rect) => void) {
+  if (!v) return cb({ x: 0, y: 0, width: 0, height: 0 });
+  v.measureInWindow((x, y, width, height) => cb({ x, y, width, height }));
+}
+
+// ---- the touch cell -----------------------------------------------------
+
+/**
+ * Owns tap, long-press and drag for one item. A long-press calls onLongPress
+ * (menus); moving after it starts a drag. Vertical swipes that are not drags
+ * go to onSwipe, so swiping up on an icon opens the drawer too.
+ */
+export function ItemCell<T>({
+  item,
+  handlers,
+  children,
+  style,
+  onLifted,
+}: {
+  item: T;
+  handlers: ItemHandlers<T>;
+  children: (state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  style?: ViewStyle | ViewStyle[];
+  onLifted?: (lifted: boolean) => void;
+}) {
+  const h = useHaptics();
+  const ref = React.useRef<ViewRef>(null);
+  const [pressed, setPressed] = React.useState(false);
+  const [lifted, setLifted] = React.useState(false);
+  const s = React.useRef({ x0: 0, y0: 0, t0: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
+  const hRef = React.useRef(handlers);
+  hRef.current = handlers;
+
+  const clear = () => {
+    if (s.current.timer) clearTimeout(s.current.timer);
+    s.current.timer = null;
+  };
+  const lift = (v: boolean) => {
+    setLifted(v);
+    onLifted?.(v);
+  };
+
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      style={style}
+      onStartShouldSetResponder={() => true}
+      onResponderTerminationRequest={() => !s.current.long}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        const st = s.current;
+        st.x0 = e.nativeEvent.pageX;
+        st.y0 = e.nativeEvent.pageY;
+        st.t0 = Date.now();
+        st.long = st.drag = st.swipe = st.moved = false;
+        setPressed(true);
+        measure(ref.current, (r) => (st.rect = r));
+        clear();
+        st.timer = setTimeout(() => {
+          st.long = true;
+          setPressed(false);
+          h.tap();
+          hRef.current.onLongPress?.(item, st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 });
+        }, LONG_PRESS_MS);
+      }}
+      onResponderMove={(e: GestureResponderEvent) => {
+        const st = s.current;
+        const x = e.nativeEvent.pageX;
+        const y = e.nativeEvent.pageY;
+        const dx = x - st.x0;
+        const dy = y - st.y0;
+        const far = Math.abs(dx) > SLOP || Math.abs(dy) > SLOP;
+        if (st.drag) return hRef.current.onDragMove?.(item, { x, y });
+        if (st.long && far && hRef.current.onDragStart) {
+          st.drag = true;
+          lift(true);
+          hRef.current.onDragStart(item, { x, y }, st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 });
+          return;
+        }
+        if (!st.long && far) {
+          st.moved = true;
+          clear();
+          setPressed(false);
+          if (Math.abs(dy) > Math.abs(dx) && hRef.current.onSwipe) st.swipe = true;
+        }
+        if (st.swipe) hRef.current.onSwipe?.('move', dy, 0);
+      }}
+      onResponderRelease={(e: GestureResponderEvent) => {
+        const st = s.current;
+        clear();
+        setPressed(false);
+        const x = e.nativeEvent.pageX;
+        const y = e.nativeEvent.pageY;
+        if (st.drag) {
+          lift(false);
+          hRef.current.onDragEnd?.(item, { x, y });
+        } else if (st.swipe) {
+          const dt = Math.max(1, Date.now() - st.t0);
+          hRef.current.onSwipe?.('end', y - st.y0, ((y - st.y0) / dt) * 1000);
+        } else if (!st.long && !st.moved) {
+          hRef.current.onPress?.(item, st.rect ?? { x, y, width: 0, height: 0 });
+        }
+        st.long = st.drag = st.swipe = false;
+      }}
+      onResponderTerminate={() => {
+        const st = s.current;
+        clear();
+        setPressed(false);
+        if (st.drag) {
+          lift(false);
+          hRef.current.onDragCancel?.(item);
+        } else if (st.swipe) hRef.current.onSwipe?.('end', 0, 0);
+        st.long = st.drag = st.swipe = false;
+      }}
+    >
+      {children({ pressed, lifted })}
+    </View>
+  );
+}
+
+// ---- grid ---------------------------------------------------------------
+
+export type GridEntry = { key: string; x: number; y: number; w?: number; h?: number };
+
+export type AppGridHandle = {
+  /** Scrolls to a page. */
+  goTo(page: number, animated?: boolean): void;
+  /** The cell under a screen point, or null when outside the grid. */
+  cellAt(at: Point): { page: number; x: number; y: number } | null;
+  page(): number;
+};
+
+export type AppGridProps<T extends GridEntry> = {
+  pages: T[][];
+  columns?: number;
+  rows?: number;
+  renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  handlers?: ItemHandlers<T>;
+  /** Drawn above the cells on the first page (At a Glance). Height in dp. */
+  header?: React.ReactNode;
+  headerHeight?: number;
+  /** Swiping pages; turn off while dragging. */
+  scrollEnabled?: boolean;
+  onPageChange?: (page: number) => void;
+  /** 0..1 across all pages, for wallpaper scrolling. */
+  onScrollProgress?: (x: number, pages: number) => void;
+  /** Empty space. */
+  onEmptyLongPress?: (at: Point) => void;
+  onEmptyDoubleTap?: () => void;
+  onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+  /** Item key being dragged: drawn faded in place. */
+  draggingKey?: string | null;
+  showDots?: boolean;
+  style?: ViewStyle;
+};
+
+/** Background touch on empty space: long-press, double tap, vertical swipes. */
+function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?: () => void; onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void }) {
+  const p = React.useRef(props);
+  p.current = props;
+  const st = React.useRef({ x0: 0, y0: 0, t0: 0, swipe: false, moved: false, lastTap: 0, timer: null as ReturnType<typeof setTimeout> | null });
+  const clear = () => {
+    if (st.current.timer) clearTimeout(st.current.timer);
+    st.current.timer = null;
+  };
+  return {
+    onStartShouldSetResponder: () => true,
+    onResponderTerminationRequest: () => !st.current.swipe,
+    onResponderGrant: (e: GestureResponderEvent) => {
+      const s = st.current;
+      s.x0 = e.nativeEvent.pageX;
+      s.y0 = e.nativeEvent.pageY;
+      s.t0 = Date.now();
+      s.swipe = s.moved = false;
+      clear();
+      const at = { x: s.x0, y: s.y0 };
+      s.timer = setTimeout(() => {
+        s.moved = true; // a long-press is not a tap
+        p.current.onLongPress?.(at);
+      }, LONG_PRESS_MS + 100);
+    },
+    onResponderMove: (e: GestureResponderEvent) => {
+      const s = st.current;
+      const dx = e.nativeEvent.pageX - s.x0;
+      const dy = e.nativeEvent.pageY - s.y0;
+      if (!s.moved && (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP)) {
+        s.moved = true;
+        clear();
+        if (Math.abs(dy) > Math.abs(dx)) s.swipe = true;
+      }
+      if (s.swipe) p.current.onSwipe?.('move', dy, 0);
+    },
+    onResponderRelease: (e: GestureResponderEvent) => {
+      const s = st.current;
+      clear();
+      if (s.swipe) {
+        const dy = e.nativeEvent.pageY - s.y0;
+        p.current.onSwipe?.('end', dy, (dy / Math.max(1, Date.now() - s.t0)) * 1000);
+      } else if (!s.moved) {
+        const now = Date.now();
+        if (now - s.lastTap < 300) {
+          s.lastTap = 0;
+          p.current.onDoubleTap?.();
+        } else s.lastTap = now;
+      }
+      s.swipe = false;
+    },
+    onResponderTerminate: () => {
+      const s = st.current;
+      clear();
+      if (s.swipe) p.current.onSwipe?.('end', 0, 0);
+      s.swipe = false;
+    },
+  };
+}
+
+function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Ref<AppGridHandle>) {
+  const t = useTheme();
+  const columns = props.columns ?? tokens.home.columns;
+  const rows = props.rows ?? tokens.home.rows;
+  const { width: winW } = useWindowDimensions();
+  const [size, setSize] = React.useState({ width: winW, height: 0 });
+  const [page, setPage] = React.useState(0);
+  const pageRef = React.useRef(0);
+  const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const origin = React.useRef({ x: 0, y: 0 });
+  const box = React.useRef<ViewRef>(null);
+  const headerH = props.header ? props.headerHeight ?? 0 : 0;
+  const dotsH = props.showDots === false ? 0 : 20;
+  const cellW = size.width / columns;
+  const cellH = Math.max(0, (size.height - dotsH) / rows);
+  const pageCount = Math.max(1, props.pages.length);
+  const empty = useEmptySpace({ onLongPress: props.onEmptyLongPress, onDoubleTap: props.onEmptyDoubleTap, onSwipe: props.onSwipe });
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height });
+    box.current?.measureInWindow((x, y) => (origin.current = { x, y }));
+  };
+
+  React.useImperativeHandle(ref, () => ({
+    goTo(p: number, animated = true) {
+      const target = Math.max(0, Math.min(pageCount - 1, p));
+      scroll.current?.scrollTo({ x: target * size.width, y: 0, animated });
+      pageRef.current = target;
+      setPage(target);
+      props.onPageChange?.(target);
+    },
+    cellAt(at: Point) {
+      const lx = at.x - origin.current.x;
+      const ly = at.y - origin.current.y;
+      if (lx < 0 || ly < 0 || lx > size.width || ly > size.height - dotsH) return null;
+      const top = pageRef.current === 0 ? headerH : 0;
+      if (ly < top) return null;
+      const x = Math.min(columns - 1, Math.floor(lx / cellW));
+      const y = Math.min(rows - 1, Math.floor(ly / cellH));
+      // The header takes the top rows of page 1.
+      return { page: pageRef.current, x, y };
+    },
+    page: () => pageRef.current,
+  }));
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    if (props.onScrollProgress && size.width > 0) props.onScrollProgress(pageCount > 1 ? x / (size.width * (pageCount - 1)) : 0, pageCount);
+    const p = Math.round(x / Math.max(1, size.width));
+    if (p !== pageRef.current) {
+      pageRef.current = p;
+      setPage(p);
+      props.onPageChange?.(p);
+    }
+  };
+
+  return (
+    <View ref={box} collapsable={false} style={[styles.fill, props.style]} onLayout={onLayout}>
+      <ScrollView
+        ref={scroll}
+        horizontal
+        pagingEnabled
+        scrollEnabled={props.scrollEnabled !== false}
+        showsHorizontalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        style={styles.fill}
+      >
+        {Array.from({ length: pageCount }, (_, pi) => {
+          const items = props.pages[pi] ?? [];
+          return (
+            <View key={pi} style={{ width: size.width, height: size.height - dotsH }} {...empty}>
+              {pi === 0 && props.header ? <View style={{ height: headerH }}>{props.header}</View> : null}
+              {items.map((item) => {
+                const w = item.w ?? 1;
+                const h = item.h ?? 1;
+                const cell = { width: cellW * w, height: cellH * h };
+                return (
+                  <ItemCell
+                    key={item.key}
+                    item={item}
+                    handlers={props.handlers ?? {}}
+                    style={{
+                      position: 'absolute',
+                      left: item.x * cellW,
+                      top: item.y * cellH,
+                      width: cell.width,
+                      height: cell.height,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: props.draggingKey === item.key ? 0.25 : 1,
+                    }}
+                  >
+                    {(state) => props.renderItem(item, cell, state)}
+                  </ItemCell>
+                );
+              })}
+            </View>
+          );
+        })}
+      </ScrollView>
+      {props.showDots === false ? null : (
+        <View style={[styles.dots, { height: dotsH }]} pointerEvents="none">
+          {pageCount > 1
+            ? Array.from({ length: pageCount }, (_, i) => (
+                <View
+                  key={i}
+                  style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: 4, backgroundColor: '#FFFFFF', opacity: i === page ? 1 : 0.4 }}
+                />
+              ))
+            : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Pages of icons and widgets on a columns x rows grid, swiped left and right, with page dots. */
+export const AppGrid = React.forwardRef(AppGridInner) as <T extends GridEntry>(
+  props: AppGridProps<T> & { ref?: React.Ref<AppGridHandle> }
+) => React.ReactElement;
+
+// ---- dock ---------------------------------------------------------------
+
+/** One row of favourite apps, no labels, no panel (Pixel style). Sits above the Hatch bar. */
+export function Dock<T extends { key: string }>({
+  items,
+  slots = tokens.home.dockSlots,
+  renderItem,
+  handlers,
+  background = false,
+  style,
+  onLayoutRect,
+}: {
+  items: T[];
+  slots?: number;
+  renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  handlers?: ItemHandlers<T>;
+  background?: boolean;
+  style?: ViewStyle;
+  /** The dock's window rect, for drop targets. */
+  onLayoutRect?: (r: Rect) => void;
+}) {
+  const t = useTheme();
+  const ref = React.useRef<ViewRef>(null);
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      onLayout={() => measure(ref.current, (r) => onLayoutRect?.(r))}
+      style={[
+        styles.dock,
+        background ? { backgroundColor: t.colors.surfaceContainer, borderRadius: t.radius.lg, opacity: 0.92 } : null,
+        style,
+      ]}
+    >
+      {items.slice(0, slots).map((item) => (
+        <ItemCell key={item.key} item={item} handlers={handlers ?? {}} style={{ flex: 1, alignItems: 'center' }}>
+          {(state) => renderItem(item, state)}
+        </ItemCell>
+      ))}
+      {Array.from({ length: Math.max(0, slots - items.length) }, (_, i) => (
+        <View key={`empty-${i}`} style={{ flex: 1 }} />
+      ))}
+    </View>
+  );
+}
+
+// ---- folder -------------------------------------------------------------
+
+/** Closed folder: a 56 dp circle with up to 4 small previews. */
+export function FolderIcon({ items, name, look, label = true, dot, pressed }: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; dot?: number; pressed?: boolean }) {
+  const t = useTheme();
+  const size = look?.size ?? tokens.home.iconSize;
+  const mini = size * 0.36;
+  return (
+    <View style={[styles.icon, { transform: [{ scale: pressed ? 0.96 : 1 }] }]} accessibilityRole="button" accessibilityLabel={name}>
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', padding: size * 0.12, gap: size * 0.04 }}>
+        {items.slice(0, 4).map((it) => (
+          <FolderPreview key={it.key} item={it} size={mini} look={look} />
+        ))}
+        <NotificationDot count={dot} style={{ position: 'absolute', top: 0, right: 0 }} />
+      </View>
+      {label ? (
+        <Text variant="small" numberOfLines={1} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(undefined)]}>
+          {name}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function FolderPreview({ item, size, look }: { item: LauncherItem; size: number; look?: IconLook }) {
+  const uri = useIconUri(item, { ...look, size: look?.size ?? tokens.home.iconSize });
+  return uri ? <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} /> : <View style={{ width: size, height: size }} />;
+}
+
+/**
+ * An open folder: a card (radius lg, surfaceContainerHigh) over a 32 % scrim,
+ * 3 columns, editable name at the top. It grows from the folder icon.
+ */
+export function Folder<T extends LauncherItem>({
+  open,
+  name,
+  items,
+  from,
+  onClose,
+  onRename,
+  renderItem,
+  handlers,
+  columns = 3,
+}: {
+  open: boolean;
+  name: string;
+  items: T[];
+  /** The folder icon's rect, so the card grows from it. */
+  from?: Rect | null;
+  onClose: () => void;
+  onRename?: (name: string) => void;
+  renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  handlers?: ItemHandlers<T>;
+  columns?: number;
+}) {
+  const t = useTheme();
+  const { width, height } = useWindowDimensions();
+  const [draft, setDraft] = React.useState(name);
+  React.useEffect(() => setDraft(name), [name]);
+  const anim = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    Animated.timing(anim, { toValue: open ? 1 : 0, duration: tokens.motion.duration.medium, useNativeDriver: true }).start();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cardW = Math.min(width - 2 * t.space.xl, 360);
+  const cellW = cardW / columns;
+  const dx = from ? from.x + from.width / 2 - width / 2 : 0;
+  const dy = from ? from.y + from.height / 2 - height / 2 : 0;
+  return (
+    <Modal visible={open} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: 0.32 }]} onPress={onClose} accessibilityLabel="Close folder" />
+      <View style={styles.center} pointerEvents="box-none">
+        <Animated.View
+          style={{
+            width: cardW,
+            borderRadius: t.radius.lg,
+            backgroundColor: t.colors.surfaceContainerHigh,
+            padding: t.space.lg,
+            opacity: anim,
+            transform: [
+              { translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [dx, 0] }) },
+              { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [dy, 0] }) },
+              { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
+            ],
+          }}
+        >
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            onEndEditing={() => draft.trim() && draft !== name && onRename?.(draft.trim())}
+            editable={!!onRename}
+            style={[t.type.title as object, { color: t.colors.onSurface, textAlign: 'center', marginBottom: t.space.md, padding: 0 }]}
+            accessibilityLabel="Folder name"
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {items.map((item) => (
+              <ItemCell key={item.key} item={item} handlers={handlers ?? {}} style={{ width: cellW - (2 * t.space.lg) / columns, alignItems: 'center', paddingVertical: t.space.sm }}>
+                {(state) => renderItem(item, state)}
+              </ItemCell>
+            ))}
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+// ---- drawer -------------------------------------------------------------
+
+/** Sort key and letter header for the A-Z drawer (locale-aware). */
+function letterOf(label: string): string {
+  const c = label.trim().charAt(0).toLocaleUpperCase();
+  return /[A-ZÀ-ɏ]/i.test(c) ? c.normalize('NFD').charAt(0) : '#';
+}
+
+export type DrawerProps<T extends LauncherItem> = {
+  items: T[];
+  /** Filter text (typed into the Hatch bar). */
+  query?: string;
+  columns?: number;
+  renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  handlers?: ItemHandlers<T>;
+  /** Drawn after the results while searching (for "Make: <query>"). */
+  footer?: React.ReactNode;
+  /** Drawn above the list (suggestions row). */
+  header?: React.ReactNode;
+  emptyText?: string;
+  bottomInset?: number;
+  /** Drag on the top edge to close. */
+  onPullDown?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+};
+
+/** Search match: name contains the text, or the initials do ("gm" finds Google Maps). */
+export function matchesQuery(label: string, query: string): boolean {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return true;
+  const l = label.toLocaleLowerCase();
+  if (l.includes(q)) return true;
+  const initials = l.split(/[\s._-]+/).map((w) => w.charAt(0)).join('');
+  if (initials.startsWith(q)) return true;
+  // Letters in order ("gmap" finds Google Maps).
+  let i = 0;
+  for (const ch of l) if (ch === q[i]) i++;
+  return i === q.length && q.length >= 3;
+}
+
+/** Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`. */
+export function Drawer<T extends LauncherItem>({ items, query = '', columns = tokens.home.columns, renderItem, handlers, footer, header, emptyText, bottomInset = 0, onPullDown }: DrawerProps<T>) {
+  const t = useTheme();
+  const filtered = React.useMemo(() => {
+    const list = items.filter((i) => matchesQuery(i.label, query));
+    list.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+    // Exact and prefix matches first while searching, so Enter opens the right one.
+    if (query.trim()) {
+      const q = query.trim().toLocaleLowerCase();
+      list.sort((a, b) => rank(a.label, q) - rank(b.label, q));
+    }
+    return list;
+  }, [items, query]);
+
+  const sections = React.useMemo(() => {
+    if (query.trim()) return [{ title: '', data: chunk(filtered, columns) }];
+    const by = new Map<string, T[]>();
+    for (const it of filtered) {
+      const k = letterOf(it.label);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k)!.push(it);
+    }
+    return [...by.entries()].map(([title, list]) => ({ title, data: chunk(list, columns) }));
+  }, [filtered, query, columns]);
+
+  const list = React.useRef<SectionList<T[]>>(null);
+  const letters = sections.map((s) => s.title).filter(Boolean);
+  const pull = useEmptySpace({ onSwipe: onPullDown });
+
+  return (
+    <View style={styles.fill}>
+      <View style={{ height: 28, alignItems: 'center', justifyContent: 'center' }} {...pull}>
+        <View style={{ width: 32, height: 4, borderRadius: 2, backgroundColor: t.colors.onSurfaceVariant, opacity: 0.4 }} />
+      </View>
+      <SectionList
+        ref={list}
+        sections={sections}
+        keyExtractor={(row, i) => row.map((r) => r.key).join(',') || String(i)}
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={header ? <View>{header}</View> : undefined}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <Text variant="label" style={{ color: t.colors.primary, paddingHorizontal: t.space.lg, paddingTop: t.space.md, paddingBottom: t.space.xs }}>
+              {section.title}
+            </Text>
+          ) : null
+        }
+        renderItem={({ item: row }) => (
+          <View style={{ flexDirection: 'row', paddingHorizontal: t.space.sm, paddingVertical: t.space.sm }}>
+            {row.map((item) => (
+              <ItemCell key={item.key} item={item} handlers={handlers ?? {}} style={{ flex: 1, alignItems: 'center' }}>
+                {(state) => renderItem(item, state)}
+              </ItemCell>
+            ))}
+            {Array.from({ length: columns - row.length }, (_, i) => (
+              <View key={i} style={{ flex: 1 }} />
+            ))}
+          </View>
+        )}
+        ListEmptyComponent={emptyText ? <Text color="onSurfaceVariant" style={{ padding: t.space.lg, textAlign: 'center' }}>{emptyText}</Text> : undefined}
+        ListFooterComponent={<View style={{ paddingBottom: bottomInset }}>{footer}</View>}
+        onScrollToIndexFailed={() => {}}
+      />
+      {!query.trim() && letters.length > 6 ? (
+        <FastScroller
+          letters={letters}
+          onLetter={(l) => {
+            const idx = sections.findIndex((s) => s.title === l);
+            if (idx >= 0) list.current?.scrollToLocation({ sectionIndex: idx, itemIndex: 0, animated: false, viewOffset: 0 });
+          }}
+          bottomInset={bottomInset}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function rank(label: string, q: string) {
+  const l = label.toLocaleLowerCase();
+  if (l === q) return 0;
+  if (l.startsWith(q)) return 1;
+  if (l.split(/\s+/).some((w) => w.startsWith(q))) return 2;
+  return 3;
+}
+
+function chunk<T>(list: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+  return out;
+}
+
+/** The letter scrubber on the right edge of the drawer. */
+function FastScroller({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
+  const t = useTheme();
+  const h = useHaptics();
+  const [active, setActive] = React.useState<string | null>(null);
+  const layout = React.useRef({ y: 0, height: 1 });
+  const ref = React.useRef<ViewRef>(null);
+  const pick = (pageY: number) => {
+    const i = Math.max(0, Math.min(letters.length - 1, Math.floor(((pageY - layout.current.y) / layout.current.height) * letters.length)));
+    const l = letters[i];
+    if (l !== active) {
+      setActive(l);
+      h.tap();
+      onLetter(l);
+    }
+  };
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      style={[styles.scroller, { bottom: bottomInset + t.space.md }]}
+      onLayout={() => ref.current?.measureInWindow((_x, y, _w, height) => (layout.current = { y, height }))}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => pick(e.nativeEvent.pageY)}
+      onResponderMove={(e) => pick(e.nativeEvent.pageY)}
+      onResponderRelease={() => setActive(null)}
+      onResponderTerminate={() => setActive(null)}
+    >
+      {letters.map((l) => (
+        <Text key={l} variant="small" style={{ color: l === active ? t.colors.primary : t.colors.onSurfaceVariant, textAlign: 'center', fontSize: 11, lineHeight: 15 }}>
+          {l}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+// ---- widgets ------------------------------------------------------------
+
+/**
+ * A live Android widget (wraps the native <HatchWidget>): radius `md` clip,
+ * and resize handles in `primary` while editing. The widget view itself is
+ * owned by native code and survives reloads.
+ */
+export function WidgetSlot({
+  widgetId,
+  width,
+  height,
+  editing = false,
+  onResize,
+  onDone,
+  style,
+}: {
+  widgetId: number;
+  width: number;
+  height: number;
+  editing?: boolean;
+  /** Called while dragging a handle, with the new size in dp. */
+  onResize?: (size: { width: number; height: number }, phase: 'move' | 'end') => void;
+  onDone?: () => void;
+  style?: ViewStyle;
+}) {
+  const t = useTheme();
+  const HatchWidget = getHatchWidget();
+  return (
+    <View style={[{ width, height, borderRadius: t.radius.md, overflow: 'hidden' }, style]}>
+      {HatchWidget ? (
+        <HatchWidget widgetId={widgetId} cornerRadius={t.radius.md} style={StyleSheet.absoluteFill} />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surfaceContainer }]} />
+      )}
+      {editing ? <ResizeFrame width={width} height={height} onResize={onResize} onDone={onDone} /> : null}
+    </View>
+  );
+}
+
+function ResizeFrame({ width, height, onResize, onDone }: { width: number; height: number; onResize?: (s: { width: number; height: number }, phase: 'move' | 'end') => void; onDone?: () => void }) {
+  const t = useTheme();
+  const st = React.useRef({ x0: 0, y0: 0, w: width, h: height });
+  const make = (dx: 0 | 1, dy: 0 | 1) => ({
+    onStartShouldSetResponder: () => true,
+    onResponderTerminationRequest: () => false,
+    onResponderGrant: (e: GestureResponderEvent) => {
+      st.current = { x0: e.nativeEvent.pageX, y0: e.nativeEvent.pageY, w: width, h: height };
+    },
+    onResponderMove: (e: GestureResponderEvent) => {
+      const s = st.current;
+      onResize?.({ width: s.w + dx * (e.nativeEvent.pageX - s.x0), height: s.h + dy * (e.nativeEvent.pageY - s.y0) }, 'move');
+    },
+    onResponderRelease: (e: GestureResponderEvent) => {
+      const s = st.current;
+      onResize?.({ width: s.w + dx * (e.nativeEvent.pageX - s.x0), height: s.h + dy * (e.nativeEvent.pageY - s.y0) }, 'end');
+    },
+  });
+  const dot = { width: 16, height: 16, borderRadius: 8, backgroundColor: t.colors.primary, position: 'absolute' as const };
+  return (
+    <View style={[StyleSheet.absoluteFill, { borderWidth: 2, borderColor: t.colors.primary, borderRadius: t.radius.md }]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onDone} accessibilityLabel="Done resizing" />
+      <View {...make(1, 0)} style={[dot, { right: -4, top: height / 2 - 8 }]} hitSlop={16} />
+      <View {...make(0, 1)} style={[dot, { bottom: -4, left: width / 2 - 8 }]} hitSlop={16} />
+      <View {...make(1, 1)} style={[dot, { right: -4, bottom: -4 }]} hitSlop={16} />
+    </View>
+  );
+}
+
+/** Android 12+ live widget preview for the picker (falls back to nothing on older widgets). */
+export function WidgetPreview({ provider, user, style }: { provider: string; user?: number; style?: ViewStyle }) {
+  const Preview = getHatchWidgetPreview();
+  if (!Preview) return null;
+  return <Preview provider={provider} user={user ?? null} style={style} />;
+}
+
+// ---- data hooks ---------------------------------------------------------
+
+/** Installed Android apps, kept up to date on install, uninstall and update. */
+export function useInstalledApps(): InstalledApp[] | null {
+  const [apps, setApps] = React.useState<InstalledApp[] | null>(null);
+  React.useEffect(() => {
+    if (!HatchLauncher) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = () =>
+      HatchLauncher!.listApps().then(
+        (a) => live && setApps(a),
+        () => live && setApps([])
+      );
+    load();
+    const sub = HatchLauncher.addListener('onAppsChanged', () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(load, 250);
+    });
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+      sub.remove();
+    };
+  }, []);
+  return apps;
+}
+
+/** Unread notification counts by "pkg" (or "pkg@user"). Empty without notification access. */
+export function useNotificationCounts(): Record<string, number> {
+  const [counts, setCounts] = React.useState<Record<string, number>>(() => {
+    try {
+      return HatchLauncher?.notificationCounts() ?? {};
+    } catch {
+      return {};
+    }
+  });
+  React.useEffect(() => {
+    if (!HatchLauncher) return;
+    const sub = HatchLauncher.addListener('onNotificationCounts', (e) => setCounts(e.counts ?? {}));
+    return () => sub.remove();
+  }, []);
+  return counts;
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  icon: { alignItems: 'center' },
+  label: { textAlign: 'center' },
+  dot: { borderWidth: 0 },
+  dotCount: { minWidth: 16, height: 16, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  dock: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+  scroller: { position: 'absolute', right: 0, top: 40, width: 24, justifyContent: 'space-between' },
+});

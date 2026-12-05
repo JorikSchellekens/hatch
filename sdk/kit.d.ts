@@ -219,5 +219,165 @@ declare module '@hatch/kit' {
   export function toBase64(u: Uint8Array): string;
   export function fromBase64(s: string): Uint8Array;
 
+  // ---- launcher components (KIT.md "Launcher components") ---------------
+  // Used by the home app; any app may use them. Rect and Point are dp,
+  // window coordinates.
+
+  export type Point = { x: number; y: number };
+  type Rect = { x: number; y: number; width: number; height: number };
+
+  /** Anything that sits in a grid cell, the dock, a folder or the drawer. */
+  export type LauncherItem =
+    | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
+    | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean }
+    | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
+
+  export type IconLook = {
+    /** dp, default 56. */
+    size?: number;
+    /** Android app icon shape: "system", "circle", "squircle", "rounded", "square", "teardrop", "corners:tl,tr,br,bl". */
+    shape?: string;
+    /** Themed (monochrome) icons in primaryContainer colours. */
+    themed?: boolean;
+    /** Icon pack package. */
+    pack?: string | null;
+  };
+
+  /** Touch callbacks for AppGrid, Dock, Folder and Drawer items. Long-press then move = drag. */
+  export type ItemHandlers<T> = {
+    onPress?: (item: T, rect: Rect) => void;
+    onLongPress?: (item: T, rect: Rect) => void;
+    onDragStart?: (item: T, at: Point, rect: Rect) => void;
+    onDragMove?: (item: T, at: Point) => void;
+    onDragEnd?: (item: T, at: Point) => void;
+    onDragCancel?: (item: T) => void;
+    /** Vertical swipe that started on an item (swipe up opens the drawer). */
+    onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+  };
+
+  export type AppIconProps = {
+    item: LauncherItem;
+    look?: IconLook;
+    label?: boolean;
+    labelColor?: string;
+    dot?: number;
+    showDotCount?: boolean;
+    badge?: boolean;
+    pressed?: boolean;
+    lifted?: boolean;
+    onPress?: (rect: Rect) => void;
+    onLongPress?: (rect: Rect) => void;
+    style?: ViewStyle;
+  };
+  /** 56 dp icon in the system shape, one-line label, dot, mini-app badge. */
+  export function AppIcon(props: AppIconProps): React.JSX.Element;
+
+  /** A cell's touch owner: tap, long-press, drag and swipe. */
+  export function ItemCell<T>(props: {
+    item: T;
+    handlers: ItemHandlers<T>;
+    children: (state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    style?: ViewStyle | ViewStyle[];
+    onLifted?: (lifted: boolean) => void;
+  }): React.JSX.Element;
+
+  export type GridEntry = { key: string; x: number; y: number; w?: number; h?: number };
+  export type AppGridHandle = {
+    goTo(page: number, animated?: boolean): void;
+    /** Cell under a window point, or null outside the grid. */
+    cellAt(at: Point): { page: number; x: number; y: number } | null;
+    page(): number;
+  };
+  export type AppGridProps<T extends GridEntry> = {
+    pages: T[][];
+    columns?: number;
+    rows?: number;
+    renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers?: ItemHandlers<T>;
+    header?: React.ReactNode;
+    headerHeight?: number;
+    scrollEnabled?: boolean;
+    onPageChange?: (page: number) => void;
+    /** 0..1 across pages: pass to hatch.launcher.wallpaper.setOffsets. */
+    onScrollProgress?: (x: number, pages: number) => void;
+    onEmptyLongPress?: (at: Point) => void;
+    onEmptyDoubleTap?: () => void;
+    onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+    draggingKey?: string | null;
+    showDots?: boolean;
+    style?: ViewStyle;
+  };
+  /** Pages of a columns x rows grid with page dots. */
+  export function AppGrid<T extends GridEntry>(props: AppGridProps<T> & { ref?: React.Ref<AppGridHandle> }): React.ReactElement;
+
+  /** One row of favourites, no labels. */
+  export function Dock<T extends { key: string }>(props: {
+    items: T[];
+    slots?: number;
+    renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers?: ItemHandlers<T>;
+    background?: boolean;
+    style?: ViewStyle;
+    onLayoutRect?: (r: Rect) => void;
+  }): React.JSX.Element;
+
+  /** Closed folder: a circle with up to 4 previews. */
+  export function FolderIcon(props: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; dot?: number; pressed?: boolean }): React.JSX.Element;
+  /** Open folder card, grows from `from`. */
+  export function Folder<T extends LauncherItem>(props: {
+    open: boolean;
+    name: string;
+    items: T[];
+    from?: Rect | null;
+    onClose: () => void;
+    onRename?: (name: string) => void;
+    renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers?: ItemHandlers<T>;
+    columns?: number;
+  }): React.JSX.Element;
+
+  export type DrawerProps<T extends LauncherItem> = {
+    items: T[];
+    query?: string;
+    columns?: number;
+    renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers?: ItemHandlers<T>;
+    footer?: React.ReactNode;
+    header?: React.ReactNode;
+    emptyText?: string;
+    bottomInset?: number;
+    onPullDown?: (phase: 'move' | 'end', dy: number, vy: number) => void;
+  };
+  /** A-Z app list with letter headers and a fast scroller. Filters by `query`. */
+  export function Drawer<T extends LauncherItem>(props: DrawerProps<T>): React.JSX.Element;
+  /** Name contains, initials, or letters in order. */
+  export function matchesQuery(label: string, query: string): boolean;
+
+  /** A live Android widget (by id) with resize handles while editing. */
+  export function WidgetSlot(props: {
+    widgetId: number;
+    width: number;
+    height: number;
+    editing?: boolean;
+    onResize?: (size: { width: number; height: number }, phase: 'move' | 'end') => void;
+    onDone?: () => void;
+    style?: ViewStyle;
+  }): React.JSX.Element;
+  /** Android 12+ widget preview for the picker. */
+  export function WidgetPreview(props: { provider: string; user?: number; style?: ViewStyle }): React.JSX.Element | null;
+
+  /** 8 dp tertiary dot (or a count). Renders nothing for 0. */
+  export function NotificationDot(props: { count?: number; showCount?: boolean; style?: ViewStyle }): React.JSX.Element | null;
+
+  /** Opens an item, growing it from `rect`. */
+  export function launchItem(item: LauncherItem, rect?: Rect | null): boolean;
+  /** Key into notification counts for an app item. */
+  export function dotKey(item: LauncherItem): string | null;
+  export function useIconUri(item: LauncherItem, look?: IconLook): string | null;
+  /** Installed Android apps, live. Null while loading. */
+  export function useInstalledApps(): import('hatch').InstalledApp[] | null;
+  /** Notification counts by package. Empty without notification access. */
+  export function useNotificationCounts(): Record<string, number>;
+
   export type { TextStyle };
 }

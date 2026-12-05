@@ -214,6 +214,220 @@ declare module 'hatch' {
     on<E extends BleEventName>(event: E, fn: (e: BleEventMap[E]) => void): () => void;
   };
 
+
+  // ---- launcher (SPEC 3.1): the home app uses these; any app may ----------
+
+  /** dp, window coordinates (from measureInWindow): the icon an app grows out of. */
+  export type Rect = { x: number; y: number; width: number; height: number };
+
+  export type InstalledApp = {
+    /** Stable key: "pkg/.Activity#userSerial". Use it in layout.json. */
+    key: string;
+    package: string;
+    activity: string;
+    label: string;
+    /** User serial (work profile apps have their own). */
+    user: number;
+    work: boolean;
+    /** Work profile paused. */
+    paused: boolean;
+    category: 'game' | 'audio' | 'video' | 'image' | 'social' | 'news' | 'maps' | 'productivity' | 'accessibility' | null;
+    /** Paused by Digital Wellbeing or focus mode: draw it grey. */
+    suspended: boolean;
+    system: boolean;
+    installed: number;
+    /** Hatch's own app list and settings. */
+    hatch: boolean;
+  };
+
+  export type IconOptions = {
+    activity?: string;
+    user?: number;
+    /** dp, default 56. */
+    size?: number;
+    /** "system" (default), "circle", "squircle", "rounded", "square", "teardrop", or "corners:tl,tr,br,bl" (percent). */
+    shape?: string;
+    /** Themed icons: pass the kit colours primaryContainer and onPrimaryContainer. */
+    themed?: { background: string; foreground: string } | null;
+    /** Icon pack package name (from iconPacks.list()). */
+    pack?: string | null;
+    wrapLegacy?: boolean;
+  };
+
+  export type Shortcut = {
+    id: string;
+    package: string;
+    shortLabel: string | null;
+    longLabel: string | null;
+    pinned: boolean;
+    user: number;
+    icon: string | null;
+  };
+
+  export type WidgetProvider = {
+    provider: string;
+    package: string;
+    label: string;
+    appLabel: string;
+    user: number;
+    minWidth: number;
+    minHeight: number;
+    minResizeWidth: number;
+    minResizeHeight: number;
+    maxResizeWidth: number;
+    maxResizeHeight: number;
+    targetCellWidth: number;
+    targetCellHeight: number;
+    resizeHorizontal: boolean;
+    resizeVertical: boolean;
+    configurable: boolean;
+    reconfigurable: boolean;
+    hasPreviewLayout: boolean;
+    description: string | null;
+  };
+
+  export type MiniApp = {
+    id: string;
+    name: string;
+    color: string | null;
+    icon: string | null;
+    ready: boolean;
+    origin: 'local' | 'received';
+    from: string | null;
+  };
+
+  export type WallpaperColors = {
+    primary: string | null;
+    secondary: string | null;
+    tertiary: string | null;
+    supportsDarkText: boolean;
+    supportsDarkTheme: boolean;
+    dark: boolean;
+    palette: Record<string, string> | null;
+  };
+
+  export type Media = { package: string; title: string | null; artist: string | null; playing: boolean } | null;
+  export type Battery = { level: number | null; charging: boolean; full: boolean };
+
+  export type PinRequest =
+    | { type: 'shortcut'; package: string; shortcutId: string; label: string; user: number }
+    | { type: 'widget'; widgetId: number; info: WidgetProvider };
+
+  /**
+   * Events:
+   * - appsChanged {reason, packages, user}: install, uninstall, update, suspend.
+   * - shortcutsChanged {package, user}
+   * - notificationCounts {counts}: keys are "pkg" (or "pkg@user" for work apps).
+   * - media {media}: now playing.
+   * - colorsChanged: new wallpaper colours or light/dark.
+   * - homePressed {alreadyOnHome}: go to page 1, close the drawer and folders.
+   * - homeBack: close the topmost thing. Home never leaves.
+   * - homeShown: home came back to the front.
+   * - pinRequest: call takePinRequests() and place the items.
+   * - alarm {nextAlarm}, battery {level, charging, full}
+   * - widgetsRestored: call widgets.takeRestoredIds() and remap layout.json.
+   * - layoutChanged: layout.json may have changed on disk (read it again).
+   * - miniAppsChanged: a mini-app was made, changed or deleted.
+   * - query (string): what the person is typing in the Hatch bar ('' when done).
+   */
+  export type LauncherEvent =
+    | 'appsChanged' | 'shortcutsChanged' | 'notificationCounts' | 'media' | 'colorsChanged'
+    | 'homePressed' | 'homeShown' | 'homeBack' | 'pinRequest' | 'alarm' | 'battery' | 'widgetsRestored'
+    | 'layoutChanged' | 'miniAppsChanged' | 'query';
+
+  export type HatchLauncher = {
+    apps: {
+      list(): Promise<InstalledApp[]>;
+      /** A cached PNG file URI, or null if the app is gone. */
+      icon(pkg: string, opts?: IconOptions): Promise<string | null>;
+      /** Opens the app, growing it out of `rect`. */
+      launch(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }): boolean;
+      /** Long-press shortcuts. Empty unless Hatch is the default home app. */
+      shortcuts(pkg: string, opts?: { user?: number; size?: number; shape?: string }): Promise<Shortcut[]>;
+      launchShortcut(pkg: string, id: string, opts?: { user?: number; rect?: Rect | null }): boolean;
+      /** Keep a shortcut pinned while it is on the home screen. */
+      pinShortcut(pkg: string, id: string, pinned: boolean, user?: number): boolean;
+      /** Opens the system App info screen. */
+      info(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }): boolean;
+      /** Opens the system uninstall prompt. */
+      uninstall(pkg: string, user?: number): boolean;
+    };
+    miniApps: {
+      list(): Promise<MiniApp[]>;
+      /** The same icon Recents shows, as a file URI. `sizePx` in pixels. */
+      icon(id: string, sizePx: number): string | null;
+      open(id: string, opts?: { name?: string; color?: string; rect?: Rect | null }): boolean;
+      delete(id: string): Promise<boolean>;
+      history(id: string): Promise<{ commit: string; time: number; message: string }[]>;
+      restore(id: string, commit: string): void;
+      /** Opens the app so its Hatch bar can change it. */
+      changeIt(id: string): void;
+    };
+    /** Starts making a new app from the home screen ("Make: <text>"). */
+    make(text: string): string;
+    widgets: {
+      providers(): Promise<WidgetProvider[]>;
+      /** Preview image URI (or the app icon). */
+      preview(provider: string, user?: number, maxSizePx?: number): Promise<string | null>;
+      /** Asks to bind and runs the widget's setup screen. Null if cancelled. */
+      add(provider: string, user?: number): Promise<{ widgetId: number; info: WidgetProvider | null } | null>;
+      /** Frees the widget id. Call when a widget leaves the home screen. */
+      remove(id: number): Promise<void>;
+      /** "Widget settings" (reconfigurable widgets). */
+      reconfigure(id: number): boolean;
+      info(id: number): WidgetProvider | null;
+      ids(): number[];
+      takeRestoredIds(): Record<string, number>;
+    };
+    notifications: {
+      counts(): Record<string, number>;
+      hasAccess(): boolean;
+      openAccess(): boolean;
+      /** Hatch's App info, where "Allow restricted settings" is. */
+      openHatchAppInfo(): boolean;
+    };
+    media: { current(): Media; open(): boolean; playPause(): boolean };
+    wallpaper: {
+      colors(): WallpaperColors;
+      /** Pans the wallpaper with the pages: x 0..1, xStep = 1 / (pages - 1). */
+      setOffsets(x: number, xStep: number): Promise<boolean>;
+      openPicker(): boolean;
+    };
+    system: {
+      isDefaultHome(): boolean;
+      openHomePicker(): boolean;
+      /** Pulls down the notification shade. False if Android blocked it. */
+      expandNotifications(): boolean;
+      expandQuickSettings(): boolean;
+      /** Double tap to sleep. False until Hatch's accessibility service is on. */
+      lockScreen(): boolean;
+      hasAccessibility(): boolean;
+      openAccessibilitySettings(): boolean;
+      openSettings(action?: string): boolean;
+      nextAlarm(): number | null;
+      battery(): Battery | null;
+      hasUsageAccess(): boolean;
+      openUsageAccess(): boolean;
+      recentUsage(days?: number): Promise<{ package: string; lastUsed: number; totalMs: number }[]>;
+      profiles(): { user: number; work: boolean; paused: boolean }[];
+      setProfilePaused(user: number, paused: boolean): boolean;
+      restartHome(): void;
+    };
+    iconPacks: {
+      list(): Promise<{ package: string; label: string }[]>;
+      icons(pack: string): Promise<string[]>;
+      drawable(pack: string, name: string, sizePx: number): Promise<string | null>;
+    };
+    /** home/layout.json as JSON. */
+    layout: { read<T = unknown>(): Promise<T | null>; write(value: unknown): Promise<boolean> };
+    takePinRequests(): PinRequest[];
+    search: {
+      /** Enter in the Hatch bar on home. Return true if handled (nothing goes to Claude). */
+      onSubmit(fn: (text: string) => boolean): () => void;
+    };
+    on(event: LauncherEvent, fn: (payload: any) => void): () => void;
+  };
+
   /** Modules that arrive in later versions of Hatch. Calling them throws. */
   type NotYet = () => never;
 
@@ -222,6 +436,7 @@ declare module 'hatch' {
     device: HatchDevice;
     store: HatchStore;
     shared: HatchShared;
+    launcher: HatchLauncher;
     ble: HatchBle;
     nearby: NotYet;
     wifiDirect: NotYet;
@@ -236,6 +451,7 @@ declare module 'hatch' {
   export const device: HatchDevice;
   export const store: HatchStore;
   export const shared: HatchShared;
+  export const launcher: HatchLauncher;
   export const net: HatchNet;
   export const ble: HatchBle;
 }

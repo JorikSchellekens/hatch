@@ -361,10 +361,54 @@ five seconds? If not, remove something.
 
 ## The home screen app (`home`)
 
-- The layout lives in `layout.json` in the `home` folder; the home app reads and
-  writes it. Edit `layout.json` for "move", "pin", "put X in the dock" requests.
-- Never remove the app drawer or the ability to open apps. After any change,
-  make sure it still renders.
+The home screen is a mini-app too: `../home`. It runs in its own instance in
+the HOME activity, over the wallpaper. Requests about the home screen (layout,
+dock, icons, widgets, "make my home screen...") are turns on `home`.
+
+- **Never remove the app drawer or the ability to open apps.** Swiping up (and
+  typing in the Hatch bar) must always show every app, and tapping one must
+  open it. Never hide the Hatch bar's space at the bottom.
+- **Where things sit is `layout.json`**, not code. For "move", "pin", "put X in
+  the dock", "bigger icons", "5 columns", "hide X": edit `layout.json` only. The
+  home app reads it again as soon as it changes; it also writes it whenever the
+  person drags something, so read it fresh before editing. Shape (see
+  `layout.ts`):
+
+  ```json
+  {
+    "version": 1,
+    "grid": { "columns": 4, "rows": 5, "iconSize": 56, "labels": true,
+              "shape": "system", "themedIcons": false, "iconPack": null },
+    "dock": [ { "type": "app", "key": "com.android.chrome/com.google.android.apps.chrome.Main#0" }, null ],
+    "pages": [ { "items": [
+      { "type": "app", "key": "<package>/<activity>#<user>", "x": 0, "y": 4 },
+      { "type": "mini", "id": "tip-splitter", "x": 1, "y": 4 },
+      { "type": "folder", "id": "f1", "name": "Games", "x": 2, "y": 4,
+        "items": [ { "type": "app", "key": "..." }, { "type": "mini", "id": "..." } ] },
+      { "type": "widget", "widgetId": 12, "provider": "<pkg>/<receiver>", "x": 0, "y": 0, "w": 4, "h": 2 }
+    ] } ],
+    "glance": true, "addNewApps": true, "hidden": [], "known": []
+  }
+  ```
+
+  - `x` is the column (0 = left), `y` the row (0 = top). Items must not overlap
+    and must fit the grid. `dock` has one entry per column (`null` = empty).
+  - App keys are `<package>/<activity>#<user>`; copy them from `layout.json`
+    (`known` lists every key seen). Never invent a key.
+  - Widgets can only be added by the person (Android asks them); you can move,
+    resize or remove widget entries.
+  - `shape`: `system`, `circle`, `squircle`, `rounded`, `square`, `teardrop`.
+- **Code changes** (`index.tsx` and the other files) are for how the home screen
+  looks and behaves: a new At a Glance line, a different drawer look, a
+  suggestions row. Use the kit's launcher components (`AppGrid`, `AppIcon`,
+  `Dock`, `Folder`, `Drawer`, `WidgetSlot`, `NotificationDot`) and
+  `hatch.launcher` (apps, widgets, notification counts, wallpaper colours,
+  `on('homePressed')`, `on('homeBack')`, `on('query')`).
+- Home pressed while on home goes to page one and closes the drawer, folders and
+  menus. Back closes the topmost thing and never leaves home.
+- If home breaks, Hatch shows a simple fallback home with "Undo last change",
+  "Fix it" and "Reset home". After any change, make sure it still renders: it
+  must load, show icons, open the drawer and open an app.
 
 ## Changing how everything looks
 

@@ -1,0 +1,59 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+  <!-- Swipe down for the shade (StatusBarManager.expandNotificationsPanel). Normal permission. -->
+  <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+  <!-- App suggestions: the user grants usage access in Settings. -->
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+  <!-- Work profile pause (allowed for the default launcher). -->
+  <uses-permission android:name="android.permission.MODIFY_QUIET_MODE" tools:ignore="ProtectedPermissions" />
+
+  <application>
+    <!-- Notification dots and now playing (SPEC 3.1). -->
+    <service
+        android:name="dev.hatch.launcher.HatchNotificationListener"
+        android:exported="true"
+        android:label="Hatch"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+
+    <!-- Double tap to sleep, and the fallback for swipe down to the shade. -->
+    <service
+        android:name="dev.hatch.launcher.HatchAccessibilityService"
+        android:exported="true"
+        android:label="Hatch"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/hatch_accessibility" />
+    </service>
+
+    <!-- Apps asking "Add to home screen?" for a shortcut or a widget. -->
+    <activity
+        android:name="dev.hatch.launcher.PinRequestActivity"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+        <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+      </intent-filter>
+    </activity>
+
+    <!-- Widget ids remapped after a backup restore. -->
+    <receiver
+        android:name="dev.hatch.launcher.WidgetsRestoredReceiver"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_HOST_RESTORED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

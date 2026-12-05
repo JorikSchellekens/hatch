@@ -58,3 +58,22 @@ export {
   fromBase64,
 } from './shared';
 export type { SharedList } from './shared';
+export {
+  AppIcon,
+  AppGrid,
+  Dock,
+  Folder,
+  FolderIcon,
+  Drawer,
+  WidgetSlot,
+  WidgetPreview,
+  NotificationDot,
+  ItemCell,
+  launchItem,
+  dotKey,
+  matchesQuery,
+  useIconUri,
+  useInstalledApps,
+  useNotificationCounts,
+} from './launcher';
+export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';

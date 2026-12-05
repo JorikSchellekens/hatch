@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.hatch.launcher'
+version = '0.1.0'
+
+android {
+  namespace "dev.hatch.launcher"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // HomeActivity extends ReactActivity and builds its own ReactHost; the version is pinned by the app's RN Gradle plugin.
+  implementation 'com.facebook.react:react-android'
+}

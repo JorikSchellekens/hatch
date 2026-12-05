@@ -24,7 +24,8 @@ function iconUri(id: string): string | null {
 async function loadTiles(): Promise<Tile[]> {
   await HatchRuntime.installDefaults();
   const apps = await HatchRuntime.listApps();
-  return apps.map((a) => {
+  // `home` is the home screen itself (HOME activity), not an app to open here.
+  return apps.filter((a) => a.id !== 'home').map((a) => {
     let m: { name?: string; color?: string } = {};
     try {
       m = a.manifest ? JSON.parse(a.manifest) : {};

@@ -1,0 +1,10 @@
+{
+  "id": "home",
+  "name": "Home",
+  "icon": "home",
+  "color": "#1F9E89",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}

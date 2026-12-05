@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '@hatch/kit';
 import Grid from './src/Grid';
 import MiniAppHost from './src/runtime/MiniAppHost';
+import HomeHost from './src/home/HomeHost';
 import { installGlobalErrorHandler } from './src/runtime/errors';
 
 installGlobalErrorHandler();
@@ -22,3 +23,6 @@ function Main() {
 // every MiniAppActivity, all in this one React instance.
 registerRootComponent(Main);
 AppRegistry.registerComponent('HatchMiniApp', () => MiniAppHost);
+// "HatchHome" is the HOME activity (Hatch as the default home app), in its own
+// React instance (modules/hatch-launcher HomeHost.kt).
+AppRegistry.registerComponent('HatchHome', () => HomeHost);
