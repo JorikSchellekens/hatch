@@ -14,6 +14,8 @@ import HatchRuntime, { type TermuxStatus } from '../../../modules/hatch-runtime'
 import { S } from '../strings';
 import * as engine from './client';
 import { useEngine } from './useEngine';
+import { hatchEngine, useEngineStatus } from '../onboarding/engineStatus';
+import { O } from '../onboarding/strings';
 
 /** Termux v0.118.3 (2025-05-22), the latest stable GitHub build, arm64. */
 export const TERMUX_APK =
@@ -34,11 +36,21 @@ function readStatus(): { termux: TermuxStatus; setup: Setup } {
   return { termux, setup };
 }
 
-export type EngineStage = 'getTermux' | 'swap' | 'permission' | 'paste' | 'settingUp' | 'stuck' | 'starting' | 'signIn' | 'ready';
+export type EngineStage =
+  | 'getTermux' | 'swap' | 'permission' | 'paste' | 'settingUp' | 'stuck' | 'starting' | 'signIn' | 'ready'
+  /** The built-in (v2) engine is downloading, preparing or starting. */
+  | 'v2working'
+  /** The built-in engine stopped; `status.reason` says why. */
+  | 'v2failed';
 
-/** Where the person is in engine setup, from Termux state, setup.sh progress and the hatchd connection. */
+/**
+ * Where the person is in engine setup. The engine status (types.ts) decides
+ * first: the Termux stages only apply when the engine is Termux and it says
+ * Termux still needs setting up, so a v2 download never shows "get Termux".
+ */
 export function useEngineStage() {
   const st = useEngine();
+  const es = useEngineStatus();
   const [s, setS] = React.useState(readStatus);
   const [pasted, setPasted] = React.useState(false);
   React.useEffect(() => {
@@ -52,6 +64,7 @@ export function useEngineStage() {
   }, []);
   let stage: EngineStage;
   if (st.connected) stage = st.loggedIn === false ? 'signIn' : 'ready';
+  else if (es.engine === 'v2') stage = es.phase === 'failed' ? 'v2failed' : 'v2working';
   else if (!s.termux.installed) stage = 'getTermux';
   else if (s.termux.playBuild) stage = 'swap';
   else if (!s.termux.permission) stage = 'permission';
@@ -59,17 +72,18 @@ export function useEngineStage() {
   else if (s.setup?.state === 'running') stage = 'settingUp';
   else if (s.setup?.state === 'done') stage = 'starting';
   else stage = pasted ? 'settingUp' : 'paste';
-  return { stage, setup: s.setup, setPasted, st };
+  return { stage, setup: s.setup, setPasted, st, status: es };
 }
 
 export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; onSkip?: () => void }) {
   const t = useTheme();
-  const { stage, setup, setPasted, st } = useEngineStage();
+  const { stage, setup, setPasted, st, status } = useEngineStage();
   const [code, setCode] = React.useState('');
 
   React.useEffect(() => {
     // Engine files must be on /sdcard before the paste's wait loop can finish.
     HatchRuntime.installEngineFiles().catch(() => {});
+    void hatchEngine.start();
     engine.connect();
   }, []);
 
@@ -99,6 +113,24 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
   let progress: number | null = null;
 
   switch (stage) {
+    case 'v2working':
+      title = O.readyTitle;
+      body = O.readyBody;
+      progress = status.progress?.fraction ?? null;
+      extra = (
+        <Text color="onSurfaceVariant">
+          {status.phase === 'starting' ? O.readyStarting : status.phase === 'preparing' ? O.readyPreparing : O.readyDownloading}
+        </Text>
+      );
+      break;
+    case 'v2failed':
+      title = O.readyTitle;
+      body =
+        status.reason === 'offline' ? O.failedOffline :
+        status.reason === 'download' || status.reason === 'checksum' ? O.failedDownload :
+        status.reason === 'storage' ? O.failedStorage : O.failedOther;
+      action = { label: O.retry, onPress: () => void hatchEngine.retry() };
+      break;
     case 'getTermux':
       action = { label: S.engineButton, onPress: () => Linking.openURL(TERMUX_APK) };
       extra = <Text color="onSurfaceVariant">{S.engineInstall}</Text>;

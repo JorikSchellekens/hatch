@@ -60,6 +60,31 @@ one main button.
 | `onboarding.setup.stuck` | Setup got stuck. Let's try that again. |
 | `onboarding.setup.retry` | Try again |
 
+### 2 and 3 with the built-in engine: Getting Hatch ready
+
+With the engine inside Hatch (v2), screens 2 and 3 become this one screen.
+Progress shows in the wave, never as a number. The Termux screens above are
+only shown when Hatch falls back to the separate engine.
+
+| Key | String |
+|---|---|
+| `onboarding.ready.title` | Getting Hatch ready |
+| `onboarding.ready.body` | This takes a minute or two. Stay on Wi-Fi if you can. |
+| `onboarding.ready.status.downloading` | Getting the tools… |
+| `onboarding.ready.status.preparing` | Unpacking… |
+| `onboarding.ready.status.starting` | Almost there… |
+| `onboarding.ready.done` | Ready ✓ |
+| `onboarding.ready.files` | Hatch keeps your apps in a folder on this phone. Allow that first. |
+| `onboarding.ready.files.button` | Allow |
+| `onboarding.ready.failed.offline` | You're offline. Connect to the internet and try again. |
+| `onboarding.ready.failed.download` | The download stopped. Check your internet and try again. |
+| `onboarding.ready.failed.storage` | This phone is short on space. Free some up and try again. |
+| `onboarding.ready.failed.other` | Setup got stuck. Let's try that again. |
+| `onboarding.ready.retry` | Try again |
+| `onboarding.perms.restricted` | On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back. |
+| `onboarding.next` | Next |
+| `onboarding.signin.pasteCode` | Paste the code |
+
 ### 4. Sign in with Claude
 
 | Key | String |

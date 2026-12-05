@@ -10,6 +10,8 @@ import HatchBar from './bar/HatchBar';
 import EngineSetup, { useEngineStage } from './engine/EngineSetup';
 import * as engine from './engine/client';
 import { HatchShare } from '../../modules/hatch-runtime/sharing';
+import Onboarding from './onboarding/Onboarding';
+import { isOnboarded } from './onboarding/store';
 
 type Tile = { id: string; name: string; color: string; ready: boolean; icon: string | null };
 
@@ -85,6 +87,7 @@ export default function Grid() {
   const { stage } = useEngineStage();
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [setupSkipped, setSetupSkipped] = React.useState(false);
+  const [onboarded, setOnboardedState] = React.useState(isOnboarded);
 
   const refresh = React.useCallback(async () => {
     const ok = HatchRuntime.hasAllFilesAccess();
@@ -112,7 +115,20 @@ export default function Grid() {
 
   // Engine not set up yet: show setup first (once per launch; the bar offers it again).
   const needsSetup = access && stage !== 'ready' && stage !== 'starting' && !setupSkipped;
-  if (access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn')))) {
+  // First run: onboarding (SPEC 5). It asks for files access itself.
+  if (!onboarded) {
+    return (
+      <Onboarding
+        onFinish={() => {
+          setOnboardedState(true);
+          setSetupSkipped(true);
+          refresh();
+        }}
+      />
+    );
+  }
+  // v2 downloading or preparing (v2working) is not shown here: the bar says the engine is waking.
+  if (access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn' || stage === 'v2failed')))) {
     return (
       <EngineSetup
         onDone={() => {
