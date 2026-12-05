@@ -1,0 +1,67 @@
+// Evaluates a mini-app bundle (esbuild CJS output) inside the shared React
+// instance: native reads the text, new Function runs it with a require that
+// maps to the host's own modules (SPEC 6.4 fallback path).
+import type React from 'react';
+import HatchRuntime from '../../../modules/hatch-runtime';
+import { hostModules } from './hostModules';
+import { createHatch } from './hatch';
+
+export type LoadedApp = { Component: React.ComponentType<any>; evalMs: number };
+
+const nativeConsole = console;
+
+export function makeAppConsole(appId: string) {
+  const write = (level: string, args: unknown[]) => {
+    const text = args
+      .map((a) => (a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : safeJson(a)))
+      .join(' ');
+    HatchRuntime.appendLog(appId, `${new Date().toISOString()} ${level} ${text}`);
+    const fn = (nativeConsole as any)[level] ?? nativeConsole.log;
+    fn.call(nativeConsole, `[${appId}]`, ...args);
+  };
+  const c: Record<string, unknown> = { ...nativeConsole };
+  for (const level of ['log', 'info', 'warn', 'error', 'debug']) c[level] = (...a: unknown[]) => write(level, a);
+  return { console: c as unknown as Console, write };
+}
+
+function safeJson(v: unknown) {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+export function evaluateBundle(appId: string, code: string): LoadedApp {
+  const t0 = Date.now();
+  const { console: appConsole, write } = makeAppConsole(appId);
+  const hatch = createHatch(appId, write);
+  const cache: Record<string, unknown> = {};
+  const req = (name: string) => {
+    if (name === 'hatch') return hatch;
+    if (name in cache) return cache[name];
+    const get = hostModules[name];
+    if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
+    return (cache[name] = get());
+  };
+  const module = { exports: {} as any };
+  // The sourceURL comment names the bundle in stack traces so errors can be
+  // traced back to the app that threw them.
+  const body = `${code}\n//# sourceURL=hatch-app/${appId}/app.js`;
+  // eslint-disable-next-line no-new-func
+  const fn = new Function('require', 'module', 'exports', 'console', body);
+  fn(req, module, module.exports, appConsole);
+  const exp = module.exports;
+  const Component = exp && (exp.default ?? exp);
+  if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {
+    throw new Error('index.tsx must default-export a React component');
+  }
+  return { Component, evalMs: Date.now() - t0 };
+}
+
+/** App id named in an error's stack via the sourceURL marker, if any. */
+export function appIdFromError(e: unknown): string | null {
+  const stack = e instanceof Error ? e.stack ?? '' : '';
+  const m = /hatch-app\/([a-z0-9._-]+)\/app\.js/.exec(stack);
+  return m ? m[1] : null;
+}

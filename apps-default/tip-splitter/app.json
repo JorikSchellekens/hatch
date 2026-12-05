@@ -1,0 +1,10 @@
+{
+  "id": "tip-splitter",
+  "name": "Tip Splitter",
+  "icon": "calculate",
+  "color": "#2E7D5B",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}
