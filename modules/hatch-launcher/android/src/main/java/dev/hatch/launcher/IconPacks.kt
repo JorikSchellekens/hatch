@@ -25,7 +25,7 @@ object IconPacks {
     "com.anddoes.launcher.THEME",
   )
 
-  private class Pack(val res: Resources, val pkg: String, val map: Map<String, String>)
+  class Pack(val res: Resources, val pkg: String, val map: Map<String, String>)
 
   private val packs = HashMap<String, Pack?>()
 
