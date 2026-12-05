@@ -168,8 +168,8 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - **Default `home` app** (apps-default/home): At a Glance (date, alarm, charging, now playing),
   4 x 5 pages with dots and wallpaper scroll, dock, folders, widgets with picker and resize, dots,
   swipe-up A-Z drawer, swipe down for the shade, long-press menus (app: shortcuts, App info,
-  Uninstall, Hide; mini-app: Change it, Send to nearby phone (a "later version" toast), History with
-  Go back to here, Delete), drag and drop (move, dock, folder, remove, page flip at the edge),
+  Uninstall, Hide; mini-app: Change it, Send to nearby phone, Share as file (hatch.share), History
+  with Go back to here, Delete; "From {sender}" on received apps), drag and drop (move, dock, folder, remove, page flip at the edge),
   Home settings (grid, labels, shape, themed icons, icon pack, dots, double tap to lock, hidden
   apps, use as home screen). Search is the Hatch bar: typing filters the drawer, the last row is
   "Make: <text>", Enter opens an exactly named app (app/src/runtime/barSearch.ts) or goes to Claude.
@@ -511,8 +511,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   the top, and taps "Allow restricted settings". The same applies to the accessibility service
   (double tap to lock, shade fallback). Onboarding must walk through this step before the switch.
 - A4: Home settings and menu strings marked PLACEHOLDER have no COPY.md key yet (remove, add to
-  home screen, move to home screen, resize, widget settings, settings rows, shape names, the
-  "Send to nearby phone" toast). res/values/strings.xml hatch_accessibility_description is placeholder copy.
+  home screen, move to home screen, resize, widget settings, settings rows, shape names). res/values/strings.xml hatch_accessibility_description is placeholder copy.
 - A4: "Change it" on a mini-app opens it; it does not open its bar for typing (the bar lives in the
   other instance).
 - A4: dragging an icon out of an open folder is not supported; the menu has "Move to home screen".

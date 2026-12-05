@@ -23,6 +23,7 @@ import { HatchAppProvider, HatchBarProvider, ThemeProvider, useHaptics, wallpape
 import { useThemeOverrides } from '../../../packages/kit/src/theme';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
+import { HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { evaluateBundle, makeAppConsole, type LoadedApp } from '../runtime/loader';
 import { emit, on } from '../runtime/bus';
 import { installGlobalErrorHandler, registerSurface } from '../runtime/errors';
@@ -235,7 +236,12 @@ export default function HomeHost() {
         () => {}
       );
     }
-    return offEngine;
+    // A received app was added (Nearby or a .hatch file): redraw.
+    const shareSub = HatchShare.addListener('onAppsChanged', (e) => emit('home:miniAppsChanged', e?.appId ?? null));
+    return () => {
+      offEngine();
+      shareSub.remove();
+    };
   }, [load]);
 
   React.useEffect(() => {

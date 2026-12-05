@@ -1,7 +1,7 @@
 // Long-press menus (DESIGN 7): an M3 menu (level 3, radius md) next to the
 // icon, app shortcuts on top and actions below.
 //   Android app: Shortcuts, App info, Uninstall, Hide.
-//   Mini-app: Change it, Send to nearby phone (arrives with Nearby), History, Delete.
+//   Mini-app: Change it, Send to nearby phone, Share as file, History, Delete.
 // Plus the empty-space menu: Widgets, Wallpaper, Home settings.
 import React from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -37,7 +37,7 @@ const T = {
   moveOut: 'Move to home screen', // PLACEHOLDER
   resize: 'Resize', // PLACEHOLDER
   widgetSettings: 'Widget settings', // PLACEHOLDER
-  sendSoon: 'Sending to a nearby phone arrives in a later version.', // PLACEHOLDER
+  shareFile: 'Share as file', // home.menu.shareFile
 };
 
 export type MenuTarget =
@@ -160,7 +160,9 @@ export function ItemMenu(props: {
       // Received from another phone: who sent it (no action).
       if (target.from) top.push({ icon: 'account-arrow-left-outline', label: T.from(target.from), onPress: () => {}, disabled: true });
       rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => L.miniApps.changeIt(item.id)) });
-      rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => props.onToast(T.sendSoon)) });
+      // Hatch's own send sheet shows looking, sending, sent and failed (COPY "send.*").
+      rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => void hatch.share.sendNearby(item.id).catch(() => 'failed')) });
+      rows.push({ icon: 'share-variant-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => setHistory({ id: item.id, name: item.label })) });
       rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
     } else {
