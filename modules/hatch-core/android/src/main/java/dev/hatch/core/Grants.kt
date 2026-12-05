@@ -11,7 +11,8 @@ import expo.modules.kotlin.exception.CodedException
  * now. The grants work (received apps, `.hatch/grants.json`, the Allow prompt)
  * replaces its body; call sites stay as they are.
  *
- * Capabilities used so far: "net.socket", "net.http", "net.mdns", "ble".
+ * Capabilities used so far: "net.socket" (TCP/UDP), "net.http", "net.mdns",
+ * "net.info" (localAddresses), "ble". Closing a handle is never checked.
  */
 object Grants {
   fun instanceId(appContext: AppContext): String =

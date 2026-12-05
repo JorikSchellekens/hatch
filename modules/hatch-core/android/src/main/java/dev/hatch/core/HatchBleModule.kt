@@ -76,8 +76,8 @@ class HatchBleModule : Module() {
       val includeName = opts["includeName"] as? Boolean ?: false
       val data = AdvertiseData.Builder().setIncludeDeviceName(false)
       for (u in uuids) data.addServiceUuid(ParcelUuid(parseUuid(u)))
-      @Suppress("UNCHECKED_CAST")
-      (opts["manufacturerData"] as? Map<String, Any?>)?.let { m ->
+      val manufacturer = opts["manufacturerData"] as? Map<*, *>
+      manufacturer?.let { m ->
         val id = (m["companyId"] as? Number)?.toInt()
           ?: throw CodedException("ERR_BLE_ARGS", "manufacturerData needs companyId", null)
         val bytes = (m["data"] as? String)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: ByteArray(0)
@@ -144,6 +144,7 @@ class HatchBleModule : Module() {
     }
 
     AsyncFunction("gattSetValue") { service: String, characteristic: String, data: String ->
+      Grants.require(appContext, "ble")
       values[key(service, characteristic)] = Base64.decode(data, Base64.NO_WRAP)
       Unit
     }

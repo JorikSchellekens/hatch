@@ -319,6 +319,7 @@ class HatchNetModule : Module() {
     }
 
     AsyncFunction("localAddresses") {
+      Grants.require(appContext, "net.info")
       val list = ArrayList<Map<String, Any?>>()
       for (iface in NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList()) {
         if (!iface.isUp) continue
