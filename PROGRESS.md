@@ -13,6 +13,9 @@
   The Recents cards showed Hatch's own icon, not the app's. Addressed in A2 (see below).
 - 2026-12-05: A2 started. The owner did not reply within 30 minutes of the A1 link, so work
   continued (SPEC §11).
+- 2026-12-05: website (SPEC §14) written: site/index.html (explainer, light/dark, animated bar wave)
+  and site/card.html (mempoolsurfer.com card). Status line: early, step A2. Home reshaping and
+  phone-to-phone are marked "coming". Not deployed: Caddy, copying and adding the card are the owner's.
 
 - 2026-12-05: website files added (SPEC §14): site/index.html (explainer for hatch.mempoolsurfer.com,
   status line: early, step A2) and site/card.html (card for the mempoolsurfer.com landing page).
