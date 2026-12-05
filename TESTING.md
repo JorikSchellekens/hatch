@@ -8,6 +8,27 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Bluetooth and network (in builds from 2026-12-05 21:27 onward)
+
+Two new apps appear on the grid: BLE Scanner and UDP Ping. Never run on a phone yet.
+Report any red text word for word.
+
+One phone:
+1. [ ] Open BLE Scanner, tap Scan, allow the permissions. Expect rows of nearby Bluetooth
+       devices (name or "Unnamed device", address, signal in dBm).
+2. [ ] Also try Scan with Location switched off in quick settings: does it still find devices?
+3. [ ] Tap Stop, tap a named device (earbuds, watch, TV). Expect "Connecting...", then
+       "Connected" and a list of sections. Tap "Device name": it shows the name.
+       Some devices refuse while paired to another phone; try another if so.
+
+Two phones (optional, when you have a second phone with Hatch):
+4. [ ] Phone B: BLE Scanner, "Be a test device", Start. Phone A: Scan, tap "Hatch test device".
+       Greeting shows "Hello from <B>", Counter on Live ticks with B, "Say hi" shows on B.
+5. [ ] Both phones on the same Wi-Fi, open UDP Ping on both, tap Ping on A: B appears with a
+       round trip in ms. If nothing shows, try a phone hotspot (guest Wi-Fi often blocks this).
+
+---
+
 ## A2: ask for an app (ready 2026-12-05, build from commit 631663c onward)
 
 First time on a real phone. The engine setup and sign-in were only tested on the Mac,
