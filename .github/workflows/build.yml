@@ -84,7 +84,16 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             || { df -h /; free -h; exit 1; }
 
+      - name: Upload APK as a run artifact (branch builds)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hatch-apk-${{ github.ref_name }}
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+
       - name: Publish to the rolling "latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
