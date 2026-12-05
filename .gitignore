@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+*.tsbuildinfo
+.DS_Store
+.kotlin/
+# generated native projects (CNG): run `bun run --cwd app prebuild`
+app/android/
+app/ios/
+# mini-app bundles are built by `bun run bundle:defaults` (CI does this before prebuild)
+apps-default/*/dist/
+*.apk
+.env*.local

@@ -1,0 +1,4 @@
+[install]
+# React Native and Metro expect a flat, hoisted node_modules.
+linker = "hoisted"
+exact = true

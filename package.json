@@ -1,0 +1,13 @@
+{
+  "name": "hatch-root",
+  "private": true,
+  "workspaces": [
+    "app",
+    "packages/*",
+    "hatchd"
+  ],
+  "scripts": {
+    "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/hello apps-default/tip-splitter",
+    "check": "node scripts/check-externals.mjs"
+  }
+}
