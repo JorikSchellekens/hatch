@@ -1,0 +1,462 @@
+# Every string in Hatch
+
+Engineering uses these keys and strings as written. Placeholders are in braces:
+`{name}` is an app's name, `{sender}` a person, `{phone}` a phone's name,
+`{time}` a clock time in the phone's format, `{count}` a number, `{query}` what
+the person typed or said. "…" is the single ellipsis character.
+
+Rules for anything not listed here: follow `VOICE.md`, and add the string to
+this file.
+
+---
+
+## 1. Onboarding
+
+Progress is shown as dots. Every screen: one headline, at most two lines of body,
+one main button.
+
+### 1. Hello
+
+| Key | String |
+|---|---|
+| `onboarding.hello.title` | Say what you need. Get an app. |
+| `onboarding.hello.body` | Hatch is your home screen, plus any app you can describe. |
+| `onboarding.hello.button` | Let's go |
+
+### 2. Get the engine
+
+| Key | String |
+|---|---|
+| `onboarding.engine.title` | First, the Hatch engine |
+| `onboarding.engine.body` | It's the part that makes your apps. It's free and takes about a minute. |
+| `onboarding.engine.button` | Get it |
+| `onboarding.engine.downloading` | Downloading… |
+| `onboarding.engine.install` | Tap Install, then come straight back. |
+| `onboarding.engine.installedOk` | Got it ✓ |
+| `onboarding.engine.failed` | The download stopped. Check your internet and try again. |
+| `onboarding.engine.retry` | Try again |
+| `onboarding.engine.swap.title` | Let's swap one thing |
+| `onboarding.engine.swap.body` | This phone has an older Hatch engine from the Play Store. Hatch needs the newer one. |
+| `onboarding.engine.swap.step1` | Tap Uninstall on the next screen. |
+| `onboarding.engine.swap.step2` | Then come back and tap Get it. |
+| `onboarding.engine.swap.note` | Android may show it under another name. That's fine. |
+| `onboarding.engine.swap.button` | Uninstall the old one |
+
+### 3. Set up the engine
+
+| Key | String |
+|---|---|
+| `onboarding.setup.title` | Setting up the engine |
+| `onboarding.setup.body` | This takes a minute or two. Stay on Wi-Fi if you can. |
+| `onboarding.setup.status.1` | Unpacking… |
+| `onboarding.setup.status.2` | Getting the tools… |
+| `onboarding.setup.status.3` | Teaching it to make apps… |
+| `onboarding.setup.status.4` | Almost there… |
+| `onboarding.setup.paste.title` | One quick step |
+| `onboarding.setup.paste.body` | Tap and hold, then Paste. Then come straight back. |
+| `onboarding.setup.paste.button` | Open it |
+| `onboarding.setup.paste.comeBack` | Done pasting? Come back to Hatch. |
+| `onboarding.setup.done` | Ready ✓ |
+| `onboarding.setup.stuck` | Setup got stuck. Let's try that again. |
+| `onboarding.setup.retry` | Try again |
+
+### 4. Sign in with Claude
+
+| Key | String |
+|---|---|
+| `onboarding.signin.title` | Sign in with Claude |
+| `onboarding.signin.body` | Hatch makes apps with your Claude subscription. There's nothing else to pay for. |
+| `onboarding.signin.button` | Sign in |
+| `onboarding.signin.copyCode` | Copy the code, then come back. |
+| `onboarding.signin.success` | You're in ✓ |
+| `onboarding.signin.failed` | That didn't go through. |
+| `onboarding.signin.retry` | Try again |
+| `onboarding.signin.noPlan` | Hatch needs a Claude Pro or Max plan. |
+
+### 5. Permissions
+
+| Key | String |
+|---|---|
+| `onboarding.perms.title` | A few permissions |
+| `onboarding.perms.body` | So your apps can do more. You can change these any time in Settings. |
+| `onboarding.perms.button` | Allow everything |
+| `onboarding.perms.skip` | Not now |
+| `onboarding.perms.mic` | Microphone: so you can talk to Hatch |
+| `onboarding.perms.notifications` | Notifications: to tell you when an app is ready |
+| `onboarding.perms.dots` | Notification access: for dots on apps with something new |
+| `onboarding.perms.nearby` | Nearby devices: to send apps to the phone next to you |
+| `onboarding.perms.location` | Location: for apps that need where you are, like weather |
+| `onboarding.perms.camera` | Camera: for apps that use the camera |
+| `onboarding.perms.contacts` | Contacts and calendar: for apps that use them |
+| `onboarding.perms.files` | Files: so Hatch can keep your apps on this phone |
+| `onboarding.perms.install` | Install apps: so Hatch can update itself |
+| `onboarding.perms.sleep` | Never sleeping apps: so the phone doesn't pause Hatch |
+| `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch and the Hatch engine. |
+| `onboarding.perms.itemDone` | ✓ |
+
+### 6. Keep your apps safe
+
+| Key | String |
+|---|---|
+| `onboarding.backup.title` | Keep your apps safe |
+| `onboarding.backup.body` | Back them up to your Google account, so a new phone gets them too. |
+| `onboarding.backup.button` | Turn on |
+| `onboarding.backup.skip` | Skip |
+
+### 7. Home screen
+
+| Key | String |
+|---|---|
+| `onboarding.home.title` | Make Hatch your home screen |
+| `onboarding.home.body` | All your apps are here, plus the ones you make. |
+| `onboarding.home.button` | Set as home |
+| `onboarding.home.hint` | Pick Hatch in the list. |
+| `onboarding.home.skip` | Not now |
+
+### 8. Your first app
+
+| Key | String |
+|---|---|
+| `onboarding.first.title` | Make your first app |
+| `onboarding.first.body` | Tap one, or say your own. |
+| `onboarding.first.chip.everyday` | Count my glasses of water today |
+| `onboarding.first.chip.silly` | A magic 8-ball I can shake |
+| `onboarding.first.chip.nearby` | Rock paper scissors with the phone next to me |
+
+### Welcome back (restored from Google)
+
+| Key | String |
+|---|---|
+| `restore.title` | Welcome back |
+| `restore.body` | Your {count} apps are here. |
+| `restore.working` | Getting them ready… |
+| `restore.button` | Restore from Google |
+
+---
+
+## 2. The Hatch bar
+
+### Idle and typing
+
+| Key | String |
+|---|---|
+| `bar.idle.home` | Ask Hatch |
+| `bar.placeholder.home` | Make an app, or find one |
+| `bar.placeholder.app` | What should change? |
+| `bar.placeholder.pointAt` | What should change here? |
+| `bar.a11y.mic` | Talk |
+| `bar.a11y.send` | Send |
+| `bar.a11y.bar` | Hatch bar. Tap to type, hold to talk. |
+
+### Listening
+
+| Key | String |
+|---|---|
+| `bar.listening` | Listening… |
+| `bar.cancel` | Let go to cancel |
+| `bar.didntCatch` | Didn't catch that. Try again? |
+| `bar.micNeeded` | Hatch needs the microphone to hear you. |
+| `bar.micNeeded.button` | Allow |
+
+### Choosing (when Hatch isn't sure where a request goes)
+
+| Key | String |
+|---|---|
+| `bar.choose.question` | New app, or change your home screen? |
+| `bar.choose.newApp` | Make a new app |
+| `bar.choose.home` | Change my home screen |
+
+### Working: status lines
+
+The main status line is a short paraphrase of the request, written by Hatch
+from what the person said: verb ending in "-ing", then "your" or "the", then
+the thing, then "…". At most 40 characters.
+
+| Request | Status line |
+|---|---|
+| "make the buttons bigger" | Making your buttons bigger… |
+| "make me a tip splitter" | Making Tip Splitter… |
+| "put the weather at the top" | Moving the weather to the top… |
+| "make my dock smaller" | Shrinking your dock… |
+| "make everything rounder" | Rounding off everything… |
+| "what did we change yesterday?" | Looking back… |
+
+Fallback lines, used when there is no paraphrase or for each step:
+
+| Key | String |
+|---|---|
+| `bar.status.start` | Getting started… |
+| `bar.status.looking` | Looking at your app… |
+| `bar.status.changing` | Making changes… |
+| `bar.status.changingPart` | Changing {part}… |
+| `bar.status.newApp` | Making {name}… |
+| `bar.status.icon` | Drawing the icon… |
+| `bar.status.tryingIt` | Trying it out… |
+| `bar.status.fixing` | Fixing a small problem… |
+| `bar.status.slow` | This one is taking a bit longer… |
+| `bar.status.queued` | Next in line… |
+| `bar.status.queuedBusy` | Two apps are being made. Yours is next. |
+| `bar.status.waking` | Waking the Hatch engine… |
+
+`{part}` is a plain name: "the main screen", "the buttons", "the colours",
+"the list", "the settings screen". Never a file name.
+
+### Done and Undo
+
+| Key | String |
+|---|---|
+| `bar.done` | Done |
+| `bar.done.newApp` | {name} is ready |
+| `bar.done.answer` | (Claude's one-line answer, for questions that change nothing) |
+| `bar.undo` | Undo |
+| `bar.undone` | Undone. {name} is back how it was. |
+| `bar.stopped` | Stopped. |
+
+### Needs you (amber)
+
+| Key | String | Tap does |
+|---|---|---|
+| `bar.needs.signin` | Sign in to Claude | Opens sign-in |
+| `bar.needs.limit` | Claude needs a break. Back at {time}. | Opens the detail below |
+| `bar.needs.limitNoTime` | Claude needs a break. Try again soon. | Opens the detail below |
+| `bar.needs.limit.detail` | You've used your Claude allowance for now. It refills at {time}. All your apps still work. | |
+| `bar.needs.noEngine` | Set up the Hatch engine to make changes | Opens engine setup |
+| `bar.needs.engineDown` | The Hatch engine isn't answering. Tap to restart it. | Restarts it |
+| `bar.needs.offline` | You're offline. Your apps still work, but changes need the internet. | |
+| `bar.needs.noPlan` | Hatch needs a Claude Pro or Max plan. | Opens sign-in |
+
+### Error (red, 2 s)
+
+| Key | String |
+|---|---|
+| `bar.error.short` | That didn't work. |
+| `bar.error.fixing` | Fixing it… |
+| `bar.error.gaveUp` | That change didn't work, so your app is as it was. Try saying it another way. |
+| `bar.error.couldntHear` | Couldn't reach Claude. Try again in a moment. |
+
+---
+
+## 3. Conversation sheet and history
+
+| Key | String |
+|---|---|
+| `sheet.newConversation` | New conversation |
+| `sheet.newConversation.confirm.title` | Start fresh? |
+| `sheet.newConversation.confirm.body` | Claude keeps its notes about this app, but forgets this conversation. |
+| `sheet.newConversation.confirm.yes` | Start fresh |
+| `sheet.newConversation.confirm.no` | Cancel |
+| `sheet.empty` | Ask for a change. It happens while you watch. |
+| `sheet.goBack` | Go back to here |
+| `sheet.wentBack` | Back to how it was at {time}. |
+| `sheet.stop` | Stop |
+| `sheet.step.looked` | Looked at your app |
+| `sheet.step.changed` | Changed {part} |
+| `sheet.step.changedCount` | Changed {part} · {count} edits |
+| `sheet.step.triedIt` | Tried it out |
+| `sheet.step.fixed` | Fixed a small problem |
+| `sheet.synced` | Synced ✓ |
+| `sheet.syncing` | Syncing… |
+| `sheet.home.recent` | Recently made |
+| `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
+| `history.title` | What you asked for |
+| `history.empty` | No changes yet. Everything you ask for shows up here, and you can go back to any of it. |
+
+---
+
+## 4. When something breaks
+
+### An app hit a snag (any mini-app)
+
+| Key | String |
+|---|---|
+| `crash.title` | {name} hit a snag |
+| `crash.body` | Your last change probably caused it. Undo it, or let Claude fix it. |
+| `crash.bodyNoUndo` | Let Claude take a look and fix it. |
+| `crash.undo` | Undo last change |
+| `crash.fix` | Fix it |
+| `crash.close` | Close |
+
+### Safe mode (home screen)
+
+| Key | String |
+|---|---|
+| `safe.title` | Your home screen hit a snag |
+| `safe.body` | Here's a simple one for now. All your apps are safe. |
+| `safe.undo` | Undo last change |
+| `safe.fix` | Fix it |
+| `safe.reset` | Reset home |
+| `safe.menu.title` | Home screen options |
+| `safe.menu.close` | Close |
+| `safe.reset.confirm.title` | Reset your home screen? |
+| `safe.reset.confirm.body` | It goes back to how Hatch first looked. Your apps stay. |
+| `safe.reset.confirm.yes` | Reset |
+| `safe.reset.confirm.no` | Cancel |
+
+---
+
+## 5. Home screen
+
+| Key | String |
+|---|---|
+| `home.menu.shortcuts` | Shortcuts |
+| `home.menu.appInfo` | App info |
+| `home.menu.uninstall` | Uninstall |
+| `home.menu.hide` | Hide |
+| `home.menu.changeIt` | Change it |
+| `home.menu.send` | Send to nearby phone |
+| `home.menu.shareFile` | Share as file |
+| `home.menu.history` | History |
+| `home.menu.delete` | Delete |
+| `home.menu.from` | From {sender} |
+| `home.delete.title` | Delete {name}? |
+| `home.delete.body` | It's removed from this phone. |
+| `home.delete.yes` | Delete |
+| `home.delete.no` | Keep |
+| `home.hidden` | {name} is hidden. Find it in Settings, Hidden apps. |
+| `home.folder.default` | Folder |
+| `home.edit.widgets` | Widgets |
+| `home.edit.wallpaper` | Wallpaper |
+| `home.edit.settings` | Home settings |
+| `home.widgets.title` | Widgets |
+| `home.widgets.search` | Search widgets |
+| `home.widgets.noRoom` | No room here. Try another page. |
+| `drawer.noMatch` | No apps called "{query}" |
+| `drawer.make` | Make: {query} |
+| `home.a11y.madeBadge` | Made with Hatch |
+
+---
+
+## 6. Sending and receiving apps
+
+### Sending
+
+| Key | String |
+|---|---|
+| `send.title` | Send {name} |
+| `send.body` | Open Hatch on the other phone and keep it close. |
+| `send.looking` | Looking for phones nearby… |
+| `send.none` | No phones found yet. Is Hatch open on the other phone? |
+| `send.sending` | Sending to {phone}… |
+| `send.sent` | Sent to {phone} ✓ |
+| `send.failed` | That didn't send. Bring the phones closer and try again. |
+| `send.retry` | Try again |
+
+### Receiving
+
+| Key | String |
+|---|---|
+| `receive.title` | {sender} sent you {name}. Add it? |
+| `receive.body` | It starts locked, and asks before it uses anything on your phone. |
+| `receive.add` | Add it |
+| `receive.no` | No thanks |
+| `receive.added` | {name} is on your home screen. |
+| `receive.file.title` | Add {name}? |
+| `receive.file.body` | Someone sent you this as a file. It starts locked. |
+
+### Asking before a received app uses something
+
+`{thing}` comes from the list below.
+
+| Key | String |
+|---|---|
+| `ask.title` | {name} wants to use {thing}. Allow? |
+| `ask.once` | Allow once |
+| `ask.always` | Always |
+| `ask.no` | No |
+| `ask.never` | {name} asked for something Hatch never allows for apps from other people. |
+| `ask.thing.ble` | Bluetooth |
+| `ask.thing.nearby` | nearby phones |
+| `ask.thing.wifiDirect` | direct Wi-Fi to other phones |
+| `ask.thing.net` | your Wi-Fi network |
+| `ask.thing.files` | your files |
+| `ask.thing.location` | your location |
+| `ask.thing.camera` | the camera |
+| `ask.thing.mic` | the microphone |
+| `ask.thing.contacts` | your contacts |
+| `ask.thing.calendar` | your calendar |
+| `ask.thing.openApps` | your other apps |
+| `ask.thing.ask` | Claude, to change itself |
+| `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
+| `unlock.body` | Unlocked apps can use everything your own apps can. |
+| `unlock.yes` | Unlock |
+| `unlock.no` | Keep locked |
+
+---
+
+## 7. Settings
+
+| Key | String |
+|---|---|
+| `settings.title` | Settings |
+| `settings.look` | Look |
+| `settings.look.wallpaperColours` | Colours from wallpaper |
+| `settings.look.theme` | Theme |
+| `settings.look.theme.auto` | Auto |
+| `settings.look.theme.light` | Light |
+| `settings.look.theme.dark` | Dark |
+| `settings.look.colourfulness` | Colourfulness |
+| `settings.look.colourfulness.values` | Calm, Default, Vivid, Wild |
+| `settings.look.roundness` | Roundness |
+| `settings.look.spacing` | Spacing |
+| `settings.look.spacing.values` | Compact, Default, Roomy |
+| `settings.look.textSize` | Text size |
+| `settings.bar` | Hatch bar |
+| `settings.bar.fade` | Fade when not in use |
+| `settings.bar.spoken` | Spoken replies |
+| `settings.bar.language` | Voice language |
+| `settings.home` | Home screen |
+| `settings.home.grid` | Grid |
+| `settings.home.dots` | Notification dots |
+| `settings.home.hidden` | Hidden apps |
+| `settings.home.hiddenEmpty` | No hidden apps. |
+| `settings.home.reset` | Reset home screen |
+| `settings.phones` | My phones |
+| `settings.phones.add` | Add a phone |
+| `settings.phones.tap` | Hold the phones together |
+| `settings.phones.scan` | Scan a code instead |
+| `settings.phones.pairing` | Pairing… |
+| `settings.phones.paired` | Paired with {phone} ✓ |
+| `settings.phones.empty` | Just this phone so far. |
+| `settings.phones.remove` | Remove this phone |
+| `settings.friends` | Apps from friends |
+| `settings.friends.empty` | Apps your friends send you show up here. |
+| `settings.safe` | Keep your apps safe |
+| `settings.safe.backup` | Back up to Google |
+| `settings.safe.last` | Last backed up {time} |
+| `settings.safe.restore` | Restore from Google |
+| `settings.claude` | Claude |
+| `settings.claude.signedIn` | Signed in ✓ |
+| `settings.claude.signIn` | Sign in to Claude |
+| `settings.claude.signOut` | Sign out |
+| `settings.engine` | Hatch engine |
+| `settings.engine.running` | Running ✓ |
+| `settings.engine.asleep` | Asleep |
+| `settings.engine.restart` | Restart the engine |
+| `settings.about` | About |
+| `settings.about.version` | Version {version} |
+| `settings.about.check` | Check for update |
+| `settings.about.upToDate` | Up to date ✓ |
+| `settings.about.available` | A new Hatch is ready |
+| `settings.about.install` | Download and install |
+| `settings.about.downloading` | Downloading… |
+| `settings.dev` | Developer |
+| `settings.dev.openEngine` | Open the Hatch engine |
+| `settings.dev.appsFolder` | Open apps folder |
+| `settings.dev.logs` | App logs |
+| `settings.dev.steps` | Show every step Claude takes |
+| `settings.dev.reloadAll` | Reload all apps |
+
+---
+
+## 8. Notifications and toasts
+
+| Key | String |
+|---|---|
+| `notify.ready.title` | {name} is ready |
+| `notify.ready.body` | Tap to open it. |
+| `notify.changed.title` | {name}: done |
+| `notify.background.title` | Running in the background |
+| `notify.background.body` | {names} |
+| `notify.background.stop` | Stop |
+| `notify.updated` | Hatch updated. Getting your apps ready… |
+| `toast.copied` | Copied |
