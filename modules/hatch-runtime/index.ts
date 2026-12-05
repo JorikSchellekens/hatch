@@ -4,6 +4,7 @@ export type AppEntry = { id: string; manifest: string | null; hasBundle: boolean
 type Events = {
   onBundleChanged(e: { appId: string }): void;
   onReloadRequest(e: { appId: string }): void;
+  onThemeChanged(e: { path: string }): void;
 };
 
 declare class HatchRuntimeNative extends NativeModule<Events> {
@@ -18,6 +19,10 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   watchBundle(id: string): void;
   unwatchBundle(id: string): void;
   appendLog(id: string, line: string): void;
+  /** /sdcard/Hatch/theme.json, or null. */
+  readTheme(): string | null;
+  /** Starts watching theme.json; sends onThemeChanged. */
+  watchTheme(): void;
   materialYouColors(): Record<string, string> | null;
   launchApp(pkg: string): boolean;
   startIntent(spec: {

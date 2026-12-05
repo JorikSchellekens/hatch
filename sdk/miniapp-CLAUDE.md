@@ -60,6 +60,10 @@ Hatch sends you the error once: fix it with the smallest change.
   Material Community Icons names, below; they are a different set.)
 - `color`: a hex hue that suits the app. It colours the icon.
 - Leave `entry`, `bar`, `background` and `origin` as they are unless asked.
+- `bar`: `"auto"` (the Hatch bar rests as a thin line after 3 s) or `"hidden"`
+  (no bar at all while idle; for full-screen games and players; a two-finger
+  long-press brings it back). Set `"hidden"` only when the person asks for the
+  whole screen. `useHatchBarInset()` and `<Screen>` follow it.
 
 `index.tsx` default-exports a component that takes no props:
 
@@ -128,9 +132,10 @@ import {
 ```
 
 **Structure**
-- `<Screen scroll? padded?>`: the root of every screen. Background, side padding,
+- `<Screen scroll? padded? top?>`: the root of every screen. Background, side padding,
   scrolling, and space for the Hatch bar at the bottom. `scroll={false}` for a
-  fixed layout (then use `flex: 1` children).
+  fixed layout (then use `flex: 1` children). `top` pads the status bar too: use
+  it when there is no `AppBar` above the `Screen`.
 - `<AppBar title onBack? actions?=[{icon, label, onPress}]>`: top bar, above `Screen`.
 
 **Content**
@@ -380,7 +385,10 @@ keys exist:
 ```
 
 `roundness` is 0 to 2 (1.5 = rounder), `textScale` 0.85 to 1.3. Keep every other
-key as it was.
+key as it was. Hatch usually handles these requests itself before they reach
+you; if one does reach you, edit theme.json and tell the person every app
+changed. Every open app restyles the moment the file is saved, so apps must
+take colours, radii, spacing and type from `useTheme()`, never fixed numbers.
 
 ## Errors and logs
 

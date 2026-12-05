@@ -1,12 +1,105 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Appearance, useColorScheme } from 'react-native';
 import { MD3DarkTheme, MD3LightTheme, PaperProvider, type MD3Theme } from 'react-native-paper';
 import { requireOptionalNativeModule } from 'expo';
-import { argbFromHex, hexFromArgb, Hct, MaterialDynamicColors, SchemeTonalSpot } from '@material/material-color-utilities';
-import { tokens, type ColorRole } from './tokens';
+import {
+  argbFromHex,
+  Blend,
+  hexFromArgb,
+  Hct,
+  MaterialDynamicColors,
+  SchemeExpressive,
+  SchemeNeutral,
+  SchemeTonalSpot,
+  SchemeVibrant,
+  TonalPalette,
+} from '@material/material-color-utilities';
+import { tokens, type ColorRole, type ThemeOverrides } from './tokens';
 
-type Runtime = { materialYouColors(): Record<string, string> | null };
+type Runtime = {
+  materialYouColors(): Record<string, string> | null;
+  /** Contents of /sdcard/Hatch/theme.json, or null. */
+  readTheme?(): string | null;
+  /** Starts the file watch that sends onThemeChanged. */
+  watchTheme?(): void;
+  addListener?(event: 'onThemeChanged', fn: () => void): { remove(): void };
+};
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
+
+// ---- theme.json (DESIGN 10) ----------------------------------------------
+
+const ENUMS = {
+  mode: ['auto', 'light', 'dark'],
+  colorfulness: ['calm', 'default', 'vivid', 'wild'],
+  density: ['compact', 'default', 'roomy'],
+} as const;
+
+/** Keeps only the overrides DESIGN.md 10 allows, clamped (same rules as hatchd/src/theme.mjs). */
+export function validOverrides(input: unknown): ThemeOverrides {
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, allowed] of Object.entries(ENUMS)) if ((allowed as readonly unknown[]).includes(o[k])) out[k] = o[k];
+  const clamp = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+  const r = clamp(o.roundness, 0, 2);
+  if (r !== undefined) out.roundness = r;
+  const ts = clamp(o.textScale, 0.85, 1.3);
+  if (ts !== undefined) out.textScale = ts;
+  if (typeof o.seed === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.seed)) out.seed = o.seed;
+  if (typeof o.fontFamily === 'string' && /^[\w -]{1,40}$/.test(o.fontFamily)) out.fontFamily = o.fontFamily;
+  return out as ThemeOverrides;
+}
+
+let overrides: ThemeOverrides = {};
+let overridesKey = '{}';
+const themeListeners = new Set<() => void>();
+let watching = false;
+
+function loadOverrides() {
+  let next: ThemeOverrides = {};
+  try {
+    const text = runtime?.readTheme?.();
+    if (text) next = validOverrides(JSON.parse(text));
+  } catch {
+    // A half-written or hand-broken theme.json keeps the last good look.
+    return;
+  }
+  const key = JSON.stringify(next);
+  if (key === overridesKey) return;
+  overrides = next;
+  overridesKey = key;
+  themeListeners.forEach((l) => l());
+}
+
+function startWatching() {
+  if (watching) return;
+  watching = true;
+  loadOverrides();
+  try {
+    runtime?.addListener?.('onThemeChanged', loadOverrides);
+    runtime?.watchTheme?.();
+  } catch {
+    // Older shells without the theme watch: theme.json is read once.
+  }
+}
+
+/** For tests and the host: set the overrides directly (as if theme.json changed). */
+export function __setThemeOverrides(o: ThemeOverrides) {
+  overrides = validOverrides(o);
+  overridesKey = JSON.stringify(overrides);
+  themeListeners.forEach((l) => l());
+}
+
+/** The live theme.json overrides; every open app re-renders when the file changes. */
+export function useThemeOverrides(): ThemeOverrides {
+  useEffect(startWatching, []);
+  return useSyncExternalStore(
+    (l) => {
+      themeListeners.add(l);
+      return () => themeListeners.delete(l);
+    },
+    () => overrides
+  );
+}
 
 const ROLES: Exclude<ColorRole, 'attention' | 'onAttention' | 'attentionContainer' | 'onAttentionContainer'>[] = [
   'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer',
@@ -38,15 +131,64 @@ export function wallpaperSeed(): string {
   return tokens.seed;
 }
 
-export function buildColors(seed: string, dark: boolean): Colors {
-  const scheme = new SchemeTonalSpot(Hct.fromInt(argbFromHex(seed)), dark, 0);
+const SCHEMES = { calm: SchemeNeutral, default: SchemeTonalSpot, vivid: SchemeVibrant, wild: SchemeExpressive } as const;
+
+/**
+ * The amber "Needs you" family (DESIGN 1): attention.seed harmonized toward
+ * the current primary, as M3 tones (40/100/90/10 light, 80/20/30/90 dark).
+ */
+export function attentionColors(primary: string, dark: boolean) {
+  try {
+    const p = TonalPalette.fromInt(Blend.harmonize(argbFromHex(tokens.attention.seed), argbFromHex(primary)));
+    const tone = (n: number) => hexFromArgb(p.tone(n));
+    return dark
+      ? { attention: tone(80), onAttention: tone(20), attentionContainer: tone(30), onAttentionContainer: tone(90) }
+      : { attention: tone(40), onAttention: tone(100), attentionContainer: tone(90), onAttentionContainer: tone(10) };
+  } catch {
+    return dark ? tokens.attention.dark : tokens.attention.light;
+  }
+}
+
+export function buildColors(seed: string, dark: boolean, colorfulness: ThemeOverrides['colorfulness'] = 'default'): Colors {
+  const Scheme = SCHEMES[colorfulness ?? 'default'] ?? SchemeTonalSpot;
+  const scheme = new Scheme(Hct.fromInt(argbFromHex(seed)), dark, 0);
   const out: Record<string, string> = {};
   const mdc = MaterialDynamicColors as unknown as Record<string, { getArgb(s: unknown): number }>;
   for (const role of ROLES) out[role] = hexFromArgb(mdc[role].getArgb(scheme));
   out.inversePrimary = hexFromArgb(mdc.inversePrimary.getArgb(scheme));
   out.surfaceVariant = hexFromArgb(mdc.surfaceVariant.getArgb(scheme));
-  Object.assign(out, dark ? tokens.attention.dark : tokens.attention.light);
+  Object.assign(out, attentionColors(out.primary, dark));
   return out as Colors;
+}
+
+const DENSITY = { compact: 0.75, default: 1, roomy: 1.25 } as const;
+
+type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
+
+/** Every token a component reads, with theme.json applied (DESIGN 10). Colours are separate. */
+export function scaledTokens(o: ThemeOverrides) {
+  const round = o.roundness ?? 1;
+  const dens = DENSITY[o.density ?? 'default'] ?? 1;
+  const ts = o.textScale ?? 1;
+  const radius = {
+    sm: Math.round(tokens.radius.sm * round),
+    md: Math.round(tokens.radius.md * round),
+    lg: Math.round(tokens.radius.lg * round),
+    full: tokens.radius.full,
+  };
+  const space = Object.fromEntries(Object.entries(tokens.space).map(([k, v]) => [k, Math.round(v * dens)])) as Mutable<typeof tokens.space>;
+  const type = Object.fromEntries(
+    Object.entries(tokens.type).map(([k, v]) => [
+      k,
+      {
+        ...v,
+        fontSize: Math.round(v.fontSize * ts * 2) / 2,
+        lineHeight: Math.round(v.lineHeight * ts),
+        ...(o.fontFamily ? { fontFamily: o.fontFamily } : null),
+      },
+    ])
+  ) as unknown as Mutable<typeof tokens.type> & Record<string, { fontFamily?: string }>;
+  return { radius, space, type, roundness: round };
 }
 
 /** Tone `tone` of the hue in `hex`, for mini-app icons (DESIGN section 8). */
@@ -55,12 +197,12 @@ export function toneOf(hex: string, tone: number): string {
   return hexFromArgb(Hct.from(h.hue, Math.min(h.chroma, 48), tone).toInt());
 }
 
-function paperTheme(c: Colors, dark: boolean): MD3Theme {
+function paperTheme(c: Colors, dark: boolean, roundness = 1): MD3Theme {
   const base = dark ? MD3DarkTheme : MD3LightTheme;
   return {
     ...base,
     dark,
-    roundness: 4,
+    roundness: 4 * roundness,
     colors: {
       ...base.colors,
       primary: c.primary, onPrimary: c.onPrimary,
@@ -90,34 +232,43 @@ function paperTheme(c: Colors, dark: boolean): MD3Theme {
 
 export type Theme = {
   colors: Colors;
-  type: typeof tokens.type;
-  space: typeof tokens.space;
-  radius: typeof tokens.radius;
+  type: Mutable<typeof tokens.type>;
+  space: Mutable<typeof tokens.space>;
+  radius: { sm: number; md: number; lg: number; full: number };
   motion: typeof tokens.motion;
   dark: boolean;
 };
 
 const ThemeContext = createContext<Theme | null>(null);
 
-/** `seed` (hex) overrides the wallpaper colours, e.g. from theme.json. */
+/** Builds the whole theme: colours from the seed, tokens with theme.json applied. */
+export function buildTheme(seed: string, dark: boolean, o: ThemeOverrides = {}): { theme: Theme; paper: MD3Theme } {
+  const colors = buildColors(seed, dark, o.colorfulness);
+  const t = scaledTokens(o);
+  return {
+    theme: { colors, type: t.type, space: t.space, radius: t.radius, motion: tokens.motion, dark },
+    paper: paperTheme(colors, dark, t.roundness),
+  };
+}
+
+/**
+ * Colours and tokens for everything inside. Order of precedence for the seed:
+ * the `seed` prop (one app in its own colour), then theme.json `seed`, then the
+ * wallpaper. theme.json is watched: every open app restyles when it changes.
+ */
 export function ThemeProvider({ children, seed: seedOverride }: { children: React.ReactNode; seed?: string }) {
   const scheme = useColorScheme();
-  const dark = scheme === 'dark';
+  const o = useThemeOverrides();
+  const dark = o.mode === 'dark' ? true : o.mode === 'light' ? false : scheme === 'dark';
   // Re-read the wallpaper palette when the colour scheme flips; the system
   // recreates its palette on wallpaper change and usually fires this too.
   const [wallSeed, setSeed] = useState(wallpaperSeed);
-  const seed = seedOverride ?? wallSeed;
+  const seed = seedOverride ?? o.seed ?? wallSeed;
   useEffect(() => {
     const sub = Appearance.addChangeListener(() => setSeed(wallpaperSeed()));
     return () => sub.remove();
   }, []);
-  const value = useMemo(() => {
-    const colors = buildColors(seed, dark);
-    return {
-      theme: { colors, type: tokens.type, space: tokens.space, radius: tokens.radius, motion: tokens.motion, dark },
-      paper: paperTheme(colors, dark),
-    };
-  }, [seed, dark]);
+  const value = useMemo(() => buildTheme(seed, dark, o), [seed, dark, o]);
   return (
     <ThemeContext.Provider value={value.theme}>
       <PaperProvider theme={value.paper}>{children}</PaperProvider>

@@ -1,21 +1,30 @@
 // The Hatch bar (SPEC 4.0, design/DESIGN.md 5): the one AI control, drawn by
 // the host above every surface (the grid and each mini-app), outside the
-// mini-app's tree. A2 has: text input, Working (live status + wave), Done
-// (Undo chip), Needs you, Error and Choosing. Voice, the sheet, point-at and
-// resting line arrive in A3/A5.
+// mini-app's tree, so an app cannot restyle, hide or break it.
+// States: Idle, Resting (in apps: a living wave line after 3 s untouched),
+// Typing, Working (live status + wave; tap to watch in the sheet), Done (Undo
+// chip for 10 s), Needs you, Error (then "Fixing it…" when auto-fix runs) and
+// Choosing. Swipe up: the conversation sheet (on home: Recently made).
+// Bus events in: 'bar:open' (appId: open Typing; the two-finger long-press),
+// 'bar:sheet' ({appId, mode}: open the sheet, e.g. History from a home menu),
+// 'bar:touch' ({appId, x, y}: a touch somewhere in the app; wakes the resting bar).
+// Voice and point-at arrive in A5.
 import React from 'react';
-import { Keyboard, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Keyboard, PanResponder, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import * as WebBrowser from 'expo-web-browser';
 import { Chip, IconButton, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
 import { S } from '../strings';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
-import { emit } from '../runtime/bus';
+import { emit, on } from '../runtime/bus';
+import RestingLine from './RestingLine';
+import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
 
 const B = tokens.bar;
+const R = tokens.wave.resting;
 
 function timeOf(ms: number | null | undefined) {
   if (!ms) return null;
@@ -33,11 +42,26 @@ function useTurn(appId: string | null) {
   return { st, turn: mine[mine.length - 1] ?? null };
 }
 
-export default function HatchBar({ appId, onOpenSetup }: { appId: string | null; onOpenSetup?: () => void }) {
+export default function HatchBar({
+  appId,
+  onOpenSetup,
+  hidden = false,
+  name,
+}: {
+  appId: string | null;
+  onOpenSetup?: () => void;
+  /** app.json "bar": "hidden": nothing shows while idle (two-finger long-press opens it). */
+  hidden?: boolean;
+  /** The app's name, for the sheet's title. */
+  name?: string;
+}) {
   const t = useTheme();
   const h = useHaptics();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const [sheet, setSheet] = React.useState<SheetMode | null>(null);
+  const [resting, setResting] = React.useState(false);
+  const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
   const [typing, setTyping] = React.useState(false);
   const [text, setText] = React.useState('');
@@ -78,11 +102,46 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
     }
     if (turn.phase === 'error') {
       h.error();
+      // Auto-fix is starting: the client turns this into Working "Fixing it…".
+      if (turn.fixing) return;
       const id = setTimeout(() => engine.dismiss(turn.requestId), turn.error && turn.error.length > 40 ? 5000 : B.errorTintFor);
       return () => clearTimeout(id);
     }
     if (turn.phase === 'needs') h.tap();
-  }, [turn?.phase, turn?.requestId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [turn?.phase, turn?.requestId, turn?.fixing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openTyping = React.useCallback(() => {
+    h.tap();
+    setResting(false);
+    setTyping(true);
+    setTimeout(() => input.current?.focus(), 50);
+  }, [h]);
+
+  const openSheet = React.useCallback(
+    (mode?: SheetMode) => {
+      Keyboard.dismiss();
+      setTyping(false);
+      setResting(false);
+      setSheet(mode ?? (appId === null ? 'recent' : 'chat'));
+    },
+    [appId]
+  );
+
+  // Bus: two-finger long-press, History from a menu, touches in the app.
+  React.useEffect(() => {
+    const offs = [
+      on('bar:open', (id: string | null) => id === appId && openTyping()),
+      on('bar:sheet', (e: { appId: string | null; mode?: SheetMode }) => e?.appId === appId && openSheet(e.mode)),
+      on('bar:touch', (e: { appId: string; x: number; y: number }) => {
+        if (e?.appId !== appId) return;
+        // Within touchZone dp of the bar's area at the bottom centre (DESIGN 5.2a).
+        const halfW = Math.max(R.canvas.width, B.idleWidthApp) / 2 + R.touchZone;
+        const top = height - insets.bottom - B.bottomGap - B.touchHeight - R.touchZone;
+        if (Math.abs(e.x - width / 2) <= halfW && e.y >= top) setTouchedAt(Date.now());
+      }),
+    ];
+    return () => offs.forEach((o) => o());
+  }, [appId, openTyping, openSheet, width, height, insets.bottom]);
 
   React.useEffect(() => {
     if (!undoFor) return;
@@ -132,6 +191,40 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
     }
   }, [st.login.stage, st.login.url]);
 
+  // Resting (DESIGN 5.2a): inside an app, after restAfter ms idle and untouched.
+  const canRest = appId !== null && !hidden && view.kind === 'idle' && !undoFor && !sheet;
+  React.useEffect(() => {
+    if (!canRest) {
+      setResting(false);
+      return;
+    }
+    setResting(false);
+    const id = setTimeout(() => setResting(true), B.restAfter);
+    return () => clearTimeout(id);
+  }, [canRest, touchedAt]);
+  const rest = useSharedValue(0);
+  React.useEffect(() => {
+    rest.value = withTiming(resting ? 1 : 0, { duration: R.morph, easing: Easing.bezier(...tokens.motion.easing.emphasized) });
+  }, [resting, rest]);
+  const pillRest = useAnimatedStyle(() => ({
+    opacity: 1 - rest.value,
+    transform: [{ scaleX: 1 - rest.value * (1 - R.width / B.idleWidthApp) }, { scaleY: 1 - rest.value * 0.9 }],
+  }));
+  const lineRest = useAnimatedStyle(() => ({ opacity: rest.value }));
+
+  // Swipe up on the bar: the conversation sheet (SPEC 4.0).
+  const swipe = React.useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_e, g) => g.dy < -12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
+        onPanResponderRelease: (_e, g) => {
+          if (g.dy < -30 || g.vy < -0.5) openSheet();
+        },
+        onPanResponderTerminationRequest: () => true,
+      }),
+    [openSheet]
+  );
+
   const expanded = view.kind !== 'idle';
   const idleWidth = appId === null ? B.idleWidthHome : B.idleWidthApp;
   const fullWidth = width - 2 * B.sideMargin;
@@ -171,6 +264,7 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
   };
 
   const keyboardUp = kb > 0;
+  const showPill = !(hidden && view.kind === 'idle');
   const bottom = keyboardUp ? Math.max(0, kb - resizedBy) + B.bottomGap : insets.bottom + B.bottomGap;
 
   return (
@@ -183,7 +277,13 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
         setResizedBy(maxH.current - hh);
       }}
     >
-      <View pointerEvents="box-none" style={[styles.dock, { bottom }]}>
+      {/* Mounted only while resting, so its frame loop never runs otherwise. */}
+      {resting ? (
+        <Animated.View pointerEvents="none" style={[styles.dock, { bottom: insets.bottom + R.gapAboveNavInset }, lineRest]}>
+          <RestingLine />
+        </Animated.View>
+      ) : null}
+      <View pointerEvents={resting ? 'none' : 'box-none'} style={[styles.dock, { bottom }]} {...swipe.panHandlers}>
         {undoFor && view.kind === 'idle' ? (
           <Chip
             label={S.undo}
@@ -207,10 +307,12 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
             ))}
           </View>
         ) : null}
+        {showPill ? (
         <Animated.View
           style={[
             styles.pill,
             pill,
+            pillRest,
             {
               borderRadius: t.radius.full,
               // Idle: the fill alone sits at 40 % (label and mark stay opaque), drawn by the child below.
@@ -227,16 +329,7 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
           ) : null}
           <Animated.View style={[styles.inner, content]}>
             {view.kind === 'idle' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={S.barA11y}
-                style={styles.fill}
-                onPress={() => {
-                  h.tap();
-                  setTyping(true);
-                  setTimeout(() => input.current?.focus(), 50);
-                }}
-              >
+              <Pressable accessibilityRole="button" accessibilityLabel={S.barA11y} style={styles.fill} onPress={openTyping}>
                 <View style={[styles.row, styles.center, { gap: t.space.sm }]}>
                   <Wave width={28} height={20} amplitude={2.5} breathe={false} />
                   {appId === null ? <Text variant="label">{S.barIdleHome}</Text> : null}
@@ -264,9 +357,12 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
               </View>
             ) : view.kind === 'working' ? (
               <View style={[styles.row, { flex: 1, paddingLeft: t.space.lg }]}>
-                <Text numberOfLines={1} style={{ flex: 1, color: ink }}>
-                  {view.status.length > B.statusMaxChars ? view.status.slice(0, B.statusMaxChars - 1) + '…' : view.status}
-                </Text>
+                {/* Tap while Working: watch it live in the sheet (DESIGN 5.6). */}
+                <Pressable style={styles.fill} onPress={() => openSheet(appId === null ? 'recent' : 'chat')} accessibilityRole="button">
+                  <Text numberOfLines={1} style={{ color: ink }}>
+                    {view.status.length > B.statusMaxChars ? view.status.slice(0, B.statusMaxChars - 1) + '…' : view.status}
+                  </Text>
+                </Pressable>
                 <IconButton icon="stop" onPress={() => engine.cancel(view.requestId)} accessibilityLabel={S.stop} />
               </View>
             ) : view.kind === 'choosing' ? (
@@ -286,7 +382,9 @@ export default function HatchBar({ appId, onOpenSetup }: { appId: string | null;
             )}
           </Animated.View>
         </Animated.View>
+        ) : null}
       </View>
+      {sheet ? <Sheet appId={appId} name={name ?? appId ?? ''} mode={sheet} onClose={() => setSheet(null)} /> : null}
     </View>
   );
 }

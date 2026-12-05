@@ -23,10 +23,23 @@ import { useTheme } from './theme';
 
 type Layout = { style?: StyleProp<ViewStyle> };
 
-/** Space kept free at the bottom for the Hatch bar (DESIGN 5.1). */
+const HatchBarContext = React.createContext<{ hidden: boolean }>({ hidden: false });
+
+/** Set by the host around every mini-app: app.json `"bar": "hidden"` frees the bar's space. */
+export function HatchBarProvider({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
+  const value = React.useMemo(() => ({ hidden }), [hidden]);
+  return <HatchBarContext.Provider value={value}>{children}</HatchBarContext.Provider>;
+}
+
+/**
+ * Space kept free at the bottom for the Hatch bar (DESIGN 5.1): navigation
+ * inset + 64 dp, constant while the bar is "auto" so content never jumps.
+ * With `"bar": "hidden"` in app.json it is the navigation inset only.
+ */
 export function useHatchBarInset(): number {
   const insets = useSafeAreaInsets();
-  return insets.bottom + tokens.bar.reserve;
+  const { hidden } = React.useContext(HatchBarContext);
+  return insets.bottom + (hidden ? 0 : tokens.bar.reserve);
 }
 
 export type TextVariant = keyof typeof tokens.type;
@@ -40,15 +53,26 @@ export function Text({
   return <RNText {...rest} style={[t.type[variant] as TextStyle, { color: t.colors[color ?? 'onSurface'] }, style]} />;
 }
 
+/**
+ * Root of every screen. Pads the Hatch bar's space at the bottom; `top` also
+ * pads the status bar (for screens with no AppBar above them).
+ */
 export function Screen({
   children,
   scroll = true,
   padded = true,
+  top = false,
   style,
-}: { children?: React.ReactNode; scroll?: boolean; padded?: boolean } & Layout) {
+}: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean } & Layout) {
   const t = useTheme();
   const bottom = useHatchBarInset();
-  const inner: ViewStyle = { paddingHorizontal: padded ? t.space.lg : 0, paddingBottom: bottom, gap: t.space.md };
+  const insetTop = useSafeAreaInsets().top;
+  const inner: ViewStyle = {
+    paddingHorizontal: padded ? t.space.lg : 0,
+    paddingTop: top ? insetTop : 0,
+    paddingBottom: bottom,
+    gap: t.space.md,
+  };
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
       {scroll ? (

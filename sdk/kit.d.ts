@@ -28,10 +28,11 @@ declare module '@hatch/kit' {
 
   export type Theme = {
     colors: Colors;
-    type: Record<TextVariant, TypeStyle>;
-    /** xs 4, sm 8, md 12, lg 16, xl 24, xxl 32 */
+    /** Already scaled by theme.json textScale and fontFamily. */
+    type: Record<TextVariant, TypeStyle & { fontFamily?: string }>;
+    /** xs 4, sm 8, md 12, lg 16, xl 24, xxl 32 (times theme.json density) */
     space: { xs: number; sm: number; md: number; lg: number; xl: number; xxl: number };
-    /** sm 8, md 16, lg 28, full 999 */
+    /** sm 8, md 16, lg 28 (times theme.json roundness), full 999 */
     radius: { sm: number; md: number; lg: number; full: number };
     motion: {
       duration: { short: number; medium: number; long: number };
@@ -55,10 +56,22 @@ declare module '@hatch/kit' {
   export const tokens: Readonly<Record<string, any>> & { seed: string; touch: { min: number } };
   export type Tokens = typeof tokens;
 
-  /** `seed` (hex) re-colours everything inside it, e.g. one app in its own colour. */
+  /**
+   * `seed` (hex) re-colours everything inside it, e.g. one app in its own
+   * colour. Everything else (mode, roundness, density, text size, font) comes
+   * from /sdcard/Hatch/theme.json, shared by every app and applied live.
+   */
   export function ThemeProvider(props: { children: React.ReactNode; seed?: string }): React.JSX.Element;
+  /** Colours and tokens, with theme.json applied. Never hard-code colours or sizes. */
   export function useTheme(): Theme;
-  export function buildColors(seed: string, dark: boolean): Colors;
+  /** The current theme.json overrides (read-only; to change the look for every app, edit ../../theme.json). */
+  export function useThemeOverrides(): ThemeOverrides;
+  export function buildColors(seed: string, dark: boolean, colorfulness?: ThemeOverrides['colorfulness']): Colors;
+  export function buildTheme(seed: string, dark: boolean, overrides?: ThemeOverrides): { theme: Theme; paper: unknown };
+  /** The amber "needs you" colours, harmonized to `primary`. */
+  export function attentionColors(primary: string, dark: boolean): Pick<Colors, 'attention' | 'onAttention' | 'attentionContainer' | 'onAttentionContainer'>;
+  /** theme.json values that are allowed, clamped; the rest dropped. */
+  export function validOverrides(input: unknown): ThemeOverrides;
   /** Tone 0..100 of the hue in `hex`. */
   export function toneOf(hex: string, tone: number): string;
   export function wallpaperSeed(): string;
@@ -69,10 +82,11 @@ declare module '@hatch/kit' {
   // ---- structure ----------------------------------------------------------
 
   /** Root of every screen: background, side padding, scrolling, Hatch bar space. */
-  export function Screen(props: { children?: React.ReactNode; scroll?: boolean; padded?: boolean } & Layout): React.JSX.Element;
+  /** `top`: also pad the status bar, for a screen with no AppBar above it. */
+  export function Screen(props: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean } & Layout): React.JSX.Element;
   /** Top bar. At most 2 actions. */
   export function AppBar(props: { title: string; onBack?: () => void; actions?: { icon: string; onPress: () => void; label: string }[] }): React.JSX.Element;
-  /** Bottom space the Hatch bar needs (navigation inset + 64 dp). */
+  /** Bottom space the Hatch bar needs (navigation inset + 64 dp; the inset only with "bar": "hidden"). */
   export function useHatchBarInset(): number;
 
   // ---- content ------------------------------------------------------------
@@ -192,6 +206,7 @@ declare module '@hatch/kit' {
 
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
+  export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;
   export function useAppId(): string;
   export function appDoc(appId: string): Y.Doc;
   export function appStore(appId: string): {

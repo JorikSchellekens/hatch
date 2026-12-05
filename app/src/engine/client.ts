@@ -23,8 +23,31 @@ export type Turn = {
   error: string | null;
   needs: { kind: 'login' | 'limit'; resetsAt?: number | null } | null;
   choose: { question: string; options: { pick: string; label: string }[] } | null;
+  /** The turn's steps so far, collapsed into plain lines by hatchd (for the sheet). */
+  steps: string[];
+  /** Auto-fix is starting: Error shows for a moment, then "Fixing it…". */
+  fixing: boolean;
   t: number;
 };
+
+/** One entry of the conversation sheet (hatchd apps.readTurns). */
+export type ChatItem =
+  | {
+      kind: 'turn';
+      requestId: string;
+      t: number;
+      prompt: string;
+      steps: string[];
+      answer: string;
+      commit: string | null;
+      status: 'running' | 'done' | 'error' | 'stopped';
+      error?: string;
+    }
+  | { kind: 'restore'; t: number; commit: string | null; to: string }
+  | { kind: 'newConversation'; t: number };
+
+export type HistoryItem = { commit: string; time: number; message: string };
+export type RecentItem = { appId: string; name: string; icon: string | null; color: string | null; time: number; message: string | null };
 
 export type EngineState = {
   connected: boolean;
@@ -39,6 +62,7 @@ type Listener = () => void;
 type MsgListener = (m: any) => void;
 
 const URL = 'ws://127.0.0.1:7457';
+const ERROR_TINT_MS = 2000; // tokens.bar.errorTintFor
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
 
@@ -118,7 +142,15 @@ function handle(m: any) {
     case 'started':
       return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null });
     case 'tool':
-      return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0) }));
+      return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps }));
+    case 'fixing':
+      // DESIGN 5.3: Error for errorTintFor ms, then Working with "Fixing it…".
+      if (!id) return;
+      updateTurn(id, { phase: 'error', error: 'That didn’t work.', fixing: true }); // bar.error.short
+      setTimeout(() => {
+        updateTurn(id, (t) => (t.phase === 'error' && t.fixing ? { phase: 'working', status: 'Fixing it…' } : {})); // bar.error.fixing
+      }, ERROR_TINT_MS);
+      return;
     case 'text':
       return id && updateTurn(id, (t) => ({ answer: t.answer ? `${t.answer}\n${m.delta}` : m.delta }));
     case 'appReady':
@@ -128,9 +160,15 @@ function handle(m: any) {
     case 'done':
       if (!id) return;
       if (m.stopped) return updateTurn(id, { phase: 'done', status: 'Stopped.', commit: null }); // bar.stopped
-      return updateTurn(id, { phase: 'done', commit: m.commit ?? null, name: m.name ?? null, answer: m.answer || '' });
+      return updateTurn(id, { phase: 'done', fixing: false, commit: m.commit ?? null, name: m.name ?? null, answer: m.answer || '' });
     case 'error':
-      return id && updateTurn(id, { phase: 'error', error: m.message || 'That didn’t work.' });
+      // A new app that never worked is removed by hatchd; close its window too.
+      if (m.removed && m.appId) {
+        try {
+          HatchRuntime.closeApp(m.appId);
+        } catch {}
+      }
+      return id && updateTurn(id, { phase: 'error', fixing: false, error: m.message || 'That didn’t work.' });
     case 'needs':
       if (m.kind === 'login') set({ loggedIn: false });
       return id && updateTurn(id, { phase: 'needs', needs: { kind: m.kind, resetsAt: m.detail?.resetsAt ?? null } });
@@ -220,10 +258,8 @@ function newRequestId() {
   return `${Date.now().toString(36)}-${seq}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Sends a request from the bar. `from` is the app on screen, or null on home. */
-export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string): string {
-  const requestId = reuseId ?? newRequestId();
-  const turn: Turn = {
+function localTurn(requestId: string, text: string, from: string | null): Turn {
+  return {
     requestId,
     text,
     appId: from,
@@ -238,11 +274,74 @@ export function ask(text: string, from: string | null, pick?: 'new' | 'home', re
     error: null,
     needs: null,
     choose: null,
+    steps: [],
+    fixing: false,
     t: Date.now(),
   };
-  set({ turns: [...state.turns.filter((t) => t.requestId !== requestId).slice(-19), turn] });
+}
+
+function addTurn(turn: Turn) {
+  set({ turns: [...state.turns.filter((t) => t.requestId !== turn.requestId).slice(-19), turn] });
+}
+
+/** Sends a request from the bar. `from` is the app on screen, or null on home. */
+export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string): string {
+  const requestId = reuseId ?? newRequestId();
+  addTurn(localTurn(requestId, text, from));
   send({ type: 'prompt', appId: from, text, pick, requestId });
   return requestId;
+}
+
+/** The crash screen's "Fix it": one turn in the app's session with the error. */
+export function fixApp(appId: string, error: string): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, 'Fix it', appId), status: 'Fixing it…' }); // crash.fix, bar.error.fixing
+  send({ type: 'fix', appId, error: error.slice(0, 4000), requestId });
+  return requestId;
+}
+
+/** "Go back to here": the app (or "theme") as it was at `commit`. */
+export function restoreTo(appId: string, commit: string): string {
+  const requestId = newRequestId();
+  send({ type: 'restore', appId, commit, requestId });
+  return requestId;
+}
+
+/** Sends `msg` and resolves with the next reply matching `match` (null after `ms`). */
+export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8000): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      off();
+      resolve(null);
+    }, ms);
+    const off = onMessage((m) => {
+      if (!match(m)) return;
+      clearTimeout(timer);
+      off();
+      resolve(m as T);
+    });
+    send(msg);
+  });
+}
+
+export async function chat(appId: string): Promise<ChatItem[] | null> {
+  const r = await request<{ turns?: ChatItem[] }>({ type: 'chat', appId }, (m) => m.type === 'chat' && m.appId === appId);
+  return r ? r.turns ?? [] : null;
+}
+
+export async function history(appId: string): Promise<HistoryItem[] | null> {
+  const r = await request<{ items: HistoryItem[] }>({ type: 'history', appId }, (m) => m.type === 'history' && m.appId === appId);
+  return r ? r.items : null;
+}
+
+export async function recent(): Promise<RecentItem[] | null> {
+  const r = await request<{ items: RecentItem[] }>({ type: 'recent' }, (m) => m.type === 'recent');
+  return r ? r.items : null;
+}
+
+export async function newConversation(appId: string): Promise<boolean> {
+  const r = await request<{ ok: boolean }>({ type: 'newConversation', appId }, (m) => m.type === 'newConversation' && m.appId === appId);
+  return !!r?.ok;
 }
 
 export function cancel(requestId: string) {
@@ -283,7 +382,16 @@ export function appClosed(appId: string) {
   } else openApps.set(appId, n);
 }
 
-/** First render after a (re)load; hatchd auto-fixes once on failure. */
-export function reportRender(appId: string, ok: boolean, error?: string) {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error }));
+/**
+ * First render after a (re)load; hatchd auto-fixes once on failure. `seq` is
+ * the build number from the bundle's "// hatch-bundle <seq>" first line, so
+ * hatchd can ignore a late report about an older build.
+ */
+export function reportRender(appId: string, ok: boolean, error?: string, seq?: number | null) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined }));
+}
+
+/** True while a turn is running for this app (the sheet's live view, the crash screen). */
+export function runningTurn(appId: string): Turn | null {
+  return state.turns.find((t) => t.appId === appId && t.phase === 'working') ?? null;
 }

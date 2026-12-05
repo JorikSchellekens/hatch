@@ -2,8 +2,30 @@
 // exists; entries marked PLACEHOLDER have no COPY.md key yet.
 export const S = {
   crashTitle: (name: string) => `${name} hit a snag`, // crash.title
-  crashBody: 'Let Claude take a look and fix it.', // crash.bodyNoUndo
+  crashBody: 'Your last change probably caused it. Undo it, or let Claude fix it.', // crash.body
+  crashBodyNoUndo: 'Let Claude take a look and fix it.', // crash.bodyNoUndo
+  crashUndo: 'Undo last change', // crash.undo
+  crashFix: 'Fix it', // crash.fix
   crashClose: 'Close', // crash.close
+
+  // Conversation sheet and History (COPY.md section 3)
+  sheetNewConversation: 'New conversation', // sheet.newConversation
+  sheetNewTitle: 'Start fresh?', // sheet.newConversation.confirm.title
+  sheetNewBody: 'Claude keeps its notes about this app, but forgets this conversation.', // sheet.newConversation.confirm.body
+  sheetNewYes: 'Start fresh', // sheet.newConversation.confirm.yes
+  sheetNewNo: 'Cancel', // sheet.newConversation.confirm.no
+  sheetEmpty: 'Ask for a change. It happens while you watch.', // sheet.empty
+  sheetGoBack: 'Go back to here', // sheet.goBack
+  sheetWentBack: (time: string) => `Back to how it was at ${time}.`, // sheet.wentBack
+  sheetRecent: 'Recently made', // sheet.home.recent
+  sheetRecentEmpty: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
+  history: 'History', // home.menu.history
+  historyTitle: 'What you asked for', // history.title
+  historyEmpty: 'No changes yet. Everything you ask for shows up here, and you can go back to any of it.', // history.empty
+  stopped: 'Stopped.', // bar.stopped
+  errorFixing: 'Fixing it…', // bar.error.fixing
+  undone: (name: string) => `Undone. ${name} is back how it was.`, // bar.undone
+  back: 'Back', // PLACEHOLDER (a11y label of the sheet's back arrow)
   retry: 'Try again', // onboarding.setup.retry
   homeTitle: 'Your apps', // PLACEHOLDER
   homeBody: 'All your apps are here, plus the ones you make.', // onboarding.home.body

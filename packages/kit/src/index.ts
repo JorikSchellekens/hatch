@@ -1,6 +1,16 @@
 export { tokens } from './tokens';
 export type { ColorRole, ThemeOverrides, Tokens } from './tokens';
-export { ThemeProvider, useTheme, buildColors, toneOf, wallpaperSeed } from './theme';
+export {
+  ThemeProvider,
+  useTheme,
+  useThemeOverrides,
+  buildColors,
+  buildTheme,
+  attentionColors,
+  validOverrides,
+  toneOf,
+  wallpaperSeed,
+} from './theme';
 export type { Theme, Colors } from './theme';
 export {
   Screen,
@@ -13,6 +23,7 @@ export {
   NumberField,
   Text,
   useHatchBarInset,
+  HatchBarProvider,
 } from './components';
 export {
   Switch,

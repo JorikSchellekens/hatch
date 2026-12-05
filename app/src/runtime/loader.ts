@@ -6,8 +6,14 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch } from './hatch';
 import { detachApp } from './resources';
+import { makeGuards } from './guard';
 
-export type LoadedApp = { Component: React.ComponentType<any>; evalMs: number };
+export type LoadedApp = {
+  Component: React.ComponentType<any>;
+  evalMs: number;
+  /** Build number from the bundle's "// hatch-bundle <seq>" first line (hatchd), if any. */
+  seq: number | null;
+};
 
 const nativeConsole = console;
 
@@ -50,12 +56,16 @@ export function evaluateBundle(appId: string, code: string): LoadedApp {
 function evaluateInto(appId: string, code: string): Omit<LoadedApp, 'evalMs'> {
   const { console: appConsole, write } = makeAppConsole(appId);
   const hatch = createHatch(appId, write);
+  const guards = makeGuards(appId, write);
   const cache: Record<string, unknown> = {};
   const req = (name: string) => {
     if (name === 'hatch') return hatch;
     if (name in cache) return cache[name];
     const get = hostModules[name];
     if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
+    // This app's own React and jsx-runtime tag its event handlers (guard.ts).
+    if (name === 'react') return (cache[name] = guards.wrapReact(get()));
+    if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));
     return (cache[name] = get());
   };
   const module = { exports: {} as any };
@@ -64,14 +74,21 @@ function evaluateInto(appId: string, code: string): Omit<LoadedApp, 'evalMs'> {
   const body = `${code}\n//# sourceURL=hatch-app/${appId}/app.js`;
   // eslint-disable-next-line no-new-func
   // `global` is not defined on RN 0.88's Hermes, but plenty of npm code uses it.
-  const fn = new Function('require', 'module', 'exports', 'console', 'global', body);
-  fn(req, module, module.exports, appConsole, globalThis);
+  // The timer parameters shadow the globals for this app's code only (guard.ts).
+  const fn = new Function(
+    'require', 'module', 'exports', 'console', 'global',
+    'setTimeout', 'setInterval', 'requestAnimationFrame', 'setImmediate', 'queueMicrotask',
+    body
+  );
+  const t = guards.timers;
+  fn(req, module, module.exports, appConsole, globalThis, t.setTimeout, t.setInterval, t.requestAnimationFrame, t.setImmediate, t.queueMicrotask);
   const exp = module.exports;
   const Component = exp && (exp.default ?? exp);
   if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {
     throw new Error('index.tsx must default-export a React component');
   }
-  return { Component };
+  const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
+  return { Component, seq: Number.isFinite(seq) ? seq : null };
 }
 
 /** App id named in an error's stack via the sourceURL marker, if any. */

@@ -21,17 +21,48 @@ class HatchRuntimeModule : Module() {
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val watchers = HashMap<String, BundleWatcher>()
+  private var themeWatcher: android.os.FileObserver? = null
 
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged")
 
     OnCreate { instance = WeakReference(this@HatchRuntimeModule) }
 
     OnDestroy {
       watchers.values.forEach { it.stop() }
       watchers.clear()
+      themeWatcher?.stopWatching()
+      themeWatcher = null
+    }
+
+    /** /sdcard/Hatch/theme.json (DESIGN 10), or null when there is none. */
+    Function("readTheme") {
+      val f = File(HatchPaths.root, "theme.json")
+      if (f.isFile) f.readText() else null
+    }
+
+    /** Watches theme.json; sends onThemeChanged (debounced) so every open app restyles. */
+    Function("watchTheme") {
+      if (themeWatcher == null) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val fire = Runnable { sendEvent("onThemeChanged", mapOf("path" to "theme.json")) }
+        HatchPaths.root.mkdirs()
+        val observer = object : android.os.FileObserver(
+          HatchPaths.root,
+          android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO or android.os.FileObserver.DELETE
+        ) {
+          override fun onEvent(event: Int, path: String?) {
+            if (path == "theme.json") {
+              handler.removeCallbacks(fire)
+              handler.postDelayed(fire, 100)
+            }
+          }
+        }
+        observer.startWatching()
+        themeWatcher = observer
+      }
     }
 
     Function("paths") {
