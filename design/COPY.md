@@ -237,6 +237,41 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.error.gaveUp` | That change didn't work, so your app is as it was. Try saying it another way. |
 | `bar.error.couldntHear` | Couldn't reach Claude. Try again in a moment. |
 
+
+### Builder interaction (design/interaction/INTERACTION.md section 7)
+
+| Key | String |
+|---|---|
+| `bar.status.firstLook` | First look. Still making it… |
+| `bar.status.undoing` | Undoing… |
+| `bar.status.goingBack` | Going back… |
+| `bar.status.signingIn` | Opening Claude sign-in… |
+| `bar.listening.pointHint` | Talk, or drag up onto something |
+| `bar.safe.hint` | Keep holding for home options |
+| `bar.stopped.kept` | Stopped. Your app is as it was. |
+| `bar.done.fixed` | Fixed |
+| `bar.a11y.undo` | Undo. {count} seconds left. |
+| `bar.needs.limit.title` | Claude needs a break |
+| `bar.needs.limit.remind` | Tell me when it's back |
+| `bar.needs.limit.ok` | OK |
+| `point.this.button` | this button |
+| `point.this.text` | this text |
+| `point.this.number` | this number |
+| `point.this.circle` | this circle |
+| `point.this.row` | this row |
+| `point.this.list` | this list |
+| `point.this.card` | this card |
+| `point.this.picture` | this picture |
+| `point.this.switch` | this switch |
+| `point.this.field` | this box |
+| `point.this.icon` | this icon |
+| `point.this.part` | this part |
+| `sheet.now` | Now |
+| `sheet.undid` | Undid "{query}". |
+| `safe.undone` | Your home screen is back |
+| `safe.wasReset` | Home is reset |
+| `home.a11y.making` | {name}, being made |
+
 ---
 
 ## 3. Conversation sheet and history
@@ -458,6 +493,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `notify.ready.title` | {name} is ready |
 | `notify.ready.body` | Tap to open it. |
 | `notify.changed.title` | {name}: done |
+| `notify.limitBack.title` | Claude is back |
+| `notify.limitBack.body` | You can make changes again. |
 | `notify.background.title` | Running in the background |
 | `notify.background.body` | {names} |
 | `notify.background.stop` | Stop |

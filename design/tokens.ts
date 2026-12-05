@@ -84,6 +84,19 @@ export const tokens = {
     safeModeHold: 3000,
     cancelDragDistance: 64,  // while talking, drag this far off the bar to cancel
     statusMaxChars: 40,
+    // Undo lives inside the idle pill for undoChipFor ms (INTERACTION 4.1).
+    undoExtraWidth: 92,      // the idle pill grows by this much while Undo is in it
+    undoChip: { w: 84, h: 32 },
+    twoLine: { height: 76, radius: 28 }, // red "It didn't work" pill (two lines)
+    limitCollapseAfter: 4000, // "Claude needs a break" shrinks to idle + amber dot after this
+    limitDot: 8,             // dp, amber dot at the idle pill's right end
+    safeHint: 1500,          // silent hold on home: "Keep holding for home options"
+    heard: { gap: 12, dur: 1300 }, // the heard capsule above the pill (INTERACTION 4.5)
+    chipsGap: 8,             // example chips sit this far above the pill
+    stoppedFor: 1400,        // "Stopped. Your app is as it was."
+    didntCatchFor: 1600,
+    pointHintAfter: 1200,    // silent this long while holding in an app: "Talk, or drag up onto something"
+    pointHintTimes: 3,
   },
 
   // The Hatch wave (Skia). y(x,t) = cy + A * amp * env(x) * sin(2*pi*(k*x/W - speed*t) + phase)
@@ -97,13 +110,16 @@ export const tokens = {
     ],
     sampleStep: 4,            // dp between path points
     insetX: 16,               // wave area inset from the pill ends
-    alphaUnderText: 0.45,     // multiply layer alpha when text sits on top of the wave
+    alphaUnderText: 0.7,      // multiply layer alpha when text sits on top of the wave
+    // In the Hatch bar the wave runs along the pill's lower edge: cy = h - barCyFromBottom.
+    // The onboarding hero wave keeps cy = h / 2.
+    barCyFromBottom: 10,
     working: {
-      A: 5,                   // dp
+      A: 4,                   // dp
       breathe: { depth: 0.15, period: 2400 },
     },
     listening: {
-      Amin: 2, Arange: 12,    // A = Amin + Arange * level
+      Amin: 2, Arange: 7,     // A = Amin + Arange * level
       speedGain: 1.0,         // speed *= 1 + speedGain * level
       // level = clamp((rmsDb - floorDb) / (ceilDb - floorDb), 0, 1) ^ curve
       // floorDb and ceilDb are starting values: needs measuring on the S23.
@@ -115,9 +131,17 @@ export const tokens = {
       speedGain: 1.0,                       // speed *= 1 + speedGain * boost
       ampGain: 0.3,                         // A *= 1 + ampGain * boost
     },
-    done: { settle: 280, pulse: 400, collapse: 350, pulseFill: 0.24, pulseStrokeMax: 4 },
+    // Spark: one bright dot rides the front layer left to right per step (INTERACTION 3.3).
+    spark: { dur: 900, radius: 3, glow: 8, max: 4 },
+    // Done: settle, sweep (left to right; Undo right to left), check, hold, collapse (INTERACTION 4.9).
+    done: { settle: 280, sweep: 420, check: 260, hold: 1100, sweepAlpha: 0.22, sweepEdge: 60 },
+    // Claude needs a break: the wave lies down as a row of dots that fills with time passed.
+    limitDots: { r: 1.6, gap: 9, on: 0.55, off: 0.16, breathe: 2400 },
+    choosing: { A: 1.5, alpha: 0.6 },
     needsYou: { pulse: 600, scale: 1.03 },
     hero: { height: 160, A: 40 },           // onboarding size
+    // Point-at thread from the pill to the crosshair (INTERACTION 3.7).
+    thread: { stroke: 2.5, bow: 20, A: 3, wavelength: 60, speed: 0.6, points: 30, fadeAt: 0.6, alpha: 0.8 },
     // Resting (in apps, after bar.restAfter): front layer only, plus a glow stroke.
     resting: {
       width: 56,              // dp, wave length on screen (Android's gesture handle is wider and flat grey)
@@ -148,6 +172,7 @@ export const tokens = {
     pointTarget: { android: 'SEGMENT_TICK',   expo: 'selection' },
     undo:        { android: 'CLOCK_TICK',     expo: 'impact:light' },
     safeMode:    { android: 'LONG_PRESS',     expo: 'impact:heavy' },
+    born:        { android: 'CONTEXT_CLICK',  expo: 'impact:light' },  // a new app's icon lands
     toggle:      { android: 'TOGGLE_ON',      expo: 'selection' },
   },
 
@@ -157,6 +182,24 @@ export const tokens = {
     seed: '#F2A900',
     light: { attention: '#7C5800', onAttention: '#FFFFFF', attentionContainer: '#FFDEA8', onAttentionContainer: '#271900' },
     dark:  { attention: '#F5BD48', onAttention: '#412D00', attentionContainer: '#5D4200', onAttentionContainer: '#FFDEA8' },
+  },
+
+  // Point-at (INTERACTION 4.10).
+  point: { enterAbove: 24, cross: 32, crossDot: 4, crossAbove: 56, crossDisc: 0.3, scrim: 0.12, labelGap: 10, slack: 8, refresh: 100 },
+
+  // Voice glow at the bottom screen edge while listening (INTERACTION 4.4).
+  voiceGlow: { height: 220, primary: 0.34, tertiary: 0.14, base: 0.2 },
+
+  // Hold to talk: the charge circle grows to chargeScale x the pill width.
+  charge: { dur: 250, scale: 2.4 },
+
+  // New app: a drop flies out of the bar to its grid cell; a dotted ring while it is being made (INTERACTION 4.8).
+  birth: { drop: 12, dur: 620, apexAbove: 90, apexSide: 30, grow: 1.6, ring: { dots: 29, r: 2.5, gap: 7, turn: 14000 } },
+
+  // What changed: version wash and afterglow (INTERACTION 3.6).
+  reveal: {
+    wash: { height: 220, dur: 700, primary: 0.12, tertiary: 0.08 },
+    glow: { delay: 320, dur: 1600, max: 3, stroke: 2, halo: 4, haloAlpha: 0.14, blur: 18, blurAlpha: 0.3, moved: 2 },
   },
 
   home: {

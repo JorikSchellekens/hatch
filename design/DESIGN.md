@@ -147,13 +147,14 @@ env(x)  = sin(pi * x / W) ^ 1.5        // tapers to zero at both ends
 | 2 | `tertiary` | 0.7 | 2.2 | 0.50 | 0.7 | 2.1 | 2.0 dp |
 | 3 (back) | `secondary` | 0.45 | 0.9 | 0.22 | 0.5 | 4.2 | 2.0 dp |
 
-Draw order: 3, 2, 1. Blend: normal (src-over). When text sits on the wave
-(status line, live words), multiply every layer's alpha by 0.45 so the text
-always reads first.
+Draw order: 3, 2, 1. Blend: normal (src-over). In the Hatch bar the centre
+line runs along the pill's **lower edge**, `cy = h - 10`, so the text above it
+never looks crossed out; multiply every layer's alpha by 0.7 there. The
+onboarding hero wave keeps `cy = h / 2`.
 
 `A` (dp) and a speed multiplier come from the state:
 
-- **Working:** `A = 5`, breathing `A * (1 + 0.15 * sin(2*pi * t / 2.4 s))`.
+- **Working:** `A = 4`, breathing `A * (1 + 0.15 * sin(2*pi * t / 2.4 s))`.
 - **Listening:** mic level drives it (5.4).
 - **Step kick:** every `tool` event from hatchd adds to a shared `boost`:
   `boost = min(boost + 1.5, 2.0)`, and `boost` decays each frame as
@@ -161,6 +162,11 @@ always reads first.
   `A *= 1 + 0.3 * boost`. So one step is a visible quickening that settles in
   about a second; a burst of steps holds the wave lively without going wild.
 - **Hero size** (onboarding): 160 dp tall, `A = 40`, same layers and maths.
+- **Spark (one per step):** every `tool` event also sends one `primary` dot
+  (3 dp radius, soft 8 to 10 dp radial-gradient glow, not a BlurMask) along the
+  front layer's curve from the left end to the right end in 900 ms (x eases
+  out, quadratic). Alpha follows `sin(pi * p)`. At most 4 sparks live at once;
+  more steps only add to the kick. Steps never buzz. Tokens `wave.spark`.
 
 Implementation note: drive time from Skia's frame clock or a Reanimated frame
 callback; build the three paths in one `useDerivedValue` worklet. Level and
@@ -196,24 +202,26 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
 | **Idle (home)** | 168 x 40 pill. Fill `surfaceContainerHigh` at 40 %, label "Ask Hatch" in `label` / `onSurface` at full opacity, small Hatch mark (3 short static wave strokes) at left. Background blur behind the pill so the label reads on any wallpaper. | Still. | - |
 | **Idle (in an app)** | 96 x 40 pill, mark only, fill at 40 %. | After 3 s untouched, the pill morphs (300 ms, `emphasized`) into **Resting** (5.2a): a short living wave line. Any touch within 48 dp of it brings the pill back. | - |
 | **Typing** | Expanded. Text field fills the pill: placeholder in `onSurfaceVariant`, mic button at right (becomes a send arrow in `primary` once there is text). Keyboard up; the bar rides on top of the keyboard. Example chips (on home, empty) sit 8 dp above the bar. | Expand on the `spatial` spring. No wave. | `expand` |
-| **Listening** | Expanded. Mic glyph left in `primary`. Live partial words centred in `body`, single line, newest words win (text scrolls left). Wave behind. | Wave driven by mic level. Dragging the finger 64 dp away turns the pill `surfaceContainerHighest` and shows "Let go to cancel". | `talkStart` on start, `talkSend` on release |
+| **Listening** | Expanded. Mic glyph left in `primary`. Live partial words right-aligned in `body`, single line, newest words win. Wave on the lower edge, `A = 2 + 7 * level`. Before it: the **hold charge**, a `primaryContainer` circle growing from the touch point to 2.4 x the pill width over 250 ms (linear). Behind the bar: the **voice glow**, a 220 dp radial gradient at the screen's bottom edge (`primary` 34 %, `tertiary` 14 %, transparent), opacity `0.2 + 0.8 * level`. | Wave driven by mic level. Sliding 64 dp sideways turns the pill `surfaceContainerHighest` and shows "Let go to cancel". In an app, dragging up more than 24 dp above the pill enters point-at while listening carries on. | `talkStart` on start, `talkSend` on release |
 | **Choosing** | Expanded. A short question and two chips ("Make a new app" / "Change my home screen"). | Chips fade in over `short`. Wave paused at low amplitude. | - |
-| **Working** | Expanded. One-line status in `body` / `onSurface`, ellipsized at 40 chars. Wave behind at 45 % alpha. | Wave flows left to right, breathing; quickens on each step. Status line changes cross-fade over `short`, no more than once per 1.2 s so it stays readable. | - |
-| **Done** | Expanded, wave resolves to one bright pulse, then collapse. | See timeline below. | `done` (at the start of the pulse) |
-| **Undo chip** | After Done: a tonal chip "Undo" (`secondaryContainer`, radius `sm`) 8 dp above the idle bar, for 10 s. | Fades in `short`, out `short`. | `undo` when tapped |
-| **Needs you** | Expanded, fill `attentionContainer`, text `onAttentionContainer`, one short line ("Sign in to Claude"). Tapping it does the fix. | One soft pulse: scale 1 to 1.03 to 1 over 600 ms (`emphasized`) and the fill brightens 10 % and back. No wave. | `needsYou` |
-| **Error** | Expanded, fill `errorContainer`, text `onErrorContainer`, for 2 s. Then, if auto-fix runs, becomes Working with "Fixing it…". Otherwise collapses to idle. | None. | `error` |
+| **Working** | Expanded. One-line status in `body` / `onSurface`, ellipsized at 40 chars. Wave on the lower edge at 70 % alpha. When the request makes a new app, the lead shows the app's 26 dp icon tile. | Wave flows left to right, breathing; quickens and sends a spark on each step. Status lines **roll**: the new one enters from 10 dp below over `medium` (`emphasizedDecelerate`), the old one leaves 10 dp up over `short` (`emphasizedAccelerate`). Each line stays at least 1.2 s; only the newest waiting line is shown. While auto-fix runs: plain Working "Fixing a small problem…", no red and no haptic. | - |
+| **Done** | Expanded: settle, sweep, check, hold, collapse. | See timeline below. | `done` (at the start of the sweep) |
+| **Undo** | After a change, for 10 s, the idle pill is 92 dp wider and holds an Undo chip (84 x 32, `secondaryContainer`, radius `full`, undo icon + "Undo") at its right end. A 2 dp line (`onSecondaryContainer` 50 %) along the chip's bottom drains right to left, linearly, over 10 s. The mark side keeps its 48 dp target (tap to type, hold to talk). Any new request removes Undo. | Chip scales 0.8 to 1 on `spatialFast` and fades in over `short`, starting `short` after the pill lands. Undo runs time backwards: the wave flows right to left, then the version wash, then a `secondary` sweep right to left. | `undo` when tapped |
+| **Needs you** | Expanded, fill `attentionContainer`, text `onAttentionContainer`, one short line ("Sign in to Claude"). Tapping it does the fix. **Claude needs a break:** clock icon; the wave lies down as a row of 1.6 dp dots every 9 dp on the lower edge, dots up to "time passed / time to wait" at 55 %, the rest at 16 %, the next one breathing (2.4 s). After 4 s the pill goes back to idle with an 8 dp `attention` dot at its right end; tapping it opens the detail dialog ("Tell me when it's back", "OK"). | One soft pulse: scale 1 to 1.03 to 1 over 600 ms (`emphasized`). No wave. | `needsYou` |
+| **Error** | Red only when nothing more will happen by itself (auto-fix gave up, change rolled back, Claude unreachable). Fill `errorContainer`, text `onErrorContainer`; may take two lines (76 dp tall, radius 28). Stays 4 s, then idle. | None. | `error` |
 | **Point-at** | See 5.5. | | `pointEnter`, `pointTarget` |
 
-Done timeline (total about 1 s):
+Done timeline (total about 1.8 s, so "{name} is ready" can be read):
 
-1. **Settle, 0 to 280 ms:** `A` eases to 0 (`emphasizedAccelerate`), speeds ease
-   to 0, layers 2 and 3 fade out. The front layer becomes a flat line.
-2. **Pulse, 280 to 680 ms:** the line's stroke grows 2.5 to 4 dp and back,
-   alpha 1 to 0, while the pill fill gets a `primary` overlay at 0 to 24 % to 0.
+1. **Settle, 0 to 280 ms:** `A` eases to 0 (time constant 90 ms) and the layers fade out.
+2. **Sweep, 280 to 700 ms:** a band of `primary` at 22 % with a 60 dp soft
+   leading edge crosses the pill left to right in 420 ms (cubic ease-out),
+   fading over the last 30 %. The lead becomes a check that draws itself in
+   260 ms (stroke 2.6 dp, `primary`); the content rolls to the done line.
    Haptic `done` fires at 280 ms.
-3. **Collapse, 680 to 1030 ms:** pill shrinks to idle (`spatial` spring, about
-   350 ms). The Undo chip appears as it lands.
+3. **Hold, 700 to 1800 ms.**
+4. **Collapse:** to idle on `spatial`, with Undo inside the pill when the turn
+   changed something.
 
 If the request created a new app, that app is already open by now (it opens on
 its first good version, with the bar in Working); Done plays inside it.
@@ -236,16 +244,26 @@ normal speaking voice at arm's length, then put the measured values in
 
 ### 5.5 Point-at mode
 
-- Long-press the bar, then drag up onto the screen. At 24 dp above the bar the
-  finger becomes a crosshair: a 32 dp ring, 2 dp `primary` stroke, with a 4 dp
-  dot, drawn 56 dp above the finger so the finger never hides it.
-- Under the crosshair, the nearest kit component gets an outline: 2 dp
-  `primary`, radius = the element's own radius + 4 dp, 4 dp outside its bounds,
-  with a scrim of `scrim` at 12 % over everything else.
-- A small label chip above the outline names it in plain words: "this button",
-  "this list", "this text", "this card".
-- Release: the outline stays, the bar opens in Typing with the placeholder
-  "What should change here?". Hold-to-talk works too.
+- Point-at starts from listening: hold the bar, then drag up. More than 24 dp
+  above the pill top the finger becomes a crosshair: a 32 dp ring, 2 dp
+  `primary` stroke, with a 4 dp dot, over a 30 % `surface` disc, drawn 56 dp
+  above the finger so the finger never hides it. Listening carries on, so a
+  person can talk while pointing. The voice glow fades out.
+- **The thread:** a 2.5 dp line from the top centre of the pill to the
+  crosshair, bowing up 20 dp at its middle, with a travelling sine (3 dp, one
+  cycle per 60 dp, 0.6 cycles/s, `env` taper). Its stroke fades from `primary`
+  80 % at the bar to 0 at 60 % of its length.
+- Under the crosshair, the smallest kit component that contains it (8 dp
+  slack) gets **one** outline for the whole gesture: 2 dp `primary`, radius =
+  the element's own radius + 4 dp, 4 dp outside its bounds, with a scrim of
+  `scrim` at 12 % over everything else. Its x, y, width, height and radius
+  glide to each new target on `spatial`.
+- A small label chip 10 dp above the outline names it in plain words: "this
+  button", "this list", "this text", "this card". It moves with the outline.
+- Release with words: the request is sent with the target. Release with no
+  words: the outline stays, the bar opens in Typing with "What should change
+  here?". Cancel: the crosshair is over nothing, or the finger drops below the
+  pill's centre line.
 - Haptics: `pointEnter` when the crosshair appears, `pointTarget` each time it
   lands on a new element.
 
@@ -254,11 +272,11 @@ normal speaking voice at arm's length, then put the measured values in
 | Gesture | Result |
 |---|---|
 | Tap | Typing. (In Working: opens the conversation sheet to watch live.) |
-| Press and hold (250 ms) | Listening; release sends, drag away cancels |
+| Press and hold (250 ms) | Listening; release sends, slide 64 dp sideways cancels |
 | Swipe up on the bar | Conversation sheet; on home, "Recently made" |
-| Long-press, drag onto screen | Point-at |
+| Hold, then drag up onto the screen (apps) | Point-at, while listening |
 | Two-finger long-press anywhere in an app | Same as tap |
-| Hold 3 s on home | Safe-mode menu (`safeMode` haptic at 3 s) |
+| Hold 3 s on home, silent | Safe-mode menu (`safeMode` haptic at 3 s); hint "Keep holding for home options" at 1.5 s. Only when no words came, so it never collides with hold to talk. |
 
 ### 5.7 Haptics
 
@@ -276,22 +294,37 @@ Respect the system "Touch feedback" setting. Prefer Android
 | Point-at enter / new target | `LONG_PRESS` / `SEGMENT_TICK` | impact medium / selection |
 | Undo tapped | `CLOCK_TICK` | impact light |
 | Safe-mode hold reached | `LONG_PRESS` | impact heavy |
+| A new app's icon lands (`born`) | `CONTEXT_CLICK` | impact light |
 
-Nothing else in the Hatch chrome buzzes. Claude's steps do not buzz.
+`done` fires at the start of the sweep. Nothing else in the Hatch chrome
+buzzes: Claude's steps, sparks, the wash, the afterglow, Stop and choosing a
+chip do not. Fixing has no haptic.
 
 ---
 
 ## 6. Other host surfaces
 
-- **Conversation sheet:** bottom sheet, radius `lg` top corners,
-  `surfaceContainerHigh`, drag handle. Owner messages right-aligned in
-  `primaryContainer` bubbles (radius `md`); Claude's replies left-aligned plain
-  `body` text, no bubble. Steps collapse into one `label` line in
-  `onSurfaceVariant` ("Changed the main screen · 3 edits"). Each turn has a text
-  button "Go back to here". While running: live text plus a tonal "Stop" button.
-  Top row: app name (`title`) and "New conversation" (text button).
-- **History:** the same sheet, list only: one row per change, the request in
-  `body`, time in `small`, "Go back to here" trailing.
+- **Conversation sheet (chat and timeline are one view):** M3 bottom sheet,
+  `surfaceContainerHigh`, radius `lg` on top, drag handle, scrim 32 %. Opens
+  over `long` (`emphasizedDecelerate`), closes over `medium`
+  (`emphasizedAccelerate`), a drag release uses `spatial`. Top row: a 32 dp app
+  icon tile, the app name (`title`) and "New conversation" (text button).
+  A **timeline rail** (2 dp `outlineVariant`, 64 dp column) runs down the left;
+  each turn hangs on it with a **picture of the app after that turn** (34 x 70,
+  radius 7, `outlineVariant` border; taken on the phone after Done, kept in
+  `<id>/.hatch/snaps/`, never sent anywhere). The newest finished turn is
+  marked "Now" (`primary` border, 3 dp halo at 25 %). Each turn: the person's
+  words in a `primaryContainer` bubble on the right, Claude's one or two
+  sentences in plain `body`, then the steps line ("Changed the buttons · 2
+  edits", tap to expand the checklist), the time (`small`) and "Go back to
+  here". The live turn's rail node is a tiny live wave; steps appear one per
+  line, the current one with a 16 dp live wave; a tonal Stop sits below. Stop
+  throws away the half-done change ("Stopped. Your app is as it was."). Go back
+  to here happens at once, no confirm: later turns dim to 45 %, a line "Back to
+  how it was at {time}." becomes the new Now, the sheet closes and the bar runs
+  Going back, then Done with Undo.
+- **History:** the home long-press menu's History opens this same sheet for
+  that app.
 - **Crash screen** (any mini-app): `EmptyState` layout centred: headline, one
   line of body, filled "Undo last change", tonal "Fix it". Never a stack trace.
 - **Safe-mode banner:** a `Card` at the top of the fallback home, level 1, with
@@ -318,6 +351,13 @@ Top to bottom:
 5. **Dock:** 4 icons, no labels, no background panel (Pixel style).
 6. **Hatch bar** (idle, "Ask Hatch").
 
+- **Being made:** a mini-app being made shows a ring of about 29 dots
+  (2.5 dp `primary`) 7 dp outside its icon, turning once every 14 s. When it
+  is ready the ring closes into a solid ring over `long`, then fades over
+  `medium`. The new icon arrives by the **drop flight**: a 12 dp `primary` dot
+  lifts out of the bar's wave and arcs (620 ms, `emphasized`, apex 90 dp above
+  the higher end and 30 dp to the side, growing 0.6 to 1.6 x) to the first free
+  cell, then the icon grows out of it (scale 0 to 1 on `spatial`). Haptic `born`.
 - **Mini-app badge:** 16 dp circle at the icon's bottom right, `primaryContainer`
   fill with the Hatch mark in `onPrimaryContainer`, 2 dp ring in `surface`.
 - **Notification dots:** 8 dp `tertiary` dot at the icon's top right.
@@ -368,6 +408,29 @@ Used when `app.json` has no image `icon`.
   numbers.
 - **Success moment** ("You're in ✓"): the Done pulse at hero size plus the
   `done` haptic.
+- **Finale:** tapping a chip fills it `primary` for 150 ms, then the hero wave
+  shrinks into the bar (height and amplitude to the pill's on `spatial`, centre
+  line to the pill's lower edge). The words become the heard line, then the
+  first status. With no home grid yet, the first app grows out of the bar (clip
+  reveal from the pill's bounds, 500 ms) on its first good version.
+
+## 9a. Version wash and afterglow (what changed)
+
+When a new version of the app on screen loads:
+
+1. Keep a picture of the old frame on top and cross-fade it out over `short`,
+   so the reload never blinks.
+2. **Wash:** a 220 dp band runs from the bottom edge to above the top in 700 ms
+   (`emphasizedDecelerate`): transparent, `primary` 12 %, `tertiary` 8 %,
+   transparent. Above the app, below the bar.
+3. **Afterglow:** 320 ms after the reload, each changed kit element (new
+   `hatchId`, rect moved more than 2 dp, or style hash changed) gets the
+   point-at outline style (2 dp `primary`, 4 dp outside, radius + 4, 4 dp halo
+   at 14 %, 18 dp glow at 30 %) for 1600 ms: in and settle from scale 1.04 over
+   the first 15 %, hold to 45 %, then fade.
+4. At most 3 glows; more than 3 changes shows only the wash.
+
+Tokens `reveal`. Remove animations: no wash, the afterglow shows for 1 s with no fade.
 
 ## 10. `theme.json` (restyle everything by asking)
 
@@ -416,3 +479,13 @@ it in five seconds? What that removed:
 4. **Mic range** (-2 to 10 dB) stays a starting value, measured on the S23 in A5.
 5. **Fallback seed** is jade-teal `#1F9E89`. Checked in light and dark: reads
    well and stays distinct from amber and red, so no shade change was needed.
+
+## 13. Owner decisions on the builder interaction (A5, 2026-12-05)
+
+Manager defaults for design/interaction/INTERACTION.md section 10, all applied:
+Undo inside the pill; no red while Hatch fixes things itself (red only on
+giving up); talk while pointing with the new cancel rule; the 3 s home-options
+hold counts only when silent; Stop throws away the half-done change; a small
+local picture of the app per change for the timeline (storage per picture
+needs measuring on the S23); Done lasts about 1.8 s; the `born` haptic; "Tell
+me when it's back" schedules a notification at the reset time.
