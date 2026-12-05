@@ -185,10 +185,29 @@ async function fakeRun() {
   const g = await ask('hello again', id);
   ok(g.end.type === 'done', 'a turn after New conversation works');
 
-  // 11. Cancel mid-turn.
+  // 10b. Point-at: the target goes to Claude, the chat keeps the person's words only.
+  const pt = await ask('make this green', id, { target: { component: 'Button', label: 'this button', props: { title: 'Add a glass' }, source: { fileName: 'index.tsx', lineNumber: 42, columnNumber: 7 } } });
+  const ptChat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const ptUser = ptChat.filter((x) => x.role === 'user').at(-1);
+  ok(pt.end.type === 'done' && ptUser.text === 'make this green', `point-at turn done; chat keeps the words ("${ptUser.text}")`);
+
+  // 11. Cancel mid-turn. A window that connects mid-turn gets it in hello.turns.
   const s = rid();
   send({ type: 'prompt', appId: id, text: 'SLOW change', requestId: s });
   await new Promise((r) => setTimeout(r, 800));
+  const late = await new Promise((resolve) => {
+    const w2 = new WebSocket(`ws://127.0.0.1:${port}`);
+    w2.on('open', () => w2.send(JSON.stringify({ type: 'hello', token: 'test-token' })));
+    w2.on('message', (d) => {
+      const m = JSON.parse(String(d));
+      if (m.type === 'hello') {
+        w2.close();
+        resolve(m);
+      }
+    });
+    w2.on('error', () => resolve(null));
+  });
+  ok(late?.turns?.some((x) => x.requestId === s && x.appId === id && x.status), `late window sees the running turn: ${JSON.stringify(late?.turns?.map((x) => x.status))}`);
   send({ type: 'cancel', requestId: s });
   const sEnd = await settle(s);
   ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');

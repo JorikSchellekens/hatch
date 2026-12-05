@@ -78,8 +78,8 @@ export class Engine {
 
   // ---- prompts --------------------------------------------------------
 
-  /** {type:"prompt", appId|null, text, pick?, requestId} */
-  async prompt({ appId, text, pick, requestId }) {
+  /** {type:"prompt", appId|null, text, pick?, requestId, target?} (target: what the person pointed at) */
+  async prompt({ appId, text, pick, requestId, target: pointTarget }) {
     text = String(text || '').trim();
     if (!text) return this.emit({ type: 'error', requestId, message: S.couldntReach });
     if (Date.now() < this.limitedUntil) {
@@ -124,7 +124,7 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, firstBundle: false, steps: [] };
+    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -151,8 +151,8 @@ export class Engine {
         `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then write index.tsx, then NOTES.md.`
       );
     }
-    if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}`;
-    return turn.text;
+    if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`;
+    return turn.text + (turn.pointed ?? '');
   }
 
   async #runTurn(turn) {
@@ -297,6 +297,7 @@ export class Engine {
         const st = sheetStep(ev);
         if (st) this.#step(turn, st, false);
         this.emit({ type: 'tool', requestId, appId, summary: line ?? lastLine, step: ev.name, steps: collapseSteps(turn.steps) });
+        if (line) turn.status = line;
         if (line) lastLine = line;
       } else if (ev.kind === 'toolResult') {
         const tool = pending.get(ev.id);
@@ -483,6 +484,11 @@ export class Engine {
     return apps.newConversation(appId);
   }
 
+  /** Turns running now, for a client that connects late (a new app's window opens mid-turn). */
+  liveTurns() {
+    return [...this.turns.values()].map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, steps: collapseSteps(t.steps || []) }));
+  }
+
   shutdown() {
     this.pool.stopAll();
     for (const id of [...this.open.keys()]) this.closeApp(id);
@@ -503,4 +509,22 @@ function wakeLock(working) {
     p.on('error', () => {});
     p.unref();
   } catch {}
+}
+
+/**
+ * What the person pointed at in the app (point-at, SPEC 4.0): the kit
+ * component, its key props and where it is in the source. Goes to Claude only;
+ * the chat keeps the person's own words.
+ */
+export function pointedAt(target) {
+  if (!target || typeof target !== 'object') return null;
+  const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').slice(0, n);
+  const props = target.props && typeof target.props === 'object'
+    ? Object.entries(target.props).slice(0, 8).map(([k, v]) => `${clip(k, 40)}=${JSON.stringify(typeof v === 'string' ? clip(v, 80) : v)}`).join(' ')
+    : '';
+  const src = target.source && target.source.fileName
+    ? ` in ${clip(target.source.fileName, 160)}${target.source.lineNumber ? ` line ${Number(target.source.lineNumber)}` : ''}${target.source.columnNumber ? `, column ${Number(target.source.columnNumber)}` : ''}`
+    : '';
+  const comp = clip(target.component || 'element', 60);
+  return `\n\n(While saying this, the person pointed at "${clip(target.label || 'this part', 40)}" on screen: <${comp}${props ? ' ' + props : ''}>${src}. "This" means that element.)`;
 }

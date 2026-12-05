@@ -5,6 +5,8 @@
 export const hostModules: Record<string, () => unknown> = {
   'react': () => require('react'),
   'react/jsx-runtime': () => require('react/jsx-runtime'),
+  // Replaced per app in loader.ts (jsxDev.ts): React's production build has no jsxDEV.
+  'react/jsx-dev-runtime': () => require('react/jsx-runtime'),
   'react-native': () => require('react-native'),
   'react-native-paper': () => require('react-native-paper'),
   'react-native-reanimated': () => require('react-native-reanimated'),

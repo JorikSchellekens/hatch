@@ -8,6 +8,7 @@ import { createHatch } from './hatch';
 import { detachApp } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
+import { makeJsxDevRuntime } from './jsxDev';
 
 export type LoadedApp = {
   Component: React.ComponentType<any>;
@@ -68,7 +69,7 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>): Omit<L
   const hatch = createHatch(appId, write);
   const guards = makeGuards(appId, write);
   const cache: Record<string, unknown> = {};
-  const req = (name: string) => {
+  const req = (name: string): unknown => {
     if (name === 'hatch') return hatch;
     if (name in cache) return cache[name];
     const get = hostModules[name];
@@ -77,6 +78,8 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>): Omit<L
     // This app's own React and jsx-runtime tag its event handlers (guard.ts).
     if (name === 'react') return (cache[name] = guards.wrapReact(get()));
     if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));
+    // Bundles built with jsxDev (point-at sources): the same guarded runtime, plus hatchSource.
+    if (name === 'react/jsx-dev-runtime') return (cache[name] = makeJsxDevRuntime(req('react/jsx-runtime') as any));
     return (cache[name] = get());
   };
   const module = { exports: {} as any };

@@ -3,6 +3,7 @@
   "modules": [
     "react",
     "react/jsx-runtime",
+    "react/jsx-dev-runtime",
     "react-native",
     "react-native-paper",
     "react-native-reanimated",

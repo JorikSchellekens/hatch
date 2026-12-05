@@ -24,12 +24,17 @@ import { requireOptionalNativeModule } from 'expo';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { Text, Button, useHatchBarInset } from './components';
+import { keyProps, tagKind, useTag, type HatchSource } from './registry';
+
+type Src = { hatchSource?: HatchSource };
 
 type Layout = { style?: StyleProp<ViewStyle> };
 
-export function Switch({ value, onValueChange, disabled }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean }) {
+export function Switch({ value, onValueChange, disabled, hatchSource }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean } & Src) {
   const h = useHaptics();
+  const tag = useTag('switch', 'Switch', { value, disabled: !!disabled }, hatchSource);
   return (
+    <View ref={tag as any} collapsable={false}>
     <PaperSwitch
       value={value}
       disabled={disabled}
@@ -38,15 +43,19 @@ export function Switch({ value, onValueChange, disabled }: { value: boolean; onV
         onValueChange(v);
       }}
     />
+    </View>
   );
 }
+tagKind(Switch, 'switch');
 
 /** The one floating main action, bottom right, kept clear of the Hatch bar. */
-export function FAB({ icon, label, onPress, accessibilityLabel }: { icon: string; label?: string; onPress: () => void; accessibilityLabel?: string }) {
+export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: { icon: string; label?: string; onPress: () => void; accessibilityLabel?: string } & Src) {
   const t = useTheme();
   const bottom = useHatchBarInset();
+  const tag = useTag('button', 'FAB', keyProps({ icon, label }), hatchSource, { borderRadius: t.radius.md });
   return (
     <PaperFAB
+      ref={tag as any}
       icon={icon}
       label={label}
       onPress={onPress}
@@ -56,10 +65,13 @@ export function FAB({ icon, label, onPress, accessibilityLabel }: { icon: string
     />
   );
 }
+tagKind(FAB, 'button');
 
-export function Chip({ label, selected, icon, onPress, style }: { label: string; selected?: boolean; icon?: string; onPress?: () => void } & Layout) {
+export function Chip({ label, selected, icon, onPress, style, hatchSource }: { label: string; selected?: boolean; icon?: string; onPress?: () => void } & Layout & Src) {
   const t = useTheme();
+  const tag = useTag('button', 'Chip', keyProps({ label, selected, icon }), hatchSource, { borderRadius: t.radius.sm });
   return (
+    <View ref={tag as any} collapsable={false}>
     <PaperChip
       selected={selected}
       icon={icon}
@@ -69,8 +81,10 @@ export function Chip({ label, selected, icon, onPress, style }: { label: string;
     >
       {label}
     </PaperChip>
+    </View>
   );
 }
+tagKind(Chip, 'button');
 
 export function Divider({ style }: Layout) {
   return <PaperDivider style={style} />;
@@ -80,10 +94,15 @@ export function Badge({ value, visible = true }: { value?: number | string; visi
   return <PaperBadge visible={visible}>{value}</PaperBadge>;
 }
 
-export function Avatar({ label, icon, size = 40 }: { label?: string; icon?: string; size?: number }) {
-  if (icon) return <PaperAvatar.Icon icon={icon} size={size} />;
-  return <PaperAvatar.Text label={(label ?? '?').slice(0, 2).toUpperCase()} size={size} />;
+export function Avatar({ label, icon, size = 40, hatchSource }: { label?: string; icon?: string; size?: number } & Src) {
+  const tag = useTag('picture', 'Avatar', keyProps({ label, icon, size }), hatchSource, { borderRadius: size / 2 });
+  return (
+    <View ref={tag as any} collapsable={false}>
+      {icon ? <PaperAvatar.Icon icon={icon} size={size} /> : <PaperAvatar.Text label={(label ?? '?').slice(0, 2).toUpperCase()} size={size} />}
+    </View>
+  );
 }
+tagKind(Avatar, 'picture');
 
 /** A titled group of content with the standard gap between sections. */
 export function Section({ title, children, style }: { title?: string; children?: React.ReactNode } & Layout) {
@@ -174,10 +193,12 @@ export function Progress({ value, style }: { value?: number } & Layout) {
   return <ProgressBar progress={Math.max(0, Math.min(1, value))} color={t.colors.primary} style={[{ borderRadius: t.radius.full, height: 4 }, style]} />;
 }
 
-export function IconButton({ icon, onPress, accessibilityLabel, variant = 'standard' }: { icon: string; onPress: () => void; accessibilityLabel: string; variant?: 'standard' | 'tonal' | 'filled' }) {
+export function IconButton({ icon, onPress, accessibilityLabel, variant = 'standard', hatchSource }: { icon: string; onPress: () => void; accessibilityLabel: string; variant?: 'standard' | 'tonal' | 'filled' } & Src) {
   const mode = variant === 'tonal' ? 'contained-tonal' : variant === 'filled' ? 'contained' : undefined;
-  return <PaperIconButton icon={icon} mode={mode} onPress={onPress} accessibilityLabel={accessibilityLabel} size={24} />;
+  const tag = useTag('button', 'IconButton', keyProps({ icon, variant, accessibilityLabel }), hatchSource, { borderRadius: 999 });
+  return <PaperIconButton ref={tag as any} icon={icon} mode={mode} onPress={onPress} accessibilityLabel={accessibilityLabel} size={24} />;
 }
+tagKind(IconButton, 'button');
 
 export function Icon({ name, size = 24, color }: { name: string; size?: number; color?: 'onSurface' | 'onSurfaceVariant' | 'primary' | 'error' }) {
   const t = useTheme();

@@ -20,6 +20,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
+import { keyProps, tagKind, useTag, type HatchSource } from './registry';
+
+/** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
+type Src = { hatchSource?: HatchSource };
 
 type Layout = { style?: StyleProp<ViewStyle> };
 
@@ -47,11 +51,16 @@ export function Text({
   variant = 'body',
   color,
   style,
+  hatchSource,
   ...rest
-}: RNTextProps & { variant?: TextVariant; color?: 'onSurface' | 'onSurfaceVariant' | 'primary' | 'error' }) {
+}: RNTextProps & Src & { variant?: TextVariant; color?: 'onSurface' | 'onSurfaceVariant' | 'primary' | 'error' }) {
   const t = useTheme();
-  return <RNText {...rest} style={[t.type[variant] as TextStyle, { color: t.colors[color ?? 'onSurface'] }, style]} />;
+  const kids = rest.children;
+  const numeric = (typeof kids === 'number' || (typeof kids === 'string' && /^[\s\d.,:%+\-]+$/.test(kids))) && String(kids).trim() !== '';
+  const tag = useTag(numeric ? 'number' : 'text', 'Text', { variant, ...keyProps(rest as Record<string, unknown>) }, hatchSource, style);
+  return <RNText ref={tag} {...rest} style={[t.type[variant] as TextStyle, { color: t.colors[color ?? 'onSurface'] }, style]} />;
 }
+tagKind(Text, 'text');
 
 /**
  * Root of every screen. Pads the Hatch bar's space at the bottom; `top` also
@@ -117,6 +126,7 @@ export function Button({
   size = 'normal',
   disabled,
   style,
+  hatchSource,
 }: {
   title: string;
   onPress?: () => void;
@@ -124,11 +134,13 @@ export function Button({
   icon?: string;
   size?: 'normal' | 'large';
   disabled?: boolean;
-} & Layout) {
+} & Layout & Src) {
   const t = useTheme();
   const large = size === 'large';
+  const tag = useTag('button', 'Button', keyProps({ title, variant, icon, size, disabled }), hatchSource, style);
   return (
     <PaperButton
+      ref={tag as any}
       mode={BUTTON_MODE[variant]}
       onPress={onPress}
       icon={icon}
@@ -142,16 +154,20 @@ export function Button({
     </PaperButton>
   );
 }
+tagKind(Button, 'button');
 
 export function Card({
   children,
   onPress,
   variant = 'default',
   style,
-}: { children?: React.ReactNode; onPress?: () => void; variant?: 'default' | 'filled' } & Layout) {
+  hatchSource,
+}: { children?: React.ReactNode; onPress?: () => void; variant?: 'default' | 'filled' } & Layout & Src) {
   const t = useTheme();
+  const tag = useTag('card', 'Card', { variant }, hatchSource, style ?? { borderRadius: t.radius.md });
   return (
     <PaperCard
+      ref={tag as any}
       mode="contained"
       onPress={onPress}
       style={[
@@ -166,15 +182,18 @@ export function Card({
     </PaperCard>
   );
 }
+tagKind(Card, 'card');
 
-export function List({ children, style }: { children?: React.ReactNode } & Layout) {
+export function List({ children, style, hatchSource }: { children?: React.ReactNode } & Layout & Src) {
   const t = useTheme();
+  const tag = useTag('list', 'List', {}, hatchSource, style ?? { borderRadius: t.radius.md });
   return (
-    <View style={[{ backgroundColor: t.colors.surfaceContainerLow, borderRadius: t.radius.md, overflow: 'hidden' }, style]}>
+    <View ref={tag as any} collapsable={false} style={[{ backgroundColor: t.colors.surfaceContainerLow, borderRadius: t.radius.md, overflow: 'hidden' }, style]}>
       {children}
     </View>
   );
 }
+tagKind(List, 'list');
 
 export function ListItem({
   title,
@@ -182,15 +201,18 @@ export function ListItem({
   icon,
   trailing,
   onPress,
+  hatchSource,
 }: {
   title: string;
   supporting?: string;
   icon?: string;
   trailing?: React.ReactNode;
   onPress?: () => void;
-}) {
+} & Src) {
   const t = useTheme();
+  const tag = useTag('row', 'ListItem', keyProps({ title, supporting, icon }), hatchSource);
   return (
+    <View ref={tag as any} collapsable={false}>
     <PaperList.Item
       title={title}
       description={supporting}
@@ -202,8 +224,10 @@ export function ListItem({
       left={icon ? (p) => <PaperList.Icon {...p} icon={icon} /> : undefined}
       right={trailing ? () => <View style={styles.center}>{trailing}</View> : undefined}
     />
+    </View>
   );
 }
+tagKind(ListItem, 'row');
 
 export function TextField({
   label,
@@ -214,6 +238,7 @@ export function TextField({
   placeholder,
   keyboardType,
   style,
+  hatchSource,
 }: {
   label: string;
   value: string;
@@ -222,10 +247,11 @@ export function TextField({
   multiline?: boolean;
   placeholder?: string;
   keyboardType?: 'default' | 'numeric' | 'decimal-pad' | 'email-address' | 'phone-pad';
-} & Layout) {
+} & Layout & Src) {
   const t = useTheme();
+  const tag = useTag('field', 'TextField', keyProps({ label, placeholder, multiline, keyboardType }), hatchSource, { borderRadius: t.radius.sm });
   return (
-    <View style={style}>
+    <View ref={tag as any} collapsable={false} style={style}>
       <TextInput
         mode="flat"
         label={label}
@@ -242,6 +268,7 @@ export function TextField({
     </View>
   );
 }
+tagKind(TextField, 'field');
 
 /** A TextField for numbers, with minus / plus steppers. `value` is null when the field is empty. */
 export function NumberField({
@@ -253,6 +280,7 @@ export function NumberField({
   max,
   decimals = 0,
   style,
+  hatchSource,
 }: {
   label: string;
   value: number | null;
@@ -261,8 +289,9 @@ export function NumberField({
   min?: number;
   max?: number;
   decimals?: number;
-} & Layout) {
+} & Layout & Src) {
   const t = useTheme();
+  const tag = useTag('field', 'NumberField', keyProps({ label, step, min, max, decimals }), hatchSource, { borderRadius: t.radius.sm });
   const [text, setText] = React.useState(value == null ? '' : String(value));
   React.useEffect(() => {
     const parsed = text === '' ? null : Number(text.replace(',', '.'));
@@ -273,7 +302,7 @@ export function NumberField({
   const round = (n: number) => Number(n.toFixed(decimals));
   const bump = (d: number) => onChange(clamp(round((value ?? 0) + d)));
   return (
-    <View style={[styles.row, { gap: t.space.xs }, style]}>
+    <View ref={tag as any} collapsable={false} style={[styles.row, { gap: t.space.xs }, style]}>
       <IconButton icon="minus" mode="contained-tonal" onPress={() => bump(-step)} accessibilityLabel={`Less ${label}`} />
       <TextInput
         mode="flat"
@@ -299,6 +328,8 @@ export function NumberField({
     </View>
   );
 }
+
+tagKind(NumberField, 'field');
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

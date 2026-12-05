@@ -31,6 +31,11 @@ export function HatchAppProvider({ appId, children }: { appId: string; children:
   return <AppIdContext.Provider value={appId}>{children}</AppIdContext.Provider>;
 }
 
+/** The app id, or null outside a mini-app (the host's own chrome). */
+export function useAppIdOrNull(): string | null {
+  return useContext(AppIdContext);
+}
+
 export function useAppId(): string {
   const id = useContext(AppIdContext);
   if (!id) throw new Error('useShared and useStore only work inside a Hatch mini-app');

@@ -3,7 +3,7 @@
 //
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
-//   {type:"prompt", appId|null, text, pick?, requestId}
+//   {type:"prompt", appId|null, text, pick?, requestId, target?} (target: point-at {component, label, props, source})
 //   {type:"cancel", requestId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}]}
 //                                         (appId "theme": changes to theme.json)
@@ -199,7 +199,7 @@ async function main() {
           authed = true;
           clearTimeout(authTimer);
           clients.add(ws);
-          send(ws, { type: 'hello', ok: true, version: VERSION, loggedIn: state.loggedIn });
+          send(ws, { type: 'hello', ok: true, version: VERSION, loggedIn: state.loggedIn, turns: engine.liveTurns() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');

@@ -51,8 +51,9 @@ const workletTransform = (stats) => ({
         loader,
         format: 'esm',
         jsx: 'automatic',
+        jsxDev: true,
         target: TARGET,
-        sourcefile: args.path,
+        sourcefile: path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path),
       });
       const out = await babel.transformAsync(stripped.code, {
         filename: args.path,
@@ -91,6 +92,10 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
     conditions: ['react-native'],
     target: TARGET,
     jsx: 'automatic',
+    // jsxDev passes {fileName, lineNumber, columnNumber} for every element to
+    // react/jsx-dev-runtime. The host's runtime hands it to kit components as
+    // `hatchSource`, so point-at can tell Claude where the element is (SPEC 4.0).
+    jsxDev: true,
     minify,
     legalComments: 'none',
     define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },

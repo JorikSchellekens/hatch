@@ -25,10 +25,25 @@ export type Turn = {
   choose: { question: string; options: { pick: string; label: string }[] } | null;
   /** The turn's steps so far, collapsed into plain lines by hatchd (for the sheet). */
   steps: string[];
-  /** Auto-fix is starting: Error shows for a moment, then "Fixing it…". */
+  /** Auto-fix is running: calm Working, never red (INTERACTION 4.12). */
   fixing: boolean;
+  /** What started it: a request, Undo, Go back to here, or the crash screen's Fix it. */
+  kind: 'ask' | 'undo' | 'goBack' | 'fix';
+  /** Undo and Go back run time backwards: the wave flows right to left (INTERACTION 0.5). */
+  reverse: boolean;
+  /** Text for Done when the engine gives none (Undo, Go back). */
+  doneText: string | null;
+  /** Started by another Hatch window (home made a new app; this window shows it). */
+  remote: boolean;
+  /** A new app's first good version is on screen ("First look. Still making it…"). */
+  firstLook: boolean;
+  /** Stop was pressed: the half-done change was thrown away (owner decision 5). */
+  stopped: boolean;
   t: number;
 };
+
+/** What the person pointed at (point-at); hatchd adds it to Claude's prompt only. */
+export type PointTarget = { component: string; label: string; props: Record<string, unknown>; source: { fileName?: string; lineNumber?: number; columnNumber?: number } | null };
 
 /** One entry of the conversation sheet (hatchd apps.readTurns). */
 export type ChatItem =
@@ -62,7 +77,14 @@ type Listener = () => void;
 type MsgListener = (m: any) => void;
 
 const URL = 'ws://127.0.0.1:7457';
-const ERROR_TINT_MS = 2000; // tokens.bar.errorTintFor
+// COPY.md keys (kept here so the engine client has no UI imports).
+const STATUS_START = 'Getting started…'; // bar.status.start
+const STATUS_FIXING = 'Fixing a small problem…'; // bar.status.fixing
+const STATUS_FIRST_LOOK = 'First look. Still making it…'; // bar.status.firstLook
+const STATUS_UNDOING = 'Undoing…'; // bar.status.undoing
+const STATUS_GOING_BACK = 'Going back…'; // bar.status.goingBack
+const STOPPED_KEPT = 'Stopped. Your app is as it was.'; // bar.stopped.kept
+const DONE_FIXED = 'Fixed'; // bar.done.fixed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
 export const HATCHD_VERSION = '0.3.0';
 let upgradeTried = false;
@@ -85,6 +107,26 @@ const openApps = new Map<string, number>();
 function set(patch: Partial<EngineState>) {
   state = { ...state, ...patch };
   listeners.forEach((l) => l());
+}
+
+/** A turn another window started (hatchd broadcasts every turn); shown by the bar of the app it runs in. */
+function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[] }) {
+  if (!m.requestId || state.turns.some((t) => t.requestId === m.requestId)) return;
+  addTurn({
+    ...localTurn(m.requestId, m.text ?? '', '__remote__'),
+    appId: m.appId,
+    isNew: !!m.isNew,
+    name: m.name ?? null,
+    status: m.status || m.summary || STATUS_START,
+    steps: m.steps ?? [],
+    remote: true,
+  });
+}
+
+/** Opens a new app on its first version; the home bar replaces it to grow the app out of the pill. */
+let appOpener: (appId: string) => void = (appId) => HatchRuntime.openApp(appId, null, null);
+export function setAppOpener(fn: ((appId: string) => void) | null) {
+  appOpener = fn ?? ((appId) => HatchRuntime.openApp(appId, null, null));
 }
 
 function updateTurn(requestId: string, patch: Partial<Turn> | ((t: Turn) => Partial<Turn>)) {
@@ -135,6 +177,8 @@ function handle(m: any) {
     case 'hello':
       failures = 0;
       set({ connected: true, down: false, loggedIn: m.loggedIn ?? state.loggedIn });
+      // Turns already running (this window opened mid-turn, e.g. a new app's first look).
+      if (Array.isArray(m.turns)) m.turns.forEach(adopt);
       // After a Hatch update the old hatchd keeps running (start.sh only syncs
       // the new files when it starts). Copy the files, then restart it once.
       if (m.version !== HATCHD_VERSION && !upgradeTried) {
@@ -155,27 +199,24 @@ function handle(m: any) {
       lastPong = Date.now();
       return;
     case 'started':
+      if (id && !state.turns.some((t) => t.requestId === id)) return adopt(m);
       return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null });
     case 'tool':
       return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps }));
     case 'fixing':
-      // DESIGN 5.3: Error for errorTintFor ms, then Working with "Fixing it…".
-      if (!id) return;
-      updateTurn(id, { phase: 'error', error: 'That didn’t work.', fixing: true }); // bar.error.short
-      setTimeout(() => {
-        updateTurn(id, (t) => (t.phase === 'error' && t.fixing ? { phase: 'working', status: 'Fixing it…' } : {})); // bar.error.fixing
-      }, ERROR_TINT_MS);
-      return;
+      // INTERACTION 4.12: Hatch is fixing it by itself, so calm Working, no red, no haptic.
+      return id && updateTurn(id, { phase: 'working', fixing: true, status: STATUS_FIXING });
     case 'text':
       return id && updateTurn(id, (t) => ({ answer: t.answer ? `${t.answer}\n${m.delta}` : m.delta }));
     case 'appReady':
       // A new app opens as soon as it has app.json and a first bundle (SPEC 4.2).
-      if (id && state.turns.some((t) => t.requestId === id && t.from === null)) HatchRuntime.openApp(m.appId, null, null);
+      if (id) updateTurn(id, (t) => (t.isNew ? { firstLook: true, status: STATUS_FIRST_LOOK } : {}));
+      if (id && state.turns.some((t) => t.requestId === id && t.from === null)) appOpener(m.appId);
       return;
     case 'done':
       if (!id) return;
-      if (m.stopped) return updateTurn(id, { phase: 'done', status: 'Stopped.', commit: null }); // bar.stopped
-      return updateTurn(id, { phase: 'done', fixing: false, commit: m.commit ?? null, name: m.name ?? null, answer: m.answer || '' });
+      if (m.stopped) return updateTurn(id, { phase: 'done', status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
+      return updateTurn(id, (t) => ({ phase: 'done', commit: m.commit ?? null, name: m.name ?? t.name, answer: m.answer || '', doneText: t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.
       if (m.removed && m.appId) {
@@ -195,7 +236,8 @@ function handle(m: any) {
       else if (m.stage === 'failed') set({ login: { stage: 'failed', url: null } });
       return;
     case 'restored':
-      return;
+      // Undo and Go back: Done with Undo of the restore itself (its commit's parent is where we were).
+      return id && updateTurn(id, { phase: 'done', commit: m.commit ?? null, appId: m.appId ?? null });
   }
 }
 
@@ -282,7 +324,7 @@ function localTurn(requestId: string, text: string, from: string | null): Turn {
     isNew: false,
     name: null,
     phase: 'working',
-    status: from ? 'Getting started…' : 'Getting started…', // bar.status.start
+    status: STATUS_START,
     kicks: 0,
     answer: '',
     commit: null,
@@ -291,6 +333,12 @@ function localTurn(requestId: string, text: string, from: string | null): Turn {
     choose: null,
     steps: [],
     fixing: false,
+    kind: 'ask',
+    reverse: false,
+    doneText: null,
+    remote: false,
+    firstLook: false,
+    stopped: false,
     t: Date.now(),
   };
 }
@@ -300,24 +348,35 @@ function addTurn(turn: Turn) {
 }
 
 /** Sends a request from the bar. `from` is the app on screen, or null on home. */
-export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string): string {
+export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string, target?: PointTarget | null): string {
   const requestId = reuseId ?? newRequestId();
   addTurn(localTurn(requestId, text, from));
-  send({ type: 'prompt', appId: from, text, pick, requestId });
+  send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined });
   return requestId;
 }
 
 /** The crash screen's "Fix it": one turn in the app's session with the error. */
 export function fixApp(appId: string, error: string): string {
   const requestId = newRequestId();
-  addTurn({ ...localTurn(requestId, 'Fix it', appId), status: 'Fixing it…' }); // crash.fix, bar.error.fixing
+  addTurn({ ...localTurn(requestId, 'Fix it', appId), status: 'Fixing it…', kind: 'fix', fixing: true }); // crash.fix, bar.error.fixing
   send({ type: 'fix', appId, error: error.slice(0, 4000), requestId });
   return requestId;
 }
 
 /** "Go back to here": the app (or "theme") as it was at `commit`. */
-export function restoreTo(appId: string, commit: string): string {
+export function restoreTo(appId: string, commit: string, opts?: { from?: string | null; doneText?: string; kind?: 'goBack' | 'undo' }): string {
   const requestId = newRequestId();
+  const kind = opts?.kind ?? 'goBack';
+  // Shown by the bar of the window it was asked from (the app itself, or home for theme and History).
+  const from = opts && 'from' in opts ? opts.from ?? null : appId;
+  addTurn({
+    ...localTurn(requestId, '', from),
+    appId,
+    kind,
+    reverse: true,
+    status: kind === 'undo' ? STATUS_UNDOING : STATUS_GOING_BACK,
+    doneText: opts?.doneText ?? null,
+  });
   send({ type: 'restore', appId, commit, requestId });
   return requestId;
 }
@@ -363,11 +422,11 @@ export function cancel(requestId: string) {
   send({ type: 'cancel', requestId });
 }
 
-/** Undo = restore the app to the commit before this turn's commit. */
-export function undo(turn: Turn) {
-  if (!turn.appId || !turn.commit) return;
-  send({ type: 'restore', appId: turn.appId, commit: `${turn.commit}^`, requestId: newRequestId() });
+/** Undo = restore the app to the commit before this turn's commit. Runs as a reverse turn. */
+export function undo(turn: Turn, doneText?: string): string | null {
+  if (!turn.appId || !turn.commit) return null;
   dismiss(turn.requestId);
+  return restoreTo(turn.appId, `${turn.commit}^`, { from: turn.remote ? turn.appId : turn.from, kind: 'undo', doneText });
 }
 
 export function dismiss(requestId: string) {
