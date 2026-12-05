@@ -20,3 +20,11 @@ of every chunk of work.
 - Commits in this repo are unsigned (owner, 2026-12-05: "just sign without
   signatures and I can sign them later. don't stop for that"). Repo-local
   config has commit.gpgsign=false. Never stop work for GPG; the owner signs later.
+- No pause after a build (owner, 2026-12-05): "you don't need to wait the 30
+  minutes after... move on and get cracking". Report each release link and keep
+  going; the owner tests when they can. Parallel agents are fine once the core
+  loop (A2) exists.
+- Parallel agents: each one works in its own git worktree (`git worktree add`),
+  rebases on origin/main and pushes with `git push origin HEAD:main`. Prefer CI
+  for Gradle builds; before any local Gradle or emulator run, check memory
+  (`sysctl vm.swapusage`) and skip if swap is nearly full.
