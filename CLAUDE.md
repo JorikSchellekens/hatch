@@ -17,3 +17,6 @@ of every chunk of work.
 - Commit messages end with:
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - The repo is private (owner decision 2026-12-05). The keystore is committed on purpose (SPEC §10).
+- Commits in this repo are unsigned (owner, 2026-12-05: "just sign without
+  signatures and I can sign them later. don't stop for that"). Repo-local
+  config has commit.gpgsign=false. Never stop work for GPG; the owner signs later.
