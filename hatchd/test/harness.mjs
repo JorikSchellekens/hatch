@@ -17,12 +17,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-a3-'));
 const port = 7600 + Math.floor(Math.random() * 300);
 fs.mkdirSync(root, { recursive: true });
-fs.writeFileSync(path.join(root, '.token'), 'test-token');
+const tokenFile = path.join(root, 'private-token');
+fs.writeFileSync(tokenFile, 'test-token');
 // The kit types the fake app imports are not needed: esbuild leaves @hatch/kit external.
 
 const env = {
   ...process.env,
   HATCH_ROOT: root,
+  HATCH_TOKEN_FILE: tokenFile,
   HATCH_PORT: String(port),
   HATCH_RENDER_WAIT_MS: '1500',
 };

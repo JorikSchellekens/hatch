@@ -163,7 +163,7 @@ class HatchRuntimeModule : Module() {
     Function("storeWrite") { id: String, json: String -> requireId(id); LocalState.storeWrite(context, id, json) }
 
     // ---- the engine (Termux + hatchd) ----
-    Function("engineToken") { Engine.token() }
+    Function("engineToken") { Engine.token(context) }
     // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
     Function("appIcon") { id: String, size: Int ->
       if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath

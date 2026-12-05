@@ -145,6 +145,14 @@
     writes theme.json atomically. theme.json is outside the git repo, so hatchd keeps its own history
     in /sdcard/Hatch/.theme-history.json; Undo restores `<id>^`, History works with appId "theme".
 
+  - **Token off shared storage** (security fix): the hatchd token was /sdcard/Hatch/.token, which a
+    received app could read through expo-file-system and then drive hatchd. Now Hatch keeps it in its
+    private files (Engine.token), passes it to Termux in the RUN_COMMAND start (`start.sh --token`),
+    and start.sh stores it in ~/.hatch/token (Termux private home, mode 600), where hatchd reads it.
+    The old /sdcard token is deleted by both sides and never reused. A changed token restarts hatchd,
+    which is how a pre-0.3.0 hatchd is replaced on upgrade. Hatch refreshes ~/.hatch/start.sh from the
+    engine folder on every start, because older installs have a start.sh without --token.
+
 ### A3 tests
 - **hatchd harness** (hatchd/test/harness.mjs + fake-claude.mjs; part of `bun run check`, so CI
   runs it). A fake claude speaks stream-json and edits files; the harness plays the phone (opens
@@ -170,7 +178,7 @@
 
 ### A2: "Ask for an app" (2026-12-05)
 - **hatchd** (hatchd/src, Node, ws 8.23.1). Protocol header in index.mjs:
-  - Connects on ws://127.0.0.1:7457. Hello token auth against /sdcard/Hatch/.token (timingSafeEqual;
+  - Connects on ws://127.0.0.1:7457. Hello token auth (timingSafeEqual; token file moved off /sdcard in A3;
     close 4001 on failure).
   - Messages: prompt, cancel, history, restore, chat, newConversation, login, loginCode, open, close,
     rendered, ping, status.

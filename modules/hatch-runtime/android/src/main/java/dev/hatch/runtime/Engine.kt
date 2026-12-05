@@ -24,7 +24,8 @@ object Engine {
   private const val ASSETS = "engine"
 
   val engineDir: File get() = File(HatchPaths.root, "engine")
-  val tokenFile: File get() = File(HatchPaths.root, ".token")
+  /** Where the token lived before 0.3.0: on shared storage, readable by any app with file access. */
+  private val legacyTokenFile: File get() = File(HatchPaths.root, ".token")
 
   /**
    * installed, versionName, playBuild (the outdated Play Store build, which
@@ -54,17 +55,28 @@ object Engine {
     null
   }
 
-  /** The random token hatchd checks on every connection; created on first run. */
-  fun token(): String {
-    val f = tokenFile
+  /**
+   * The random token hatchd checks on every connection. It lives in Hatch's
+   * private storage, so other apps (and mini-apps using expo-file-system on
+   * shared storage) cannot read it. hatchd gets it through the RUN_COMMAND
+   * start (see startHatchd), and start.sh keeps it in Termux's private home.
+   * The old shared-storage token is deleted and never reused: it may have leaked.
+   */
+  fun token(context: Context): String {
+    try {
+      legacyTokenFile.delete()
+    } catch (_: Exception) {
+    }
+    val f = File(context.filesDir, "hatchd-token")
     if (f.isFile) {
       val t = f.readText().trim()
       if (t.length >= 32) return t
     }
     val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
     val t = bytes.joinToString("") { "%02x".format(it) }
-    f.parentFile?.mkdirs()
-    f.writeText(t)
+    val tmp = File(context.filesDir, "hatchd-token.tmp")
+    tmp.writeText(t)
+    tmp.renameTo(f)
     return t
   }
 
@@ -112,10 +124,18 @@ object Engine {
     if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
   }
 
-  /** Starts (or restarts) hatchd: start.sh syncs hatchd from /sdcard/Hatch/engine, takes the wake lock, detaches. */
+  /**
+   * Starts (or restarts) hatchd: start.sh syncs hatchd from /sdcard/Hatch/engine,
+   * stores the token in Termux's private home, takes the wake lock, detaches.
+   * It first refreshes ~/.hatch/start.sh from the engine folder, because older
+   * installs have a start.sh that predates the --token argument.
+   */
   fun startHatchd(context: Context, restart: Boolean) {
-    val script = "$HOME/.hatch/start.sh"
-    runCommand(context, "$PREFIX/bin/bash", listOf(script) + (if (restart) listOf("--restart") else emptyList()), true, HOME)
+    val refresh = "cp -f /sdcard/Hatch/engine/start.sh \"$HOME/.hatch/start.sh\" 2>/dev/null; " +
+      "exec bash \"$HOME/.hatch/start.sh\" \"$@\""
+    val args = listOf("-c", refresh, "start.sh", "--token", token(context)) +
+      (if (restart) listOf("--restart") else emptyList())
+    runCommand(context, "$PREFIX/bin/bash", args, true, HOME)
   }
 
   fun openTermux(context: Context): Boolean {

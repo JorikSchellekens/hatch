@@ -1,7 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Starts hatchd, detached (SPEC 4.3). Hatch runs this through Termux's
 # RUN_COMMAND: on first setup, when the ping fails, and after a Hatch update.
-#   --restart   stop a running hatchd first
+#   --restart        stop a running hatchd first
+#   --token <hex>    the connection token, from Hatch's private storage. It is
+#                    kept in ~/.hatch/token (Termux's private home, mode 600),
+#                    never on shared storage. A changed token restarts hatchd.
 # Before starting, it syncs hatchd from /sdcard/Hatch/engine/hatchd (copied
 # there from the APK on every Hatch start) and reinstalls dependencies only
 # when package.json or the lockfile changed.
@@ -12,7 +15,27 @@ LOGDIR=/sdcard/Hatch/logs
 LOG="$LOGDIR/hatchd.log"
 PATTERN='node .*hatchd/src/index.mjs'
 
-if [ "${1:-}" = "--restart" ]; then
+restart=0
+token=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --restart) restart=1 ;;
+    --token) token="${2:-}"; shift ;;
+  esac
+  shift
+done
+
+TOKEN_FILE="$HOME/.hatch/token"
+if [ -n "$token" ] && [ "$token" != "$(cat "$TOKEN_FILE" 2>/dev/null)" ]; then
+  mkdir -p "$HOME/.hatch"
+  (umask 077 && printf '%s\n' "$token" > "$TOKEN_FILE.tmp" && mv -f "$TOKEN_FILE.tmp" "$TOKEN_FILE")
+  # A hatchd from before 0.3.0 reads the old shared-storage token; restart it.
+  restart=1
+fi
+# The pre-0.3.0 token on shared storage is never used again.
+rm -f /sdcard/Hatch/.token
+
+if [ "$restart" = 1 ]; then
   pkill -f "$PATTERN" 2>/dev/null
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$PATTERN" >/dev/null || break; sleep 0.3; done
 fi

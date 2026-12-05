@@ -31,7 +31,9 @@ export const config = {
   root,
   apps: path.join(root, 'apps'),
   logs: path.join(root, 'logs'),
-  tokenFile: path.join(root, '.token'),
+  // Written by termux/start.sh from the token Hatch passes in RUN_COMMAND. It sits
+  // in Termux's private home, so other apps cannot read it (shared storage can be).
+  tokenFile: process.env.HATCH_TOKEN_FILE || path.join(os.homedir(), '.hatch', 'token'),
   host: '127.0.0.1',
   port: Number(process.env.HATCH_PORT || 7457),
   claude: claudeCommand(),
