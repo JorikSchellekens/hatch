@@ -15,7 +15,70 @@ export const S = {
   chooseHome: 'Change my home screen', // bar.choose.home
   gaveUp: "That change didn't work, so your app is as it was. Try saying it another way.", // bar.error.gaveUp
   couldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
+  fixingIt: 'Fixing it…', // bar.error.fixing
+  fixIt: 'Fix it', // crash.fix (the request shown in the chat and History)
+  theLook: 'Changing the look…', // bar.status.changingPart with {part} = "the look"
+  stepLooked: 'Looked at your app', // sheet.step.looked
+  stepChanged: (part) => `Changed ${part}`, // sheet.step.changed
+  stepChangedCount: (part, n) => `Changed ${part} · ${n} edits`, // sheet.step.changedCount
+  stepTried: 'Tried it out', // sheet.step.triedIt
+  stepFixed: 'Fixed a small problem', // sheet.step.fixed
 };
+
+/** A sheet step for a tool call: {kind, part?} or null (SPEC 4.2: steps collapsed into plain lines). */
+export function sheetStep(tool) {
+  const file = tool.input?.file_path || tool.input?.path || tool.input?.notebook_path || '';
+  switch (tool.name) {
+    case 'Read':
+    case 'Glob':
+    case 'Grep':
+    case 'LS':
+      return { kind: 'looked' };
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      return changedStep(file);
+    case 'Bash': {
+      const cmd = String(tool.input?.command || '');
+      const target = /(?:>|tee\s+(?:-a\s+)?)\s*["']?([\w./-]+\.(?:json|tsx|ts|jsx|js|md))\b/.exec(cmd)?.[1];
+      if (target) return changedStep(target);
+      if (/\bsed\s+-i|\bmv\s|\bcp\s|\brm\s/.test(cmd)) return { kind: 'changed', part: 'the main screen' };
+      if (/^\s*(cd\s+\S+\s*[;&]+\s*)?(cat|ls|grep|rg|sed\s+-n|head|tail|find|wc)\b/.test(cmd)) return { kind: 'looked' };
+      return { kind: 'tried' };
+    }
+    default:
+      return null;
+  }
+}
+
+function changedStep(file) {
+  if (/(NOTES|PREFERENCES)\.md$/.test(file)) return null;
+  if (/app\.json$/.test(file)) return { kind: 'changed', part: 'the icon' };
+  if (/theme\.json$/.test(file)) return { kind: 'changed', part: 'the look' };
+  return { kind: 'changed', part: partFor(file) };
+}
+
+/**
+ * Collapses a turn's steps into plain lines: runs of the same step merge,
+ * "Changed the main screen · 3 edits". Looking around is said once per run.
+ */
+export function collapseSteps(steps) {
+  const runs = [];
+  for (const st of steps) {
+    const key = st.kind === 'changed' ? `changed:${st.part}` : st.kind === 'text' ? `text:${st.text}` : st.kind;
+    const last = runs[runs.length - 1];
+    if (last && last.key === key) last.count++;
+    else runs.push({ key, kind: st.kind, part: st.part, text: st.text, count: 1 });
+  }
+  return runs.map((r) => {
+    if (r.kind === 'looked') return S.stepLooked;
+    if (r.kind === 'changed') return r.count > 1 ? S.stepChangedCount(r.part, r.count) : S.stepChanged(r.part);
+    if (r.kind === 'tried') return S.stepTried;
+    if (r.kind === 'fixed') return S.stepFixed;
+    return r.text;
+  });
+}
 
 /** A plain name for the part of the app a file holds ("the main screen"); never a file name. */
 export function partFor(file) {

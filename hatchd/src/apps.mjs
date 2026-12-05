@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
+import { collapseSteps } from './strings.mjs';
 
 export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const appDir = (id) => path.join(config.apps, id);
@@ -65,6 +66,58 @@ export function readChat(id, limit = 500) {
   }
 }
 
+/**
+ * The conversation sheet's view of chat.jsonl (SPEC 4.2): one entry per turn
+ * with its steps collapsed into plain lines, plus "went back" and "new
+ * conversation" markers. Oldest first.
+ *   {kind:"turn", requestId, t, prompt, steps:[string], answer, commit, status:"running"|"done"|"error"|"stopped", error?}
+ *   {kind:"restore", t, commit, to}
+ *   {kind:"newConversation", t}
+ */
+export function readTurns(id, limit = 2000) {
+  const out = [];
+  const byId = new Map();
+  for (const e of readChat(id, limit)) {
+    if (e.role === 'user') {
+      const turn = { kind: 'turn', requestId: e.requestId, t: e.t, prompt: e.text, rawSteps: [], answer: '', commit: null, status: 'running' };
+      byId.set(e.requestId, turn);
+      out.push(turn);
+      continue;
+    }
+    if (e.role === 'restore') {
+      out.push({ kind: 'restore', t: e.t, commit: e.commit, to: e.to });
+      continue;
+    }
+    if (e.role === 'newConversation') {
+      out.push({ kind: 'newConversation', t: e.t });
+      continue;
+    }
+    const turn = byId.get(e.requestId);
+    if (!turn) continue;
+    if (e.role === 'step') turn.rawSteps.push(e.kind ? { kind: e.kind, part: e.part } : { kind: 'text', text: e.text });
+    else if (e.role === 'assistant') Object.assign(turn, { answer: e.text || '', commit: e.commit ?? null, status: 'done' });
+    else if (e.role === 'error') Object.assign(turn, { status: 'error', error: e.text });
+    else if (e.role === 'stopped') turn.status = 'stopped';
+  }
+  for (const turn of byId.values()) {
+    turn.steps = collapseSteps(turn.rawSteps);
+    delete turn.rawSteps;
+  }
+  return out;
+}
+
+/** Apps by their newest change, for "Recently made" on home. */
+export function listApps() {
+  let names = [];
+  try {
+    names = fs.readdirSync(config.apps).filter((n) => ID_RE.test(n) && n !== 'home' && fs.existsSync(path.join(appDir(n), 'app.json')));
+  } catch {}
+  return names.map((n) => {
+    const m = readManifest(n) || {};
+    return { appId: n, name: m.name || n, icon: m.icon ?? null, color: m.color ?? null };
+  });
+}
+
 export function logTail(id, lines = 60) {
   try {
     return fs.readFileSync(path.join(config.logs, `${id}.log`), 'utf8').split('\n').slice(-lines).join('\n');
@@ -103,11 +156,14 @@ export function slugify(name) {
 /** Folder id picked before Claude runs: slug of the name, deduplicated (never renamed). */
 export function newAppId(name, taken = () => false) {
   const base = slugify(name);
-  if (base === 'home') return newAppId(`${name} app`, taken);
+  if (RESERVED.has(base)) return newAppId(`${name} app`, taken);
   let id = base;
   for (let n = 2; fs.existsSync(appDir(id)) || taken(id); n++) id = `${base}-${n}`;
   return id;
 }
+
+/** Ids with a meaning of their own: the home screen and the shared look (theme.json). */
+export const RESERVED = new Set(['home', 'theme']);
 
 const PALETTE = ['#1F9E89', '#3F6FD8', '#C2577A', '#D9822B', '#7B61C9', '#2E8B57', '#C0392B', '#2B8CB5'];
 

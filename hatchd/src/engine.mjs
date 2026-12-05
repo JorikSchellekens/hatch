@@ -10,7 +10,8 @@ import * as apps from './apps.mjs';
 import * as git from './git.mjs';
 import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
-import { S, stepLine } from './strings.mjs';
+import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
+import * as theme from './theme.mjs';
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
@@ -26,6 +27,10 @@ export class Engine {
     this.open = new Map(); // appId -> watcher
     this.renderWaits = new Map(); // appId -> resolve
     this.limitedUntil = 0;
+    // Every bundle hatchd writes starts with "// hatch-bundle <seq>"; the host
+    // sends that seq back with its render report, so a late report about an
+    // older build can never pass or fail a newer one.
+    this.bundleSeq = 0;
   }
 
   // ---- queueing -------------------------------------------------------
@@ -80,6 +85,10 @@ export class Engine {
     if (Date.now() < this.limitedUntil) {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
+    // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
+    if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && theme.isThemeRequest(text))) {
+      return this.#themeTurn({ text, requestId, from: appId ?? null });
+    }
     let target = appId;
     let isNew = false;
     let name = null;
@@ -115,7 +124,7 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, firstBundle: false };
+    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, firstBundle: false, steps: [] };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -154,26 +163,29 @@ export class Engine {
     const t0 = Date.now();
     let answer = '';
     try {
-      answer = await this.#claudeTurn(turn, this.#promptFor(turn));
+      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn));
       if (turn.cancelled) return this.#stopped(turn);
 
       // 1. bundle; 2. auto-fix once on a bundle or first-render error (SPEC 4.2).
       let check = await this.#bundleAndCheck(turn);
       if (!check.ok && !turn.fixed && !turn.cancelled) {
+        // Auto-fix, at most once per turn (SPEC 4.1). The bar shows Error for
+        // a moment, then "Fixing it…" (DESIGN 5.3).
         turn.fixed = true;
-        this.emit({ type: 'tool', requestId, summary: S.fixing, fixing: true });
-        apps.appendChat(appId, { role: 'step', text: 'Fixed a small problem', requestId });
+        this.emit({ type: 'fixing', requestId, appId, stage: check.stage, detail: check.error.slice(0, 500) });
+        this.#step(turn, { kind: 'fixed' });
         await this.#claudeTurn(turn, this.#fixPrompt(appId, check));
         if (turn.cancelled) return this.#stopped(turn);
         check = await this.#bundleAndCheck(turn);
       }
       if (!check.ok) {
-        // The working bundle stays in place; keep the source as Claude left it
-        // only if there was no working version before, so Undo still makes sense.
-        // Back to the last committed version (a new app that never worked is removed).
+        // Back to the last committed version (a new app that never worked is
+        // removed), and rebuild it: a bundle that built but failed to render
+        // may already be on disk, and it must not stay there (SPEC 6.2).
         await git.discard(appId);
+        if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         apps.appendChat(appId, { role: 'error', text: check.error, requestId });
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error });
+        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed: !fs.existsSync(apps.appDir(appId)) });
         return;
       }
 
@@ -200,6 +212,46 @@ export class Engine {
     }
   }
 
+  /** Records one sheet step (chat.jsonl) and, unless `announce` is false, tells the client. */
+  #step(turn, st, announce = true) {
+    turn.steps.push(st);
+    apps.appendChat(turn.appId, { role: 'step', ...st, requestId: turn.requestId });
+    if (announce) this.emit({ type: 'tool', requestId: turn.requestId, appId: turn.appId, steps: collapseSteps(turn.steps) });
+  }
+
+  /**
+   * The crash screen's "Fix it" (SPEC 3.3): one turn in the app's session
+   * with the error and the log tail, shown in the chat and History as "Fix it".
+   */
+  async fix({ appId, error, requestId }) {
+    if (!apps.isApp(appId)) return this.emit({ type: 'error', requestId, message: S.couldntReach });
+    if (Date.now() < this.limitedUntil) {
+      return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
+    }
+    const turn = { requestId, appId, text: S.fixIt, isNew: false, name: null, cancelled: false, fixed: false, firstBundle: false, steps: [] };
+    turn.claudeText = this.#fixPrompt(appId, { stage: 'crash', error: String(error || 'the app stopped with an error').slice(0, 4000) });
+    this.turns.set(requestId, turn);
+    this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt });
+    return this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+  }
+
+  /** "Make everything rounder": a validated patch to theme.json, with its own Undo history. */
+  async #themeTurn({ text, requestId, from }) {
+    const turn = { requestId, appId: 'theme', text, cancelled: false };
+    this.turns.set(requestId, turn);
+    this.emit({ type: 'started', requestId, appId: 'theme', from, isNew: false, name: null, summary: S.theLook });
+    return this.#enqueue('theme', requestId, async () => {
+      const r = await theme.themeFromRequest(text);
+      if (turn.cancelled) return this.emit({ type: 'done', requestId, appId: 'theme', commit: null, stopped: true });
+      if (!r.ok) {
+        if (r.login) return this.emit({ type: 'needs', requestId, kind: 'login' });
+        return this.emit({ type: 'error', requestId, appId: 'theme', message: S.couldntReach, detail: r.error });
+      }
+      const commit = theme.applyTheme(r.theme, text);
+      this.emit({ type: 'done', requestId, appId: 'theme', commit, name: null, answer: '', theme: theme.readTheme() });
+    }).finally(() => this.turns.delete(requestId));
+  }
+
   async #stopped(turn) {
     await git.discard(turn.appId).catch(() => {});
     if (fs.existsSync(apps.appDir(turn.appId))) await this.#bundle(turn.appId).catch(() => {});
@@ -209,13 +261,18 @@ export class Engine {
 
   #fixPrompt(appId, check) {
     const log = apps.logTail(appId);
+    const what =
+      check.stage === 'crash'
+        ? 'The app crashed while the person was using it, and they tapped "Fix it".'
+        : `Your change did not work: ${check.stage === 'render' ? 'the app threw an error when it opened' : 'the app could not be built'}.`;
     return (
-      `Your change did not work: ${check.stage === 'render' ? 'the app threw an error when it opened' : 'the app could not be built'}.\n\n` +
+      `${what}\n\n` +
       `${check.error}\n\n` +
       (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
       `Fix it with the smallest change that keeps what the person asked for. Do not reply about the error; say what the app does now.`
     );
   }
+
 
   /** One claude turn on the app's warm process; streams text and steps to the client. */
   async #claudeTurn(turn, text) {
@@ -223,6 +280,7 @@ export class Engine {
     const s = apps.session(appId);
     const proc = this.pool.get(appId, apps.appDir(appId), s);
     turn.proc = proc;
+    turn.final = false;
     let lastLine = '';
     let answer = '';
     const writes = new Set();
@@ -236,8 +294,9 @@ export class Engine {
       } else if (ev.kind === 'tool') {
         pending.set(ev.id, ev);
         const line = stepLine(ev);
-        this.emit({ type: 'tool', requestId, summary: line ?? lastLine, step: ev.name });
-        if (line && line !== lastLine) apps.appendChat(appId, { role: 'step', text: line, requestId });
+        const st = sheetStep(ev);
+        if (st) this.#step(turn, st, false);
+        this.emit({ type: 'tool', requestId, appId, summary: line ?? lastLine, step: ev.name, steps: collapseSteps(turn.steps) });
         if (line) lastLine = line;
       } else if (ev.kind === 'toolResult') {
         const tool = pending.get(ev.id);
@@ -267,8 +326,9 @@ export class Engine {
   // ---- bundling -------------------------------------------------------
 
   async #bundle(appId, extra = {}) {
-    const r = await bundleApp(apps.appDir(appId), { verify: smokeCheck });
-    this.emit({ type: 'bundled', appId, ms: r.ms, bytes: r.bytes, ...extra });
+    const seq = ++this.bundleSeq;
+    const r = await bundleApp(apps.appDir(appId), { verify: smokeCheck, banner: `// hatch-bundle ${seq}` });
+    this.emit({ type: 'bundled', appId, ms: r.ms, bytes: r.bytes, seq, ...extra });
     return r;
   }
 
@@ -276,7 +336,12 @@ export class Engine {
   async #bundleAndCheck(turn) {
     const { appId } = turn;
     if (!apps.hasEntry(appId)) return { ok: false, stage: 'bundle', error: 'app.json or index.tsx is missing' };
-    const waitRender = this.#waitRender(appId, turn);
+    // No more live bundles for this claude turn: one landing after this one
+    // would race it (it is re-armed when the fix turn starts).
+    clearTimeout(turn.liveTimer);
+    turn.final = true;
+    if (turn.liveBundle) await turn.liveBundle.catch(() => {});
+    const waitRender = this.#waitRender(appId, turn, this.bundleSeq + 1);
     try {
       await this.#bundle(appId, { final: true });
     } catch (e) {
@@ -297,7 +362,7 @@ export class Engine {
    * renderWaitMs). Only when the phone has the app open, or is about to open
    * it because this turn made it.
    */
-  #waitRender(appId, turn) {
+  #waitRender(appId, turn, minSeq) {
     if (!this.open.has(appId) && !turn.isNew) return { promise: Promise.resolve(null), cancel() {} };
     let timer;
     const promise = new Promise((resolve) => {
@@ -306,6 +371,7 @@ export class Engine {
         resolve(null);
       }, config.renderWaitMs);
       this.renderWaits.set(appId, (r) => {
+        if (r.seq != null && r.seq < minSeq) return; // about an older build
         clearTimeout(timer);
         this.renderWaits.delete(appId);
         resolve(r);
@@ -321,19 +387,21 @@ export class Engine {
   }
 
   /** {type:"rendered", appId, ok, error?} from the host after a (re)load. */
-  rendered({ appId, ok, error }) {
+  rendered({ appId, ok, error, seq }) {
     const r = this.renderWaits.get(appId);
-    if (r) r({ ok: !!ok, error });
+    if (r) r({ ok: !!ok, error, seq: Number.isFinite(seq) ? seq : null });
   }
 
   /** While Claude writes files, try a bundle so the app appears (and changes) as it is built. */
   #scheduleLiveBundle(turn) {
     clearTimeout(turn.liveTimer);
+    if (turn.final) return;
     turn.liveTimer = setTimeout(async () => {
-      if (turn.cancelled || !apps.hasEntry(turn.appId)) return;
+      if (turn.cancelled || turn.final || !apps.hasEntry(turn.appId)) return;
       try {
         const prevOk = fs.existsSync(path.join(apps.appDir(turn.appId), 'dist', 'app.js'));
-        await this.#bundle(turn.appId);
+        turn.liveBundle = this.#bundle(turn.appId);
+        await turn.liveBundle;
         if (turn.isNew && !turn.firstBundle && !prevOk) {
           turn.firstBundle = true;
           this.emit({ type: 'appReady', requestId: turn.requestId, appId: turn.appId });
@@ -388,6 +456,12 @@ export class Engine {
   }
 
   async restore({ appId, commit, requestId }) {
+    if (appId === 'theme') {
+      return this.#enqueue('theme', requestId, async () => {
+        const made = theme.restoreTheme(commit);
+        this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: false, theme: theme.readTheme() });
+      });
+    }
     return this.#enqueue(appId, requestId, async () => {
       const { existed } = await git.restoreTo(appId, commit);
       if (existed) {
@@ -402,8 +476,10 @@ export class Engine {
     });
   }
 
+  /** A fresh session id; NOTES.md stays, so Claude keeps what it knows about the app (SPEC 4.2). */
   newConversation(appId) {
     this.pool.drop(appId);
+    apps.appendChat(appId, { role: 'newConversation' });
     return apps.newConversation(appId);
   }
 

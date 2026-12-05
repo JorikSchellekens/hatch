@@ -1,0 +1,237 @@
+#!/usr/bin/env node
+// End-to-end test of hatchd over its WebSocket, with a fake claude
+// (test/fake-claude.mjs) and this script playing the phone: it opens apps,
+// and after every bundle it reports a render result the way the host does
+// (a bundle containing "BREAK_RENDER boom" fails to render).
+//
+//   node hatchd/test/harness.mjs            fake claude, about 20 s
+//   HATCH_REAL=1 node hatchd/test/harness.mjs   real claude: theme turn only (one small call)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-a3-'));
+const port = 7600 + Math.floor(Math.random() * 300);
+fs.mkdirSync(root, { recursive: true });
+fs.writeFileSync(path.join(root, '.token'), 'test-token');
+// The kit types the fake app imports are not needed: esbuild leaves @hatch/kit external.
+
+const env = {
+  ...process.env,
+  HATCH_ROOT: root,
+  HATCH_PORT: String(port),
+  HATCH_RENDER_WAIT_MS: '1500',
+};
+if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.join(here, 'fake-claude.mjs')]);
+const daemon = spawn('node', [path.join(here, '..', 'src', 'index.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+let daemonLog = '';
+daemon.stdout.on('data', (d) => (daemonLog += d));
+daemon.stderr.on('data', (d) => (daemonLog += d));
+
+let failures = 0;
+const ok = (cond, what) => {
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${what}`);
+  if (!cond) failures++;
+};
+
+const msgs = [];
+const waiters = [];
+let ws;
+function connect() {
+  return new Promise((resolve, reject) => {
+    const tryIt = (left) => {
+      ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: 'test-token' })));
+      ws.on('message', (d) => {
+        const m = JSON.parse(String(d));
+        msgs.push(m);
+        if (m.type === 'hello') resolve();
+        onPhone(m);
+        for (const w of [...waiters]) if (w.match(m)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(m));
+      });
+      ws.on('error', () => (left > 0 ? setTimeout(() => tryIt(left - 1), 200) : reject(new Error('no hatchd'))));
+    };
+    tryIt(30);
+  });
+}
+const send = (m) => ws.send(JSON.stringify(m));
+function wait(match, ms = 15000) {
+  const found = msgs.find((m) => !m.__seen && match(m));
+  if (found) return Promise.resolve(found);
+  return new Promise((resolve, reject) => {
+    const w = { match, resolve };
+    waiters.push(w);
+    setTimeout(() => reject(new Error('timeout waiting')), ms);
+  });
+}
+const settle = (requestId) => wait((m) => m.requestId === requestId && ['done', 'error', 'needs'].includes(m.type), 30000);
+
+// ---- the phone ----------------------------------------------------------
+const open = new Set();
+function onPhone(m) {
+  if (m.type === 'bundled' && open.has(m.appId)) {
+    const code = fs.readFileSync(path.join(root, 'apps', m.appId, 'dist', 'app.js'), 'utf8');
+    const bad = code.includes('BREAK_RENDER boom');
+    const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
+    // Reports arrive late and out of order on purpose: seq keeps them straight.
+    setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
+  }
+  if (m.type === 'appReady') {
+    open.add(m.appId);
+    send({ type: 'open', appId: m.appId });
+  }
+}
+const distOf = (id) => {
+  try {
+    // Without the "// hatch-bundle <seq>" banner, which changes on every build.
+    return fs.readFileSync(path.join(root, 'apps', id, 'dist', 'app.js'), 'utf8').replace(/^\/\/ hatch-bundle \d+\n/, '');
+  } catch {
+    return null;
+  }
+};
+const src = (id) => fs.readFileSync(path.join(root, 'apps', id, 'index.tsx'), 'utf8');
+let seq = 0;
+const rid = () => `r${++seq}`;
+
+async function ask(text, appId, extra = {}) {
+  const requestId = rid();
+  send({ type: 'prompt', appId, text, requestId, ...extra });
+  return { requestId, end: await settle(requestId) };
+}
+
+async function fakeRun() {
+  // 1. A new app from home opens on its first bundle and commits.
+  const a = await ask('make me a counter', null);
+  const started = msgs.find((m) => m.type === 'started' && m.requestId === a.requestId);
+  const id = started.appId;
+  ok(a.end.type === 'done' && a.end.commit && a.end.isNew, `new app "${id}" done with commit ${a.end.commit}`);
+  ok(open.has(id), 'appReady opened it');
+
+  // 2. A change inside the app goes to the same session.
+  const session1 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
+  const b = await ask('add a big title', id);
+  ok(b.end.type === 'done' && b.end.commit, `change inside the app done (${b.end.commit})`);
+  const session2 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
+  ok(session1.sessionId === session2.sessionId && session2.started, 'same session id, marked started');
+  const tools = msgs.filter((m) => m.type === 'tool' && m.requestId === b.requestId && m.steps);
+  ok(tools.length > 0 && tools.at(-1).steps.join('|').includes('Changed the main screen · 2 edits'), `live steps collapse: ${JSON.stringify(tools.at(-1)?.steps)}`);
+
+  // 3. The sheet's chat view.
+  send({ type: 'chat', appId: id });
+  const chat = await wait((m) => m.type === 'chat' && m.appId === id);
+  const turns = chat.turns.filter((t) => t.kind === 'turn');
+  ok(turns.length === 2 && turns[1].prompt === 'add a big title' && turns[1].commit === b.end.commit && turns[1].status === 'done', 'chat turns: prompt, commit, status');
+  ok(turns[1].steps[0] === 'Looked at your app' && turns[1].steps.includes('Changed the main screen · 2 edits'), `chat steps: ${JSON.stringify(turns[1].steps)}`);
+
+  // 4. Undo (restore <commit>^) rebundles and commits.
+  const before = src(id);
+  send({ type: 'restore', appId: id, commit: `${b.end.commit}^`, requestId: 'u1' });
+  const r = await wait((m) => m.type === 'restored' && m.requestId === 'u1');
+  ok(r.commit && src(id).includes('v1') && !before.includes('v1'), `undo restored v1 as commit ${r.commit}`);
+  ok(distOf(id).includes('v1'), 'undo rebuilt the bundle');
+
+  // 5. History lists every change, newest first; going back to the first one.
+  send({ type: 'history', appId: id });
+  const h = await wait((m) => m.type === 'history' && m.appId === id);
+  ok(h.items.length === 3 && /^Go back to/.test(h.items[0].message), `history: ${h.items.map((x) => x.message).join(' / ')}`);
+  send({ type: 'restore', appId: id, commit: b.end.commit, requestId: 'u2' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'u2');
+  ok(src(id).includes('add a big title'.replace(/[^a-z ]/gi, '')), '"Go back to here" to a later turn works too');
+
+  // 6. Render error: Error state, then one auto-fix in the same session, then Done.
+  const goodDist = distOf(id);
+  const c = await ask('BREAK_RENDER please', id);
+  const fixing = msgs.find((m) => m.type === 'fixing' && m.requestId === c.requestId);
+  if (process.env.TRACE) console.log(JSON.stringify(msgs.filter((m) => m.requestId === c.requestId || (m.type === 'bundled' && m.appId === id)).slice(-12)));
+  ok(fixing && fixing.stage === 'render', 'render error sends fixing');
+  ok(c.end.type === 'done' && src(id).includes('fixed'), `auto-fix fixed it and committed (${JSON.stringify(c.end)})`);
+  send({ type: 'chat', appId: id });
+  const chat2 = await wait((m) => m.type === 'chat' && m.appId === id && m !== chat);
+  ok(chat2.turns.filter((t) => t.kind === 'turn').at(-1).steps.includes('Fixed a small problem'), 'chat shows "Fixed a small problem"');
+
+  // 7. Auto-fix runs once only; a fix that fails too leaves the working app.
+  const working = distOf(id);
+  const d = await ask('BREAK_ALWAYS please', id);
+  const fixes = msgs.filter((m) => m.type === 'fixing' && m.requestId === d.requestId);
+  ok(fixes.length === 1, 'auto-fix ran exactly once');
+  ok(d.end.type === 'error' && /as it was/.test(d.end.message), `gave up calmly: "${d.end.message}"`);
+  ok(distOf(id) === working && src(id).includes('fixed'), 'the working bundle and source are back');
+  void goodDist;
+
+  // 8. Bundle error: never replaces the working bundle; fixed once.
+  const e = await ask('BREAK_BUNDLE please', id);
+  ok(msgs.some((m) => m.type === 'fixing' && m.requestId === e.requestId && m.stage === 'bundle'), 'bundle error sends fixing');
+  ok(e.end.type === 'done', `bundle error auto-fixed (${JSON.stringify(e.end)})`);
+
+  // 9. Crash screen "Fix it": a turn shown as "Fix it".
+  const f = rid();
+  send({ type: 'fix', appId: id, error: 'TypeError: x is undefined\n at onPress', requestId: f });
+  const fEnd = await settle(f);
+  send({ type: 'history', appId: id });
+  const h2 = await wait((m) => m.type === 'history' && m.appId === id && m !== h);
+  ok(fEnd.type === 'done' && h2.items[0].message === 'Fix it', `Fix it turn committed as "${h2.items[0].message}"`);
+
+  // 10. New conversation: fresh session id, NOTES.md kept.
+  send({ type: 'newConversation', appId: id });
+  await wait((m) => m.type === 'newConversation' && m.appId === id);
+  const session3 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
+  ok(session3.sessionId !== session2.sessionId && !session3.started && fs.existsSync(path.join(root, 'apps', id, 'NOTES.md')), 'new session id, NOTES.md kept');
+  const g = await ask('hello again', id);
+  ok(g.end.type === 'done', 'a turn after New conversation works');
+
+  // 11. Cancel mid-turn.
+  const s = rid();
+  send({ type: 'prompt', appId: id, text: 'SLOW change', requestId: s });
+  await new Promise((r) => setTimeout(r, 800));
+  send({ type: 'cancel', requestId: s });
+  const sEnd = await settle(s);
+  ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');
+
+  // 12. Theme: from inside an app, "make everything rounder" edits theme.json; Undo puts it back.
+  const t = await ask('make everything rounder', id);
+  const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  ok(t.end.type === 'done' && t.end.appId === 'theme' && theme.roundness === 1.5, `theme.json = ${JSON.stringify(theme)} (change ${t.end.commit})`);
+  const t2 = await ask('make all my apps dark', null);
+  const theme2 = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  ok(t2.end.type === 'done' && theme2.mode === 'dark' && theme2.roundness === 1.5, `second theme change keeps the first: ${JSON.stringify(theme2)}`);
+  send({ type: 'restore', appId: 'theme', commit: `${t2.end.commit}^`, requestId: 'tu' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'tu');
+  const theme3 = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  ok(JSON.stringify(theme3) === JSON.stringify({ roundness: 1.5 }), `theme undo: ${JSON.stringify(theme3)}`);
+  const t3 = await ask('make everything wild bogus colours', null);
+  const theme4 = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  ok(t3.end.type === 'done' && theme4.roundness === 2 && !('colorfulness' in theme4) && !('evil' in theme4), `bad values are clamped or dropped: ${JSON.stringify(theme4)}`);
+
+  // 13. Recently made.
+  await ask('make me a timer', null);
+  send({ type: 'recent' });
+  const rec = await wait((m) => m.type === 'recent');
+  ok(rec.items.length === 2 && rec.items[0].name && rec.items[0].time >= rec.items[1].time, `recent: ${rec.items.map((x) => x.appId).join(', ')}`);
+}
+
+async function realRun() {
+  // One small real call: the theme patch (Haiku, no tools).
+  const t0 = Date.now();
+  const t = await ask('make everything rounder', null);
+  const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  ok(t.end.type === 'done' && theme.roundness > 1, `real theme turn in ${Date.now() - t0} ms: ${JSON.stringify(theme)}`);
+}
+
+try {
+  await connect();
+  await (process.env.HATCH_REAL ? realRun() : fakeRun());
+} catch (e) {
+  failures++;
+  console.log('FAIL', e.message);
+  console.log(daemonLog.slice(-3000));
+} finally {
+  daemon.kill('SIGTERM');
+  if (!process.env.KEEP) fs.rmSync(root, { recursive: true, force: true });
+  else console.log('kept', root);
+}
+console.log(failures ? `${failures} failed` : 'all passed');
+process.exit(failures ? 1 : 0);

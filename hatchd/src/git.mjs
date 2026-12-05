@@ -98,3 +98,19 @@ export async function restoreTo(appId, commit) {
   else fs.rmSync(path.join(config.apps, appId), { recursive: true, force: true });
   return { existed: then.size > 0 };
 }
+
+/** Newest commit time (ms) and message per app folder, from one git log. */
+export async function lastChanges(limit = 400) {
+  const r = await git(['log', `-n${limit}`, '--format=%x1e%h%x1f%ct%x1f%s', '--name-only'], { allowFail: true });
+  const out = new Map();
+  if (!r.ok) return out;
+  for (const rec of r.stdout.split('\x1e').filter((x) => x.trim())) {
+    const [head, ...files] = rec.split('\n');
+    const [commit, ts, message] = head.split('\x1f');
+    for (const f of files) {
+      const id = f.split('/')[0];
+      if (f.includes('/') && !out.has(id)) out.set(id, { commit, time: Number(ts) * 1000, message });
+    }
+  }
+  return out;
+}

@@ -6,16 +6,23 @@
 //   {type:"prompt", appId|null, text, pick?, requestId}
 //   {type:"cancel", requestId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}]}
+//                                         (appId "theme": changes to theme.json)
 //   {type:"restore", appId, commit, requestId?} -> {type:"restored", ...}
-//   {type:"chat", appId}               -> {type:"chat", appId, items}
+//                                         (appId "theme", commit "<id>^": the look before that change)
+//   {type:"chat", appId}               -> {type:"chat", appId, items, turns}
+//                                         (turns: the sheet's view, see apps.readTurns)
 //   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
+//   {type:"fix", appId, error, requestId} (crash screen "Fix it": one turn, shown as "Fix it")
+//   {type:"recent"}                    -> {type:"recent", items:[{appId,name,icon,color,time,message}]}
+//   {type:"theme"}                     -> {type:"theme", theme} (current theme.json overrides)
 //   {type:"login"}                     -> {type:"login", stage:"url"|"done"|"failed", url?, ok?}
 //   {type:"loginCode", code}           (pasted code fallback)
 //   {type:"status"}                    -> {type:"status", loggedIn, version, ...}
 //   {type:"open"|"close", appId}       (watch mode while an app is on screen)
 //   {type:"rendered", appId, ok, error?} (first render after a bundle)
 //   {type:"ping"}                      -> {type:"pong"}
-// hatchd -> client (broadcast): text, tool, bundled, bundleError, done, error,
+// hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
+//   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
 //   needs, started, appCreated, appReady, choose, restored.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -26,6 +33,7 @@ import { authStatus } from './claude.mjs';
 import { Engine } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as git from './git.mjs';
+import * as theme from './theme.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -116,7 +124,22 @@ async function handle(ws, msg) {
     case 'cancel':
       return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
     case 'history':
+      if (msg.appId === 'theme') return send(ws, { type: 'history', appId: 'theme', items: theme.history() });
       return send(ws, { type: 'history', appId: msg.appId, items: apps.ID_RE.test(msg.appId) ? await git.history(msg.appId) : [] });
+    case 'recent': {
+      const changes = await git.lastChanges();
+      const items = apps
+        .listApps()
+        .map((a) => ({ ...a, time: changes.get(a.appId)?.time ?? 0, message: changes.get(a.appId)?.message ?? null }))
+        .sort((a, b) => b.time - a.time);
+      return send(ws, { type: 'recent', items });
+    }
+    case 'theme':
+      return send(ws, { type: 'theme', theme: theme.readTheme() });
+    case 'fix':
+      if (!msg.requestId) msg.requestId = crypto.randomUUID();
+      engine.fix(msg).catch((e) => log('fix failed', e));
+      return;
     case 'restore':
       if (!apps.ID_RE.test(msg.appId) || !/^[0-9a-f]{4,40}(\^|~\d+)?$/.test(String(msg.commit))) {
         return send(ws, { type: 'error', requestId: msg.requestId, message: 'bad restore request' });
@@ -126,7 +149,8 @@ async function handle(ws, msg) {
       );
       return;
     case 'chat':
-      return send(ws, { type: 'chat', appId: msg.appId, items: apps.isApp(msg.appId) ? apps.readChat(msg.appId) : [] });
+      if (!apps.isApp(msg.appId)) return send(ws, { type: 'chat', appId: msg.appId, items: [], turns: [] });
+      return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChat(msg.appId), turns: apps.readTurns(msg.appId) });
     case 'newConversation':
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'newConversation', appId: msg.appId, ok: false });
       engine.newConversation(msg.appId);
