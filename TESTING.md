@@ -8,6 +8,29 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Sharing and apps from friends (APK from 2026-12-05 23:05 onward)
+
+Never run on a phone yet. Allow "Nearby devices" when Hatch asks.
+
+One phone:
+1. [ ] Long-press Tip Splitter, tap "Share as file", save it (Files, or send it to yourself).
+2. [ ] Open the saved Tip Splitter.hatch, pick Hatch if asked. Expect "Add Tip Splitter?"
+       saying it starts locked. Tap "Add it": a second Tip Splitter appears. Open it: it works,
+       and has no Hatch bar (apps from others can't be changed by asking).
+3. [ ] Share Nearby Chat as a file the same way, import it, open the copy. Expect
+       "Nearby Chat wants to use nearby phones. Allow?" with Allow once / Always / No.
+       Tap No: it stays usable. Reopen: it asks again. Tap Always: it stops asking.
+4. [ ] Open the built-in Nearby Chat: a "Running in the background" notification appears with
+       Stop. Tap Stop: the app closes and the notification goes away.
+
+Two phones (optional, both with Hatch):
+5. [ ] Long-press an app on phone A, "Send to nearby phone", pick phone B. B shows
+       "<A> sent you <App>. Add it?". Try again with Wi-Fi and mobile data off on both.
+6. [ ] Open Nearby Chat on both, chat both ways, then lock B's screen and keep sending from A
+       for 10 minutes: messages arrive on B as notifications.
+
+---
+
 ## A3: change an app (APK from 2026-12-05 22:20 onward)
 
 Needs A2's engine set up first (A2 steps 3 to 7). Never run on a phone yet.
