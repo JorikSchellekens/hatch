@@ -24,6 +24,45 @@
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
 ## Done
+### Then 1: hatch.net + udp-ping, hatch.ble + ble-scanner (2026-12-05)
+- **modules/hatch-core** (Kotlin, Expo modules; first CI build with them: run 47568498051, success):
+  - `HatchNet`: tcpConnect, tcpListen (net:accept), udpBind with multicastGroup (net:data), send,
+    close, http (OkHttp from react-android, so no CORS), mdns.register/discover (NsdManager,
+    resolves queued one at a time), localAddresses. A WifiManager MulticastLock is held while
+    any multicast socket is open (counted). Multicast joins the wlan interface.
+  - `HatchBle`: advertise/stopAdvertise (BluetoothLeAdvertiser) and the GATT server
+    (start, stop, setValue, notify; reads answered from the stored value; writes,
+    prepared writes, CCCD subscribe/unsubscribe and connections reported as events).
+  - Handles belong to the module instance (one per React instance); OnDestroy closes them all.
+  - Sockets start reading only when the facade calls `resume(h)` after it has recorded the
+    handle, so no data or accept event can arrive before JS knows the handle.
+  - **Grants hook:** every call goes through `dev.hatch.core.Grants.require(appContext, cap)`,
+    which calls `Grants.checkGrant(instanceId, capability)`. It allows everything for now.
+    Capabilities: net.socket, net.http, net.mdns, net.info, ble. The instance id comes from
+    the AppContext natively.
+- **Facades** (app/src/runtime/net.ts, ble.ts, wired in hardware.ts and hatch.ts):
+  - Scoped per app: an app only sees events for its own handles (accepted connections become
+    its own). Events come through `hatch.net.on(name, fn)` and `hatch.ble.on(name, fn)` with
+    the SPEC names (`net:data`, `ble:device`, ...).
+  - hatch.ble scanning and the GATT client wrap react-native-ble-plx. Its BleManager is one
+    per JS runtime, so a hub runs one scan for all apps (union of service filters, each app
+    filtered to its own). Runtime permissions are asked for in JS; ble-plx calls first call
+    HatchBle.check (the grants hook).
+  - resources.ts: releaseApp closes an app's sockets, BLE connections, scans, advertising
+    and server when its surface unmounts. On reload the old version's resources close only
+    if the new bundle evaluates; a failed reload keeps them.
+- sdk/hatch.d.ts has HatchNet and HatchBle. app/src/runtime/test/dts-conformance.ts makes the
+  app typecheck fail if they and the implementation stop being assignable both ways
+  (checked by breaking one return type on purpose).
+- miniapp-CLAUDE.md: hatch.net and hatch.ble in the API section, one example each; Bluetooth
+  guidance now says use hatch.ble and never create or destroy a BleManager.
+- **examples/udp-ping** and **examples/ble-scanner**, built with the kit, typechecked against
+  the sdk types and bundled by `bun run bundle:defaults` (8119 and 16305 bytes). They ship like
+  the default apps (copied to /sdcard/Hatch/apps when missing).
+- Tests: 16 bun tests (bytes, net facade, ble facade with fake natives) in `bun run check`.
+- **Not tested on a device.** No emulator run (host swap 4.3 of 5.1 GB used). BLE and
+  multicast need the S23 plus a second phone: see "Needs measuring on the S23".
+
 ### A4: "Become the launcher" (2026-12-05)
 - **HOME activity** (modules/hatch-launcher, `dev.hatch.launcher.HomeActivity`; manifest and theme from
   app/plugins/withHatchLauncher.js): MAIN + HOME + DEFAULT, singleTask, own task affinity, not in
@@ -364,6 +403,11 @@
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- Then 1 (needs device test): udp-ping between two phones on one Wi-Fi (multicast through the
+  MulticastLock, broadcast fallback, round trip in ms), and ble-scanner (scan, connect, read,
+  Live notify, and "Be a test device": advertise + GATT server). None of it has run on a phone.
+- Then 1: whether scanning returns results without location services on (BLUETOOTH_SCAN has no
+  neverForLocation, so Android may filter results).
 - A4: home shown within 400 ms of pressing Home (SPEC target). Not measured anywhere yet.
 - A4: memory of the second (home) React instance.
 - A4: widget configure flow on Android 14+ (Lawnchair had a regression there), and that widgets
@@ -424,6 +468,16 @@
 - A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- Then 1: hatch.ble.advertise takes `includeName` (the phone's own Bluetooth name) instead of
+  `name`. Android has no API for a custom advertised name without renaming the phone.
+- Then 1: handles are numbers for net and the device id for ble. tcpListen and udpBind resolve
+  to {handle, port} so port 0 works. hatch.net.text/bytes are UTF-8 helpers (Hermes may lack
+  TextDecoder). send also takes a string (sent as UTF-8).
+- Then 1: GATT server reads are answered natively from the stored value; ble:serverRead is a
+  notice, not a request to answer.
+- Then 1: examples/ ship as default apps (installed when missing) so the owner can test them.
+- Then 1: a received app could import react-native-ble-plx directly and skip the grants hook.
+  The received-app sandbox must leave it out of that instance's require map.
 - A4: HomeActivity is separate from MainActivity. MainActivity keeps the LAUNCHER entry (app list,
   onboarding, engine setup); `home` is hidden from that list.
 - A4: the home host does not put `home` in hatchd watch mode, so drags (layout.json writes) do not
