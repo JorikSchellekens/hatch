@@ -92,10 +92,18 @@ class HatchLauncherModule : Module() {
         action = Intent.ACTION_VIEW
         putExtra("dev.hatch.extra.NAME", opts?.get("name") as? String ?: id)
         putExtra("dev.hatch.extra.COLOR", opts?.get("color") as? String)
+        // "Change it" from the home menu: the app's Hatch bar opens in typing mode.
+        (opts?.get("bar") as? String)?.let {
+          putExtra("dev.hatch.extra.BAR", it)
+          // A relaunch from Recents later replays this intent: the bar ignores a stale request.
+          putExtra("dev.hatch.extra.BAR_AT", System.currentTimeMillis())
+        }
         addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
-      val (_, options) = transition(opts?.get("rect"))
+      // Mini-apps grow out of their icon with a clip reveal (INTERACTION 4.8 step 4); reveal "scale" keeps the old look.
+      val clip = (opts?.get("reveal") as? String ?: "clip") == "clip"
+      val (_, options) = transition(opts?.get("rect"), clip)
       ctx.startActivity(intent, options)
       true
     }
@@ -385,7 +393,7 @@ class HatchLauncherModule : Module() {
    * icon's bounds (Quickstep's window morph needs system permissions).
    * `rect` is in dp, window coordinates (measureInWindow).
    */
-  private fun transition(rect: Any?): Pair<Rect?, android.os.Bundle?> {
+  private fun transition(rect: Any?, clip: Boolean = false): Pair<Rect?, android.os.Bundle?> {
     val r = rect as? Map<*, *> ?: return Pair(null, null)
     val d = context.resources.displayMetrics.density
     val x = ((r["x"] as? Number)?.toFloat() ?: return Pair(null, null)) * d
@@ -397,7 +405,8 @@ class HatchLauncherModule : Module() {
     source?.getLocationOnScreen(loc)
     val bounds = Rect((loc[0] + x).toInt(), (loc[1] + y).toInt(), (loc[0] + x + w).toInt(), (loc[1] + y + h).toInt())
     val opts = source?.let {
-      ActivityOptions.makeScaleUpAnimation(it, x.toInt(), y.toInt(), w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
+      if (clip) ActivityOptions.makeClipRevealAnimation(it, x.toInt(), y.toInt(), w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
+      else ActivityOptions.makeScaleUpAnimation(it, x.toInt(), y.toInt(), w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
     }
     return Pair(bounds, opts?.toBundle())
   }

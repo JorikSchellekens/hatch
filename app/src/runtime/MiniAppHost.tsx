@@ -115,9 +115,22 @@ function Blank() {
 
 type Manifest = { name?: string; bar?: string };
 
-export default function MiniAppHost({ appId, origin }: { appId: string; origin?: 'local' | 'received' }) {
+export default function MiniAppHost({ appId, origin, bar }: { appId: string; origin?: 'local' | 'received'; bar?: string }) {
   const received = origin === 'received';
   const [state, setState] = React.useState<State>({ kind: 'loading' });
+  // "Change it" (home menu): the bar opens for typing once the app is on screen.
+  const barAsked = React.useRef(bar === 'typing' && !received);
+  React.useEffect(() => {
+    if (!barAsked.current || state.kind === 'loading') return;
+    barAsked.current = false;
+    // After the bar has mounted and subscribed; harmless if the surface is gone by then.
+    setTimeout(() => emit('bar:open', appId), 300);
+  }, [state.kind, appId]);
+  React.useEffect(() => {
+    if (received) return;
+    const sub = HatchRuntime.addListener('onBarRequest', (e) => e.appId === appId && emit('bar:open', appId));
+    return () => sub.remove();
+  }, [appId, received]);
   const [manifest, setManifest] = React.useState<Manifest>({});
   const name = manifest.name ?? appId;
   const generation = React.useRef(0);

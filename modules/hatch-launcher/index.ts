@@ -114,7 +114,14 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;
   clearIconCache(): Promise<void>;
   launch(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null } | null): boolean;
-  launchMiniApp(id: string, opts?: { name?: string; color?: string; rect?: Rect | null } | null): boolean;
+  /**
+   * Opens a mini-app growing out of `rect` (clip reveal; `reveal: 'scale'` for a scale-up).
+   * `bar: 'typing'` opens the app's Hatch bar for typing ("Change it").
+   */
+  launchMiniApp(
+    id: string,
+    opts?: { name?: string; color?: string; rect?: Rect | null; bar?: 'typing'; reveal?: 'clip' | 'scale' } | null
+  ): boolean;
   shortcuts(pkg: string, opts?: IconOptions | null): Promise<Shortcut[]>;
   launchShortcut(pkg: string, id: string, opts?: { user?: number; rect?: Rect | null } | null): boolean;
   pinShortcut(pkg: string, id: string, pinned: boolean, user: number | null): boolean;

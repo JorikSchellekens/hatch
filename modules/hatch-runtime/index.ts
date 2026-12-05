@@ -5,6 +5,8 @@ type Events = {
   onBundleChanged(e: { appId: string }): void;
   onReloadRequest(e: { appId: string }): void;
   onThemeChanged(e: { path: string }): void;
+  /** An open app was asked to open its Hatch bar ("Change it" while it is already running). */
+  onBarRequest(e: { appId: string; mode: string }): void;
 };
 
 declare class HatchRuntimeNative extends NativeModule<Events> {
@@ -15,6 +17,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   listApps(): Promise<AppEntry[]>;
   readBundle(id: string): Promise<string>;
   openApp(id: string, name: string | null, color: string | null): void;
+  /** Host only. `bar: 'typing'` opens the app with its Hatch bar ready for typing ("Change it"). */
+  openAppWith(id: string, opts: { name?: string | null; color?: string | null; bar?: 'typing' | null } | null): void;
   closeApp(id: string): void;
   watchBundle(id: string): void;
   unwatchBundle(id: string): void;

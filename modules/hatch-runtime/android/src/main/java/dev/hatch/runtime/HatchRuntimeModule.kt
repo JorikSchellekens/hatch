@@ -26,12 +26,18 @@ class HatchRuntimeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest")
 
     // Only a trusted instance receives the scripting intents' reload events.
-    OnCreate { if (!locked) instance = WeakReference(this@HatchRuntimeModule) }
+    OnCreate {
+      if (!locked) {
+        instance = WeakReference(this@HatchRuntimeModule)
+        synchronized(trusted) { trusted.add(WeakReference(this@HatchRuntimeModule)) }
+      }
+    }
 
     OnDestroy {
+      synchronized(trusted) { trusted.removeAll { it.get() == null || it.get() === this@HatchRuntimeModule } }
       watchers.values.forEach { it.stop() }
       watchers.clear()
       themeWatcher?.stopWatching()
@@ -125,6 +131,17 @@ class HatchRuntimeModule : Module() {
       val ctx = appContext.currentActivity ?: context
       if (locked && id != ownAppId()) whenGranted(Grants.OPEN_APPS) { openMiniApp(ctx, id, name, color) }
       else openMiniApp(ctx, id, name, color)
+    }
+
+    /**
+     * openApp with options: `bar: "typing"` opens the app's Hatch bar for
+     * typing ("Change it"). Host only.
+     */
+    Function("openAppWith") { id: String, opts: Map<String, Any?>? ->
+      requireId(id)
+      hatchOnly()
+      val ctx = appContext.currentActivity ?: context
+      openMiniApp(ctx, id, opts?.get("name") as? String, opts?.get("color") as? String, opts?.get("bar") as? String)
     }
 
     Function("closeApp") { id: String ->
@@ -251,8 +268,21 @@ class HatchRuntimeModule : Module() {
 
   companion object {
     var instance: WeakReference<HatchRuntimeModule>? = null
+    /** Every trusted (non-received) instance: the shared one and home's. */
+    private val trusted = ArrayList<WeakReference<HatchRuntimeModule>>()
 
-    fun openMiniApp(ctx: Context, id: String, name: String?, color: String?) {
+    /** An open app was asked to open its Hatch bar (onNewIntent with the BAR extra). JS filters by appId. */
+    fun emitBarRequest(appId: String, mode: String) {
+      val list = synchronized(trusted) { trusted.mapNotNull { it.get() } }
+      for (m in list) {
+        try {
+          m.sendEvent("onBarRequest", mapOf("appId" to appId, "mode" to mode))
+        } catch (_: Exception) {
+        }
+      }
+    }
+
+    fun openMiniApp(ctx: Context, id: String, name: String?, color: String?, bar: String? = null) {
       var n = name
       var c = color
       if (n == null || c == null) {
@@ -263,7 +293,7 @@ class HatchRuntimeModule : Module() {
         } catch (_: Exception) {
         }
       }
-      val intent = MiniAppActivity.intentFor(ctx, id, n, c)
+      val intent = MiniAppActivity.intentFor(ctx, id, n, c, bar)
       if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       ctx.startActivity(intent)
     }

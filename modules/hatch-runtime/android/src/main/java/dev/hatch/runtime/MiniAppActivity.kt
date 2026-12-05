@@ -32,6 +32,8 @@ class MiniAppActivity : ReactActivity() {
       override fun getLaunchOptions(): Bundle = Bundle().apply {
         putString("appId", appId)
         putString("origin", if (received) "received" else "local")
+        // "Change it": open with the Hatch bar already in typing mode.
+        takeBarRequest(intent)?.let { putString("bar", it) }
       }
 
       override fun getReactHost(): ReactHost? =
@@ -62,6 +64,8 @@ class MiniAppActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     applyTaskDescription()
+    // Already open (same task): tell its Hatch bar to open for typing.
+    if (!received) takeBarRequest(intent)?.let { HatchRuntimeModule.emitBarRequest(appId, it) }
   }
 
   override fun onResume() {
@@ -106,6 +110,28 @@ class MiniAppActivity : ReactActivity() {
   companion object {
     const val EXTRA_NAME = "dev.hatch.extra.NAME"
     const val EXTRA_COLOR = "dev.hatch.extra.COLOR"
+    /** "typing": open the app's Hatch bar for typing ("Change it" from the home menu). */
+    const val EXTRA_BAR = "dev.hatch.extra.BAR"
+    /** When the bar request was made; older than BAR_FRESH_MS means a Recents replay, ignored. */
+    const val EXTRA_BAR_AT = "dev.hatch.extra.BAR_AT"
+    private const val BAR_FRESH_MS = 10_000L
+
+    /** The bar mode asked for by [intent], once: the extra is removed so it is not replayed. */
+    fun takeBarRequest(intent: Intent?): String? {
+      val mode = intent?.getStringExtra(EXTRA_BAR) ?: return null
+      val at = intent.getLongExtra(EXTRA_BAR_AT, 0L)
+      intent.removeExtra(EXTRA_BAR)
+      intent.removeExtra(EXTRA_BAR_AT)
+      return if (at == 0L || System.currentTimeMillis() - at in 0..BAR_FRESH_MS) mode else null
+    }
+
+    fun intentFor(context: Context, id: String, name: String?, color: String?, bar: String?): Intent =
+      intentFor(context, id, name, color).apply {
+        if (bar != null) {
+          putExtra(EXTRA_BAR, bar)
+          putExtra(EXTRA_BAR_AT, System.currentTimeMillis())
+        }
+      }
     val running = HashMap<String, WeakReference<MiniAppActivity>>()
 
     fun intentFor(context: Context, id: String, name: String?, color: String?): Intent =

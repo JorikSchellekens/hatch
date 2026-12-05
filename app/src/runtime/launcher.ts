@@ -101,9 +101,11 @@ export function createLauncher() {
       restore: (id: string, commit: string) => {
         engine.restoreTo(id, commit);
       },
-      /** "Change it": opens the app; its Hatch bar talks to that app. */
-      changeIt: (id: string) => {
-        HatchRuntime.openApp(id, null, null);
+      /** "Change it": opens the app with its Hatch bar already in typing mode (it talks to that app). */
+      changeIt: (id: string, rect?: Rect | null) => {
+        if (HatchLauncher) return HatchLauncher.launchMiniApp(id, { bar: 'typing', rect: rect ?? null });
+        HatchRuntime.openAppWith(id, { bar: 'typing' });
+        return true;
       },
       /** Opens the home Hatch bar's sheet on an app's History ("Go back to here"). */
       showHistory: (id: string, name?: string) => emit('bar:sheet', { appId: null, mode: 'history', target: id, targetName: name ?? id }),
