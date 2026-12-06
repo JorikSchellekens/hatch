@@ -5,6 +5,13 @@ known issues and decisions the spec did not cover. Update PROGRESS.md at the end
 of every chunk of work.
 
 ## Rules for every agent
+- Malleability (owner, 2026-12-06): almost everything is malleable. Only the
+  permission/grant system, security, the engine and its auth, and update/undo
+  are fixed. Everything else, Hatch's own UI included (home, drawer, bar,
+  gestures, motion, copy), ships as defaults the owner can change by asking and
+  share with other Hatch users. Put look-and-feel decisions in editable code
+  (built-in apps such as `home`), not in the APK-only kit or native code. See
+  SPEC section 0, "The malleability rule".
 - No emojis in code, docs or commits. No em dashes: use hyphens or colons.
   (Product UI strings come from design/COPY.md; a check mark glyph there is fine.)
 - Never guess numbers. If a target (ms, MB, fps) matters, measure it and write

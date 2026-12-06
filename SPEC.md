@@ -33,6 +33,12 @@ You're building this from scratch for one owner. They want it on their phone as 
 
 **The core architectural rule:** *native code is fixed; everything the user can change is JS.* Every native capability a mini-app could want is compiled into the shell up front. When Claude builds mini-apps, it only ever writes JS/TS. Adding a native capability means a shell update (a new APK from CI). That's fine, but it should be rare.
 
+**The malleability rule (owner, 2026-12-06):** *almost everything is malleable.* Only a small core is fixed: the permission and grant system, security and sandboxing, the engine and its auth, and the update/undo machinery. Everything else, including Hatch's own UI (home, drawer, bar, sheets, settings, gestures, motion, copy), ships as sensible defaults the owner can change by asking, and can share with other Hatch users like any app. Consequences:
+- Behaviour that shapes how Hatch looks or feels lives in code the owner's Hatch can edit (a built-in app such as `home`), not in the APK-only kit or native code. The kit may offer building blocks, but the decisions (thresholds, gestures, layout, what a swipe does) are made in editable code or exposed as options.
+- When a change request touches something in the fixed core or the kit, prefer moving that piece into editable code over refusing or rewriting around it.
+- Built-in apps update from the APK without losing the owner's changes (see the default-app update step), and any of them, including the home screen, can be shared and forked like a mini-app.
+- Keeping something fixed needs a reason tied to permissions, security or data safety. Record it in PROGRESS.md.
+
 **Launch a Design & Voice agent (subagent) early, in parallel with step A1**
 
 Its job is everything that makes Hatch feel beautiful, simple and fun, so engineering doesn't have to invent it as it goes. Give it this brief:
