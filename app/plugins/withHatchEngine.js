@@ -4,8 +4,9 @@
 //   an app execute files from nativeLibraryDir, so they must be extracted on install
 //   (useLegacyPackaging) and must not be stripped.
 // - assets/engine-v2/hatchd: hatchd as one file built with `bun build`, plus tools.mjs.
-// - Auto Backup rules: Claude's sign-in and sessions (files/home), the engine
-//   (files/engine, about 400 MB) and the hatchd token never go to Google backup (SPEC 13).
+// - Auto Backup rules: only shared prefs are included, so Claude's sign-in and sessions
+//   (files/home), the engine (files/engine, about 400 MB) and the hatchd token never go
+//   to Google backup (SPEC 13).
 // Claude Code itself is never packed: the phone downloads it (EngineV2.kt).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -51,15 +52,15 @@ function withEngineBins(config) {
   ]);
 }
 
-// Keeps expo-secure-store's rules (shared prefs except SecureStore) and adds the
-// engine excludes. Whoever adds the backup mirror (SPEC 13) adds its <include> here
-// and keeps these excludes.
+// Keeps expo-secure-store's rules (shared prefs except SecureStore). Nothing in the
+// "file" domain is included, so files/home (Claude's sign-in and sessions),
+// files/engine and files/hatchd-token are never backed up. Lint rejects excludes
+// outside an include, so the excludes live in this comment until there is one:
+// whoever adds the backup mirror (SPEC 13) with <include domain="file" .../> must
+// exclude home/, engine/ and hatchd-token in the same rule set.
 const EXCLUDES = `
     <exclude domain="sharedpref" path="SecureStore"/>
-    <!-- v2 engine: Claude's sign-in and sessions, the engine files, the hatchd token. -->
-    <exclude domain="file" path="home/"/>
-    <exclude domain="file" path="engine/"/>
-    <exclude domain="file" path="hatchd-token"/>`;
+    <!-- No file domain is included: files/home (Claude), files/engine and hatchd-token stay out of backup. -->`;
 const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Auto Backup, Android 12 and higher. Written by app/plugins/withHatchEngine.js. -->
 <data-extraction-rules>
