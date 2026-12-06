@@ -45,8 +45,13 @@ fi
 termux-reload-settings 2>/dev/null || true
 export DEBIAN_FRONTEND=noninteractive
 APT_OPTS=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confnew)
+# A full upgrade, not just "pkg update": a new nodejs-lts needs the matching
+# libc++, and without upgrading it node fails with "CANNOT LINK EXECUTABLE"
+# (seen on the owner's S23, 2026-12-06).
 pkg update "${APT_OPTS[@]}" || fail "pkg update"
+pkg upgrade "${APT_OPTS[@]}" || fail "pkg upgrade"
 pkg install "${APT_OPTS[@]}" nodejs-lts git proot-distro diffutils procps || fail "pkg install"
+node --version >/dev/null 2>&1 || fail "node does not run: $(node --version 2>&1 | head -1)"
 git config --global safe.directory '*'
 mark "termux packages ready: node $(node --version), $(git --version)"
 

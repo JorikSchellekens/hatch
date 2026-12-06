@@ -63,5 +63,9 @@ if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 4000 ]; then
 fi
 
 cd "$H" || exit 1
+if ! node --version >/dev/null 2>&1; then
+  echo "node does not run ($(node --version 2>&1 | head -1)); run: pkg upgrade -y" >> "$LOG"
+  exit 1
+fi
 nohup setsid node "$H/src/index.mjs" >> "$LOG" 2>&1 < /dev/null &
 exit 0
