@@ -126,16 +126,36 @@ function withSigning(config) {
   return withAppBuildGradle(config, (cfg) => {
     let g = cfg.modResults.contents;
     if (g.includes('// hatch-release-signing')) return cfg;
+    // Release key: CI writes it from GitHub Actions secrets to a temp file and
+    // passes it in HATCH_KEYSTORE_* env vars. Locally, a gitignored
+    // keystore/keystore.properties is used if present. Without either, the
+    // build falls back to the debug key (installs, but cannot update a
+    // phone that has a CI build).
     const releaseCfg = `
-        // hatch-release-signing: fixed keystore committed at keystore/hatch.jks (SPEC section 10)
+        // hatch-release-signing: same key on every build (SPEC section 10)
         release {
-            def ksProps = new Properties()
+            def ksEnv = System.getenv("HATCH_KEYSTORE_FILE")
             def ksDir = rootProject.file("../../keystore")
-            ksProps.load(new FileInputStream(new File(ksDir, "keystore.properties")))
-            storeFile new File(ksDir, ksProps["storeFile"])
-            storePassword ksProps["storePassword"]
-            keyAlias ksProps["keyAlias"]
-            keyPassword ksProps["keyPassword"]
+            def ksPropsFile = new File(ksDir, "keystore.properties")
+            if (ksEnv) {
+                storeFile new File(ksEnv)
+                storePassword System.getenv("HATCH_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("HATCH_KEY_ALIAS")
+                keyPassword System.getenv("HATCH_KEY_PASSWORD")
+            } else if (ksPropsFile.exists()) {
+                def ksProps = new Properties()
+                ksProps.load(new FileInputStream(ksPropsFile))
+                storeFile new File(ksDir, ksProps["storeFile"])
+                storePassword ksProps["storePassword"]
+                keyAlias ksProps["keyAlias"]
+                keyPassword ksProps["keyPassword"]
+            } else {
+                logger.warn("hatch: no release keystore, signing release with the debug key")
+                storeFile file("debug.keystore")
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
         }`;
     g = g.replace(/signingConfigs\s*\{/, (m) => m + releaseCfg);
     // Point the release build type at the release signing config.

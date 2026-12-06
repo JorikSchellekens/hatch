@@ -919,7 +919,7 @@ am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
 ## 10. Build, install, update
 
 - **Building:** `./gradlew assembleRelease` (after `expo prebuild`) works both locally and in CI.
-- **Signing:** **commit a fixed signing keystore** (`keystore/hatch.jks`) and never change it. That way every build installs over the last one, keeping all data, and Google backup restore keeps working.
+- **Signing:** one fixed release key that never changes. That way every build installs over the last one, keeping all data, and Google backup restore keeps working. The key is not in git (owner decision 2026-12-06, repo made public): CI reads it from GitHub Actions secrets (`HATCH_KEYSTORE_B64`, `HATCH_KEYSTORE_PASSWORD`, `HATCH_KEY_ALIAS`, `HATCH_KEY_PASSWORD`). Local release builds use a gitignored `keystore/keystore.properties` + `keystore/hatch.jks` if present, else the debug key.
 - **GitHub Actions:** on every push to `main`, build, then upload `hatch.apk` to a rolling `latest` release. `versionCode` is the run number. Cache Gradle and node_modules. A shell build takes several minutes, which is fine because shell builds are rare.
 - **Self-update:** Settings → Check for update downloads the `latest` release and opens the package installer.
 - **Built-in apps follow the APK** (owner request 2026-12-06): home and the other shipped apps already on the phone are brought to the new APK's version at the next start (hatchd/src/defaults.mjs). layout.json, `.hatch/` and data are kept. An app the owner changed (code that matches no shipped version) gets a three-way merge, so owners who change home still get Hatch's fixes (section 0): base = the shipped version their copy came from (found in the app's git history by the shipped file hashes), ours = their files, theirs = the new shipped files. A clean merge passes the normal checks and a self-test render, then lands. Conflicts get one bounded Claude turn that keeps the owner's intent, then the same checks. If that fails, the owner's version stays exactly as it was, the update waits, and Changes shows a calm note with Try again. The owner's changes are never lost: an app or file they deleted stays deleted. The update is one change in the app's history ("Hatch updated your home screen"), so Go back works.
@@ -942,7 +942,6 @@ hatch/
   sdk/                    hatch.d.ts, kit.d.ts, KIT.md, NATIVE_LIBS.md, miniapp-CLAUDE.md
   design/                 from the Design & Voice and Launcher Research agents
   site/                   website (§14)
-  keystore/hatch.jks
   .github/workflows/build.yml
   CLAUDE.md               how to work on Hatch itself
   PROGRESS.md

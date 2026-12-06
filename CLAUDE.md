@@ -23,7 +23,8 @@ of every chunk of work.
   never `git add -A` or `git add .`. Pull --rebase before pushing to main.
 - Commit messages end with:
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-- The repo is private (owner decision 2026-12-05). The keystore is committed on purpose (SPEC §10).
+- The repo is public (owner decision 2026-12-06). The release keystore is never committed: CI
+  signs from GitHub Actions secrets (SPEC §10); `keystore/` is gitignored.
 - Commits in this repo are unsigned (owner, 2026-12-05: "just sign without
   signatures and I can sign them later. don't stop for that"). Repo-local
   config has commit.gpgsign=false. Never stop work for GPG; the owner signs later.

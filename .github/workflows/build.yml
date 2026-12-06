@@ -128,8 +128,22 @@ jobs:
         working-directory: app
         run: bunx expo prebuild --platform android --clean --no-install
 
+      # Release key from secrets, written to a temp file outside the checkout.
+      - name: Release keystore from secrets
+        env:
+          HATCH_KEYSTORE_B64: ${{ secrets.HATCH_KEYSTORE_B64 }}
+        run: |
+          test -n "$HATCH_KEYSTORE_B64" || { echo "::error::HATCH_KEYSTORE_B64 secret is not set"; exit 1; }
+          umask 077
+          printf '%s' "$HATCH_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hatch.jks"
+          echo "HATCH_KEYSTORE_FILE=$RUNNER_TEMP/hatch.jks" >> "$GITHUB_ENV"
+
       - name: Gradle assembleRelease
         working-directory: app/android
+        env:
+          HATCH_KEYSTORE_PASSWORD: ${{ secrets.HATCH_KEYSTORE_PASSWORD }}
+          HATCH_KEY_ALIAS: ${{ secrets.HATCH_KEY_ALIAS }}
+          HATCH_KEY_PASSWORD: ${{ secrets.HATCH_KEY_PASSWORD }}
         # Capped workers: parallel C++ builds (Skia, Reanimated, worklets) can
         # exhaust a hosted runner, which then gets cancelled with no error.
         run: |
@@ -139,6 +153,10 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" \
             -Pkotlin.compiler.execution.strategy=in-process \
             || { df -h /; free -h; exit 1; }
+
+      - name: Remove release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hatch.jks"
 
       - name: ccache stats
         if: always()

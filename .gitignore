@@ -16,3 +16,5 @@ modules/*/android/.gradle/
 modules/*/android/.cxx/
 # v2 engine native files and caches (scripts/engine/fetch-bins.sh)
 /build/
+# release signing key: CI uses GitHub Actions secrets (SPEC section 10)
+keystore/
