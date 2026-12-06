@@ -1,0 +1,28 @@
+{
+  "id": "plant-watering-reminders",
+  "name": "Plants",
+  "icon": "potted_plant",
+  "color": "#3F8A4E",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "waterPlant",
+      "title": "Log a watering",
+      "phrases": ["watered the {plant}", "watered my {plant}", "watered {plant}", "i watered the {plant}", "i watered my {plant}", "water the {plant}", "log watering {plant}"],
+      "params": { "plant": { "type": "string", "default": "" } }
+    },
+    {
+      "id": "waterDue",
+      "title": "Water the thirsty plants",
+      "phrases": ["watered the plants", "watered my plants", "watered all plants", "watered all my plants", "i watered the plants", "i watered my plants"]
+    },
+    {
+      "id": "plantsDue",
+      "title": "Check which plants need water",
+      "phrases": ["which plants need water", "what plants need water", "do my plants need water", "plants to water today", "what needs watering"]
+    }
+  ]
+}

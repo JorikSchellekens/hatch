@@ -1,0 +1,31 @@
+{
+  "id": "tip-splitter",
+  "name": "Tip Splitter",
+  "icon": "restaurant",
+  "color": "#2E8B57",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "split",
+      "title": "Split the bill",
+      "phrases": [
+        "split {bill} between {people}",
+        "split {bill} between {people} people",
+        "split {bill} {people} ways",
+        "split the bill of {bill} between {people}",
+        "split the bill of {bill} between {people} people",
+        "split {bill} with {people} people",
+        "how much each for {bill} between {people}",
+        "tip on {bill}",
+        "what's the tip on {bill}"
+      ],
+      "params": {
+        "bill": { "type": "number", "default": 0 },
+        "people": { "type": "number", "default": 1 }
+      }
+    }
+  ]
+}

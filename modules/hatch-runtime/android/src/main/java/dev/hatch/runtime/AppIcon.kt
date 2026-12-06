@@ -117,7 +117,8 @@ object AppIcon {
         'M' -> { p.moveTo(n(), n()); cmd = 'L' }
         'L' -> p.lineTo(n(), n())
         'C' -> p.cubicTo(n(), n(), n(), n(), n(), n())
-        'Z' -> p.close()
+        // A number after Z is malformed: stop rather than loop.
+        else -> { p.close(); if (i < toks.size && !(toks[i].length == 1 && toks[i][0] in "MLCZ")) break }
       }
     }
     return p

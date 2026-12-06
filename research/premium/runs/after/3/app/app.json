@@ -1,0 +1,42 @@
+{
+  "id": "workout-timer",
+  "name": "Intervals",
+  "icon": "timer",
+  "color": "#E8572A",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "logWorkout",
+      "title": "Log a workout",
+      "phrases": [
+        "log a workout",
+        "log my workout",
+        "log an interval workout",
+        "i did a workout",
+        "did a workout",
+        "did my intervals",
+        "i did my intervals",
+        "log my intervals",
+        "log {rounds} rounds",
+        "i did {rounds} rounds"
+      ],
+      "params": { "rounds": { "type": "number", "default": 0 } }
+    },
+    {
+      "id": "workoutsThisWeek",
+      "title": "Check this week's workouts",
+      "phrases": [
+        "workouts this week",
+        "how many workouts this week",
+        "how are my workouts",
+        "how are my workouts going",
+        "how many workouts have i done",
+        "how many workouts have i done this week",
+        "workout minutes this week"
+      ]
+    }
+  ]
+}

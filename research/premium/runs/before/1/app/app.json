@@ -1,0 +1,40 @@
+{
+  "id": "habit-tracker",
+  "name": "Habits",
+  "icon": "task_alt",
+  "color": "#3A8F5C",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "checkHabit",
+      "title": "Check off a habit",
+      "phrases": [
+        "done {habit}",
+        "did {habit}",
+        "i did {habit}",
+        "finished {habit}",
+        "mark {habit} done",
+        "mark {habit} as done",
+        "check off {habit}",
+        "tick off {habit}",
+        "log {habit}"
+      ],
+      "params": { "habit": { "type": "string", "default": "" } }
+    },
+    {
+      "id": "habitsToday",
+      "title": "Check today's habits",
+      "phrases": [
+        "habits today",
+        "how are my habits",
+        "how are my habits today",
+        "what habits are left",
+        "which habits are left",
+        "habits left today"
+      ]
+    }
+  ]
+}

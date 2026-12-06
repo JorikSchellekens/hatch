@@ -1,0 +1,90 @@
+{
+ "n": 4,
+ "text": "what's on this weekend: show my calendar for Saturday and Sunday",
+ "appId": "what-s",
+ "ok": true,
+ "ms": 43403,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 4,
+   "type": "started",
+   "summary": "Making What's…"
+  },
+  {
+   "t": 4826,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 10231,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 32509,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 36177,
+   "type": "appReady"
+  },
+  {
+   "t": 36790,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 41908,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 43400,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "what-s",
+  "name": "Weekend",
+  "icon": "weekend",
+  "color": "#C2577A",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "weekendPlans",
+    "title": "Check the weekend",
+    "phrases": [
+     "what's on this weekend",
+     "what am i doing this weekend",
+     "weekend plans",
+     "what's on saturday and sunday",
+     "my weekend"
+    ]
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "4/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "4/shots/shot-1.png",
+    "what": "after tapping \"Refresh\""
+   }
+  ],
+  "errors": []
+ }
+}

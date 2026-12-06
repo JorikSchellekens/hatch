@@ -1,0 +1,95 @@
+{
+ "n": 0,
+ "text": "make me a tip splitter for dinners with friends",
+ "appId": "tip-splitter",
+ "ok": true,
+ "ms": 118953,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 4,
+   "type": "started",
+   "summary": "Making Tip Splitter…"
+  },
+  {
+   "t": 40810,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 80039,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 84786,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 100415,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 104365,
+   "type": "appReady"
+  },
+  {
+   "t": 104388,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 110468,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 115144,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 118917,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "tip-splitter",
+  "name": "Tip Splitter",
+  "icon": "restaurant",
+  "color": "#2E7D5B",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "0/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "0/shots/shot-1.png",
+    "what": "after tapping \"Start over\""
+   },
+   {
+    "file": "0/shots/shot-2.png",
+    "what": "after tapping \"Less Bill amount\""
+   },
+   {
+    "file": "0/shots/shot-3.png",
+    "what": "after tapping \"10%\""
+   }
+  ],
+  "errors": []
+ }
+}

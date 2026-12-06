@@ -1,0 +1,538 @@
+[
+ {
+  "n": 0,
+  "text": "make me a tip splitter for dinners with friends",
+  "before": {
+   "ms": 118953,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "tip-splitter",
+    "name": "Tip Splitter",
+    "icon": "restaurant",
+    "color": "#2E7D5B",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local"
+   }
+  },
+  "after": {
+   "ms": 207336,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "tip-splitter",
+    "name": "Tip Splitter",
+    "icon": "restaurant",
+    "color": "#2E8B57",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "split",
+      "title": "Split the bill",
+      "phrases": [
+       "split {bill} between {people}",
+       "split {bill} between {people} people",
+       "split {bill} {people} ways",
+       "split the bill of {bill} between {people}",
+       "split the bill of {bill} between {people} people",
+       "split {bill} with {people} people",
+       "how much each for {bill} between {people}",
+       "tip on {bill}",
+       "what's the tip on {bill}"
+      ],
+      "params": {
+       "bill": {
+        "type": "number",
+        "default": 0
+       },
+       "people": {
+        "type": "number",
+        "default": 1
+       }
+      }
+     }
+    ]
+   },
+   "timing": {
+    "reviewed": "changed",
+    "reviewMs": 42936
+   },
+   "glyph": {
+    "ok": true,
+    "coverage": 0.327,
+    "legible": 0.888,
+    "problems": []
+   }
+  }
+ },
+ {
+  "n": 1,
+  "text": "a habit tracker for my daily habits, like reading, stretching and no phone after 10pm",
+  "before": {
+   "ms": 126057,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "habit-tracker",
+    "name": "Habits",
+    "icon": "task_alt",
+    "color": "#3A8F5C",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "checkHabit",
+      "title": "Check off a habit",
+      "phrases": [
+       "done {habit}",
+       "did {habit}",
+       "i did {habit}",
+       "finished {habit}",
+       "mark {habit} done",
+       "mark {habit} as done",
+       "check off {habit}",
+       "tick off {habit}",
+       "log {habit}"
+      ],
+      "params": {
+       "habit": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "habitsToday",
+      "title": "Check today's habits",
+      "phrases": [
+       "habits today",
+       "how are my habits",
+       "how are my habits today",
+       "what habits are left",
+       "which habits are left",
+       "habits left today"
+      ]
+     }
+    ]
+   }
+  },
+  "after": {
+   "ms": 249223,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "habit-tracker",
+    "name": "Habits",
+    "icon": "task_alt",
+    "color": "#4F6BED",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "checkHabit",
+      "title": "Tick off a habit",
+      "phrases": [
+       "did my {habit}",
+       "i did my {habit}",
+       "did {habit}",
+       "i did {habit}",
+       "done {habit}",
+       "done with {habit}",
+       "finished {habit}",
+       "finished my {habit}",
+       "check off {habit}",
+       "tick off {habit}",
+       "log {habit}",
+       "mark {habit} done",
+       "{habit} done"
+      ],
+      "params": {
+       "habit": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "habitsToday",
+      "title": "Check today's habits",
+      "phrases": [
+       "how are my habits",
+       "how are my habits today",
+       "habits today",
+       "what habits are left",
+       "which habits are left",
+       "what's left today",
+       "habits so far today"
+      ]
+     }
+    ]
+   },
+   "timing": {
+    "reviewed": "changed",
+    "reviewMs": 54270
+   },
+   "glyph": {
+    "ok": true,
+    "coverage": 0.208,
+    "legible": 0.902,
+    "problems": []
+   }
+  }
+ },
+ {
+  "n": 2,
+  "text": "plant watering reminders: keep track of my plants and when each one needs water",
+  "before": {
+   "ms": 311302,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "plant-watering-reminders",
+    "name": "Plants",
+    "icon": "potted_plant",
+    "color": "#3F8A4E",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "waterPlant",
+      "title": "Log a watering",
+      "phrases": [
+       "watered the {plant}",
+       "watered my {plant}",
+       "watered {plant}",
+       "i watered the {plant}",
+       "i watered my {plant}",
+       "water the {plant}",
+       "log watering {plant}"
+      ],
+      "params": {
+       "plant": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "waterDue",
+      "title": "Water the thirsty plants",
+      "phrases": [
+       "watered the plants",
+       "watered my plants",
+       "watered all plants",
+       "watered all my plants",
+       "i watered the plants",
+       "i watered my plants"
+      ]
+     },
+     {
+      "id": "plantsDue",
+      "title": "Check which plants need water",
+      "phrases": [
+       "which plants need water",
+       "what plants need water",
+       "do my plants need water",
+       "plants to water today",
+       "what needs watering"
+      ]
+     }
+    ]
+   }
+  },
+  "after": {
+   "ms": 436145,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "plant-watering-reminders",
+    "name": "Plants",
+    "icon": "potted_plant",
+    "color": "#3F8F4E",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "waterPlant",
+      "title": "Log a watering",
+      "phrases": [
+       "watered the {plant}",
+       "watered my {plant}",
+       "watered {plant}",
+       "i watered the {plant}",
+       "i watered my {plant}",
+       "i watered {plant}",
+       "just watered the {plant}",
+       "just watered my {plant}",
+       "gave the {plant} water",
+       "gave my {plant} water",
+       "log water for {plant}"
+      ],
+      "params": {
+       "plant": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "waterDue",
+      "title": "Water the thirsty plants",
+      "phrases": [
+       "watered the plants",
+       "watered my plants",
+       "watered all the plants",
+       "watered all my plants",
+       "i watered the plants",
+       "i watered my plants",
+       "i watered all the plants",
+       "i watered all my plants",
+       "just watered the plants",
+       "plants watered"
+      ]
+     },
+     {
+      "id": "plantsDue",
+      "title": "Check which plants need water",
+      "phrases": [
+       "which plants need water",
+       "which plants need watering",
+       "what plants need water",
+       "do my plants need water",
+       "do the plants need water",
+       "plants to water",
+       "plants to water today",
+       "what needs watering",
+       "what needs water today"
+      ]
+     }
+    ]
+   },
+   "timing": {
+    "reviewed": "dropped (time)",
+    "reviewMs": 150918
+   },
+   "glyph": {
+    "ok": true,
+    "coverage": 0.269,
+    "legible": 0.924,
+    "problems": []
+   }
+  }
+ },
+ {
+  "n": 3,
+  "text": "a workout timer for intervals, like 40 seconds on and 20 off for 8 rounds",
+  "before": {
+   "ms": 100234,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "workout-timer",
+    "name": "Workout Timer",
+    "icon": "timer",
+    "color": "#E4572E",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "workoutsThisWeek",
+      "title": "Check workouts this week",
+      "phrases": [
+       "workouts this week",
+       "how many workouts this week",
+       "how many workouts did i do this week",
+       "how did my workouts go this week"
+      ]
+     },
+     {
+      "id": "logWorkout",
+      "title": "Log a workout",
+      "phrases": [
+       "log a workout",
+       "log a {minutes} minute workout",
+       "i did a workout",
+       "i did a {minutes} minute workout"
+      ],
+      "params": {
+       "minutes": {
+        "type": "number",
+        "default": 8
+       }
+      }
+     }
+    ]
+   }
+  },
+  "after": {
+   "ms": 305251,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "workout-timer",
+    "name": "Intervals",
+    "icon": "timer",
+    "color": "#E8572A",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "logWorkout",
+      "title": "Log a workout",
+      "phrases": [
+       "log a workout",
+       "log my workout",
+       "log an interval workout",
+       "i did a workout",
+       "did a workout",
+       "did my intervals",
+       "i did my intervals",
+       "log my intervals",
+       "log {rounds} rounds",
+       "i did {rounds} rounds"
+      ],
+      "params": {
+       "rounds": {
+        "type": "number",
+        "default": 0
+       }
+      }
+     },
+     {
+      "id": "workoutsThisWeek",
+      "title": "Check this week's workouts",
+      "phrases": [
+       "workouts this week",
+       "how many workouts this week",
+       "how are my workouts",
+       "how are my workouts going",
+       "how many workouts have i done",
+       "how many workouts have i done this week",
+       "workout minutes this week"
+      ]
+     }
+    ]
+   },
+   "timing": {
+    "reviewed": "changed",
+    "reviewMs": 28914
+   },
+   "glyph": {
+    "ok": true,
+    "coverage": 0.315,
+    "legible": 0.948,
+    "problems": []
+   }
+  }
+ },
+ {
+  "n": 4,
+  "text": "what's on this weekend: show my calendar for Saturday and Sunday",
+  "before": {
+   "ms": 43403,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 0,
+   "manifest": {
+    "id": "what-s",
+    "name": "Weekend",
+    "icon": "weekend",
+    "color": "#C2577A",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "weekendPlans",
+      "title": "Check the weekend",
+      "phrases": [
+       "what's on this weekend",
+       "what am i doing this weekend",
+       "weekend plans",
+       "what's on saturday and sunday",
+       "my weekend"
+      ]
+     }
+    ]
+   }
+  },
+  "after": {
+   "ms": 161128,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "rounds": 1,
+   "manifest": {
+    "id": "what-s",
+    "name": "Weekend",
+    "icon": "weekend",
+    "color": "#E2683C",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "weekendPlans",
+      "title": "Check the weekend",
+      "phrases": [
+       "what's on this weekend",
+       "what is on this weekend",
+       "what am i doing this weekend",
+       "what's on saturday",
+       "what's on sunday",
+       "weekend plans",
+       "my weekend",
+       "check the weekend"
+      ]
+     }
+    ]
+   },
+   "timing": {
+    "reviewed": "changed",
+    "reviewMs": 36650
+   },
+   "glyph": {
+    "ok": true,
+    "coverage": 0.353,
+    "legible": 0.918,
+    "problems": []
+   }
+  }
+ }
+]

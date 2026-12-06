@@ -1,0 +1,23 @@
+{
+  "id": "workout-timer",
+  "name": "Workout Timer",
+  "icon": "timer",
+  "color": "#E4572E",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "workoutsThisWeek",
+      "title": "Check workouts this week",
+      "phrases": ["workouts this week", "how many workouts this week", "how many workouts did i do this week", "how did my workouts go this week"]
+    },
+    {
+      "id": "logWorkout",
+      "title": "Log a workout",
+      "phrases": ["log a workout", "log a {minutes} minute workout", "i did a workout", "i did a {minutes} minute workout"],
+      "params": { "minutes": { "type": "number", "default": 8 } }
+    }
+  ]
+}

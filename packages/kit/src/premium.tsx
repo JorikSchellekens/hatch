@@ -62,7 +62,7 @@ export function Hero({
       ) : null}
       {value != null ? (
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.xs }}>
-          <Text variant="display" style={[{ color: k.fg, fontSize: t.type.display.fontSize * 1.5, lineHeight: t.type.display.lineHeight * 1.45, fontWeight: '500', letterSpacing: -1 }, tabular]}>
+          <Text variant="display" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ flexShrink: 1, color: k.fg, fontSize: t.type.display.fontSize * 1.5, lineHeight: t.type.display.lineHeight * 1.45, fontWeight: '500', letterSpacing: -1 }, tabular]}>
             {value}
           </Text>
           {unit ? (

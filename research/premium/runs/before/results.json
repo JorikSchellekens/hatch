@@ -1,0 +1,484 @@
+{
+ "checkout": "/tmp/hatch-before",
+ "commit": "8492405",
+ "when": "2026-12-06T17:42:30.338Z",
+ "results": [
+  {
+   "n": 1,
+   "text": "a habit tracker for my daily habits, like reading, stretching and no phone after 10pm",
+   "appId": "habit-tracker",
+   "ok": true,
+   "ms": 126057,
+   "rounds": 0,
+   "message": null,
+   "detail": null,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "events": [
+    {
+     "t": 4,
+     "type": "started",
+     "summary": "Making Habit Tracker…"
+    },
+    {
+     "t": 7921,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 21861,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 38516,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 45027,
+     "type": "tool",
+     "summary": "Drawing the icon…"
+    },
+    {
+     "t": 81628,
+     "type": "tool",
+     "summary": "Changing the main screen…"
+    },
+    {
+     "t": 84363,
+     "type": "appReady"
+    },
+    {
+     "t": 85986,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 91306,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 96455,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 109440,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 123800,
+     "type": "tool",
+     "summary": "Checking it over…"
+    },
+    {
+     "t": 126054,
+     "type": "done"
+    }
+   ],
+   "manifest": {
+    "id": "habit-tracker",
+    "name": "Habits",
+    "icon": "task_alt",
+    "color": "#3A8F5C",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "checkHabit",
+      "title": "Check off a habit",
+      "phrases": [
+       "done {habit}",
+       "did {habit}",
+       "i did {habit}",
+       "finished {habit}",
+       "mark {habit} done",
+       "mark {habit} as done",
+       "check off {habit}",
+       "tick off {habit}",
+       "log {habit}"
+      ],
+      "params": {
+       "habit": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "habitsToday",
+      "title": "Check today's habits",
+      "phrases": [
+       "habits today",
+       "how are my habits",
+       "how are my habits today",
+       "what habits are left",
+       "which habits are left",
+       "habits left today"
+      ]
+     }
+    ]
+   },
+   "render": {
+    "ok": true,
+    "shots": [
+     {
+      "file": "1/shots/shot-0.png",
+      "what": "opening screen"
+     },
+     {
+      "file": "1/shots/shot-1.png",
+      "what": "after tapping \"Edit habits\""
+     }
+    ],
+    "errors": []
+   }
+  },
+  {
+   "n": 2,
+   "text": "plant watering reminders: keep track of my plants and when each one needs water",
+   "appId": "plant-watering-reminders",
+   "ok": true,
+   "ms": 311302,
+   "rounds": 0,
+   "message": null,
+   "detail": null,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "events": [
+    {
+     "t": 14,
+     "type": "started",
+     "summary": "Making Plant Watering Reminders:…"
+    },
+    {
+     "t": 43678,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 61035,
+     "type": "tool",
+     "summary": "Drawing the icon…"
+    },
+    {
+     "t": 139773,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 186798,
+     "type": "tool",
+     "summary": "Changing the main screen…"
+    },
+    {
+     "t": 249481,
+     "type": "appReady"
+    },
+    {
+     "t": 251101,
+     "type": "tool",
+     "summary": "Making changes…"
+    },
+    {
+     "t": 272235,
+     "type": "tool",
+     "summary": "Drawing the icon…"
+    },
+    {
+     "t": 282678,
+     "type": "tool",
+     "summary": "Checking it over…"
+    },
+    {
+     "t": 288133,
+     "type": "tool",
+     "summary": "Setting that up…"
+    },
+    {
+     "t": 311296,
+     "type": "done"
+    }
+   ],
+   "manifest": {
+    "id": "plant-watering-reminders",
+    "name": "Plants",
+    "icon": "potted_plant",
+    "color": "#3F8A4E",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "waterPlant",
+      "title": "Log a watering",
+      "phrases": [
+       "watered the {plant}",
+       "watered my {plant}",
+       "watered {plant}",
+       "i watered the {plant}",
+       "i watered my {plant}",
+       "water the {plant}",
+       "log watering {plant}"
+      ],
+      "params": {
+       "plant": {
+        "type": "string",
+        "default": ""
+       }
+      }
+     },
+     {
+      "id": "waterDue",
+      "title": "Water the thirsty plants",
+      "phrases": [
+       "watered the plants",
+       "watered my plants",
+       "watered all plants",
+       "watered all my plants",
+       "i watered the plants",
+       "i watered my plants"
+      ]
+     },
+     {
+      "id": "plantsDue",
+      "title": "Check which plants need water",
+      "phrases": [
+       "which plants need water",
+       "what plants need water",
+       "do my plants need water",
+       "plants to water today",
+       "what needs watering"
+      ]
+     }
+    ]
+   },
+   "render": {
+    "ok": true,
+    "shots": [
+     {
+      "file": "2/shots/shot-0.png",
+      "what": "opening screen"
+     },
+     {
+      "file": "2/shots/shot-1.png",
+      "what": "after tapping \"Add a plant\""
+     }
+    ],
+    "errors": []
+   }
+  },
+  {
+   "n": 3,
+   "text": "a workout timer for intervals, like 40 seconds on and 20 off for 8 rounds",
+   "appId": "workout-timer",
+   "ok": true,
+   "ms": 100234,
+   "rounds": 0,
+   "message": null,
+   "detail": null,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "events": [
+    {
+     "t": 7,
+     "type": "started",
+     "summary": "Making Workout Timer…"
+    },
+    {
+     "t": 6974,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 16420,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 29713,
+     "type": "tool",
+     "summary": "Drawing the icon…"
+    },
+    {
+     "t": 36338,
+     "type": "tool",
+     "summary": "Making changes…"
+    },
+    {
+     "t": 77319,
+     "type": "tool",
+     "summary": "Changing the main screen…"
+    },
+    {
+     "t": 80363,
+     "type": "appReady"
+    },
+    {
+     "t": 83141,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 92165,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 96902,
+     "type": "tool",
+     "summary": "Checking it over…"
+    },
+    {
+     "t": 100233,
+     "type": "done"
+    }
+   ],
+   "manifest": {
+    "id": "workout-timer",
+    "name": "Workout Timer",
+    "icon": "timer",
+    "color": "#E4572E",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "workoutsThisWeek",
+      "title": "Check workouts this week",
+      "phrases": [
+       "workouts this week",
+       "how many workouts this week",
+       "how many workouts did i do this week",
+       "how did my workouts go this week"
+      ]
+     },
+     {
+      "id": "logWorkout",
+      "title": "Log a workout",
+      "phrases": [
+       "log a workout",
+       "log a {minutes} minute workout",
+       "i did a workout",
+       "i did a {minutes} minute workout"
+      ],
+      "params": {
+       "minutes": {
+        "type": "number",
+        "default": 8
+       }
+      }
+     }
+    ]
+   },
+   "render": {
+    "ok": false,
+    "shots": [],
+    "errors": [
+     "web build: Build failed with 1 error:\nnode_modules/react-native-svg/lib/module/lib/resolveAssetUri.web.js:3:29: ERROR: Could not resolve \"@react-native/assets-registry/registry\""
+    ]
+   }
+  },
+  {
+   "n": 4,
+   "text": "what's on this weekend: show my calendar for Saturday and Sunday",
+   "appId": "what-s",
+   "ok": true,
+   "ms": 43403,
+   "rounds": 0,
+   "message": null,
+   "detail": null,
+   "model": [
+    "claude-opus-5-5"
+   ],
+   "events": [
+    {
+     "t": 4,
+     "type": "started",
+     "summary": "Making What's…"
+    },
+    {
+     "t": 4826,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 10231,
+     "type": "tool",
+     "summary": "Looking at your app…"
+    },
+    {
+     "t": 32509,
+     "type": "tool",
+     "summary": "Drawing the icon…"
+    },
+    {
+     "t": 36177,
+     "type": "appReady"
+    },
+    {
+     "t": 36790,
+     "type": "tool",
+     "summary": "Making changes…"
+    },
+    {
+     "t": 41908,
+     "type": "tool",
+     "summary": "Checking it over…"
+    },
+    {
+     "t": 43400,
+     "type": "done"
+    }
+   ],
+   "manifest": {
+    "id": "what-s",
+    "name": "Weekend",
+    "icon": "weekend",
+    "color": "#C2577A",
+    "entry": "index.tsx",
+    "bar": "auto",
+    "background": false,
+    "origin": "local",
+    "actions": [
+     {
+      "id": "weekendPlans",
+      "title": "Check the weekend",
+      "phrases": [
+       "what's on this weekend",
+       "what am i doing this weekend",
+       "weekend plans",
+       "what's on saturday and sunday",
+       "my weekend"
+      ]
+     }
+    ]
+   },
+   "render": {
+    "ok": true,
+    "shots": [
+     {
+      "file": "4/shots/shot-0.png",
+      "what": "opening screen"
+     },
+     {
+      "file": "4/shots/shot-1.png",
+      "what": "after tapping \"Refresh\""
+     }
+    ],
+    "errors": []
+   }
+  }
+ ],
+ "selfTests": []
+}

@@ -1,0 +1,6 @@
+render/node_modules/
+render/fonts/
+runs/*/hatchd.log
+runs/*/*/shots/
+runs/*/*/final/
+runs/*/*/app/.hatch/

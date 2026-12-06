@@ -1,0 +1,26 @@
+{
+  "id": "what-s",
+  "name": "Weekend",
+  "icon": "weekend",
+  "color": "#E2683C",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "weekendPlans",
+      "title": "Check the weekend",
+      "phrases": [
+        "what's on this weekend",
+        "what is on this weekend",
+        "what am i doing this weekend",
+        "what's on saturday",
+        "what's on sunday",
+        "weekend plans",
+        "my weekend",
+        "check the weekend"
+      ]
+    }
+  ]
+}

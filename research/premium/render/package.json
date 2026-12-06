@@ -1,0 +1,10 @@
+{
+  "name": "hatch-premium-render",
+  "private": true,
+  "description": "Off-device renderer for mini-apps: react-native-web in headless Chrome (research only, not shipped)",
+  "dependencies": {
+    "puppeteer-core": "26.0.0",
+    "react-dom": "19.3.0",
+    "react-native-web": "0.21.4"
+  }
+}

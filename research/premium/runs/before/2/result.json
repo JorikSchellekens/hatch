@@ -1,0 +1,136 @@
+{
+ "n": 2,
+ "text": "plant watering reminders: keep track of my plants and when each one needs water",
+ "appId": "plant-watering-reminders",
+ "ok": true,
+ "ms": 311302,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 14,
+   "type": "started",
+   "summary": "Making Plant Watering Reminders:…"
+  },
+  {
+   "t": 43678,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 61035,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 139773,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 186798,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 249481,
+   "type": "appReady"
+  },
+  {
+   "t": 251101,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 272235,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 282678,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 288133,
+   "type": "tool",
+   "summary": "Setting that up…"
+  },
+  {
+   "t": 311296,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "plant-watering-reminders",
+  "name": "Plants",
+  "icon": "potted_plant",
+  "color": "#3F8A4E",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "waterPlant",
+    "title": "Log a watering",
+    "phrases": [
+     "watered the {plant}",
+     "watered my {plant}",
+     "watered {plant}",
+     "i watered the {plant}",
+     "i watered my {plant}",
+     "water the {plant}",
+     "log watering {plant}"
+    ],
+    "params": {
+     "plant": {
+      "type": "string",
+      "default": ""
+     }
+    }
+   },
+   {
+    "id": "waterDue",
+    "title": "Water the thirsty plants",
+    "phrases": [
+     "watered the plants",
+     "watered my plants",
+     "watered all plants",
+     "watered all my plants",
+     "i watered the plants",
+     "i watered my plants"
+    ]
+   },
+   {
+    "id": "plantsDue",
+    "title": "Check which plants need water",
+    "phrases": [
+     "which plants need water",
+     "what plants need water",
+     "do my plants need water",
+     "plants to water today",
+     "what needs watering"
+    ]
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "2/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "2/shots/shot-1.png",
+    "what": "after tapping \"Add a plant\""
+   }
+  ],
+  "errors": []
+ }
+}

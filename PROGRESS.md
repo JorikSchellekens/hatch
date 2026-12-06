@@ -1,6 +1,45 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Premium by default (owner: apps and icons "much more beautiful by default,
+  premium", "thought through as products"). Measured off the phone with real Claude on the same 5
+  requests, before and after: research/premium/compare/index.html (screens side by side, icons,
+  times). Made with research/premium/gen.mjs (runs hatchd with the Mac's Claude sign-in, plays the
+  phone) and research/premium/render/ (react-native-web + chrome-headless-shell; motion frozen,
+  Skia blank; the emulator was skipped: swap 14 of 15 GB used).
+  - Guide: sdk/miniapp-CLAUDE.md "Design: premium by default": product first (a 4-line Product
+    block in NOTES.md: who and when, the one main job, at a glance, first run), the premium
+    checklist, the premium building blocks, four example screens, how to draw icon.svg. The
+    new-app turn prompt asks for premium and the product decision first.
+  - Look-over (engine.mjs #review): after a new app passes its checks, a self-test with 3 taps
+    takes pictures, then one Claude turn reviews them (and .hatch/icon.png) against the checklist
+    and fixes the three most visible problems. Bounded by HATCH_REVIEW_MAX_MS (150 s, pictures
+    included); out of time or breaking the checks = dropped, files put back. HATCH_REVIEW
+    new|all|off. Test: hatchd/test/review.mjs.
+  - Kit: Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear (packages/kit/src/premium.tsx);
+    EmptyState with an icon is drawn as a small illustration (`plain` for the old look). APK-only:
+    apps using them need the new APK.
+  - Icons: Claude draws icon.svg (24 x 24 filled shapes). hatchd/src/glyph.mjs checks it at icon
+    size (coverage 6 to 60 %, inside 0.5..23.5, legible at 24 px), soft like type errors, and
+    writes .hatch/glyph.json (absolute M/L/C/Z + sha1 of icon.svg) and a 192 px preview.
+    AppIcon.kt draws the house tile (gradient of `color`, highlight, near-white glyph with shadow)
+    from home/ui.json `icons` {style tile|flat, gradient, depth, glyphs}; the glyph only while its
+    sha1 matches, else the Material Symbol, else the letter. listApps returns iconStamp so the
+    grid reloads a changed icon (home passes it). Found on the way: some Material Symbols names
+    Claude picks are not in the bundled Material Icons font (`potted_plant`), so that app showed
+    a bare letter; its own glyph fixes it.
+  - hatchd 0.7.5.
+  - Model: app turns run `--model opus` explicitly (config.mjs; HATCH_MODEL or engine.json
+    {model, effort}); docs (code.claude.com/docs/en/model-config, 2026-12-06): `opus` = Opus 5.5
+    and is the CLI default on Pro, Max, Team; `fable` can bill usage credits on some plans. Each
+    turn logs "turn: model claude-opus-5-5, N s" in the app log and hatchd's log; done carries it.
+  - Measured (Mac, Opus 5.5, one run each, so noisy): new app before 43 to 311 s (average 140 s),
+    after 161 to 436 s (average 272 s). Of that the look-over is 29 to 54 s when it completes
+    (average 63 s including one 151 s pass that hit the bound and was dropped); the rest is the
+    longer making turn (product block, icon.svg, richer screens). All 5 glyphs passed the checks.
+    Phone times need measuring on the S23 (self-test pictures there are native, not web).
+  - Next: shorten the making turn (it doubled), look at why the plant look-over ran long, and
+    whether the look-over should also run on big changes (HATCH_REVIEW=all costs a turn each).
 - 2026-12-06: Test runs never fail an app for what they leave out (owner's phone, build 101/102:
   "a thin strip with my calendar" on home failed its self-test on "Not used in a test run:
   launcher.on" and was thrown away). app/src/runtime/testRun.ts replaces the old dryRun: no-op

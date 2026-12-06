@@ -1,0 +1,188 @@
+{
+ "n": 2,
+ "text": "plant watering reminders: keep track of my plants and when each one needs water",
+ "appId": "plant-watering-reminders",
+ "ok": true,
+ "ms": 436145,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 117,
+   "type": "started",
+   "summary": "Making Plant Watering Reminders:…"
+  },
+  {
+   "t": 79516,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 95990,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 101575,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 105536,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 145734,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 221446,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 226669,
+   "type": "appReady"
+  },
+  {
+   "t": 231059,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 238266,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 244082,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 257392,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 268124,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 282492,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 284846,
+   "type": "tool",
+   "summary": "Polishing the details…"
+  },
+  {
+   "t": 326387,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 327147,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 327843,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 436144,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "plant-watering-reminders",
+  "name": "Plants",
+  "icon": "potted_plant",
+  "color": "#3F8F4E",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "waterPlant",
+    "title": "Log a watering",
+    "phrases": [
+     "watered the {plant}",
+     "watered my {plant}",
+     "watered {plant}",
+     "i watered the {plant}",
+     "i watered my {plant}",
+     "i watered {plant}",
+     "just watered the {plant}",
+     "just watered my {plant}",
+     "gave the {plant} water",
+     "gave my {plant} water",
+     "log water for {plant}"
+    ],
+    "params": {
+     "plant": {
+      "type": "string",
+      "default": ""
+     }
+    }
+   },
+   {
+    "id": "waterDue",
+    "title": "Water the thirsty plants",
+    "phrases": [
+     "watered the plants",
+     "watered my plants",
+     "watered all the plants",
+     "watered all my plants",
+     "i watered the plants",
+     "i watered my plants",
+     "i watered all the plants",
+     "i watered all my plants",
+     "just watered the plants",
+     "plants watered"
+    ]
+   },
+   {
+    "id": "plantsDue",
+    "title": "Check which plants need water",
+    "phrases": [
+     "which plants need water",
+     "which plants need watering",
+     "what plants need water",
+     "do my plants need water",
+     "do the plants need water",
+     "plants to water",
+     "plants to water today",
+     "what needs watering",
+     "what needs water today"
+    ]
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "2/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "2/shots/shot-1.png",
+    "what": "after tapping \"Add your first plant\""
+   }
+  ],
+  "errors": []
+ }
+}

@@ -1,0 +1,191 @@
+{
+ "n": 1,
+ "text": "a habit tracker for my daily habits, like reading, stretching and no phone after 10pm",
+ "appId": "habit-tracker",
+ "ok": true,
+ "ms": 249223,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 6,
+   "type": "started",
+   "summary": "Making Habit Tracker…"
+  },
+  {
+   "t": 5880,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 19304,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 25811,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 38498,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 89557,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 152840,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 155870,
+   "type": "appReady"
+  },
+  {
+   "t": 157468,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 163032,
+   "type": "tool",
+   "summary": "Changing the tsconfig…"
+  },
+  {
+   "t": 168167,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 180831,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 193036,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 194618,
+   "type": "tool",
+   "summary": "Polishing the details…"
+  },
+  {
+   "t": 213489,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 214280,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 215127,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 215772,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 230625,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 237785,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 245548,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 249219,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "habit-tracker",
+  "name": "Habits",
+  "icon": "task_alt",
+  "color": "#4F6BED",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "checkHabit",
+    "title": "Tick off a habit",
+    "phrases": [
+     "did my {habit}",
+     "i did my {habit}",
+     "did {habit}",
+     "i did {habit}",
+     "done {habit}",
+     "done with {habit}",
+     "finished {habit}",
+     "finished my {habit}",
+     "check off {habit}",
+     "tick off {habit}",
+     "log {habit}",
+     "mark {habit} done",
+     "{habit} done"
+    ],
+    "params": {
+     "habit": {
+      "type": "string",
+      "default": ""
+     }
+    }
+   },
+   {
+    "id": "habitsToday",
+    "title": "Check today's habits",
+    "phrases": [
+     "how are my habits",
+     "how are my habits today",
+     "habits today",
+     "what habits are left",
+     "which habits are left",
+     "what's left today",
+     "habits so far today"
+    ]
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "1/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "1/shots/shot-1.png",
+    "what": "after tapping \"Edit habits\""
+   },
+   {
+    "file": "1/shots/shot-2.png",
+    "what": "after tapping \"New habit\""
+   }
+  ],
+  "errors": []
+ }
+}

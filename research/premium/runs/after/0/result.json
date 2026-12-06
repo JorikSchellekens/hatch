@@ -1,0 +1,162 @@
+{
+ "n": 0,
+ "text": "make me a tip splitter for dinners with friends",
+ "appId": "tip-splitter",
+ "ok": true,
+ "ms": 207336,
+ "rounds": 0,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 12,
+   "type": "started",
+   "summary": "Making Tip Splitter…"
+  },
+  {
+   "t": 37383,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 55104,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 72942,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 77064,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 84146,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 95176,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 140002,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 143915,
+   "type": "appReady"
+  },
+  {
+   "t": 150354,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 162123,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 164069,
+   "type": "tool",
+   "summary": "Polishing the details…"
+  },
+  {
+   "t": 177676,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 178469,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 179108,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 195871,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 204963,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 207332,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "tip-splitter",
+  "name": "Tip Splitter",
+  "icon": "restaurant",
+  "color": "#2E8B57",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "split",
+    "title": "Split the bill",
+    "phrases": [
+     "split {bill} between {people}",
+     "split {bill} between {people} people",
+     "split {bill} {people} ways",
+     "split the bill of {bill} between {people}",
+     "split the bill of {bill} between {people} people",
+     "split {bill} with {people} people",
+     "how much each for {bill} between {people}",
+     "tip on {bill}",
+     "what's the tip on {bill}"
+    ],
+    "params": {
+     "bill": {
+      "type": "number",
+      "default": 0
+     },
+     "people": {
+      "type": "number",
+      "default": 1
+     }
+    }
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "0/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "0/shots/shot-1.png",
+    "what": "after tapping \"15%\""
+   },
+   {
+    "file": "0/shots/shot-2.png",
+    "what": "after tapping \"18%\""
+   },
+   {
+    "file": "0/shots/shot-3.png",
+    "what": "after tapping \"20%\""
+   }
+  ],
+  "errors": []
+ }
+}

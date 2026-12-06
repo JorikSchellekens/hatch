@@ -1,0 +1,186 @@
+{
+ "n": 4,
+ "text": "what's on this weekend: show my calendar for Saturday and Sunday",
+ "appId": "what-s",
+ "ok": true,
+ "ms": 161128,
+ "rounds": 1,
+ "message": null,
+ "detail": null,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "events": [
+  {
+   "t": 3,
+   "type": "started",
+   "summary": "Making What's…"
+  },
+  {
+   "t": 3960,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 7601,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 27176,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 33109,
+   "type": "tool",
+   "summary": "Drawing the icon…"
+  },
+  {
+   "t": 37444,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 81857,
+   "type": "tool",
+   "summary": "Changing the main screen…"
+  },
+  {
+   "t": 82856,
+   "type": "appReady"
+  },
+  {
+   "t": 84881,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 87895,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 91776,
+   "type": "tool",
+   "summary": "Changing the tsconfig…"
+  },
+  {
+   "t": 96165,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 107003,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 113184,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 115343,
+   "type": "fixing",
+   "stage": "types"
+  },
+  {
+   "t": 117600,
+   "type": "tool",
+   "summary": "Making changes…"
+  },
+  {
+   "t": 122263,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 124361,
+   "type": "tool",
+   "summary": "Polishing the details…"
+  },
+  {
+   "t": 134005,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 134827,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 135471,
+   "type": "tool",
+   "summary": "Looking at your app…"
+  },
+  {
+   "t": 149041,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 154283,
+   "type": "tool",
+   "summary": "Trying it out…"
+  },
+  {
+   "t": 159150,
+   "type": "tool",
+   "summary": "Checking it over…"
+  },
+  {
+   "t": 161127,
+   "type": "done"
+  }
+ ],
+ "manifest": {
+  "id": "what-s",
+  "name": "Weekend",
+  "icon": "weekend",
+  "color": "#E2683C",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+   {
+    "id": "weekendPlans",
+    "title": "Check the weekend",
+    "phrases": [
+     "what's on this weekend",
+     "what is on this weekend",
+     "what am i doing this weekend",
+     "what's on saturday",
+     "what's on sunday",
+     "weekend plans",
+     "my weekend",
+     "check the weekend"
+    ]
+   }
+  ]
+ },
+ "render": {
+  "ok": true,
+  "shots": [
+   {
+    "file": "4/shots/shot-0.png",
+    "what": "opening screen"
+   },
+   {
+    "file": "4/shots/shot-1.png",
+    "what": "after tapping \"Refresh\""
+   },
+   {
+    "file": "4/shots/shot-2.png",
+    "what": "after tapping \"This weekend\""
+   },
+   {
+    "file": "4/shots/shot-3.png",
+    "what": "after tapping \"Next weekend\""
+   }
+  ],
+  "errors": []
+ }
+}
