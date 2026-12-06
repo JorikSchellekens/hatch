@@ -8,7 +8,7 @@
 // {"id","at","app","v"} or deletes {"id","del":1}. The newest line for an id wins.
 import React from 'react';
 import { requireOptionalNativeModule } from 'expo';
-import { useAppId } from './shared';
+import { scratchSource, useAppId } from './shared';
 
 /** A stored record: your fields plus id, at (when it happened, ms) and app (which app wrote it). */
 export type DataRecord<T> = T & { id: string; at: number; app: string };
@@ -129,19 +129,25 @@ function nativeBackend(): DataBackend | null {
 type Stored = { id: string; at: number; app: string; v: Record<string, unknown> };
 type Coll = { name: string; owner: string | null; recs: Map<string, Stored>; listeners: Set<() => void> };
 
-let backend: DataBackend = nativeBackend() ?? memoryDataBackend();
+/** A store: the person's real data, or a self-test's scratch copy of it. */
+type Ctx = {
+  backend: DataBackend;
+  colls: Map<string, Coll>;
+  /** appId|name pairs already checked (true answers only). */
+  allowed: Set<string>;
+  real: boolean;
+};
+
+const main: Ctx = { backend: nativeBackend() ?? memoryDataBackend(), colls: new Map(), allowed: new Set(), real: true };
 let offRemote: (() => void) | null = null;
-const colls = new Map<string, Coll>();
-/** appId|name pairs this runtime already checked (true answers only). */
-const allowed = new Set<string>();
 const facades = new Map<string, HatchData>();
 const catalogListeners = new Set<() => void>();
 
 function listenRemote() {
   offRemote?.();
   offRemote =
-    backend.onAppended?.((e) => {
-      const c = colls.get(e.name);
+    main.backend.onAppended?.((e) => {
+      const c = main.colls.get(e.name);
       if (c) {
         c.owner = e.owner ?? c.owner;
         applyLine(c, e.line);
@@ -154,9 +160,9 @@ listenRemote();
 
 /** Tests (and a host that needs it) can swap the storage. Clears every cached collection. */
 export function __setDataStorage(b: DataBackend | null) {
-  backend = b ?? nativeBackend() ?? memoryDataBackend();
-  colls.clear();
-  allowed.clear();
+  main.backend = b ?? nativeBackend() ?? memoryDataBackend();
+  main.colls.clear();
+  main.allowed.clear();
   facades.clear();
   listenRemote();
 }
@@ -186,12 +192,12 @@ function notify(c: Coll) {
   });
 }
 
-function coll(name: string): Coll {
-  let c = colls.get(name);
+function coll(ctx: Ctx, name: string): Coll {
+  let c = ctx.colls.get(name);
   if (c) return c;
   c = { name, owner: null, recs: new Map(), listeners: new Set() };
-  colls.set(name, c);
-  for (const line of backend.load(name)) applyLine(c, line);
+  ctx.colls.set(name, c);
+  for (const line of ctx.backend.load(name)) applyLine(c, line);
   return c;
 }
 
@@ -231,31 +237,65 @@ function stripMeta(v: Record<string, unknown>) {
   return rest;
 }
 
-/** The data API for one app (the same object as hatch.data). */
+/**
+ * The data API for one app (the same object as hatch.data). A self-test
+ * ("<id>.selftest", SPEC 4.4) gets a scratch copy: it reads the real records
+ * and its writes stay in memory, so a test tap never touches the person's data.
+ */
 export function appData(appId: string): HatchData {
-  const have = facades.get(appId);
+  const sc = scratchSource(appId);
+  const key = sc ? `${appId}#${sc.gen}` : appId;
+  const have = facades.get(key);
   if (have) return have;
+  const api = sc ? facade(scratchCtx(sc.realId), sc.realId) : facade(main, appId);
+  facades.set(key, api);
+  return api;
+}
 
+/** Reads come from the real store; appends stay in memory; no asks (another app's collection is refused unless already allowed). */
+function scratchCtx(realId: string): Ctx {
+  const mem = memoryDataBackend();
+  const owner = (name: string) => main.backend.owner(name) ?? mem.owner(name);
+  const backend: DataBackend = {
+    list: () => main.backend.list(),
+    owner,
+    load: (name) => {
+      const o = owner(name);
+      return o && o !== realId && !main.allowed.has(`${realId}|${name}`) ? [] : main.backend.load(name);
+    },
+    append: (name, line, appId) => {
+      mem.append(name, line, appId);
+      return owner(name) ?? appId;
+    },
+    requestAccess: async (appId, name) => {
+      const o = owner(name);
+      return !o || o === appId || main.allowed.has(`${appId}|${name}`);
+    },
+  };
+  return { backend, colls: new Map(), allowed: new Set(), real: false };
+}
+
+function facade(ctx: Ctx, appId: string): HatchData {
   const ensure = async (name: string) => {
     if (!isCollectionName(name)) {
       throw new Error(`"${name}" is not a collection name. Use lowercase words joined by dots, like "water.glasses".`);
     }
     const key = `${appId}|${name}`;
-    if (allowed.has(key)) return coll(name);
-    if (!(await backend.requestAccess(appId, name))) {
+    if (ctx.allowed.has(key)) return coll(ctx, name);
+    if (!(await ctx.backend.requestAccess(appId, name))) {
       throw new Error(`Not allowed: the owner said no to this app using ${name}.`);
     }
-    allowed.add(key);
-    return coll(name);
+    ctx.allowed.add(key);
+    return coll(ctx, name);
   };
 
   const write = (c: Coll, line: object) => {
     const text = JSON.stringify(line);
     const isNew = !c.owner;
-    c.owner = backend.append(c.name, text, appId);
+    c.owner = ctx.backend.append(c.name, text, appId);
     applyLine(c, text);
     notify(c);
-    if (isNew) catalogListeners.forEach((f) => f());
+    if (isNew && ctx.real) catalogListeners.forEach((f) => f());
   };
 
   const collection = <T,>(name: string): Collection<T> => ({
@@ -305,7 +345,7 @@ export function appData(appId: string): HatchData {
 
   const api: HatchData = {
     collection,
-    list: async () => backend.list(),
+    list: async () => ctx.backend.list(),
     today: () => startOfDay(Date.now()),
     daysAgo: (n: number) => {
       const d = new Date(startOfDay(Date.now()));
@@ -313,7 +353,6 @@ export function appData(appId: string): HatchData {
       return d.getTime();
     },
   };
-  facades.set(appId, api);
   return api;
 }
 
@@ -333,8 +372,8 @@ function typeOf(v: unknown): string | null {
 
 /** Name, owner and field types of every collection (the newest 50 records are sampled). Host only. */
 export function dataCatalog(): CollectionShape[] {
-  return backend.list().map(({ name, owner }) => {
-    const c = coll(name);
+  return main.backend.list().map(({ name, owner }) => {
+    const c = coll(main, name);
     const sample = runQuery(c, { newestFirst: true, limit: 50 });
     const seen = new Map<string, Set<string>>();
     for (const r of sample) {

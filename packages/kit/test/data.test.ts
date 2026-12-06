@@ -143,3 +143,25 @@ test('speed with 10 000 records (measured on the Mac, not a target)', async () =
   expect(n2).toBe(10000);
   console.log(`10000 records: count ${q.toFixed(1)} ms, load from lines ${load.toFixed(1)} ms (bun; Hermes on the S23 needs measuring)`);
 });
+
+test('a self-test gets a scratch copy: real records in, writes stay in memory, no asks', async () => {
+  const be = fresh();
+  const shared = await import('../src/shared');
+  await data.appData('water').collection<Glass>('water.glasses').add({ ml: 250 });
+  await data.appData('vaping').collection('vaping.puffs').add({ n: 1 });
+  let asks = 0;
+  data.__setDataStorage({ ...data.memoryDataBackend(be.disk), requestAccess: async (a, n) => (asks++, !be.disk.get(n) || JSON.parse(be.disk.get(n)![0]).meta.owner === a) });
+  shared.markScratch('water.selftest', 'water');
+  const test = data.appData('water.selftest').collection<Glass>('water.glasses');
+  expect(await test.count()).toBe(1);
+  await test.add({ ml: 999 });
+  expect(await test.count()).toBe(2);
+  expect(await data.appData('water').collection<Glass>('water.glasses').count()).toBe(1);
+  expect(be.disk.get('water.glasses')!.join('')).not.toContain('999');
+  await expect(data.appData('water.selftest').collection('vaping.puffs').query()).rejects.toThrow(/Not allowed/);
+  expect(asks).toBe(1); // only the real app's own first use above; the self-test never asks
+  // A new test run starts from the real data again.
+  shared.markScratch('water.selftest', 'water');
+  expect(await data.appData('water.selftest').collection('water.glasses').count()).toBe(1);
+  shared.dropScratch('water.selftest');
+});

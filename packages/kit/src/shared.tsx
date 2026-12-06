@@ -86,10 +86,20 @@ export function fromBase64(s: string): Uint8Array {
 // tap on "Reset" must never touch the owner's data.
 const scratch = new Map<string, string>(); // scratch id -> real app id
 
+let scratchGen = 0;
+const scratchGens = new Map<string, number>(); // scratch id -> copy number (hatch.data starts a fresh copy per number)
+
 /** Makes `scratchId` a fresh in-memory copy of `realId`'s shared doc and store. */
 export function markScratch(scratchId: string, realId: string) {
   dropScratch(scratchId);
   scratch.set(scratchId, realId);
+  scratchGens.set(scratchId, ++scratchGen);
+}
+
+/** For hatch.data (data.ts): the real app behind a self-test id, and which fresh copy this is. */
+export function scratchSource(id: string): { realId: string; gen: number } | null {
+  const realId = scratch.get(id);
+  return realId ? { realId, gen: scratchGens.get(id) ?? 0 } : null;
 }
 
 /** Forgets a scratch copy (the next read starts from the real data again). */
