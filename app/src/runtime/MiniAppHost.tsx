@@ -30,6 +30,7 @@ import * as engine from '../engine/client';
 import { markScratch } from '../../../packages/kit/src/shared';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 import * as usage from './usage';
+import { trackAppVisible } from './appVisibility';
 
 /**
  * Groups (SPEC 6.10): the creator's changes reach everyone in the app's groups.
@@ -288,21 +289,15 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   // Not AppState: home and every local app share one process, so AppState stays
   // "active" when the person goes home (no session ever ended, device test, build 71).
   // The same signal tells hatchd the app is on screen: opening it clears its ready or needs line.
+  // Mounted is not on screen: a window started behind another app never resumed (appVisibility.ts).
   React.useEffect(() => {
     if (received) return;
-    usage.sessionStart(appId);
-    engine.appVisible(appId, true);
-    const sub = HatchRuntime.addListener('onAppVisible', (e) => {
-      if (e.appId !== appId) return;
-      engine.appVisible(appId, e.visible);
-      if (e.visible) usage.sessionStart(appId);
+    const stop = trackAppVisible(appId, HatchRuntime, (visible) => {
+      engine.appVisible(appId, visible);
+      if (visible) usage.sessionStart(appId);
       else usage.sessionEnd(appId);
     });
-    return () => {
-      sub.remove();
-      engine.appVisible(appId, false);
-      usage.sessionEnd(appId);
-    };
+    return stop; // reports "not visible" if it was
   }, [appId, received]);
 
   React.useEffect(() => {

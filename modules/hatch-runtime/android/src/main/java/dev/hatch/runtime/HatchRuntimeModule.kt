@@ -184,6 +184,13 @@ class HatchRuntimeModule : Module() {
       Unit
     }
 
+    // The app's window is resumed now (in front of the owner). A window started
+    // behind another app (a first look opened while the owner was elsewhere) is not.
+    Function("isInFront") { id: String ->
+      hatchOnly()
+      MiniAppActivity.inFront.contains(id)
+    }
+
     Function("watchBundle") { id: String ->
       requireOwn(id)
       watchers.remove(id)?.stop()

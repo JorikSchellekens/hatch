@@ -175,3 +175,134 @@ test('app status: hello and appStatus fill it, visibility is told and sent again
   client.appVisible('home', false);
   expect(sent().at(-1)).toEqual({ type: 'visible', appId: 'home', visible: false });
 });
+
+// Owner report 2026-12-06, S22 Ultra build 108: "make me a focus timer" asked on
+// home, Home pressed, then Android Settings in front for the whole make. The new
+// app's first look opened a window behind Settings that counted as "on screen":
+// no ready dot, no notification, and the home bar showed Undo 6 minutes later.
+// This plays the same sequence through this client, hatchd's AppStatus and the
+// app window's visibility tracking, and expects the ready mark and notification.
+test('made while the owner is in another app: ready mark, bar line and notification, no first look, no Undo', async () => {
+  const { AppStatus } = await import('../../../../hatchd/src/appStatus.mjs');
+  const { trackAppVisible } = await import('../../runtime/appVisibility');
+  const { doneSeen } = await import('../../bar/doneSeen');
+  const { awayLine } = await import('../../bar/awayLine');
+  const { setAppStatus, getAppStatus, APP_STATUS_LOOK } = await import('../../../../packages/kit/src/appStatus');
+
+  // hatchd: one AppStatus, two windows (home's React instance and the apps' shared one).
+  const notices: any[] = [];
+  let toWindow: (m: object) => void = () => {};
+  const status = new AppStatus({ onNotice: (n: any) => notices.push(n), onChange: (items: object[]) => toWindow({ type: 'appStatus', items }) });
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  toWindow = (m) => s.onmessage?.({ data: JSON.stringify(m) });
+  s.readyState = 1;
+  s.send = (d: string) => {
+    s.sent.push(d);
+    const m = JSON.parse(d);
+    if (m.type === 'visible') status.visible('home-window', m.appId, m.visible !== false);
+  };
+  s.onopen?.();
+  const hatchd = (m: object) => {
+    status.observe(m);
+    s.onmessage?.({ data: JSON.stringify(m) });
+  };
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  const opened: string[] = [];
+  client.setAppOpener((id) => opened.push(id));
+
+  // 22:04:08 on home: the request. 22:04:20: Settings comes to the front (onHomeHidden).
+  client.appVisible('home', true);
+  const id = client.ask('make me a focus timer for deep work sessions with short breaks', null);
+  hatchd({ type: 'started', requestId: id, appId: 'focus-timer', name: 'Focus Timer', isNew: true, text: 'make me a focus timer' });
+  hatchd({ type: 'appCreated', requestId: id, appId: 'focus-timer', name: 'Focus Timer' });
+  client.appVisible('home', false);
+  expect(status.hatchOnScreen()).toBe(false);
+
+  // 22:06:36: the first bundle is there. Nothing of Hatch is in front, so no first look opens.
+  hatchd({ type: 'appReady', requestId: id, appId: 'focus-timer' });
+  expect(opened).toEqual([]);
+
+  // Even so, a runtime that opens the app behind Settings (started in the background,
+  // never resumed) does not count as on screen: only a resumed window does.
+  const listeners: ((e: { appId: string; visible: boolean }) => void)[] = [];
+  const inFront = new Set<string>();
+  const native = { isInFront: (a: string) => inFront.has(a), addListener: (_: 'onAppVisible', fn: (e: { appId: string; visible: boolean }) => void) => (listeners.push(fn), { remove() {} }) };
+  const stopApp = trackAppVisible('focus-timer', native, (v) => status.visible('app-window', 'focus-timer', v));
+  expect(status.onScreen('focus-timer')).toBe(false);
+  expect(status.hatchOnScreen()).toBe(false);
+
+  // 22:07:07: done, named Deep Focus.
+  hatchd({ type: 'done', requestId: id, appId: 'focus-timer', commit: 'c0ffee1', name: 'Deep Focus', answer: 'I made you Deep Focus.' });
+  expect(status.get('focus-timer')).toMatchObject({ state: 'ready', name: 'Deep Focus', isNew: true });
+  expect(notices.filter((n) => n.op === 'post')).toEqual([{ op: 'post', appId: 'focus-timer', state: 'ready', title: 'Deep Focus is ready', body: 'Tap to open it.' }]);
+
+  // The home bar does not play Done or offer Undo for a change nobody watched.
+  const turn = client.getState().turns.find((t) => t.requestId === id)!;
+  expect(turn.phase).toBe('done');
+  expect(doneSeen(client.isVisible('home'), turn.t, Date.now())).toBe(false);
+  // Nor when its paused timers run late, on coming back (home in front again).
+  client.appVisible('home', true);
+  expect(doneSeen(client.isVisible('home'), turn.t, turn.t + 6 * 60_000)).toBe(false);
+  expect(doneSeen(true, turn.t, turn.t + 500)).toBe(true);
+
+  // 22:13 back on home: the icon has its ready dot and the bar says "Deep Focus is ready · Open".
+  const items = client.getState().appStatus as any[];
+  setAppStatus(items, APP_STATUS_LOOK);
+  expect(getAppStatus('focus-timer')?.state).toBe('ready');
+  expect(APP_STATUS_LOOK.ready).toBe('dot');
+  client.dismiss(id);
+  const line = awayLine(items, () => false);
+  expect([line?.text, line?.actionLabel]).toEqual(['Deep Focus is ready', 'Open']);
+
+  // The owner opens it: the window resumes, the mark and the notification go.
+  inFront.add('focus-timer');
+  listeners.forEach((l) => l({ appId: 'focus-timer', visible: true }));
+  expect(status.get('focus-timer')).toBe(null);
+  expect(notices.at(-1)).toEqual({ op: 'cancel', appId: 'focus-timer' });
+  stopApp();
+  client.setAppOpener(null);
+});
+
+test('first look still opens when the request was made on a home screen in front', () => {
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  const opened: string[] = [];
+  client.setAppOpener((id) => opened.push(id));
+  client.appVisible('home', true);
+  const id = client.ask('make me a tip splitter', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'appReady', requestId: id, appId: 'tip' }) });
+  expect(opened).toEqual(['tip']);
+  client.setAppOpener(null);
+});
+
+test('a window mounted behind another app is not on screen until it resumes', () => {
+  // Deferred import keeps this file's module order; appVisibility has no native imports.
+  return import('../../runtime/appVisibility').then(({ trackAppVisible }) => {
+    const seen: boolean[] = [];
+    let fire: ((e: { appId: string; visible: boolean }) => void) | null = null;
+    let front = false;
+    const native = { isInFront: () => front, addListener: (_: 'onAppVisible', fn: any) => ((fire = fn), { remove: () => (fire = null) }) };
+    const stop = trackAppVisible('a', native, (v) => seen.push(v));
+    expect(seen).toEqual([false]);
+    fire!({ appId: 'b', visible: true }); // another app's window
+    fire!({ appId: 'a', visible: true });
+    fire!({ appId: 'a', visible: false });
+    expect(seen).toEqual([false, true, false]);
+    // Resumed before the listener existed: asking after subscribing still sees it.
+    front = true;
+    const seen2: boolean[] = [];
+    const stop2 = trackAppVisible('a', native, (v) => seen2.push(v));
+    expect(seen2).toEqual([true]);
+    stop2();
+    expect(seen2).toEqual([true, false]);
+    stop();
+    // Shells without isInFront keep the old behaviour.
+    const seen3: boolean[] = [];
+    trackAppVisible('a', { addListener: () => ({ remove() {} }) }, (v) => seen3.push(v))();
+    expect(seen3).toEqual([true, false]);
+  });
+});

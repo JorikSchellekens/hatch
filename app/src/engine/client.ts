@@ -332,7 +332,9 @@ function handle(m: any) {
     case 'appReady':
       // A new app opens as soon as it has app.json and a first bundle (SPEC 4.2).
       if (id) updateTurn(id, (t) => (t.isNew ? { firstLook: true, status: STATUS_FIRST_LOOK } : {}));
-      if (id && state.turns.some((t) => t.requestId === id && t.from === null)) appOpener(m.appId);
+      // Only while a window of this instance (home, or the app that asked) is in front: opened
+      // with the owner in another app, the window starts behind it, unseen (build 108).
+      if (id && visibleNow.size > 0 && state.turns.some((t) => t.requestId === id && t.from === null)) appOpener(m.appId);
       return;
     case 'done':
       if (!id) return;
@@ -762,6 +764,11 @@ export function appOpened(appId: string) {
  * Showing an app clears its ready or needs line in hatchd; and while any window
  * shows something, hatchd posts no Android notification.
  */
+/** This window told hatchd it shows `appId` ("home": the home screen is in front). */
+export function isVisible(appId: string): boolean {
+  return visibleNow.has(appId);
+}
+
 export function appVisible(appId: string, visible: boolean) {
   if (visible === visibleNow.has(appId)) return;
   if (visible) visibleNow.add(appId);

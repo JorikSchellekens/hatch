@@ -53,6 +53,7 @@ import { takeSnap } from './snaps';
 import Birth from './Birth';
 import StatusChip from './StatusChip';
 import { awayLine } from './awayLine';
+import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
@@ -332,6 +333,12 @@ export default function HatchBar({
       if (turn.stopped) {
         const id = setTimeout(() => engine.dismiss(turn.requestId), B.stoppedFor);
         return () => clearTimeout(id);
+      }
+      // Finished while the owner was elsewhere: the ready mark and line say it, no Done or Undo here.
+      if (!doneSeen(engine.isVisible(appId ?? 'home'), turn.t, Date.now())) {
+        if (turn.isNew && turn.appId) setMaking(turn.appId, 'ready');
+        engine.dismiss(turn.requestId);
+        return;
       }
       setFinish({ id: turn.requestId, stage: 'settle' });
       const a = setTimeout(() => {

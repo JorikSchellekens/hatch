@@ -26,6 +26,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   /** Host only. `bar: 'typing'` opens the app with its Hatch bar ready for typing ("Change it"). */
   openAppWith(id: string, opts: { name?: string | null; color?: string | null; bar?: 'typing' | null } | null): void;
   closeApp(id: string): void;
+  /** The app's window is resumed (really in front). Host only. Optional: older shells lack it. */
+  isInFront?(id: string): boolean;
   watchBundle(id: string): void;
   unwatchBundle(id: string): void;
   appendLog(id: string, line: string): void;
