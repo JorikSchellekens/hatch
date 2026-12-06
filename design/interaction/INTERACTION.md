@@ -10,7 +10,7 @@ can apply it.
   Open it in Chrome on a laptop or a phone. It has a state switcher (22 states),
   "Play the whole story", Dark, Slow motion x4, Remove animations, and Show touches.
   You can also link to a state: `index.html?state=pointing&dark=1`.
-- **References:** `design/interaction/inspo/*.png` (sources in §1).
+- **References:** the source posts in §1.
 
 All sizes are dp and all times are ms. Easing and spring names are the tokens in
 `design/tokens.ts`. Measured from the token maths: `spatial` settles in 420 ms with
@@ -53,11 +53,11 @@ All sizes are dp and all times are ms. Easing and spring names are the tokens in
 ## 1. Inspiration (inspora.design, studied 2026-12-05)
 
 Inspora is a curated feed of short motion clips: micro-interactions, AI and voice
-UI, status pills and dashboards. Most posts are 3 to 25 s videos. The sheets in
-`inspo/` are 8 frames from each video, small and dithered, for reference only.
-They are not assets to copy.
+UI, status pills and dashboards. Most posts are 3 to 25 s videos. The frame
+sheets once kept in `inspo/` were removed to open-source the repo (they are
+other people's work); open the source links instead.
 
-| File | Source | What Hatch takes from it |
+| Post | Source | What Hatch takes from it |
 |---|---|---|
 | `dynamic-release-island.png` | https://www.inspora.design/posts/dynamic-release-island | One pill that expands for detail and collapses back. A sweep fills the pill when the work goes live. Done is a direction (left to right), not a flash. |
 | `wos-island-animations.png` | https://www.inspora.design/posts/wos-island-animations | The same pill moves through alert, follow-up and done states. Only colour and icon change; the shape stays. |

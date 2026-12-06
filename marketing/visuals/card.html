@@ -1,0 +1,116 @@
+<!doctype html>
+<!-- Promo card for X / Open Graph. One file, two shapes:
+       card.html?shape=wide    1200 x 675 (X card, og:image) -> site/assets/og.png
+       card.html?shape=square  1080 x 1080, dark                -> marketing/visuals/square.png
+     Render: see marketing/README.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Bricolage"; src: url("../../site/assets/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
+  :root {
+    --surface: #a0f2de; --container: #e9efec; --container-high: #dbe3df; --ink: #00382f; --muted: #005144;
+    --primary: #056b5b; --primary-container: #a0f2de; --on-primary-container: #005144;
+    --secondary: #4a635d; --tertiary: #436278;
+    --serif: "Bricolage", sans-serif;
+    --sans: "Bricolage", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  .dark {
+    --surface: #0e1513; --container: #1b211f; --container-high: #2a312e; --ink: #dee4e0; --muted: #bec9c5;
+    --primary: #84d6c3; --primary-container: #005144; --on-primary-container: #a0f2de;
+    --secondary: #b1ccc4; --tertiary: #abcae4;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { overflow: hidden; }
+  body { background: var(--surface); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .frame { position: absolute; inset: 0; display: grid; }
+  .words { align-self: center; }
+  .mark { font-family: var(--sans); font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 0.4em; letter-spacing: -0.02em; }
+  .mark svg { width: 1.6em; height: 1.05em; }
+  .mark b, .facts b { font-weight: normal; color: var(--primary); }
+  h1 { font-family: var(--serif); font-weight: 750; font-stretch: 88%; line-height: 0.92; margin: 0.2em 0 0.3em; letter-spacing: -0.028em; word-spacing: 0.04em; }
+  h1 span { display: block; }
+  .pitch { font-family: var(--serif); line-height: 1.3; }
+  .facts { font-family: var(--sans); font-weight: 600; color: var(--muted); margin-top: 1.4em; }
+  .stage { position: relative; align-self: center; justify-self: stretch; border-radius: 44px; background: radial-gradient(120% 60% at 15% 10%, #1d5a50 0%, transparent 60%), radial-gradient(90% 55% at 95% 55%, #2b4a66 0%, transparent 65%), #0e1513; border: 10px solid #1a1d1c; color: #dee4e0; --container-high: #252b29; --primary: #84d6c3; --secondary: #b1ccc4; --tertiary: #abcae4; --primary-container: #6e3800; --on-primary-container: #ffdcc2; }
+  .icon { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
+  .tile { border-radius: 50%; background: var(--primary-container); color: var(--on-primary-container); display: grid; place-items: center; margin: 0 auto 10px; }
+  .tile svg { width: 45%; height: 45%; }
+  .name { font-family: var(--sans); }
+  .bar { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 999px; background: var(--container-high); overflow: hidden; }
+  .bar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .bar span { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--sans); }
+
+  /* wide: 1200 x 675 */
+  .wide { width: 1200px; height: 675px; }
+  .wide .frame { grid-template-columns: 1fr 400px; gap: 64px; padding: 72px 80px; }
+  .wide .mark { font-size: 30px; }
+  .wide h1 { font-size: 118px; }
+  .wide .pitch { font-size: 30px; max-width: 17em; }
+  .wide .facts { font-size: 18px; }
+  .wide .stage { height: 100%; }
+  .wide .icon { top: 128px; }
+  .wide .tile { width: 104px; height: 104px; }
+  .wide .name { font-size: 20px; }
+  .wide .bar { bottom: 40px; width: 344px; height: 72px; }
+  .wide .bar span { font-size: 18px; }
+
+  /* square: 1080 x 1080 */
+  .square { width: 1080px; height: 1080px; }
+  .square .frame { grid-template-columns: 1fr 330px; gap: 48px; padding: 88px 80px; }
+  .square .mark { font-size: 34px; }
+  .square h1 { font-size: 118px; }
+  .square .pitch { font-size: 32px; max-width: 12em; }
+  .square .facts { font-size: 20px; }
+  .square .stage { height: 640px; }
+  .square .icon { top: 70px; }
+  .square .tile { width: 112px; height: 112px; }
+  .square .name { font-size: 22px; }
+  .square .bar { bottom: 40px; width: 280px; height: 64px; }
+  .square .bar span { font-size: 17px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="words">
+    <div class="mark"><svg viewBox="0 0 34 22"><path d="M3 6.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#056b5b" stroke-width="2.6" stroke-linecap="round"/><path d="M3 11.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#436278" stroke-width="2.6" stroke-linecap="round" opacity=".8"/><path d="M3 16.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#4a635d" stroke-width="2.6" stroke-linecap="round" opacity=".6"/></svg>Hatch</div>
+    <h1><span>Say it.</span><span>It's an app.</span></h1>
+    <p class="pitch">A home screen for Android that makes the little apps you ask for.</p>
+    <p class="facts">hatch.mempoolsurfer.com</p>
+  </div>
+  <div class="stage">
+    <div class="icon">
+      <div class="tile"><b style="font-family:var(--sans);font-size:2.6em;font-weight:700">%</b></div>
+      <div class="name">Tip Splitter</div>
+    </div>
+    <div class="bar"><canvas id="wave"></canvas><span>Make me a tip splitter</span></div>
+  </div>
+</div>
+<script>
+var q = new URLSearchParams(location.search);
+var shape = q.get('shape') === 'square' ? 'square' : 'wide';
+document.documentElement.className = shape + (q.get('theme') === 'dark' ? ' dark' : '');
+document.body.className = shape;
+/* The Hatch bar wave (site/index.html, design/DESIGN.md 5.2), one still frame
+   along the pill's lower edge. */
+var c = document.getElementById('wave'), x = c.getContext('2d');
+var cs = getComputedStyle(document.documentElement);
+var W = c.clientWidth, H = c.clientHeight, d = 2;
+c.width = W * d; c.height = H * d; x.scale(d, d);
+[{ c: '--secondary', a: 0.45, k: 0.9, amp: 0.5, ph: 4.2, w: 2 },
+ { c: '--tertiary', a: 0.7, k: 2.2, amp: 0.7, ph: 2.1, w: 2 },
+ { c: '--primary', a: 1, k: 1.5, amp: 1, ph: 0, w: 2.5 }].forEach(function (l) {
+  var w = W - 48, cy = H * 0.8, A = H * 0.1;
+  x.beginPath();
+  for (var i = 0; i <= w; i += 2) {
+    var e = Math.pow(Math.sin(Math.PI * i / w), 1.5);
+    var y = cy + A * l.amp * e * Math.sin(2 * Math.PI * (l.k * i / w) + l.ph);
+    if (i) x.lineTo(24 + i, y); else x.moveTo(24 + i, y);
+  }
+  x.strokeStyle = cs.getPropertyValue(l.c).trim();
+  x.globalAlpha = l.a * 0.6; x.lineWidth = l.w; x.lineCap = 'round'; x.stroke();
+});
+</script>
+</body>
+</html>

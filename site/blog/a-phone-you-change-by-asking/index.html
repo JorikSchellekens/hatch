@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hatch: a phone you change by asking</title>
+<meta name="description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Hatch">
+<meta property="og:title" content="Hatch: a phone you change by asking">
+<meta property="og:description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta property="og:url" content="https://hatch.mempoolsurfer.com/blog/a-phone-you-change-by-asking/">
+<meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="675">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hatch: a phone you change by asking">
+<meta name="twitter:description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body class="page">
+<nav class="nav">
+  <a class="logo" href="/" aria-label="Hatch home"><svg viewBox="0 0 34 22" aria-hidden="true"><path d="M3 6.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#056b5b" stroke-width="2.6" stroke-linecap="round"/><path d="M3 11.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#436278" stroke-width="2.6" stroke-linecap="round" opacity=".8"/><path d="M3 16.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#4a635d" stroke-width="2.6" stroke-linecap="round" opacity=".6"/></svg>Hatch</a>
+  <a class="small" href="/#get">Get it</a>
+</nav>
+  <header class="top">
+    <h1>Hatch: a phone you change by asking</h1>
+    <p class="when">6 December 2026, by Jorik Schellekens</p>
+  </header>
+  <main>
+  <article>
+
+    <p>Hatch is a home screen for Android. It looks like a normal one, and it is one: your apps, the drawer, widgets, a wallpaper. The difference is the bar at the bottom.</p>
+    <p>Type in it, or hold it and talk. Say "count my glasses of water today". Claude makes the app on your phone, and it lands on your home screen, working. Say "make the buttons bigger" and it changes.</p>
+    <p>Today Hatch is free and open source, and you can <a href="/download/">download it</a>.</p>
+
+    <h2>Why</h2>
+    <p>Most of the small apps I want don't exist, or they come with an account, ads and features I don't need. A water counter. A score keeper for one board game. A magic 8-ball. Each is an afternoon of code, and I never had the afternoon.</p>
+    <p>Claude can write them now. What was missing was a place on the phone where asking turns into an app you can tap, change and keep. So I made the home screen that place.</p>
+
+    <h2>What works today</h2>
+    <ul>
+      <li><b>A real launcher.</b> Hatch is the home screen and the app drawer, with your normal apps in it.</li>
+      <li><b>Ask in the bar.</b> Typed, or held to talk. The app shows up on your home screen and runs.</li>
+      <li><b>Ask again to change it.</b> Every change is a card in Changes, with a picture and a short line. Go back to any earlier version, or remove just one change.</li>
+      <li><b>The home screen is an app too.</b> "Make the bar smaller" works the same way, and it can be undone the same way.</li>
+      <li><b>Use an app without opening it.</b> Say "add a glass" in the bar and it's added, with Undo.</li>
+      <li><b>Automations, asked for.</b> "Every day at 9, tell me how many glasses I've had." There's no settings screen for them.</li>
+      <li><b>Overnight.</b> While your phone charges, Hatch may make one small improvement to an app you use. It shows up in Changes and can be undone. Turn it off for any app.</li>
+      <li><b>The phone next to you.</b> Send an app you made to a nearby phone. You can send your whole home screen too, and the other person chooses whether to try it.</li>
+    </ul>
+
+    <h2>Safe by default</h2>
+    <p>An app can read your steps, calendar, contacts, photos or notifications only if you allow it, per app and per kind. Hatch asks once: Allow once, Always, or No. You can take it back from the app's menu.</p>
+    <p>Apps from other people arrive locked. They run on their own, and Bluetooth, the camera, the mic, location, your files and more stay off until you say yes. They can never use the phone's command line.</p>
+    <p>And everything can be undone, one change at a time. If a change breaks the home screen, Hatch switches to a plain safe home with Undo. Holding the bar for 3 seconds gets you there too.</p>
+
+    <h2>How it's made</h2>
+    <p>Hatch is a fixed Android app built with React Native. Every app you make is plain JavaScript that Hatch loads at run time, so a change doesn't need a new install. The Hatch engine runs on the phone: it talks to Claude, keeps each app's history, and gets the app ready. It uses your own Claude subscription. There's nothing else to pay for.</p>
+    <p>That design is also why Hatch is not on the Play Store: the Play Store does not allow apps that download and run new code. Builds come straight from GitHub instead.</p>
+
+    <h2>The honest part</h2>
+    <p>It's early. As of today it all works on one phone, a Samsung S22 Ultra. Expect rough edges. If something breaks, your app is as it was, and Hatch says so. If something breaks badly, please <a href="https://github.com/JorikSchellekens/hatch/issues">open an issue</a>.</p>
+    <p>Hatch needs Android 10 or newer and a Claude subscription. <a href="/download/">Download it here</a>, and make one small thing you've wanted for a while.</p>
+  </article>
+  </main>
+<footer class="foot">
+  <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
+  <p>Served by Caddy from one small machine.</p>
+</footer>
+</body>
+</html>

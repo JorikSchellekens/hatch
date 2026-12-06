@@ -3,382 +3,182 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hatch</title>
-<meta name="description" content="An Android home screen that makes the small apps you ask for, and changes them when you ask again. It runs on your own Claude subscription. Early, invite only.">
-<meta property="og:title" content="Hatch">
-<meta property="og:description" content="An Android home screen that makes the small apps you ask for.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23056b5b'/%3E%3Cpath d='M5 16c2.5-5 5.5-5 8 0s5.5 5 8 0 4-4 6-2' stroke='%23a0f2de' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Hatch: say it, it's an app</title>
+<meta name="description" content="Hatch is a home screen for Android that makes the little apps you ask for. Change anything by asking. Undo anything.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hatch">
+<meta property="og:title" content="Hatch: say it, it's an app">
+<meta property="og:description" content="A home screen for Android that makes the little apps you ask for.">
+<meta property="og:url" content="https://hatch.mempoolsurfer.com/">
+<meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="675">
+<meta property="og:image:alt" content="Hatch: say it, it's an app.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hatch: say it, it's an app">
+<meta name="twitter:description" content="A home screen for Android that makes the little apps you ask for.">
+<meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta name="theme-color" content="#a0f2de">
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/phone.css">
 <style>
-  :root {
-    /* Material 3 TonalSpot from the Hatch seed #1F9E89 (design/tokens.ts) */
-    --surface: #f5fbf7;
-    --container: #e9efec;
-    --container-high: #e3eae6;
-    --ink: #171d1b;
-    --muted: #3f4946;
-    --line: #bec9c5;
-    --primary: #056b5b;
-    --on-primary: #ffffff;
-    --primary-container: #a0f2de;
-    --on-primary-container: #005144;
-    --secondary: #4a635d;
-    --tertiary: #436278;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, Georgia, serif;
-    --sans: "Avenir Next", Avenir, Seravek, "Gill Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
-    --mono: "SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --surface: #0e1513;
-      --container: #1b211f;
-      --container-high: #252b29;
-      --ink: #dee4e0;
-      --muted: #bec9c5;
-      --line: #3f4946;
-      --primary: #84d6c3;
-      --on-primary: #00382f;
-      --primary-container: #005144;
-      --on-primary-container: #a0f2de;
-      --secondary: #b1ccc4;
-      --tertiary: #abcae4;
-    }
-  }
-  * { box-sizing: border-box; }
-  html { background: var(--surface); }
-  body {
-    margin: 0;
-    background: var(--surface);
-    color: var(--ink);
-    font-family: var(--serif);
-    font-size: 1.0625rem;
-    line-height: 1.6;
-    -webkit-font-smoothing: antialiased;
-  }
-  .shell { max-width: 40rem; margin: 0 auto; padding: 0 1.25rem; }
-  a { color: var(--ink); text-decoration-color: var(--primary); text-underline-offset: 3px; }
+  h1, h2 { font-weight: 750; letter-spacing: -0.028em; word-spacing: 0.04em; line-height: 0.92; margin: 0; font-stretch: 88%; }
+  .line { font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.4; margin: 1.1rem 0 0; max-width: 22em; }
 
-  header { padding: 2.4rem 0 0.4rem; }
-  .back {
-    font-family: var(--mono);
-    font-size: 0.72rem;
-    color: var(--muted);
-    text-decoration: none;
+  .hero {
+    position: relative; overflow: hidden;
+    background: var(--mint); color: var(--deep);
+    min-height: min(100svh, 980px);
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: center; gap: 2rem;
+    padding: 6.5rem clamp(1.25rem, 5vw, 5rem) 4rem;
   }
-  .back b { font-weight: normal; color: var(--primary); }
-  h1 { font-size: 2.6rem; font-weight: 500; line-height: 1.1; margin: 1.2rem 0 0.5rem; }
-  .pitch { font-size: 1.25rem; margin: 0 0 0.9rem; }
-  .promise {
-    font-family: var(--mono);
-    font-size: 0.8rem;
-    line-height: 1.5;
-    color: var(--muted);
-    margin: 0;
-  }
-  .promise b { font-weight: normal; color: var(--primary); }
+  .hero .words { position: relative; z-index: 1; }
+  .hero h1 { font-size: clamp(4.2rem, 10.5vw, 10.5rem); }
+  .hero h1 span { display: block; }
+  .hero .line { font-size: clamp(1.25rem, 2vw, 1.6rem); max-width: 19em; margin-top: 1.6rem; }
+  .hero .cta { margin-top: 2.2rem; }
+  .hero .phone-wrap { justify-self: center; z-index: 1; }
+  .hero-wave { position: absolute; left: 0; bottom: 0; height: 46%; width: 100%; pointer-events: none; }
 
-  /* ---------- the bar and the icon ---------- */
-  .stage {
-    position: relative;
-    margin: 2rem 0 0.5rem;
-    height: 15rem;
-    border-radius: 28px;
-    background: var(--container);
-    overflow: hidden;
+  .beat {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center; gap: clamp(2rem, 6vw, 6rem);
+    padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem);
   }
-  .icon {
-    position: absolute;
-    left: 50%;
-    top: 2.6rem;
-    width: 4.5rem;
-    margin-left: -2.25rem;
-    text-align: center;
-    opacity: 0;
-    transform: scale(0.6);
+  .beat h2 { font-size: clamp(3rem, 7vw, 6.4rem); }
+  .beat .phone-wrap, .beat .pair { justify-self: center; }
+  .beat.flip .words { order: 2; }
+  .beat .said {
+    display: inline-block; margin-top: 1.6rem;
+    font-size: clamp(1.05rem, 1.4vw, 1.2rem); font-weight: 550;
+    padding: 0.55rem 1rem 0.6rem; border-radius: 999px;
+    background: rgba(5, 107, 91, 0.1);
   }
-  .icon .tile {
-    display: block;
-    width: 3.5rem;
-    height: 3.5rem;
-    margin: 0 auto 0.35rem;
-    border-radius: 50%;
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-    display: grid;
-    place-items: center;
-  }
-  .icon .name { font-family: var(--sans); font-size: 0.75rem; color: var(--ink); }
-  .icon.in {
-    opacity: 1;
-    transform: scale(1);
-    transition: opacity 150ms linear, transform 500ms cubic-bezier(0.05, 0.7, 0.1, 1);
-  }
-  .icon.out {
-    opacity: 0;
-    transform: scale(1);
-    transition: opacity 300ms cubic-bezier(0.3, 0, 0.8, 0.15);
-  }
-  .bar {
-    position: absolute;
-    left: 50%;
-    bottom: 1.25rem;
-    width: min(18rem, calc(100% - 2.5rem));
-    height: 56px;
-    transform: translateX(-50%);
-    border-radius: 999px;
-    background: var(--container-high);
-    overflow: hidden;
-  }
-  .bar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .bar .status {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-family: var(--sans);
-    font-size: 0.9rem;
-    color: var(--ink);
-    white-space: nowrap;
-  }
+  .paper { background: var(--paper); color: var(--ink); }
+  .night { background: var(--night); color: #dee4e0; }
+  .night .said { background: #252b29; color: var(--mint); }
+  .skyb { background: var(--sky); color: #001e30; }
+  .mintb { background: var(--mint); color: var(--deep); }
+  .pair { display: flex; gap: clamp(0.8rem, 2.5vw, 1.6rem); }
 
-  /* ---------- sections ---------- */
-  section { padding: 1.6rem 0 0.4rem; border-bottom: 1px solid var(--line); }
-  section:last-of-type { border-bottom: 0; }
-  h2 {
-    font-family: var(--sans);
-    font-size: 0.7rem;
-    font-weight: 600;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin: 0 0 0.8rem;
+  .get {
+    background: var(--deep); color: var(--mint);
+    padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem) clamp(3.5rem, 7vw, 5rem);
+    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 3rem 4rem; align-items: end;
   }
-  ol, ul { margin: 0 0 1.2rem; padding-left: 1.3rem; }
-  li { margin-bottom: 0.5rem; }
-  p { margin: 0 0 1rem; }
-  .chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .chips li {
-    margin: 0;
-    font-family: var(--sans);
-    font-size: 0.88rem;
-    padding: 0.4rem 0.9rem;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-  }
-  .chips li.live { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
-  .facts { list-style: none; padding: 0; }
-  .facts li { padding-left: 1.3rem; text-indent: -1.3rem; }
-  .facts li b { font-family: var(--mono); font-weight: normal; color: var(--primary); margin-right: 0.5rem; }
+  .get h2 { font-size: clamp(3.4rem, 9vw, 8rem); color: var(--mint); }
+  .get .cta { margin-top: 2rem; }
+  .get .build { margin: 1rem 0 0; font-size: 0.98rem; color: #84d6c3; min-height: 1.5em; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.1rem; counter-reset: s; }
+  .steps li { display: grid; grid-template-columns: 2.4rem 1fr; gap: 0.8rem; align-items: baseline; font-size: 1.1rem; line-height: 1.4; counter-increment: s; color: #dff7f0; }
+  .steps li::before { content: counter(s); font-weight: 750; font-size: 1.6rem; line-height: 1; color: var(--mint); }
+  .needs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+  .needs li { font-size: 0.98rem; padding: 0.5rem 0.95rem; border-radius: 999px; border: 1px solid rgba(160, 242, 222, 0.35); color: #cfeee6; }
+  .qr { display: flex; align-items: center; gap: 1rem; margin-top: 2rem; color: #cfeee6; font-size: 0.95rem; max-width: 22rem; }
+  .qr .tile { width: 7.2rem; height: 7.2rem; padding: 0.5rem; border-radius: 18px; background: #fff; flex: none; }
+  .qr svg { width: 100%; height: 100%; }
+  footer.foot { background: var(--deep); color: #84d6c3; }
 
-  .get { padding: 1.8rem 0 1.4rem; }
-  .pill {
-    display: inline-block;
-    font-family: var(--sans);
-    font-size: 1rem;
-    font-weight: 500;
-    padding: 0.8rem 1.5rem;
-    border-radius: 999px;
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-  }
-  .note { font-size: 0.88rem; color: var(--muted); margin: 0.8rem 0 0; }
-
-  /* footer: same wording and shape as mempoolsurfer.com */
-  footer {
-    border-top: 1px solid var(--line);
-    padding: 1.1rem 0 2.4rem;
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 1.1rem 2rem;
-    flex-wrap: wrap;
-  }
-  footer p { margin: 0; font-size: 0.85rem; line-height: 1.6; color: var(--muted); }
-  footer .machine { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
-
-  @media (max-width: 560px) {
-    h1 { font-size: 2.2rem; }
-    .pitch { font-size: 1.12rem; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .icon, .icon.in, .icon.out { opacity: 1; transform: none; transition: none; }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; padding-top: 5.2rem; gap: 0; min-height: 0; }
+    .hero .words { display: contents; }
+    .hero h1 { order: 1; font-size: clamp(3.4rem, 16vw, 5rem); }
+    .hero .phone-wrap { order: 2; width: min(64vw, 300px); margin: 1.6rem 0 0.4rem; }
+    .hero .line { order: 3; margin-top: 1.4rem; font-size: 1.2rem; position: relative; z-index: 1; }
+    .hero .cta { order: 4; justify-self: start; margin-top: 1.4rem; position: relative; z-index: 1; }
+    .beat, .get { grid-template-columns: 1fr; }
+    .beat.flip .words { order: 0; }
+    .qr { display: none; }
   }
 </style>
 </head>
 <body>
-<div class="shell">
-  <header>
-    <a class="back" href="https://mempoolsurfer.com"><b>&#8866;</b> mempool surfer</a>
-    <h1>Hatch</h1>
-    <p class="pitch">An Android home screen that makes the small apps you ask for.</p>
-    <p class="promise"><b>&#8866;</b> every app you make can be undone, one change at a time</p>
-  </header>
+<nav class="nav">
+  <a class="logo" href="/" aria-label="Hatch home"><svg viewBox="0 0 34 22" aria-hidden="true"><path d="M3 6.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#056b5b" stroke-width="2.6" stroke-linecap="round"/><path d="M3 11.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#436278" stroke-width="2.6" stroke-linecap="round" opacity=".8"/><path d="M3 16.5c4.7-4 9.3 4 14 0s9.3-4 14 0" fill="none" stroke="#4a635d" stroke-width="2.6" stroke-linecap="round" opacity=".6"/></svg>Hatch</a>
+  <a class="small" href="#get">Get it</a>
+</nav>
 
-  <div class="stage" aria-hidden="true">
-    <div class="icon" id="icon">
-      <span class="tile">
-        <svg width="26" height="26" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.7c-.3 0-.5.1-.7.4C9.6 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-4.1-9.1-5.8-11.4-.2-.3-.4-.4-.7-.4Z"/></svg>
-      </span>
-      <span class="name">Water</span>
-    </div>
-    <div class="bar">
-      <canvas id="wave"></canvas>
-      <span class="status" id="status">Count my glasses of water today</span>
-    </div>
+<header class="hero">
+  <div class="words">
+    <h1><span>Say it.</span><span>It's an app.</span></h1>
+    <p class="line">A home screen for Android that makes the little apps you ask for.</p>
+    <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
   </div>
+  <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a tip splitter, and it appears on the home screen."></div>
+  <canvas class="hero-wave" id="heroWave" aria-hidden="true"></canvas>
+</header>
 
-  <main>
-    <section>
-      <h2>How it works</h2>
-      <ol>
-        <li>Hatch is your phone's launcher: the home screen and the app drawer.</li>
-        <li>Ask in the bar at the bottom, typed or held to talk. A typical app takes 25 to 90 seconds to make, then it's on your home screen and runs.</li>
-        <li>Ask again to change it. Every change is a card in Changes, with a picture and a short line. Go back to any earlier version, or remove one change.</li>
-        <li>The home screen is an app too. Reshape it the same way.</li>
-      </ol>
-    </section>
-
-    <section>
-      <h2>Things to ask for</h2>
-      <ul class="chips">
-        <li class="live">Count my glasses of water today</li>
-        <li class="live">A magic 8-ball I can shake</li>
-        <li class="live">Every day at 9, tell me how many glasses I've had</li>
-      </ul>
-      <p>Apps answer from the bar without opening: say "add a glass" and it's added, with Undo. Automations are asked for the same way. There is no settings screen for them.</p>
-    </section>
-
-    <section>
-      <h2>Almost everything changes</h2>
-      <p>Hatch's own home screen ships as a default you can change by asking. The goal is that almost everything works that way. What stays fixed: permissions, security, the engine, and undo.</p>
-    </section>
-
-    <section>
-      <h2>Overnight</h2>
-      <p>While your phone charges, Hatch may make one small improvement to an app you use. It shows up in Changes and can be undone. Turn it off for any app.</p>
-      <p>What Hatch learns from how you use an app stays on the phone. Only a short summary goes to Claude, and only when that app is being improved.</p>
-    </section>
-
-    <section>
-      <h2>Your phone's data</h2>
-      <p>An app can read steps, calendar, contacts, photos or notifications only if you allow it, per app and per kind. Hatch asks once: Allow once, Always, or No.</p>
-    </section>
-
-    <section>
-      <h2>The phone next to you</h2>
-      <p>Send an app you made to a phone next to you.</p>
-    </section>
-
-    <section>
-      <h2>Plain facts</h2>
-      <ul class="facts">
-        <li><b>&#8866;</b>Android only.</li>
-        <li><b>&#8866;</b>It runs on your own Claude subscription. Claude Code signs in on the phone.</li>
-        <li><b>&#8866;</b>It's early. As of 6 December 2026, all of the above works on one Samsung S22 Ultra. Expect rough edges.</li>
-      </ul>
-    </section>
-
-    <div class="get">
-      <span class="pill">Early, invite only</span>
-      <p class="note">Not in any app store.</p>
+<main>
+  <section class="beat paper">
+    <div class="words">
+      <h2>Don't like it? Say&nbsp;so.</h2>
+      <p class="line">It changes while you watch.</p>
+      <span class="said">&ldquo;Make the buttons bigger&rdquo;</span>
     </div>
-  </main>
+    <div class="phone-wrap" data-scene="change" role="img" aria-label="Tip Splitter's buttons grow after someone asks for bigger buttons."></div>
+  </section>
 
-  <footer>
-    <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>.
-    One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-    <div class="machine">served by caddy from one small machine</div>
-  </footer>
-</div>
+  <section class="beat night flip">
+    <div class="words">
+      <h2>Even Hatch itself.</h2>
+      <p class="line">Your home screen is yours to reshape, by asking.</p>
+      <span class="said">&ldquo;Make the bar smaller&rdquo;</span>
+    </div>
+    <div class="phone-wrap" data-scene="reshape" role="img" aria-label="The home screen's bar gets smaller and moves when asked."></div>
+  </section>
 
-<script>
-/* The Hatch bar wave, per design/DESIGN.md 5.2 and design/tokens.ts wave.
-   y = cy + A*amp*env(x)*sin(2pi(k x/W - speed t) + phase), env = sin(pi x/W)^1.5 */
-(function () {
-  var canvas = document.getElementById('wave');
-  var status = document.getElementById('status');
-  var icon = document.getElementById('icon');
-  var ctx = canvas.getContext('2d');
-  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var LAYERS = [ // drawn 3, 2, 1
-    { c: '--secondary', a: 0.45, k: 0.9, s: 0.22, amp: 0.5, ph: 4.2, w: 2.0 },
-    { c: '--tertiary',  a: 0.7,  k: 2.2, s: 0.5,  amp: 0.7, ph: 2.1, w: 2.0 },
-    { c: '--primary',   a: 1.0,  k: 1.5, s: 0.35, amp: 1.0, ph: 0.0, w: 2.5 }
-  ];
-  var STEPS = ['Count my glasses of water today', 'Making your app…', 'Adding a counter…', 'Picking colours…', 'Done'];
-  var colours = {}, dpr = 1, W = 0, H = 0;
-  function readColours() {
-    var cs = getComputedStyle(document.documentElement);
-    LAYERS.forEach(function (l) { colours[l.c] = cs.getPropertyValue(l.c).trim(); });
-  }
-  function size() {
-    dpr = window.devicePixelRatio || 1;
-    W = canvas.clientWidth; H = canvas.clientHeight;
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  }
-  var boost = 0, last = 0, cycle = 0, step = -1, working = false;
-  function draw(t, A, speedMul, alphaMul) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    var x0 = 16, w = W - 32, cy = H / 2;
-    LAYERS.forEach(function (l) {
-      ctx.beginPath();
-      for (var x = 0; x <= w; x += 4) {
-        var env = Math.pow(Math.sin(Math.PI * x / w), 1.5);
-        var y = cy + A * l.amp * env * Math.sin(2 * Math.PI * (l.k * x / w - l.s * speedMul * t) + l.ph);
-        if (x === 0) ctx.moveTo(x0 + x, y); else ctx.lineTo(x0 + x, y);
-      }
-      ctx.strokeStyle = colours[l.c];
-      ctx.globalAlpha = l.a * alphaMul;
-      ctx.lineWidth = l.w;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
-  }
-  function setStep(i) {
-    if (i === step) return;
-    step = i;
-    status.textContent = STEPS[i];
-    if (i >= 1 && i <= 3) boost = Math.min(boost + 1.5, 2.0); // a step kick
-    if (i === 4) { icon.className = 'icon in'; }
-  }
-  // One loop: 2 s prompt, 6 s working with three steps, 4 s done and the icon, fade.
-  function frame(now) {
-    var t = now / 1000, dt = last ? now - last : 16;
-    last = now;
-    boost *= Math.exp(-dt / 600);
-    var c = t % 12.5;
-    if (c < cycle) { icon.className = 'icon'; step = -1; }
-    cycle = c;
-    if (c < 2) setStep(0);
-    else if (c < 4) setStep(1);
-    else if (c < 6) setStep(2);
-    else if (c < 8) setStep(3);
-    else setStep(4);
-    if (c > 11.8 && icon.className === 'icon in') icon.className = 'icon out';
-    working = step >= 1 && step <= 3;
-    if (working) {
-      draw(t, 5 * (1 + 0.15 * Math.sin(2 * Math.PI * t / 2.4)) * (1 + 0.3 * boost), 1 + boost, 0.45);
-    } else {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    requestAnimationFrame(frame);
-  }
-  readColours(); size();
-  window.addEventListener('resize', function () { size(); if (still) draw(0, 5, 1, 0.45); });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
-    readColours(); if (still) draw(0, 5, 1, 0.45);
-  });
-  if (still) {
-    status.textContent = 'Done';
-    icon.className = 'icon in';
-    draw(0, 5, 1, 0.45);
-  } else {
-    requestAnimationFrame(frame);
-  }
-})();
-</script>
+  <section class="beat skyb">
+    <div class="words">
+      <h2>Oops? Go back.</h2>
+      <p class="line">Every change is kept. Undo any of them.</p>
+    </div>
+    <div class="phone-wrap" data-scene="undo" role="img" aria-label="A list of changes. Tapping Go back to here returns the app to an earlier version."></div>
+  </section>
+
+  <section class="beat mintb flip">
+    <div class="words">
+      <h2>Pass it on.</h2>
+      <p class="line">Send an app to the phone next to you.</p>
+    </div>
+    <div class="pair">
+      <div class="phone-wrap small" data-scene="sendA" role="img" aria-label="One phone sends Tip Splitter."></div>
+      <div class="phone-wrap small" data-scene="sendB" role="img" aria-label="The phone next to it asks: Sam sent you Tip Splitter. Add it?"></div>
+    </div>
+  </section>
+
+  <section class="get" id="get">
+    <div>
+      <h2>Get Hatch.</h2>
+      <a class="cta light" id="dl" href="/download/"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 16l-5-5 1.4-1.4 2.6 2.6V4h2v8.2l2.6-2.6L17 11zm-7 4v-2h14v2z"/></svg><span id="dlText">Download for Android</span></a>
+      <p class="build" id="build"></p>
+      <div class="qr" aria-hidden="true">
+        <span class="tile"><svg viewBox="0 0 29 29" shape-rendering="crispEdges"><path stroke="#00382f" d="M0 0.5h7m1 0h6m2 0h1m2 0h2m1 0h7M0 1.5h1m5 0h1m1 0h1m8 0h2m3 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m2 0h1m2 0h2m1 0h1m2 0h1m3 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h4m1 0h2m2 0h1m2 0h1m1 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m2 0h2m1 0h8m2 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m4 0h1m2 0h1m2 0h1m1 0h1m2 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h3m1 0h1m2 0h3M0 8.5h1m1 0h2m1 0h3m1 0h2m1 0h1m1 0h1m2 0h2m3 0h1m2 0h1m1 0h2M4 9.5h1m4 0h1m2 0h1m3 0h1m1 0h7m3 0h1M6 10.5h1m3 0h1m3 0h1m1 0h1m1 0h1m3 0h1m1 0h1m1 0h2M1 11.5h2m1 0h1m3 0h2m2 0h4m4 0h1m1 0h1m5 0h1M0 12.5h2m1 0h2m1 0h4m3 0h2m2 0h1m1 0h1m1 0h1m3 0h2M0 13.5h1m3 0h1m3 0h1m1 0h2m2 0h4m1 0h1m2 0h1m3 0h3M0 14.5h2m1 0h2m1 0h3m3 0h3m1 0h1m1 0h4m4 0h3M0 15.5h6m3 0h1m5 0h2m2 0h6m2 0h1M2 16.5h1m2 0h2m2 0h1m1 0h4m3 0h4m2 0h2m1 0h1M1 17.5h2m1 0h1m2 0h1m1 0h2m4 0h1m2 0h1m1 0h1m2 0h1m1 0h3M0 18.5h1m2 0h4m1 0h1m1 0h9m3 0h3m1 0h1M2 19.5h3m2 0h2m6 0h3m2 0h2m1 0h1m2 0h1M1 20.5h2m3 0h1m2 0h3m1 0h1m1 0h3m1 0h8M8 21.5h1m2 0h3m3 0h4m3 0h5M0 22.5h7m1 0h4m1 0h1m2 0h1m1 0h3m1 0h1m1 0h2m1 0h1M0 23.5h1m5 0h1m1 0h1m11 0h1m3 0h2m1 0h2M0 24.5h1m1 0h3m1 0h1m3 0h1m1 0h1m1 0h1m2 0h1m2 0h5m1 0h3M0 25.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h5m1 0h3m1 0h3m2 0h1M0 26.5h1m1 0h3m1 0h1m1 0h1m3 0h2m3 0h1m2 0h1m2 0h1m2 0h1m1 0h1M0 27.5h1m5 0h1m2 0h1m3 0h1m2 0h1m3 0h1m3 0h2m1 0h1M0 28.5h7m1 0h4m3 0h1m2 0h4m1 0h2m2 0h1"/></svg></span>
+        <span>On a computer? Scan this with your phone.</span>
+      </div>
+    </div>
+    <ol class="steps">
+      <li>Download it on your Android phone.</li>
+      <li>Open the file. Allow installs from your browser if asked.</li>
+      <li>Open Hatch and sign in to Claude.</li>
+    </ol>
+    <ul class="needs">
+      <li>Android 10 or newer</li>
+      <li>Runs on your own Claude subscription</li>
+      <li>Early: tried on one phone so far</li>
+      <li>Not in any app store</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
+  <p>Served by Caddy from one small machine.</p>
+</footer>
+
+<script src="/assets/phone.js"></script>
+<script src="/assets/release.js"></script>
 </body>
 </html>

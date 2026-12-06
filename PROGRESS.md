@@ -20,6 +20,21 @@
   "make the ready dot a ring" / "stop notifying me when my apps are ready" route there
   (classify.mjs). Tests: hatchd/test/appStatus.test.mjs, kit appStatus, awayLine, client, hatchUi.
   Not done: the Termux engine gets no outside-Hatch notification (no native line reader there).
+- 2026-12-06: Website redesigned and open-source prep (owner: "make the website... where you can
+  download the github builds. You can open source hatch... simple and premium", then "the copy and
+  style are terrible... engaging and fun, modern"). site/index.html is new: Bricolage Grotesque
+  (OFL, self-hosted in site/assets/fonts), Hatch's mint and wave mark, a hero phone that animates
+  the core moment and four animated beats (change by asking, reshape Hatch itself, go back, send
+  to the phone next to you). The phones are HTML mockups of the real UI (site/assets/phone.css,
+  phone.js; strings from COPY.md) and run only while on screen; reduced motion shows still frames.
+  Downloads: the #get section and site/download/ read the GitHub releases API in the browser
+  (site/assets/release.js: build number, date, size, SHA-256 from the asset digest, recent commits).
+  While the repo is private the API answers 404 and the button reads "Invite only, for now".
+  Blog (site/blog/, two posts) and marketing/ drafts are written for the public launch; the blog is
+  not deployed until the repo is public. LICENSE (Apache-2.0), README.md, CONTRIBUTING.md,
+  SECURITY.md added. design/interaction/inspo/*.png (frames of other people's videos) removed from
+  the tree. The repo stays private: keystore/hatch.jks and keystore.properties (release signing
+  key and its passwords) are in git history, so going public needs the owner's decision first.
 - 2026-12-06: Hold to talk made reliable and clear (owner, S22 Ultra build 93: "misses a lot of
   words... not clear if it's working or still listening... first time it popped up text").
   Causes found: (1) the bar's GestureDetector wrapped only the idle content, so it unmounted when

@@ -1,0 +1,92 @@
+/* Hatch site: shared look. Colours are Hatch's own Material You palette from
+   the seed #1F9E89 (design/tokens.ts). Type: Bricolage Grotesque (OFL, see
+   fonts/OFL-BricolageGrotesque.txt), self-hosted, Latin subset. */
+@font-face {
+  font-family: "Bricolage";
+  src: url("/assets/fonts/bricolage.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+:root {
+  --mint: #a0f2de;        /* primaryContainer */
+  --deep: #00382f;        /* onPrimary (dark): our ink on mint */
+  --teal: #056b5b;        /* primary */
+  --paper: #f5fbf7;       /* surface */
+  --sky: #cbe6ff;         /* tertiaryContainer */
+  --night: #0e1513;       /* surface (dark) */
+  --ink: #171d1b;
+  --soft: #3f4946;
+  --font: "Bricolage", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.125rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+}
+a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 6px; }
+img, svg, canvas { display: block; }
+
+/* top bar */
+.nav {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1.1rem clamp(1.25rem, 4vw, 3rem);
+}
+.logo { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; color: var(--deep); }
+.logo svg { width: 34px; height: 22px; }
+.nav .small { font-size: 0.95rem; font-weight: 600; color: var(--deep); text-decoration: none; padding: 0.45rem 0.95rem; border-radius: 999px; background: rgba(255,255,255,0.55); }
+.nav .small:hover { background: #fff; }
+
+/* buttons */
+.cta {
+  display: inline-flex; align-items: center; gap: 0.7rem;
+  font: 650 1.15rem/1 var(--font); letter-spacing: -0.01em;
+  color: var(--mint); background: var(--deep);
+  padding: 1.05rem 1.6rem 1.05rem 1.25rem; border-radius: 999px; text-decoration: none;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.cta:hover { transform: translateY(-2px); }
+.cta:active { transform: scale(0.98); }
+.cta svg { width: 26px; height: 26px; }
+.cta.light { background: var(--mint); color: var(--deep); }
+.cta[aria-disabled="true"] { opacity: 0.75; pointer-events: none; }
+
+footer.foot {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.8rem 2rem;
+  padding: 1.6rem clamp(1.25rem, 4vw, 3rem) 2.4rem;
+  font-size: 0.9rem; color: var(--soft);
+}
+footer.foot p { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* ---------- inner pages (download, blog) ---------- */
+.page .top { background: var(--mint); color: var(--deep); padding: 6.2rem clamp(1.25rem, 6vw, 5rem) 3rem; }
+.page .top h1 { font-size: clamp(3rem, 8vw, 6rem); font-weight: 750; letter-spacing: -0.028em; word-spacing: 0.04em; line-height: 0.95; font-stretch: 88%; margin: 0; max-width: 14em; }
+.page .top .lede { font-size: clamp(1.15rem, 1.8vw, 1.4rem); margin: 1.2rem 0 0; max-width: 30em; }
+.page .top .when { font-size: 0.95rem; margin: 1.2rem 0 0; opacity: 0.8; }
+.page main { max-width: 44rem; margin: 0 auto; padding: 2.5rem clamp(1.25rem, 5vw, 2rem) 3rem; }
+.page main h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; margin: 2.6rem 0 0.8rem; }
+.page main p, .page main li { line-height: 1.6; }
+.page main p { margin: 0 0 1rem; }
+.page main ul, .page main ol { padding-left: 1.3rem; margin: 0 0 1.2rem; }
+.page main li { margin-bottom: 0.5rem; }
+.page main blockquote { margin: 1.6rem 0; padding: 1rem 1.3rem; border-radius: 18px; background: var(--mint); color: var(--deep); font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; }
+.page main code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85em; }
+.page .posts { list-style: none; padding: 0; }
+.page .posts li { margin: 0 0 1.4rem; }
+.page .posts a { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.015em; text-decoration: none; }
+.page .posts a:hover { text-decoration: underline; }
+.page .posts p { margin: 0.2rem 0 0; color: var(--soft); }
+.page footer.foot { border-top: 1px solid #d6e2dd; max-width: 100%; }
