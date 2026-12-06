@@ -79,6 +79,22 @@
   harness now takes about 2 minutes (was about 20 s) because every turn runs the checks.
   The Termux (v1) engine has no type pack, so its typecheck is skipped.
 
+- 2026-12-06: SPEC 4.4 step 2, self-test. Native SelfTest.kt shows the app as a React surface
+  of the shared instance in a Presentation on a private VirtualDisplay (real size and density)
+  backed by an ImageReader; it taps up to N kit-tagged elements with real MotionEvents, remounts
+  between taps and writes half-size JPEGs plus report.json to <id>/.hatch/selftest/<tag>/.
+  The app runs as "<id>.selftest": useShared/useStore read the real data and keep writes in
+  memory (kit shared.tsx markScratch, unit test), hatch side effects and the gated or
+  data-writing Expo libraries throw "Not used in a test run" (listed apart from real errors).
+  hatchd asks a client that offered caps.selfTest in its hello (the host JS forwards to native).
+  Used now as check (c) for apps not on screen: a render-only run ("Trying your app out...").
+  Rejected options are in SPEC 4.4. Not verified without a device: that the shared ReactHost
+  renders into a Presentation with no activity resumed (the test calls onHostResume(null) and
+  pauses again after), that JS timers run then, that MotionEvents dispatched to the
+  Presentation's decor view reach React Native and gesture-handler, and that frames reach the
+  ImageReader with the screen off. Harness: a fake phone runs fake tests; a closed app's render
+  error is caught off screen and fixed.
+
 ## Done
 ### A5: "Make it feel unbelievably good" (2026-12-05)
 Built to design/interaction/INTERACTION.md with the owner decisions in its section 10 (manager

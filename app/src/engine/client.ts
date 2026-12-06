@@ -199,6 +199,10 @@ function handle(m: any) {
     case 'pong':
       lastPong = Date.now();
       return;
+    case 'selfTest':
+      // hatchd asks for an off-screen test run of an app (SPEC 4.4).
+      runSelfTest(m);
+      return;
     case 'started':
       if (id && !state.turns.some((t) => t.requestId === id)) return adopt(m);
       return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null });
@@ -243,6 +247,16 @@ function handle(m: any) {
       // Undo and Go back: Done with Undo of the restore itself (its commit's parent is where we were).
       return id && updateTurn(id, { phase: 'done', commit: m.commit ?? null, appId: m.appId ?? null });
   }
+}
+
+async function runSelfTest(m: { testId: string; appId: string; dir: string; taps: number; timeoutMs?: number }) {
+  let report: unknown;
+  try {
+    report = JSON.parse(await HatchRuntime.selfTest(m.appId, { dir: m.dir, taps: m.taps, timeoutMs: m.timeoutMs }));
+  } catch (e) {
+    report = { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+  send({ type: 'selfTestResult', testId: m.testId, report });
 }
 
 /**
@@ -333,7 +347,8 @@ export function connect() {
   }
   const sock = new WebSocket(URL);
   ws = sock;
-  sock.onopen = () => sock.send(JSON.stringify({ type: 'hello', token }));
+  // caps: this window can run self-tests for hatchd (SPEC 4.4, native SelfTest.kt).
+  sock.onopen = () => sock.send(JSON.stringify({ type: 'hello', token, caps: { selfTest: typeof (HatchRuntime as any).selfTest === 'function' } }));
   sock.onmessage = (e) => {
     try {
       handle(JSON.parse(String(e.data)));

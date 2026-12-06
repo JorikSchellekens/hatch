@@ -22,6 +22,9 @@
 //   {type:"rendered", appId, ok, error?} (first render after a bundle)
 //   {type:"ping"}                      -> {type:"pong"}
 //   {type:"data", collections:[{name, owner, fields}]} (hatch.data catalog: names and field types, never values)
+//   {type:"selfTestResult", testId, report} (answer to a selfTest request, SPEC 4.4)
+// A hello may carry caps {selfTest:true}: that client runs self-tests
+//   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
 //   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
 //   needs, started, appCreated, appReady, choose, restored.
@@ -62,6 +65,7 @@ function sameToken(a, b) {
 }
 
 const clients = new Set();
+const caps = new WeakMap(); // ws -> what the client offered in hello
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (msg) => {
   for (const ws of clients) send(ws, msg);
@@ -72,6 +76,11 @@ const engine = new Engine((msg) => {
   broadcast(msg);
 });
 const state = { loggedIn: null, authMethod: null, login: null };
+// Self-tests go to the newest client that can run them (SPEC 4.4).
+engine.useTester(() => {
+  const ws = [...clients].reverse().find((c) => caps.get(c)?.selfTest && c.readyState === 1);
+  return ws ? (msg) => send(ws, msg) : null;
+});
 
 async function checkLogin() {
   const s = await authStatus();
@@ -178,6 +187,8 @@ async function handle(ws, msg) {
     case 'data':
       data.setCatalog(msg.collections);
       return;
+    case 'selfTestResult':
+      return engine.tester.result(msg);
     default:
       return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
   }
@@ -217,6 +228,7 @@ async function main() {
           authed = true;
           clearTimeout(authTimer);
           clients.add(ws);
+          caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
           send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {

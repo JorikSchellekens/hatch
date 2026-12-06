@@ -26,6 +26,8 @@ import HatchBar from '../bar/HatchBar';
 import Reveal from '../bar/Reveal';
 import { registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
+import { markScratch } from '../../../packages/kit/src/shared';
+import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
 const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
@@ -117,8 +119,12 @@ function Blank() {
 
 type Manifest = { name?: string; bar?: string };
 
-export default function MiniAppHost({ appId, origin, bar }: { appId: string; origin?: 'local' | 'received'; bar?: string }) {
-  const received = origin === 'received';
+export default function MiniAppHost({ appId: realId, origin, bar, selfTest: selfTestProp }: { appId: string; origin?: 'local' | 'received'; bar?: string; selfTest?: string }) {
+  // A self-test (SPEC 4.4, native SelfTest.kt) runs the app under its own id
+  // with scratch data, side effects off, no bar and no engine traffic.
+  const selfTest = selfTestProp === '1' && origin !== 'received';
+  const appId = selfTest ? selfTestId(realId) : realId;
+  const received = origin === 'received' || selfTest;
   const [state, setState] = React.useState<State>({ kind: 'loading' });
   // "Change it" (home menu): the bar opens for typing once the app is on screen.
   const barAsked = React.useRef(bar === 'typing' && !received);
@@ -137,9 +143,10 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
   // The app's own view (not the bar), for the timeline's pictures.
   const appView = React.useRef<React.ComponentRef<typeof View>>(null);
   React.useEffect(() => {
+    if (selfTest) return;
     registerSnapView(appId, appView);
     return () => registerSnapView(appId, null);
-  }, [appId]);
+  }, [appId, selfTest]);
   const name = manifest.name ?? appId;
   const generation = React.useRef(0);
   const current = React.useRef<State>(state);
@@ -166,9 +173,10 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
         tr.reported = true;
         lastGood.current = app;
         reportRender(received, appId, true, undefined, app.seq);
+        if (selfTest) reportReady(appId, true);
       }, RENDER_SETTLE_MS);
     },
-    [appId, showApp, received]
+    [appId, showApp, received, selfTest]
   );
 
   /** Every error from this app's code ends up here. */
@@ -176,6 +184,16 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
     (error: Error) => {
       makeAppConsole(appId).write('error', ['[hatch] error:', error]);
       const tr = trial.current;
+      if (selfTest) {
+        // Settling: the test learns the app did not open. Later: a tap threw.
+        if (tr && !tr.reported) {
+          tr.reported = true;
+          if (tr.timer) clearTimeout(tr.timer);
+          reportReady(appId, false, error);
+        } else reportEvent(appId, error);
+        setState({ kind: 'error', error });
+        return;
+      }
       if (tr && !tr.reported) {
         // A new build broke while settling: tell hatchd (it auto-fixes once),
         // and keep the last good build on screen if there is one.
@@ -189,7 +207,7 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
       }
       setState({ kind: 'error', error });
     },
-    [appId, showApp, received]
+    [appId, showApp, received, selfTest]
   );
 
   const load = React.useCallback(
@@ -203,16 +221,17 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
             setManifest(JSON.parse(entry.manifest));
           } catch {}
         }
-        const code = await HatchRuntime.readBundle(appId);
+        const code = await HatchRuntime.readBundle(realId);
         // Locked libraries a received app uses: ask before it runs (SPEC 13).
-        const denied = new Set<string>();
-        if (received) {
+        const denied = new Set<string>(selfTest ? SELFTEST_DENIED : []);
+        if (selfTest) markScratch(appId, realId); // fresh copy of the real data on every (re)load
+        else if (received) {
           BLOCKED_FOR_RECEIVED.forEach((m) => denied.add(m));
           for (const mod of gatedRequires(code)) {
             if (!(await HatchGrants.check(GATED_MODULES[mod]))) denied.add(mod);
           }
         }
-        const app = evaluateBundle(appId, code, denied);
+        const app = evaluateBundle(appId, code, denied, { dryRun: selfTest });
         tryBuild(app);
         makeAppConsole(appId).write('info', [
           `[hatch] ${reason} (runtime ${RUNTIME_ID}): read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`,
@@ -221,12 +240,13 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
         const error = e instanceof Error ? e : new Error(String(e));
         makeAppConsole(appId).write('error', [`[hatch] ${reason} failed:`, error]);
         reportRender(received, appId, false, errorText(error));
+        if (selfTest) reportReady(appId, false, error);
         // A broken bundle never replaces a working one (SPEC 6.2).
         if (reason === 'reload' && current.current.kind === 'ready') return;
         setState({ kind: 'error', error });
       }
     },
-    [appId, tryBuild, received]
+    [appId, realId, tryBuild, received, selfTest]
   );
 
   React.useEffect(() => {
@@ -237,22 +257,24 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
 
   React.useEffect(() => {
     load('open');
-    HatchRuntime.watchBundle(appId);
-    const subs = [
-      HatchRuntime.addListener('onBundleChanged', (e) => e.appId === appId && load('reload')),
-      HatchRuntime.addListener('onReloadRequest', (e) => e.appId === appId && load('reload')),
-    ];
+    if (!selfTest) HatchRuntime.watchBundle(appId);
+    const subs = selfTest
+      ? [HatchRuntime.addListener('onSelfTest', (e) => e.testId === appId && e.action === 'reset' && load('reload'))]
+      : [
+          HatchRuntime.addListener('onBundleChanged', (e) => e.appId === appId && load('reload')),
+          HatchRuntime.addListener('onReloadRequest', (e) => e.appId === appId && load('reload')),
+        ];
     const offReload = on('app:reload', (id: string) => id === appId && load('reload'));
     const offCrash = registerSurface(appId, onAppError);
     return () => {
       releaseApp(appId); // close the app's sockets and BLE connections
-      HatchRuntime.unwatchBundle(appId);
+      if (!selfTest) HatchRuntime.unwatchBundle(appId);
       subs.forEach((s) => s.remove());
       offReload();
       offCrash();
       if (trial.current?.timer) clearTimeout(trial.current.timer);
     };
-  }, [appId, load, onAppError]);
+  }, [appId, load, onAppError, selfTest]);
 
   // Two-finger long-press anywhere in the app opens the bar (SPEC 4.0; the
   // backup when the bar is hidden).
@@ -265,6 +287,7 @@ export default function MiniAppHost({ appId, origin, bar }: { appId: string; ori
 
   let body: React.ReactNode;
   if (state.kind === 'loading') body = <Blank />;
+  else if (state.kind === 'error' && selfTest) body = <Blank />;
   else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('reload')} received={received} />;
   else {
     const C = state.app.Component;

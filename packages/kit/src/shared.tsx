@@ -80,6 +80,26 @@ export function fromBase64(s: string): Uint8Array {
 
 // ---- Y.Doc per app ------------------------------------------------------
 
+// ---- scratch copies for self-tests (SPEC 4.4) -----------------------------
+// A self-test runs an app under its own id ("<id>.selftest"). Its doc and
+// store start from the real app's data, and writes stay in memory: a test
+// tap on "Reset" must never touch the owner's data.
+const scratch = new Map<string, string>(); // scratch id -> real app id
+
+/** Makes `scratchId` a fresh in-memory copy of `realId`'s shared doc and store. */
+export function markScratch(scratchId: string, realId: string) {
+  dropScratch(scratchId);
+  scratch.set(scratchId, realId);
+}
+
+/** Forgets a scratch copy (the next read starts from the real data again). */
+export function dropScratch(scratchId: string) {
+  docs.get(scratchId)?.doc.destroy();
+  docs.delete(scratchId);
+  stores.delete(scratchId);
+  scratch.delete(scratchId);
+}
+
 const COMPACT_AFTER = 200; // log lines
 const LOAD = 'hatch:load';
 const docs = new Map<string, { doc: Y.Doc; lines: number }>();
@@ -91,9 +111,10 @@ export function appDoc(appId: string): Y.Doc {
   const doc = new Y.Doc();
   const entry = { doc, lines: 0 };
   docs.set(appId, entry);
+  const real = scratch.get(appId);
   let lines: string[] = [];
   try {
-    lines = native?.sharedLoad(appId) ?? [];
+    lines = native?.sharedLoad(real ?? appId) ?? [];
   } catch {}
   for (const line of lines) {
     try {
@@ -103,6 +124,7 @@ export function appDoc(appId: string): Y.Doc {
     }
   }
   entry.lines = lines.length;
+  if (real) return doc; // scratch copy: writes stay in memory
   if (entry.lines > COMPACT_AFTER) compact(appId);
   doc.on('update', (update: Uint8Array, origin: unknown) => {
     if (origin === LOAD) return;
@@ -263,14 +285,15 @@ export function appStore(appId: string): AppStore {
   const have = stores.get(appId);
   if (have) return have;
   let data: Record<string, unknown> = {};
+  const real = scratch.get(appId);
   try {
-    const raw = native?.storeRead(appId);
+    const raw = native?.storeRead(real ?? appId);
     if (raw) data = JSON.parse(raw);
   } catch {}
   const listeners = new Set<() => void>();
   const save = () => {
     try {
-      native?.storeWrite(appId, JSON.stringify(data));
+      if (!real) native?.storeWrite(appId, JSON.stringify(data));
     } catch {}
     listeners.forEach((f) => f());
   };

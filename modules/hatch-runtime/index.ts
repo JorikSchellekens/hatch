@@ -7,6 +7,8 @@ type Events = {
   onThemeChanged(e: { path: string }): void;
   /** An open app was asked to open its Hatch bar ("Change it" while it is already running). */
   onBarRequest(e: { appId: string; mode: string }): void;
+  /** Self-test (SPEC 4.4): native asks the test surface to remount from fresh data. */
+  onSelfTest(e: { testId: string; action: 'reset' }): void;
 };
 
 declare class HatchRuntimeNative extends NativeModule<Events> {
@@ -48,6 +50,15 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   requestRunCommandPermission(): Promise<{ granted: boolean; status: string }>;
   startHatchd(restart: boolean): void;
   openTermux(): boolean;
+  /**
+   * Self-test (SPEC 4.4): renders the app off screen, taps up to `taps`
+   * elements and writes pictures and report.json to `dir`. Resolves the report JSON.
+   */
+  selfTest(appId: string, opts: { dir: string; taps: number; timeoutMs?: number }): Promise<string>;
+  /** From the test surface: the build settled (or failed), with what can be tapped. */
+  selfTestReady(testId: string, json: string): void;
+  /** From the test surface: an error after it was ready. */
+  selfTestEvent(testId: string, json: string): void;
 }
 
 export type TermuxStatus = {

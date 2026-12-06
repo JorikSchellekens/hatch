@@ -26,7 +26,7 @@ class HatchRuntimeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest", "onSelfTest")
 
     // Only a trusted instance receives the scripting intents' reload events.
     OnCreate {
@@ -195,6 +195,20 @@ class HatchRuntimeModule : Module() {
     Function("appIcon") { id: String, size: Int ->
       if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
     }
+    // Self-test (SPEC 4.4): off-screen run of a local app, see SelfTest.kt.
+    AsyncFunction("selfTest") { appId: String, opts: Map<String, Any?>, promise: Promise ->
+      hatchOnly()
+      requireId(appId)
+      // The test empties its folder first, so it must be inside the app's own .hatch/.
+      val own = File(HatchPaths.appDir(appId), ".hatch").canonicalFile
+      val asked = (opts["dir"] as? String)?.let { File(it).canonicalFile }
+      val dir = if (asked != null && asked.path.startsWith(own.path + File.separator)) asked else File(own, "selftest")
+      val taps = (opts["taps"] as? Number)?.toInt() ?: 6
+      val timeout = (opts["timeoutMs"] as? Number)?.toLong() ?: 60_000L
+      SelfTest.run(context, appId, dir, taps, timeout) { promise.resolve(it) }
+    }
+    Function("selfTestReady") { testId: String, json: String -> hatchOnly(); SelfTest.onReady(testId, json) }
+    Function("selfTestEvent") { testId: String, json: String -> hatchOnly(); SelfTest.onEvent(testId, json) }
     Function("termuxStatus") { hatchOnly(); Engine.termuxStatus(context) }
     AsyncFunction("installEngineFiles") { hatchOnly(); Engine.installFiles(context) }
     AsyncFunction("requestRunCommandPermission") { promise: Promise ->
@@ -277,6 +291,17 @@ class HatchRuntimeModule : Module() {
       for (m in list) {
         try {
           m.sendEvent("onBarRequest", mapOf("appId" to appId, "mode" to mode))
+        } catch (_: Exception) {
+        }
+      }
+    }
+
+    /** Self-test: tells the test surface (JS filters by testId) to remount from fresh data. */
+    fun emitSelfTest(testId: String, action: String) {
+      val list = synchronized(trusted) { trusted.mapNotNull { it.get() } }
+      for (m in list) {
+        try {
+          m.sendEvent("onSelfTest", mapOf("testId" to testId, "action" to action))
         } catch (_: Exception) {
         }
       }

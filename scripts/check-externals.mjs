@@ -39,7 +39,8 @@ console.log(`kit.d.ts ok: ${kitNames.size} exports`);
 
 // sdk/hatch.d.ts must list the same top-level modules as createHatch() returns (SPEC 7).
 const hatchSrc = fs.readFileSync('app/src/runtime/hatch.ts', 'utf8');
-const ret = /return \{\s*([\s\S]*?)\s*\};\s*\}\s*\n\s*export type Hatch/.exec(hatchSrc);
+// createHatch builds `const api = {...}` and returns it (or its dry-run copy for self-tests).
+const ret = /const api = \{\s*([\s\S]*?)\s*\};\s*return /.exec(hatchSrc);
 const implKeys = ret ? ret[1].split(',').map((s) => s.trim().split(':')[0]).filter(Boolean).sort() : [];
 const hatchDts = fs.readFileSync('sdk/hatch.d.ts', 'utf8');
 const typeBlock = /export type Hatch = \{([\s\S]*?)\};/.exec(hatchDts);

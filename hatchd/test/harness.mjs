@@ -60,7 +60,7 @@ function connect() {
   return new Promise((resolve, reject) => {
     const tryIt = (left) => {
       ws = new WebSocket(`ws://127.0.0.1:${port}`);
-      ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: 'test-token' })));
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: 'test-token', caps: { selfTest: true } })));
       ws.on('message', (d) => {
         const m = JSON.parse(String(d));
         msgs.push(m);
@@ -95,11 +95,40 @@ function onPhone(m) {
     // Reports arrive late and out of order on purpose: seq keeps them straight.
     setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
   }
+  if (m.type === 'selfTest') fakeSelfTest(m);
   if (m.type === 'appReady') {
     open.add(m.appId);
     send({ type: 'open', appId: m.appId });
   }
 }
+// The phone's off-screen test run (native SelfTest.kt), faked: pictures are
+// placeholder files; a bundle with "BREAK_RENDER boom" fails to open, one with
+// "TAP_CRASH boom" throws after the first tap.
+const selfTests = [];
+function fakeSelfTest(m) {
+  selfTests.push(m);
+  fs.rmSync(m.dir, { recursive: true, force: true });
+  fs.mkdirSync(m.dir, { recursive: true });
+  const code = fs.readFileSync(path.join(root, 'apps', m.appId, 'dist', 'app.js'), 'utf8');
+  const shot = (n, what) => {
+    const file = path.join(m.dir, `shot-${n}.jpg`);
+    fs.writeFileSync(file, `fake jpeg ${n}`);
+    return { file, what };
+  };
+  const report = { ok: true, shots: [shot(0, 'start')], taps: [], errors: [] };
+  if (code.includes('BREAK_RENDER boom')) report.errors.push({ error: 'Error: BREAK_RENDER boom', afterTap: 0, opening: true });
+  else
+    for (let i = 0; i < Math.min(m.taps, 2); i++) {
+      const label = i === 0 ? 'Add' : 'Reset';
+      report.taps.push({ label, kind: 'button', source: `index.tsx:${10 + i}:5` });
+      report.shots.push(shot(i + 1, `after tapping ${label}`));
+      if (i === 0 && code.includes('TAP_CRASH boom')) report.errors.push({ error: 'Error: TAP_CRASH boom', afterTap: 1 });
+    }
+  report.ok = !report.errors.length;
+  fs.writeFileSync(path.join(m.dir, 'report.json'), JSON.stringify(report));
+  setTimeout(() => send({ type: 'selfTestResult', testId: m.testId, report }), 100);
+}
+
 const distOf = (id) => {
   try {
     // Without the "// hatch-bundle <seq>" banner, which changes on every build.
@@ -210,6 +239,18 @@ async function fakeRun() {
   const chatTa = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.at(-1)?.requestId === ta.requestId);
   ok(chatTa.turns.at(-1).steps.includes('Small type problems left: 1'), `chat records the type problems: ${JSON.stringify(chatTa.turns.at(-1).steps)}`);
   await ask('back to normal', id);
+
+  // 8f. Self-test as the render check for an app that is not on screen (SPEC 4.4 c).
+  send({ type: 'close', appId: id });
+  open.delete(id);
+  const st0 = selfTests.length;
+  const cl = await ask('BREAK_RENDER while closed', id);
+  const clTests = selfTests.slice(st0);
+  ok(clTests.length >= 2 && clTests.every((t) => t.appId === id && t.taps === 0 && t.dir.includes(path.join('.hatch', 'selftest'))), `closed app: render checked off screen (${clTests.length} test runs)`);
+  ok(cl.end.type === 'done' && msgs.some((m) => m.type === 'fixing' && m.requestId === cl.requestId && m.stage === 'render'), 'off-screen render error went back to Claude and was fixed');
+  ok(msgs.some((m) => m.type === 'tool' && m.requestId === cl.requestId && m.summary === 'Trying your app out…'), 'bar says "Trying your app out…"');
+  open.add(id);
+  send({ type: 'open', appId: id });
 
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();

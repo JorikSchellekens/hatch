@@ -67,3 +67,26 @@ test('store persists per app', () => {
   expect(shared.appStore('x').get('tab')).toBe(2);
   expect(shared.appStore('y').get('tab')).toBeUndefined();
 });
+
+test('a self-test scratch copy reads the real data and never writes it (SPEC 4.4)', () => {
+  const be = memoryBackend();
+  shared.__setStorage(be);
+  shared.appDoc('notes').getMap('shared').set('items', 3);
+  shared.appStore('notes').set('tab', 'all');
+  const logLines = be.logs.get('notes')!.length;
+  shared.markScratch('notes.selftest', 'notes');
+  const doc = shared.appDoc('notes.selftest');
+  expect(doc.getMap('shared').get('items')).toBe(3);
+  doc.getMap('shared').set('items', 0); // a test tap on "Reset"
+  const kv = shared.appStore('notes.selftest');
+  expect(kv.get('tab')).toBe('all');
+  kv.set('tab', 'done');
+  expect(be.logs.get('notes')!.length).toBe(logLines);
+  expect(be.logs.has('notes.selftest')).toBe(false);
+  expect(be.storeRead('notes.selftest')).toBe(null);
+  expect(JSON.parse(be.storeRead('notes')!).tab).toBe('all');
+  // A fresh mount starts from the real data again.
+  shared.markScratch('notes.selftest', 'notes');
+  expect(shared.appDoc('notes.selftest').getMap('shared').get('items')).toBe(3);
+  shared.dropScratch('notes.selftest');
+});

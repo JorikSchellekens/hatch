@@ -11,6 +11,7 @@ import * as git from './git.mjs';
 import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
+import { SelfTester, realErrors } from './selftest.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext } from './data.mjs';
@@ -36,6 +37,12 @@ export class Engine {
     // sends that seq back with its render report, so a late report about an
     // older build can never pass or fail a newer one.
     this.bundleSeq = 0;
+    this.tester = new SelfTester(() => null);
+  }
+
+  /** index.mjs: how to reach a client that runs self-tests (SPEC 4.4). */
+  useTester(pick) {
+    this.tester.pick = pick;
   }
 
   // ---- queueing -------------------------------------------------------
@@ -300,7 +307,7 @@ export class Engine {
 
   /** The follow-up after failed checks (SPEC 4.4): same session, every failure at once. */
   #checksFailedPrompt(appId, check) {
-    const log = check.stage === 'render' ? apps.logTail(appId, 40) : '';
+    const log = check.stage === 'render' || check.stage === 'test' ? apps.logTail(appId, 40) : '';
     return (
       `The checks failed:\n\n${check.error}\n\n` +
       (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
@@ -391,6 +398,20 @@ export class Engine {
     }
     const report = await waitRender.promise;
     if (report && !report.ok) return { ok: false, stage: 'render', error: report.error || 'render failed' };
+    if (!report && (turn.selfTestTaps != null || (!this.open.has(appId) && !turn.isNew))) {
+      // Not on screen: render it off screen (and, for overnight turns, tap
+      // through it) on the phone (SPEC 4.4 check c).
+      if (this.tester.available()) {
+        this.emit({ type: 'tool', requestId: turn.requestId, appId, summary: S.tryingOut });
+        const t = await this.tester.run(appId, { taps: turn.selfTestTaps ?? 0, tag: turn.selfTestTag ?? 'check' });
+        turn.lastTest = t;
+        const errs = realErrors(t);
+        if (t && !t.skipped && errs.length) {
+          const tapLabel = (e) => (e.afterTap ? `After tapping "${t.taps?.[e.afterTap - 1]?.label ?? e.afterTap}": ` : '');
+          return { ok: false, stage: errs.some((e) => e.afterTap) ? 'test' : 'render', error: errs.slice(0, 4).map((e) => tapLabel(e) + e.error).join('\n\n').slice(0, 4000) };
+        }
+      }
+    }
     return { ok: true };
   }
 
@@ -411,7 +432,13 @@ export class Engine {
     let stage = null;
     if (!render.ok) {
       stage = render.stage;
-      fails.push(render.stage === 'render' ? `The app threw an error when it opened:\n${render.error}` : `The app could not be built:\n${render.error}`);
+      fails.push(
+        render.stage === 'render'
+          ? `The app threw an error when it opened:\n${render.error}`
+          : render.stage === 'test'
+            ? `A test run on the phone (tapping its buttons) found errors:\n${render.error}`
+            : `The app could not be built:\n${render.error}`
+      );
     }
     if (stat.worklets && stat.worklets.ok === false) {
       stage = stage || 'worklets';

@@ -4,7 +4,7 @@
 import type React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
-import { createHatch } from './hatch';
+import { createHatch, TEST_RUN_BLOCKED } from './hatch';
 import { detachApp } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
@@ -41,21 +41,24 @@ function safeJson(v: unknown) {
   }
 }
 
-function deniedModule(name: string, real: Record<string, unknown>) {
+function deniedModule(name: string, real: Record<string, unknown>, testRun = false) {
   const deny = () => {
-    throw new Error(`Not allowed: ${name}. The owner said no to this app using it.`);
+    throw new Error(testRun ? `${TEST_RUN_BLOCKED}: ${name}` : `Not allowed: ${name}. The owner said no to this app using it.`);
   };
   const stub: Record<string, unknown> = {};
   for (const k of Object.keys(real)) stub[k] = typeof real[k] === 'function' ? deny : real[k];
   return stub;
 }
 
-export function evaluateBundle(appId: string, code: string, denied?: Set<string>): LoadedApp {
+/** Options for a self-test run (SPEC 4.4): side effects off, gated libraries refuse. */
+export type EvalOptions = { dryRun?: boolean };
+
+export function evaluateBundle(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): LoadedApp {
   const t0 = Date.now();
   // Sockets and BLE connections of the version on screen close only if this one loads.
   const previous = detachApp(appId);
   try {
-    const loaded = evaluateInto(appId, code, denied);
+    const loaded = evaluateInto(appId, code, denied, opts);
     previous.release();
     return { ...loaded, evalMs: Date.now() - t0 };
   } catch (e) {
@@ -64,9 +67,9 @@ export function evaluateBundle(appId: string, code: string, denied?: Set<string>
   }
 }
 
-function evaluateInto(appId: string, code: string, denied?: Set<string>): Omit<LoadedApp, 'evalMs'> {
+function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): Omit<LoadedApp, 'evalMs'> {
   const { console: appConsole, write } = makeAppConsole(appId);
-  const hatch = createHatch(appId, write);
+  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
   const guards = makeGuards(appId, write);
   const cache: Record<string, unknown> = {};
   const req = (name: string): unknown => {
@@ -74,7 +77,7 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>): Omit<L
     if (name in cache) return cache[name];
     const get = hostModules[name];
     if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
-    if (denied?.has(name)) return (cache[name] = deniedModule(name, get() as Record<string, unknown>));
+    if (denied?.has(name)) return (cache[name] = deniedModule(name, get() as Record<string, unknown>, opts?.dryRun));
     // This app's own React and jsx-runtime tag its event handlers (guard.ts).
     if (name === 'react') return (cache[name] = guards.wrapReact(get()));
     if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));

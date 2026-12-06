@@ -34,7 +34,7 @@ function ensureChannel() {
   return channelReady;
 }
 
-export function createHatch(appId: string, log: (level: string, args: unknown[]) => void) {
+export function createHatch(appId: string, log: (level: string, args: unknown[]) => void, opts?: { dryRun?: boolean }) {
   const notYet = (what: string) => () => {
     throw new Error(`hatch.${what} is not available yet in this version of Hatch`);
   };
@@ -112,7 +112,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   const nearby = createNearby(HatchNearby, appId);
   const share = createShare(HatchShare);
 
-  return {
+  const api = {
     app,
     device,
     store,
@@ -127,6 +127,45 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     fs: notYet('fs'),
     shell: notYet('shell'),
   };
+  return opts?.dryRun ? dryRun(api) : api;
+}
+
+/** What a blocked call throws in a self-test; the report lists these apart from real errors. */
+export const TEST_RUN_BLOCKED = 'Not used in a test run';
+
+/**
+ * A self-test (SPEC 4.4) runs the app for real but must not reach outside it:
+ * no notifications, intents, other apps, links, sockets, Bluetooth, Nearby or
+ * shell. store and shared stay (they are scratch copies, kit shared.tsx).
+ */
+function dryRun<T extends Record<string, any>>(api: T): T {
+  const blocked = (what: string) => () => {
+    throw new Error(`${TEST_RUN_BLOCKED}: ${what}`);
+  };
+  const blockAll = (name: string, obj: unknown): unknown =>
+    new Proxy({}, {
+      get: (_t, k) => {
+        const v = (obj as any)?.[k];
+        if (typeof k !== 'string') return v;
+        if (typeof v === 'function') return blocked(`${name}.${k}`);
+        return v && typeof v === 'object' ? blockAll(`${name}.${k}`, v) : v;
+      },
+    });
+  const keep = (name: string, obj: Record<string, any>, safe: string[]) => {
+    const out: Record<string, any> = {};
+    for (const k of Object.keys(obj)) out[k] = typeof obj[k] === 'function' && !safe.includes(k) ? blocked(`${name}.${k}`) : obj[k];
+    return out;
+  };
+  return {
+    ...api,
+    app: keep('app', api.app, ['log', 'onMessage']),
+    device: keep('device', api.device, ['info']),
+    launcher: blockAll('launcher', api.launcher),
+    ble: blockAll('ble', api.ble),
+    nearby: blockAll('nearby', api.nearby),
+    share: blockAll('share', api.share),
+    net: blockAll('net', api.net),
+  } as T;
 }
 
 export type Hatch = ReturnType<typeof createHatch>;
