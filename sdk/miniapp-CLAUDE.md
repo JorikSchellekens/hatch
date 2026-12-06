@@ -451,7 +451,11 @@ the calendar. Prefer them to asking the person to type numbers in, and to
 `expo-contacts` / `expo-calendar`.
 
 The first time an app uses one, Hatch asks the person ("Habits wants to use
-your steps, sleep, heart rate and workouts. Allow?"). You never ask yourself
+your steps and sleep. Allow?"). Health is asked per kind (steps, sleep, heart
+rate, workouts): Hatch reads which `hatch.health` calls the app's code makes
+and asks for just those, so only call what the app shows. To say it outright,
+put `"health": ["steps", "sleep"]` in app.json (kinds: `steps`, `sleep`,
+`heartRate`, `exercise`). You never ask yourself
 and never explain permissions in the UI. A "No" rejects with code
 `ERR_HATCH_NOT_ALLOWED`: show a calm line and a way to try again, never a crash.
 Hatch may tell you in a note which of these an app is already allowed; the
@@ -471,6 +475,8 @@ const hr = await hatch.health.heartRate({ from: Date.now() - 3600000 }); // [{ti
 if (hatch.health.status() !== 'available') { /* say "Health Connect isn't set up on this phone" */ }
 // No data yet? Samsung Health must share with Health Connect:
 // a button "Connect Samsung Health" -> hatch.health.openSettings()
+// stepsToday() is 0 both on a still day and when nothing records steps. Tell them apart:
+if (!(await hatch.health.hasStepData())) { /* "No steps on this phone yet. Connect Samsung Health or a watch." + openSettings() button, not "0" */ }
 ```
 
 ```tsx

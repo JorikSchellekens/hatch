@@ -6,7 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const NAMES = {
+  // Old all-in-one grant (builds up to 89); new grants are per kind, below.
   health: 'health (hatch.health: steps, sleep, heart rate, workouts)',
+  'health:steps': 'health, steps (hatch.health.steps / stepsToday / hasStepData)',
+  'health:sleep': 'health, sleep (hatch.health.sleep)',
+  'health:heartRate': 'health, heart rate (hatch.health.heartRate)',
+  'health:exercise': 'health, workouts (hatch.health.exercise)',
   calendar: 'calendar, read (hatch.calendar.events / calendars)',
   calendarWrite: 'calendar, add events (hatch.calendar.addEvent / updateEvent / deleteEvent)',
   contacts: 'contacts (hatch.contacts)',

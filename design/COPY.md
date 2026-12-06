@@ -550,7 +550,8 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `ask.thing.ask` | Claude, to change itself |
 | `ask.thing.data` | the data your apps keep |
 | `ask.thing.collection` | your {owner} data (`{owner}` is the name of the app that owns the collection; asked of your own apps too, SPEC 6.7) |
-| `ask.thing.health` | your steps, sleep, heart rate and workouts |
+| `ask.thing.health` | your steps, sleep, heart rate and workouts (old all-in-one grant; still shown in Permissions for apps allowed on build 89 or older) |
+| `ask.thing.healthKinds` | your {kinds}: only the kinds the app reads, from "steps", "sleep", "heart rate", "workouts", joined "steps and sleep" / "steps, sleep and workouts" |
 | `ask.thing.calendarWrite` | your calendar to add events |
 | `ask.thing.photos` | photos you pick |
 | `ask.thing.notifications` | notifications from {source} |
@@ -570,6 +571,7 @@ onboarding list: the part before the colon is the name, the rest the reason.
 | Key | String |
 |---|---|
 | `ask.row.health` | Health Connect: Steps, sleep, heart rate and workouts. It can only read them. |
+| `ask.row.healthKinds` | Health Connect: {Kinds}. It can only read them. ("it" for sleep or heart rate alone: "Sleep. It can only read it.") |
 | `ask.row.calendar` | Calendar: Your events. It can only read them. |
 | `ask.row.calendarWrite` | Calendar: Add events, and change the ones it added. |
 | `ask.row.contacts` | Contacts: Names, numbers, emails and birthdays. It can only read them. |
@@ -587,7 +589,8 @@ onboarding list: the part before the colon is the name, the rest the reason.
 
 Each allowed thing is a ticked line: the `ask.row.*` name ("Health Connect",
 "Contacts", "Notifications from WhatsApp"), "Calendar" for reading and
-"Calendar: add events" for adding. Untick and tap Done to take it back.
+"Calendar: add events" for adding. Health kinds get a line each
+(`grants.healthKind`: "Health Connect: steps", "Health Connect: heart rate"). Untick and tap Done to take it back.
 
 ### Health Connect privacy screen
 

@@ -50,7 +50,15 @@ object Grants {
   const val CALENDAR = "calendar"
   const val ASK = "ask" // hatch.app.ask
   const val DATA = "data" // hatch.data, the personal data store (SPEC 6.7)
-  const val HEALTH = "health" // Health Connect: steps, sleep, heart rate, exercise (read)
+  /**
+   * Old all-in-one Health Connect grant (builds up to 89). Still honoured: an
+   * app saved with it may read every kind. New asks are per kind, below.
+   */
+  const val HEALTH = "health"
+  /** "health:<kind>": one kind of Health Connect record, read only. */
+  const val HEALTH_PREFIX = "health:"
+  /** The kinds hatch.health reads, in the order the ask names them. */
+  val HEALTH_KINDS = listOf("steps", "sleep", "heartRate", "exercise")
   const val CALENDAR_WRITE = "calendarWrite" // add events, change the ones the app added
   const val PHOTOS = "photos" // the system photo picker
   /** "notifications:<package>": notifications posted by one other app. */
@@ -64,7 +72,26 @@ object Grants {
   val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS)
 
   fun isPersonal(capability: String): Boolean =
-    capability in PERSONAL || (capability.startsWith(NOTIFICATIONS_PREFIX) && capability.length > NOTIFICATIONS_PREFIX.length)
+    capability in PERSONAL ||
+      (capability.startsWith(NOTIFICATIONS_PREFIX) && capability.length > NOTIFICATIONS_PREFIX.length) ||
+      isHealthKind(capability)
+
+  fun health(kind: String) = HEALTH_PREFIX + kind
+  fun isHealthKind(capability: String) = capability.startsWith(HEALTH_PREFIX) && capability.removePrefix(HEALTH_PREFIX) in HEALTH_KINDS
+
+  /** Saved "Always" for [capability]; the old "health" grant covers every health kind. */
+  private fun savedHas(json: JSONObject, capability: String): Boolean =
+    json.optBoolean(capability, false) || (isHealthKind(capability) && json.optBoolean(HEALTH, false))
+
+  /**
+   * What the ask shows for several capabilities at once: health kinds become
+   * one "health:steps,sleep" (Copy names them together). Anything else is
+   * asked on its own, so only [capabilities].first() is shown.
+   */
+  fun askLabel(capabilities: List<String>): String =
+    if (capabilities.size > 1 && capabilities.all { isHealthKind(it) }) {
+      HEALTH_PREFIX + HEALTH_KINDS.filter { health(it) in capabilities }.joinToString(",")
+    } else capabilities.first()
 
   private const val LOCAL_SESSION = "local:"
 
@@ -98,8 +125,12 @@ object Grants {
    * [checkGrant] that also covers personal data for local apps: pass the
    * calling app's id ([claimedAppId], ignored for received apps). Personal
    * capabilities are asked for once per app, local or received.
+   *
+   * [alsoAsk]: more capabilities of the same kind the app is known to use
+   * (the health kinds its code reads). If [capability] needs asking, the one
+   * ask names those not decided yet too, and the answer covers all of them.
    */
-  suspend fun checkFor(instanceId: String, claimedAppId: String?, capability: String): Boolean {
+  suspend fun checkFor(instanceId: String, claimedAppId: String?, capability: String, alsoAsk: Collection<String> = emptyList()): Boolean {
     val locked = Instances.isLocked(instanceId)
     if (!locked && (claimedAppId == null || !isPersonal(capability))) return true
     val appId = appIdFor(instanceId, claimedAppId) ?: return false // a spare, or an instance being torn down
@@ -111,18 +142,23 @@ object Grants {
     if (capability !in LOCKED && !isPersonal(capability) && capability.isNotEmpty()) {
       Log.w(TAG, "unknown capability $capability: treated as locked")
     }
-    if (saved(ctx, appId).optBoolean(capability, false)) return true
+    val json = saved(ctx, appId)
+    if (savedHas(json, capability)) return true
     val sessionKey = if (locked) instanceId else LOCAL_SESSION + appId
     synchronized(this) { session[sessionKey]?.get(capability) }?.let { return it }
 
-    val key = "$sessionKey|$capability"
+    // Same-kind extras not decided yet (no Always, no answer this run) join the ask.
+    val asked = (listOf(capability) + alsoAsk.filter { it != capability && isHealthKind(it) && isHealthKind(capability) })
+      .distinct()
+      .filter { it == capability || (!savedHas(json, it) && synchronized(this) { session[sessionKey]?.get(it) } == null) }
+    val key = "$sessionKey|${asked.sorted().joinToString("+")}"
     val (deferred, mine) = synchronized(this) {
       val existing = pending[key]
       if (existing != null) existing to false
       else CompletableDeferred<Boolean>().also { pending[key] = it } to true
     }
     if (mine) {
-      main.post { ask(ctx, sessionKey, appId, capability, deferred) }
+      main.post { ask(ctx, sessionKey, appId, asked, deferred) }
     }
     return try {
       deferred.await()
@@ -147,7 +183,7 @@ object Grants {
     val appId = appIdFor(instanceId, claimedAppId) ?: return false
     if (locked && capability in NEVER) return false
     val ctx = Foreground.application ?: return false
-    if (saved(ctx, appId).optBoolean(capability, false)) return true
+    if (savedHas(saved(ctx, appId), capability)) return true
     val sessionKey = if (locked) instanceId else LOCAL_SESSION + appId
     return synchronized(this) { session[sessionKey]?.get(capability) == true }
   }
@@ -236,8 +272,11 @@ object Grants {
     return if (own != null && cur === own) own else cur
   }
 
-  /** [sessionKey]: where "Allow once" and "No" are kept for this run (see [checkFor]). */
-  private fun ask(context: Context, sessionKey: String, appId: String, capability: String, result: CompletableDeferred<Boolean>) {
+  /**
+   * [sessionKey]: where "Allow once" and "No" are kept for this run (see [checkFor]).
+   * [capabilities]: asked together, one answer for all (the first is the one the call needs).
+   */
+  private fun ask(context: Context, sessionKey: String, appId: String, capabilities: List<String>, result: CompletableDeferred<Boolean>) {
     val activity = dialogHost(appId)
     if (activity == null) {
       // Nobody to ask (Hatch is in the background): the answer is no, and it asks again later.
@@ -245,11 +284,14 @@ object Grants {
       return
     }
     fun answer(allowed: Boolean, always: Boolean) {
-      synchronized(this) { session.getOrPut(sessionKey) { HashMap() }[capability] = allowed }
+      synchronized(this) {
+        val s = session.getOrPut(sessionKey) { HashMap() }
+        capabilities.forEach { s[it] = allowed }
+      }
       if (always && allowed) {
         synchronized(this) {
           val json = saved(context, appId)
-          json.put(capability, true)
+          capabilities.forEach { json.put(it, true) }
           write(context, appId, json)
         }
       }
@@ -259,7 +301,7 @@ object Grants {
       val builder = Dialogs.builder(activity)
       // DESIGN 6 "Ask dialogs": the app's icon at the top, the title, then the
       // permission as a row like the onboarding list (glyph, name, reason).
-      builder.setView(AskView.build(builder.context, appId, appName(context, appId), capability))
+      builder.setView(AskView.build(builder.context, appId, appName(context, appId), askLabel(capabilities)))
       val dialog = builder
         .setPositiveButton(Copy.ASK_ALWAYS) { _, _ -> answer(true, true) }
         .setNeutralButton(Copy.ASK_ONCE) { _, _ -> answer(true, false) }

@@ -583,14 +583,20 @@ declare module 'hatch' {
   export type HatchHealth = {
     /** Whether Health Connect is on this phone. "needsUpdate": it must be installed or updated first. */
     status(): HealthStatus;
-    /** True if this app may read health data already (no prompt). */
+    /** True if this app may read the health data it uses already (no prompt). */
     isAllowed(): Promise<boolean>;
     /** Opens Health Connect, where the person connects Samsung Health or a watch. */
     openSettings(): boolean;
     /** Step totals per local day (default), per hour, or one total. */
     steps(range: TimeRange & { by?: 'day' | 'hour' | 'total' }): Promise<StepsBucket[]>;
-    /** Steps since local midnight. */
+    /** Steps since local midnight. 0 also when nothing on the phone records steps: see hasStepData. */
     stepsToday(): Promise<number>;
+    /**
+     * False when no app on this phone has written any steps to Health Connect in
+     * the last 30 days (no step source: connect Samsung Health or a watch), so
+     * an app can say so instead of showing 0.
+     */
+    hasStepData(): Promise<boolean>;
     /** Sleep sessions overlapping the range, with stages when the tracker records them. */
     sleep(range: TimeRange): Promise<SleepSession[]>;
     /** Heart rate samples, oldest first. */
@@ -639,7 +645,10 @@ declare module 'hatch' {
 
   export type HatchCalendar = {
     calendars(): Promise<Calendar[]>;
-    /** Event occurrences in the range, by start time. */
+    /**
+     * Event occurrences in the range, by start time. The same event in two
+     * calendars (a Google account and the phone's own copy) shows once.
+     */
     events(range: TimeRange & { calendarIds?: string[] }): Promise<CalendarEvent[]>;
     /** Adds an event (asks for "add events" first). Resolves with its id. */
     addEvent(event: NewCalendarEvent): Promise<string>;

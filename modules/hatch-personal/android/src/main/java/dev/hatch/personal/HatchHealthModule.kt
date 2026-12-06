@@ -33,11 +33,14 @@ import kotlin.reflect.KClass
 /**
  * hatch.health: Health Connect, read only (steps, sleep, heart rate, exercise).
  *
- * Two gates, in this order:
- * 1. Hatch's grant "health", per app (Grants.checkFor), asked natively.
- * 2. Health Connect's own permission for Hatch. The first time, Health
- *    Connect's sheet asks for all four kinds at once, so the person sees it
- *    once, not four times.
+ * Two gates, in this order, both per kind of record (steps, sleep, heartRate,
+ * exercise), never for all four at once:
+ * 1. Hatch's grant "health:<kind>", per app (Grants.checkFor), asked natively.
+ *    The ask names the kinds the app reads (HealthKinds: app.json "health" or
+ *    its code), so an app that reads steps and sleep asks once for both. The
+ *    old all-in-one "health" grant still counts for every kind.
+ * 2. Health Connect's own permission for Hatch, requested for the same kinds
+ *    only, so its sheet lists only what the app reads.
  *
  * Reads only work while Hatch is in front (Health Connect blocks background
  * reads without READ_HEALTH_DATA_IN_BACKGROUND, which Hatch does not ask for),
@@ -53,10 +56,15 @@ class HatchHealthModule : Module() {
     /** "available", "needsUpdate" (Health Connect must be installed or updated) or "unavailable". */
     Function("status") { status(ctx) }
 
-    /** True if this app may read health data and Health Connect allows Hatch. No prompt. */
+    /**
+     * True if this app may read the kinds of health data it uses (all four if
+     * that is not known) and Health Connect allows Hatch. No prompt.
+     */
     AsyncFunction("isAllowed") Coroutine { appId: String ->
-      if (!Access.has(appContext, appId, Grants.HEALTH) || status(ctx) != "available") return@Coroutine false
-      HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions().containsAll(ALL)
+      if (status(ctx) != "available") return@Coroutine false
+      val kinds = HealthKinds.of(appId).ifEmpty { Grants.HEALTH_KINDS.toSet() }
+      if (!kinds.all { Access.has(appContext, appId, Grants.health(it)) }) return@Coroutine false
+      HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions().containsAll(kinds.map { permission(it) })
     }
 
     /** Opens Health Connect (to connect Samsung Health or a watch, or manage access). */
@@ -72,7 +80,7 @@ class HatchHealthModule : Module() {
 
     /** Step totals per bucket: "day" (local days), "hour", or "total". */
     AsyncFunction("steps") Coroutine { appId: String, from: Double, to: Double, bucket: String ->
-      val c = ready(appId, StepsRecord::class)
+      val c = ready(appId, "steps")
       val start = Instant.ofEpochMilli(from.toLong())
       val end = Instant.ofEpochMilli(to.toLong())
       guard {
@@ -113,7 +121,7 @@ class HatchHealthModule : Module() {
 
     /** Sleep sessions that overlap the range, with their stages. */
     AsyncFunction("sleep") Coroutine { appId: String, from: Double, to: Double ->
-      val c = ready(appId, SleepSessionRecord::class)
+      val c = ready(appId, "sleep")
       guard {
         readAll(c, SleepSessionRecord::class, from, to, MAX_RECORDS).map { s ->
           mapOf(
@@ -131,7 +139,7 @@ class HatchHealthModule : Module() {
 
     /** Heart rate samples, oldest first (at most MAX_SAMPLES). */
     AsyncFunction("heartRate") Coroutine { appId: String, from: Double, to: Double ->
-      val c = ready(appId, HeartRateRecord::class)
+      val c = ready(appId, "heartRate")
       guard {
         val out = ArrayList<Map<String, Any?>>()
         for (r in readAll(c, HeartRateRecord::class, from, to, MAX_RECORDS)) {
@@ -148,7 +156,7 @@ class HatchHealthModule : Module() {
 
     /** Exercise sessions (workouts) that overlap the range. */
     AsyncFunction("exercise") Coroutine { appId: String, from: Double, to: Double ->
-      val c = ready(appId, ExerciseSessionRecord::class)
+      val c = ready(appId, "exercise")
       guard {
         readAll(c, ExerciseSessionRecord::class, from, to, MAX_RECORDS).map { e ->
           mapOf(
@@ -163,20 +171,30 @@ class HatchHealthModule : Module() {
     }
   }
 
-  /** Both gates for one kind of record; returns the client. */
-  private suspend fun ready(appId: String, type: KClass<out Record>): HealthConnectClient {
-    val id = Access.require(appContext, appId, Grants.HEALTH)
+  /** Both gates for one kind of record ("steps", "sleep", ...); returns the client. */
+  private suspend fun ready(appId: String, kind: String): HealthConnectClient {
+    val cap = Grants.health(kind)
+    // The app's other kinds join the first ask, so it asks once, for only what it reads.
+    var uses: Set<String>? = null
+    fun usesNow() = uses ?: (HealthKinds.of(appId) + kind).also { uses = it }
+    val others = if (Access.has(appContext, appId, cap)) emptyList() else usesNow().map { Grants.health(it) }
+    val id = Access.require(appContext, appId, cap, others)
     when (status(ctx)) {
       "needsUpdate" -> throw CodedException("ERR_HEALTH_UPDATE", "Health Connect needs to be installed or updated", null)
       "unavailable" -> throw CodedException("ERR_HEALTH_UNAVAILABLE", "Health Connect is not on this phone", null)
     }
     val client = HealthConnectClient.getOrCreate(ctx)
-    val needed = HealthPermission.getReadPermission(type)
+    val needed = permission(kind)
     askLock.withLock {
       val granted = client.permissionController.getGrantedPermissions()
       if (needed !in granted) {
+        // Health Connect's sheet: this kind, plus the app's other kinds it was allowed, nothing more.
+        val ask = usesNow().filter { it == kind || Access.has(appContext, appId, Grants.health(it)) }
+          .map { permission(it) }
+          .filter { it !in granted }
+          .toSet()
         val activity = Access.componentActivity(appContext, id, "ERR_HEALTH_PERMISSION")
-        val now = Access.launch(activity, PermissionController.createRequestPermissionResultContract(), ALL)
+        val now = Access.launch(activity, PermissionController.createRequestPermissionResultContract(), ask)
         if (needed !in now) throw CodedException("ERR_HEALTH_PERMISSION", "Health Connect did not allow Hatch to read this", null)
       }
     }
@@ -210,12 +228,16 @@ class HatchHealthModule : Module() {
     private const val MAX_SAMPLES = 20000
     private val askLock = Mutex()
 
-    val ALL: Set<String> = setOf(
-      HealthPermission.getReadPermission(StepsRecord::class),
-      HealthPermission.getReadPermission(SleepSessionRecord::class),
-      HealthPermission.getReadPermission(HeartRateRecord::class),
-      HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-    )
+    /** Health Connect's read permission for one kind (Grants.HEALTH_KINDS). */
+    fun permission(kind: String): String = HealthPermission.getReadPermission(recordOf(kind))
+
+    fun recordOf(kind: String): KClass<out Record> = when (kind) {
+      "steps" -> StepsRecord::class
+      "sleep" -> SleepSessionRecord::class
+      "heartRate" -> HeartRateRecord::class
+      "exercise" -> ExerciseSessionRecord::class
+      else -> throw CodedException("ERR_HEALTH", "Unknown kind of health data: $kind", null)
+    }
 
     fun status(ctx: Context): String = when (HealthConnectClient.getSdkStatus(ctx)) {
       HealthConnectClient.SDK_AVAILABLE -> "available"

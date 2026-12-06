@@ -36,10 +36,10 @@ object Access {
    * Asks the owner on first use (per app) and throws ERR_HATCH_NOT_ALLOWED on
    * "No". Returns the app id the call is for.
    */
-  suspend fun require(appContext: AppContext, claimedAppId: String, capability: String): String {
+  suspend fun require(appContext: AppContext, claimedAppId: String, capability: String, alsoAsk: Collection<String> = emptyList()): String {
     val inst = instanceId(appContext)
     val appId = Grants.appIdFor(inst, claimedAppId) ?: throw notAllowed(capability)
-    if (!Grants.checkFor(inst, claimedAppId, capability)) throw notAllowed(capability)
+    if (!Grants.checkFor(inst, claimedAppId, capability, alsoAsk)) throw notAllowed(capability)
     return appId
   }
 

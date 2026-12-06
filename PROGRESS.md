@@ -1,6 +1,20 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Phone data fixes from the owner's S22 Ultra (build 89, 46a40c6, "Up Next": next 5
+  events and today's steps). (1) Health grants are per kind now: `health:steps`, `health:sleep`,
+  `health:heartRate`, `health:exercise` (Grants.kt). One ask covers the kinds the app reads:
+  app.json `"health": [...]` if set, else the `hatch.health.*` calls in its source, or
+  dist/app.js for a received app with no source (HealthKinds.kt); a kind the scan missed asks on
+  first use. Grants.checkFor takes `alsoAsk` so one dialog answers several kinds; Copy names them
+  ("your steps", "your steps and sleep"). The Health Connect request asks only for those kinds'
+  permissions (it asked for all four before, so HC listed Activity, Exercise, Sleep...). The old
+  all-in-one `health` grant still counts for every kind, so apps allowed on build 89 keep working.
+  (2) hatch.calendar.events drops repeats of the same title + start + end (the same event in a
+  Google calendar and a Samsung/local copy showed twice); unit tests in personal.test.ts.
+  (3) `hatch.health.hasStepData()`: false when Health Connect has no steps in 30 days, so apps
+  show "no step source" instead of 0; in the mini-app guidance. Native code compiles only in CI:
+  not run on a phone yet (TESTING.md "Phone data fixes").
 - 2026-12-06: Automations (SPEC 6.9): Tasker without a screen. hatchd owns the list
   ($HATCH_PRIVATE/automations.json, history of 50 revisions, Undo by `<rev>^`); the bar manages
   them ("what automations do I have?", "stop the water nudge", "change it to 10pm") through one

@@ -480,7 +480,7 @@ v2 (bundled runtime) removes screens 2 and 3 entirely. Once v1 works, prioritise
 `/sdcard/Hatch/apps/<id>/`:
 ```
 app.json        { id, name, icon, color, entry: "index.tsx", bar: "auto", background: false,
-                  origin: "local"|"received", from?: "Sam" }
+                  origin: "local"|"received", from?: "Sam", health?: ["steps", ...] }
 index.tsx       default-exports the root component
 *.tsx / *.ts    anything else
 NOTES.md        Claude's memory for this app
@@ -738,8 +738,8 @@ and Undo.
 - Sensors, location, camera, audio, clipboard and haptics use the preinstalled Expo modules directly, gated the same way.
 
 **Phone data** (owner decision 2026-12-06; `modules/hatch-personal`; not the same as `hatch.data`, §6.7). Each one is a grant the owner allows per app, for their own apps too (§13).
-- `hatch.health`: Health Connect, read only. `steps({from, to?, by?: day|hour|total})`, `stepsToday()`, `sleep(range)`, `heartRate(range)`, `exercise(range)`, `status()`, `openSettings()`.
-- `hatch.calendar`: `calendars()`, `events(range)`; `addEvent`, `updateEvent`, `deleteEvent` need the separate `calendarWrite` grant and only touch events the app added.
+- `hatch.health`: Health Connect, read only. `steps({from, to?, by?: day|hour|total})`, `stepsToday()`, `hasStepData()` (false when nothing on the phone wrote steps in 30 days, so an app says so instead of 0), `sleep(range)`, `heartRate(range)`, `exercise(range)`, `status()`, `openSettings()`. Granted per kind (`health:steps`, `health:sleep`, `health:heartRate`, `health:exercise`; owner 2026-12-06): one ask names only the kinds the app reads (app.json `health: [...]` if set, else the `hatch.health.*` calls in its code), and Health Connect's own sheet asks only for those. The old all-in-one `health` grant still covers every kind.
+- `hatch.calendar`: `calendars()`, `events(range)` (the same event in two calendars, same title, start and end, comes once); `addEvent`, `updateEvent`, `deleteEvent` need the separate `calendarWrite` grant and only touch events the app added.
 - `hatch.contacts`: `list({query?, limit?})`, `get(id)`: names, numbers, emails, birthdays. Read only.
 - `hatch.photos`: `pick({max?})` through the system photo picker (no storage permission), `read(uri)`, `forget(uri)`.
 - `hatch.notifications`: notifications from one other app at a time (`notifications:<package>` grant), `list(pkg)`, `on(pkg, fn)`, using the notification access Hatch already has for dots.
@@ -910,7 +910,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 - **Checked natively:** the check happens in native code, keyed by the React instance. Each received app runs in its own instance (§6.4), so it can't pretend to be a local app or reach into the shared runtime.
 - **Asking:** on first use, Hatch shows a plain prompt: "Tip Splitter wants to use Bluetooth. Allow?", with Allow once / Always / No. Grants are stored in `.hatch/grants.json`.
 - **Never the shell:** `hatch.shell` can't be granted to received apps at all.
-- **Phone data, every app:** health, calendar (read, and add as its own grant), contacts, photos and notifications from another app (one grant per source app) are asked for once per app, for the owner's own apps as well as received ones, natively in `modules/hatch-personal`. The ask shows the app's icon, the title and the permission as a row like the onboarding list. An app's long-press menu has **Permissions**, which lists what it may use; untick to take it back. For a received app the app id comes from its instance; local apps share one instance, so their app id comes from their facade (consent per app, not isolation: SPEC 1).
+- **Phone data, every app:** health (one grant per kind: steps, sleep, heart rate, workouts), calendar (read, and add as its own grant), contacts, photos and notifications from another app (one grant per source app) are asked for once per app, for the owner's own apps as well as received ones, natively in `modules/hatch-personal`. The ask shows the app's icon, the title and the permission as a row like the onboarding list. An app's long-press menu has **Permissions**, which lists what it may use; untick to take it back. For a received app the app id comes from its instance; local apps share one instance, so their app id comes from their facade (consent per app, not isolation: SPEC 1).
 - **Remixing:** a remixed received app stays locked until the owner explicitly unlocks it. Its long-press menu shows "From Sam".
 
 ### Backup and restore with no setup

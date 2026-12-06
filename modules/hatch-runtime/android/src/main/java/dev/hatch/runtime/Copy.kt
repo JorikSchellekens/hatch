@@ -63,6 +63,7 @@ object Copy {
     capability == Grants.ASK -> "Claude, to change itself"
     capability == Grants.DATA -> "the data your apps keep"
     capability == Grants.HEALTH -> "your steps, sleep, heart rate and workouts" // ask.thing.health
+    capability.startsWith(Grants.HEALTH_PREFIX) -> "your ${healthWords(capability)}" // ask.thing.healthKinds
     capability == Grants.CALENDAR_WRITE -> "your calendar to add events" // ask.thing.calendarWrite
     capability == Grants.PHOTOS -> "photos you pick" // ask.thing.photos
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications from ${source(ctx, capability)}" // ask.thing.notifications
@@ -72,6 +73,8 @@ object Copy {
   /** ask.row.*: the permission as an onboarding-style row, name and reason. Personal data only. */
   fun row(ctx: Context, capability: String): Pair<String, String>? = when {
     capability == Grants.HEALTH -> "Health Connect" to "Steps, sleep, heart rate and workouts. It can only read them."
+    capability.startsWith(Grants.HEALTH_PREFIX) ->
+      "Health Connect" to "${healthWords(capability).replaceFirstChar { it.uppercase() }}. It can only read ${healthPronoun(capability)}." // ask.row.healthKinds
     capability == Grants.CALENDAR -> "Calendar" to "Your events. It can only read them."
     capability == Grants.CALENDAR_WRITE -> "Calendar" to "Add events, and change the ones it added."
     capability == Grants.CONTACTS -> "Contacts" to "Names, numbers, emails and birthdays. It can only read them."
@@ -82,7 +85,7 @@ object Copy {
 
   /** Material Icons glyph for the row's tile (same meaning as the onboarding glyphs). */
   fun glyph(capability: String): String = when {
-    capability == Grants.HEALTH -> "monitor_heart"
+    capability == Grants.HEALTH || capability.startsWith(Grants.HEALTH_PREFIX) -> "monitor_heart"
     capability == Grants.CALENDAR -> "event"
     capability == Grants.CALENDAR_WRITE -> "edit_calendar"
     capability == Grants.CONTACTS -> "contacts"
@@ -96,9 +99,36 @@ object Copy {
   const val GRANTS_DONE = "Done" // grants.done
 
   /** One line per allowed thing in the Permissions list (grants.title). */
-  fun grantLabel(ctx: Context, capability: String): String =
-    row(ctx, capability)?.let { if (capability == Grants.CALENDAR_WRITE) "Calendar: add events" else it.first }
-      ?: thing(ctx, capability).replaceFirstChar { it.uppercase() }
+  fun grantLabel(ctx: Context, capability: String): String = when {
+    capability == Grants.CALENDAR_WRITE -> "Calendar: add events"
+    Grants.isHealthKind(capability) -> "Health Connect: ${healthWords(capability)}" // grants.healthKind
+    else -> row(ctx, capability)?.first ?: thing(ctx, capability).replaceFirstChar { it.uppercase() }
+  }
+
+  /** ask.health.*: one word per Health Connect kind. */
+  private fun healthWord(kind: String) = when (kind) {
+    "steps" -> "steps"
+    "sleep" -> "sleep"
+    "heartRate" -> "heart rate"
+    "exercise" -> "workouts"
+    else -> kind
+  }
+
+  /** "health:steps,sleep" -> "steps and sleep"; three or more: "steps, sleep and workouts". */
+  fun healthWords(capability: String): String {
+    val words = capability.removePrefix(Grants.HEALTH_PREFIX).split(",").filter { it.isNotEmpty() }.map { healthWord(it) }
+    return when (words.size) {
+      0 -> "health data"
+      1 -> words[0]
+      else -> words.dropLast(1).joinToString(", ") + " and " + words.last()
+    }
+  }
+
+  /** "it" for "sleep" or "heart rate" alone, "them" otherwise (steps, workouts, lists). */
+  private fun healthPronoun(capability: String): String {
+    val kinds = capability.removePrefix(Grants.HEALTH_PREFIX).split(",")
+    return if (kinds.size == 1 && (kinds[0] == "sleep" || kinds[0] == "heartRate")) "it" else "them"
+  }
 
   /** The other app's name in "notifications:<package>". */
   fun source(ctx: Context, capability: String): String {

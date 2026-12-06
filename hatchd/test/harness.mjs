@@ -167,6 +167,8 @@ function grantsChecks() {
   const list = describeGrants(JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'grants.json'), 'utf8')));
   ok(list.length === 3 && !list.some((x) => x.startsWith('contacts')), `grants note lists only allowed things: ${JSON.stringify(list)}`);
   ok(/already allowed to use .*health/.test(grantsNote(dir)), 'grants note goes into the prompt text');
+  const kinds = describeGrants({ 'health:steps': true, 'health:sleep': false });
+  ok(kinds.length === 1 && /steps/.test(kinds[0]), `grants note names health kinds one by one: ${JSON.stringify(kinds)}`);
 }
 
 async function fakeRun() {

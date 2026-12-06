@@ -43,8 +43,14 @@ export type HatchHealth = {
   openSettings(): boolean;
   /** Step totals per local day (default), per hour, or one total. */
   steps(range: TimeRange & { by?: 'day' | 'hour' | 'total' }): Promise<StepsBucket[]>;
-  /** Steps since local midnight. */
+  /** Steps since local midnight. 0 also when nothing on the phone records steps: see hasStepData. */
   stepsToday(): Promise<number>;
+  /**
+   * False when no app on this phone has written any steps to Health Connect in
+   * the last 30 days (no step source: connect Samsung Health or a watch), so
+   * an app can say so instead of showing 0.
+   */
+  hasStepData(): Promise<boolean>;
   /** Sleep sessions overlapping the range, with stages when the tracker records them. */
   sleep(range: TimeRange): Promise<SleepSession[]>;
   /** Heart rate samples, oldest first. */
@@ -93,7 +99,10 @@ export type NewCalendarEvent = {
 
 export type HatchCalendar = {
   calendars(): Promise<Calendar[]>;
-  /** Event occurrences in the range, by start time. */
+  /**
+   * Event occurrences in the range, by start time. The same event in two
+   * calendars (a Google account and the phone's own copy) shows once.
+   */
   events(range: TimeRange & { calendarIds?: string[] }): Promise<CalendarEvent[]>;
   /** Adds an event (asks for "add events" first). Resolves with its id. */
   addEvent(event: NewCalendarEvent): Promise<string>;
@@ -180,6 +189,26 @@ export type HatchNotifications = {
 
 // ---- implementation ----
 
+/** How far back hasStepData looks (Health Connect itself reaches 30 days before Hatch was allowed). */
+const STEP_SOURCE_WINDOW_MS = 30 * 86400000;
+
+/**
+ * One event per (title, start, end): Android lists an event once per calendar
+ * that holds it, so a Google calendar and a Samsung or local copy of the same
+ * meeting came out twice (owner's S22, build 89). Keeps the first, in order.
+ */
+export function dedupeEvents<E extends { title: string; start: number; end: number }>(events: E[]): E[] {
+  const seen = new Set<string>();
+  const out: E[] = [];
+  for (const e of events) {
+    const key = `${(e.title ?? '').trim()}\u0000${e.start}\u0000${e.end}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}
+
 function ms(t: Date | number | undefined, fallback: number): number {
   if (t == null) return fallback;
   const v = t instanceof Date ? t.getTime() : Number(t);
@@ -230,6 +259,12 @@ export function createPersonal(
       const r = await need(n.health, 'health').steps(appId, midnight.getTime(), Date.now(), 'total');
       return r[0]?.count ?? 0;
     },
+    hasStepData: async () => {
+      // A phone that records steps never has a 30-day total of 0.
+      const now = Date.now();
+      const r = await need(n.health, 'health').steps(appId, now - STEP_SOURCE_WINDOW_MS, now, 'total');
+      return (r[0]?.count ?? 0) > 0;
+    },
     sleep: (r) => {
       const [from, to] = span(r);
       return need(n.health, 'health').sleep(appId, from, to);
@@ -246,9 +281,9 @@ export function createPersonal(
 
   const calendar: HatchCalendar = {
     calendars: () => need(n.calendar, 'calendar').calendars(appId),
-    events: (r) => {
+    events: async (r) => {
       const [from, to] = span(r);
-      return need(n.calendar, 'calendar').events(appId, from, to, r.calendarIds ?? null);
+      return dedupeEvents(await need(n.calendar, 'calendar').events(appId, from, to, r.calendarIds ?? null));
     },
     addEvent: (e) => {
       if (!e || typeof e.title !== 'string' || e.start == null) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createPersonal } from '../personal';
+import { createPersonal, dedupeEvents } from '../personal';
 import { toBase64 } from '../bytes';
 
 // Fake natives that record calls. The grant check itself is native (Kotlin)
@@ -105,6 +105,18 @@ describe('hatch.health facade', () => {
     expect(bucket).toBe('total');
   });
 
+  test('hasStepData: a 30-day total, true only when something recorded steps', async () => {
+    const { data, calls, natives } = make();
+    expect(await data.health.hasStepData()).toBe(true);
+    const [, , from, to, bucket] = calls[0].split(' ');
+    expect(Number(to) - Number(from)).toBe(30 * 86400000);
+    expect(bucket).toBe('total');
+    natives.health.steps = async (_a: string, f: number, t: number) => [{ start: f, end: t, count: 0 }];
+    expect(await data.health.hasStepData()).toBe(false);
+    natives.health.steps = async () => [];
+    expect(await data.health.hasStepData()).toBe(false);
+  });
+
   test('a missing native module says so with ERR_NOT_AVAILABLE', () => {
     const data = createPersonal({ health: null, calendar: null, contacts: null, photos: null, notifications: null }, 'a');
     expect(data.health.status()).toBe('unavailable');
@@ -139,6 +151,35 @@ describe('hatch.calendar facade', () => {
     await data.calendar.updateEvent(7 as any, { title: 'x', end: new Date(5) });
     await data.calendar.deleteEvent('7');
     expect(calls).toEqual(['events habits 1 2 ["3"]', 'updateEvent habits 7 {"title":"x","end":5}', 'deleteEvent habits 7']);
+  });
+});
+
+describe('calendar events dedupe', () => {
+  const ev = (id: string, title: string, start: number, end: number, calendar: string) => ({
+    id, title, start, end, allDay: false, location: null, notes: null, calendarId: calendar, calendar, repeats: false,
+  });
+
+  test('the same event in two calendars shows once (owner S22: "Team Dashboard Review" twice)', async () => {
+    const { data, natives } = make();
+    const t = Date.UTC(2026, 11, 8, 9, 0);
+    natives.calendar.events = async () => [
+      ev('1', 'Team Dashboard Review', t, t + 3600000, 'me@gmail.com'),
+      ev('88', 'Team Dashboard Review', t, t + 3600000, 'My calendar'),
+      ev('2', 'Lunch', t + 7200000, t + 10800000, 'me@gmail.com'),
+    ];
+    const list = await data.calendar.events({ from: t - 1, to: t + 86400000 });
+    expect(list.map((e) => `${e.id} ${e.title}`)).toEqual(['1 Team Dashboard Review', '2 Lunch']);
+  });
+
+  test('same title at another time, or another end, stays', () => {
+    const list = dedupeEvents([
+      ev('1', 'Standup', 0, 900000, 'a'),
+      ev('1', 'Standup', 86400000, 86400000 + 900000, 'a'), // next occurrence of a repeating event
+      ev('3', 'Standup', 0, 1800000, 'b'),
+      ev('4', 'Standup ', 0, 900000, 'b'), // trailing space: still the same event
+      ev('5', 'Retro', 0, 900000, 'a'),
+    ]);
+    expect(list.map((e) => e.id)).toEqual(['1', '1', '3', '5']);
   });
 });
 

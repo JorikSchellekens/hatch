@@ -8,6 +8,22 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Phone data fixes: health per kind, calendar duplicates (APK after the "phone data: health grants per kind" commit, 2026-12-06)
+
+1. [ ] Ask on home: "make me an app that shows my next 5 calendar events and today's steps"
+       (or reopen Up Next after "start over" on it, see 2). Expect Hatch's ask to say only
+       "...wants to use your steps. Allow?" with the row "Health Connect: Steps. It can only read
+       them." Tap Always. Health Connect's screen lists only Steps (no Sleep, Exercise, Heart rate).
+2. [ ] The old Up Next (allowed on build 89 with the old all-in-one grant): opens with no ask.
+       Its Permissions list still shows "Health Connect". Untick it, Done, reopen: now the ask
+       names only steps.
+3. [ ] "Team Dashboard Review, Tue 8 Dec, 10:00" shows once.
+4. [ ] Ask Up Next: "say so when there's no step data instead of 0". With nothing writing steps
+       to Health Connect, expect a line like "No steps on this phone yet" and a button that opens
+       Health Connect, not "0".
+5. [ ] Ask a new app for steps and sleep: one ask, "your steps and sleep", then one Health
+       Connect screen with those two only.
+
 ## Personal data: health, calendar, contacts, photos, notifications (APK after the "Personal data" commit, 2026-12-06)
 
 Before: in Samsung Health, Settings, Health Connect: let Samsung Health share steps, sleep,
