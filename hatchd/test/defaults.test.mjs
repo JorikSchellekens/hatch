@@ -166,6 +166,34 @@ test('changed NOTES.md and app.json name do not block: notes kept, name kept, co
   expect(read('index.tsx')).toBe(NEW['index.tsx']);
 });
 
+/** Ships ui.json in this APK (SPEC 3.4), with `oldUi` as an earlier shipped version. */
+function shipUi(oldUi, newUi) {
+  writeTree(path.join(shipped, 'home'), { 'ui.json': newUi });
+  const v = appVersion(path.join(shipped, 'home'), null, null);
+  for (const [f, text] of Object.entries({ ...OLD, 'ui.json': oldUi })) v.known[f] = [...(v.known[f] || []), D.blobHash(Buffer.from(text))];
+  fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
+}
+
+test('ui.json the owner changed ("make the bar smaller") is kept and does not block', async () => {
+  shipUi('{ "version": 1 }\n', '{ "version": 1, "bar": { "size": 1 } }\n');
+  fs.writeFileSync(path.join(home, 'ui.json'), '{ "version": 1, "bar": { "size": 0.8, "align": "left" } }\n');
+  const [r] = await D.updateAll();
+  expect(r.result).toBe('updated');
+  expect(read('ui.json')).toBe('{ "version": 1, "bar": { "size": 0.8, "align": "left" } }\n');
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
+});
+
+test('ui.json as shipped is brought to the new version; a home without one gets it', async () => {
+  shipUi('{ "version": 1 }\n', '{ "version": 1, "bar": { "size": 1 } }\n');
+  fs.writeFileSync(path.join(home, 'ui.json'), '{ "version": 1 }\n');
+  await D.updateAll();
+  expect(read('ui.json')).toBe('{ "version": 1, "bar": { "size": 1 } }\n');
+  await phone();
+  shipUi('{ "version": 1 }\n', '{ "version": 1, "bar": { "size": 1 } }\n');
+  await D.updateAll();
+  expect(read('ui.json')).toBe('{ "version": 1, "bar": { "size": 1 } }\n');
+});
+
 test('a file the new version dropped is removed when unchanged', async () => {
   const gone = 'export const old = 1;\n';
   fs.writeFileSync(path.join(home, 'oldbits.ts'), gone);

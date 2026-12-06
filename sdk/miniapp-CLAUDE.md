@@ -660,6 +660,36 @@ dock, icons, widgets, "make my home screen...") are turns on `home`.
   "Fix it" and "Reset home". After any change, make sure it still renders: it
   must load, show icons, open the drawer and open an app.
 
+## Hatch's own look: `home/ui.json`
+
+The Hatch bar and the sheets (the conversation, Changes) are drawn by Hatch
+itself, but how they look is the person's: Hatch reads it from
+**`../home/ui.json`** (create it with every key below if it is missing).
+Requests like "make the bar smaller", "put the bar on the left", "show the
+Changes cards as a grid" come to the home app for this file: edit ui.json
+only, keep every other key as it is. Hatch checks every value; anything else
+is ignored.
+
+```json
+{
+  "version": 1,
+  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4 },
+  "changes": { "layout": "list", "pictures": true },
+  "sheet": { "radius": "lg" }
+}
+```
+
+- `bar.align`: `center`, `left` or `right` (where the resting pill sits; while
+  Hatch works the bar is full width). `bar.size`: 0.7 to 1.3. `bar.idleLabel`:
+  the words on home's resting pill, up to 24 characters, `""` for none.
+  `bar.idleOpacity`: 0.15 to 1, the pill's fill.
+- `changes.layout`: `list` (one card per row) or `grid` (two per row).
+  `changes.pictures`: `false` hides the before/after pictures.
+- `sheet.radius`: `sm`, `md` or `lg` (the sheets' top corners).
+- Not changeable, say so kindly if asked: the permission questions and their
+  words, Go back, Undo and Remove, the 3 s hold for safe mode, sign-in and
+  engine messages. They keep the person safe and able to take changes back.
+
 ## Changing how everything looks
 
 Requests about all apps ("make everything rounder", "darker", "more colourful",

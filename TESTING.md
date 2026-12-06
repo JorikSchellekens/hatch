@@ -8,6 +8,17 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## The bar and Changes look are yours (APK after the "Hatch's own look" commit, 2026-12-06)
+1. [ ] On home, ask "make the bar smaller and put it on the left". The resting pill moves to the
+       left and gets smaller within a second of Done. Home's Changes has a card for it; Go back on
+       the card before it puts the bar back in the middle.
+2. [ ] Inside any app, ask "make the bar a bit bigger". It goes to home (the app is not changed):
+       the bar grows in that app and on home, and the card is in home's Changes.
+3. [ ] Ask "show the Changes cards as a grid", then open home's Changes: two cards per row, each
+       still with Go back. Ask "hide the pictures in the Changes cards": cards without pictures.
+4. [ ] Ask "the bar should say Hey". Home's resting pill says Hey.
+5. [ ] Ask "hide the bar": Hatch says it can't (the bar can get small but not disappear).
+
 ## Drawer: pull down at the top closes it (APK after the "Drawer: pull down at the top closes it" commit, 2026-12-06)
 1. [ ] Open Hatch. Within a few seconds home redraws once (the default-app update). Home's Changes
        shows "Hatch updated your home screen"; your layout is as it was.

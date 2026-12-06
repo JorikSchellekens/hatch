@@ -18,6 +18,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { S } from '../strings';
+import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
 
 export type SheetMode = 'chat' | 'history' | 'recent';
@@ -53,8 +54,9 @@ export default function Sheet({
 }) {
   const t = useTheme();
   const h = useHaptics();
+  const ui = useHatchUi();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height, width: winW } = useWindowDimensions();
   const st = useEngine();
   const [mode, setMode] = React.useState<SheetMode>(initialMode);
   const [chat, setChat] = React.useState<engine.ChatItem[] | null>(null);
@@ -189,13 +191,19 @@ export default function Sheet({
     // The visual history (SPEC 4.4): every change as a card, newest first.
     const list = hist ?? [];
     const firstNight = since ? list.findIndex((it) => it.auto && it.time >= since) : -1;
+    // ui.json changes.layout (SPEC 3.4): one card per row, or two.
+    const grid = ui.changes.layout === 'grid';
+    const listW = winW - 2 * t.space.lg; // the sheet's padding
+    const cardW = grid ? (listW - t.space.sm) / 2 : listW;
     content = (
       <View>
         {appId ? <Learns appId={appId} name={name} /> : null}
         {hist && hist.length === 0 ? <Text color="onSurfaceVariant" style={styles.empty}>{S.historyEmpty}</Text> : null}
+        <View style={grid ? { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.sm } : undefined}>
         {list.map((it, i) => (
           <View
             key={it.commit}
+            style={grid ? { width: cardW } : undefined}
             onLayout={i === firstNight ? (e) => setNightY(e.nativeEvent.layout.y) : undefined}
           >
             {i === firstNight ? (
@@ -210,9 +218,12 @@ export default function Sheet({
               now={i === 0}
               onGoBack={i > 0 ? () => goBack(it.commit, it.time) : undefined}
               onRemove={i < list.length - 1 && removable(it.message) ? () => remove(it) : undefined}
+              width={cardW}
+              pictures={ui.changes.pictures}
             />
           </View>
         ))}
+        </View>
       </View>
     );
   } else {
@@ -272,8 +283,8 @@ export default function Sheet({
           {
             maxHeight: height * 0.85,
             backgroundColor: t.colors.surfaceContainerHigh,
-            borderTopLeftRadius: t.radius.lg,
-            borderTopRightRadius: t.radius.lg,
+            borderTopLeftRadius: t.radius[ui.sheet.radius],
+            borderTopRightRadius: t.radius[ui.sheet.radius],
             paddingBottom: insets.bottom + t.space.md,
             elevation: tokens.elevation[3].androidElevation,
           },
@@ -453,6 +464,8 @@ function ChangeCard({
   now,
   onGoBack,
   onRemove,
+  width,
+  pictures = true,
 }: {
   appId: string;
   item: engine.HistoryItem;
@@ -460,10 +473,14 @@ function ChangeCard({
   now: boolean;
   onGoBack?: () => void;
   onRemove?: () => void;
+  /** The card's width (ui.json changes.layout: full, or half in a grid). */
+  width: number;
+  /** ui.json changes.pictures. */
+  pictures?: boolean;
 }) {
   const t = useTheme();
-  const { width } = useWindowDimensions();
   const pics = React.useMemo(() => {
+    if (!pictures) return { after: null, before: null, focus: null, aspect: 2.1 };
     const after = hasSnap(appId, item.commit) ? snapUri(appId, item.commit) : null;
     const info = after ? snapInfo(appId, item.commit) : null;
     const focus = focusFor(info, item.lines);
@@ -471,10 +488,10 @@ function ChangeCard({
     const before = hasBefore(appId, item.commit) ? beforeUri(appId, item.commit) : prev && hasSnap(appId, prev.commit) ? snapUri(appId, prev.commit) : null;
     const aspect = info && info.w ? info.h / info.w : 2.1;
     return { after, before: focus ? before : null, focus, aspect };
-  }, [appId, item.commit, item.lines, prev]);
+  }, [appId, item.commit, item.lines, prev, pictures]);
   // What changed (Claude's line, or hatchd's for older changes); the request under it.
   const { line, asked } = cardText(item, S.historyLineOvernight);
-  const inner = width - 2 * t.space.lg - 2 * t.space.lg; // sheet padding and card padding
+  const inner = width - 2 * t.space.lg; // card padding
   const half = (inner - t.space.sm) / 2;
   return (
     <View

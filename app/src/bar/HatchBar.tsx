@@ -46,6 +46,8 @@ import { speakReply } from './tts';
 import { scheduleLimitBack } from './notify';
 import { takeSnap } from './snaps';
 import Birth from './Birth';
+import { useHatchUi } from '../ui/useHatchUi';
+import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
 
@@ -61,6 +63,8 @@ function readHold(tn: { appId: string | null; doneText: string | null }): number
   return Math.max(DN.hold, Math.min(READ_HOLD_MAX, text.length * READ_MS_PER_CHAR));
 }
 const M = tokens.motion;
+/** ui.json bar.align to the dock's alignItems. */
+const ALIGN = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
 
 function timeOf(ms: number | null | undefined) {
   if (!ms) return null;
@@ -107,6 +111,7 @@ export default function HatchBar({
 }) {
   const t = useTheme();
   const h = useHaptics();
+  const ui = useHatchUi();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number } | null>(null);
@@ -440,16 +445,19 @@ export default function HatchBar({
 
   // Pill size: idle (wider with Undo in it), expanded, or two lines for a long error.
   const twoLine = (view.kind === 'error' || view.kind === 'done') && view.text.length > B.statusMaxChars;
-  const idleWidth = (appId === null ? B.idleWidthHome : B.idleWidthApp) + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
+  // Size, place, words and fill of the idle pill come from home/ui.json (SPEC 3.4).
+  const idleBase = Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
+  const idleWidth = idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
+  const idleH = Math.round(B.idleHeight * ui.bar.size);
   const fullWidth = width - 2 * B.sideMargin;
   const pillW = useSharedValue<number>(idleWidth);
-  const pillH = useSharedValue<number>(B.idleHeight);
-  const radius = useSharedValue<number>(B.idleHeight / 2);
+  const pillH = useSharedValue<number>(idleH);
+  const radius = useSharedValue<number>(idleH / 2);
   React.useEffect(() => {
     pillW.value = withSpring(expanded ? fullWidth : idleWidth, M.spring.spatial);
-    pillH.value = withSpring(twoLine ? B.twoLine.height : expanded ? B.expandedHeight : B.idleHeight, M.spring.spatial);
-    radius.value = withSpring(twoLine ? B.twoLine.radius : (expanded ? B.expandedHeight : B.idleHeight) / 2, M.spring.spatial);
-  }, [expanded, fullWidth, idleWidth, twoLine, pillW, pillH, radius]);
+    pillH.value = withSpring(twoLine ? B.twoLine.height : expanded ? B.expandedHeight : idleH, M.spring.spatial);
+    radius.value = withSpring(twoLine ? B.twoLine.radius : (expanded ? B.expandedHeight : idleH) / 2, M.spring.spatial);
+  }, [expanded, fullWidth, idleWidth, idleH, twoLine, pillW, pillH, radius]);
   const pill = useAnimatedStyle(() => ({ width: pillW.value, height: pillH.value, borderRadius: radius.value }));
 
   // Fill colour: amber for Needs you, red only for Error, a darker grey while "Let go to cancel".
@@ -486,11 +494,11 @@ export default function HatchBar({
   const pillMid = useSharedValue(0);
   const threadX = useSharedValue(width / 2);
   React.useEffect(() => {
-    const barH = expanded ? B.expandedHeight : B.idleHeight;
+    const barH = expanded ? B.expandedHeight : idleH;
     pillTop.value = height - bottom - barH;
     pillMid.value = height - bottom - barH / 2;
-    threadX.value = width / 2;
-  }, [height, width, bottom, expanded, pillTop, pillMid, threadX]);
+    threadX.value = expanded ? width / 2 : idleCenterX(ui.bar.align, width, idleWidth, B.sideMargin);
+  }, [height, width, bottom, expanded, idleH, idleWidth, ui.bar.align, pillTop, pillMid, threadX]);
 
   // --- Hold to talk, point at, swipe up (INTERACTION 4.4, 4.10) ---
   const gMode = useSharedValue(G_NONE);
@@ -681,7 +689,7 @@ export default function HatchBar({
         <GestureDetector gesture={pan}>
           <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
             <Wave width={28} height={20} amplitude={2.5} still />
-            {appId === null && !undoFor ? <Text variant="label">{S.barIdleHome}</Text> : null}
+            {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
             {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
           </View>
         </GestureDetector>
@@ -786,8 +794,8 @@ export default function HatchBar({
         </Animated.View>
       ) : null}
       {birth ? <Birth key={birth} appId={birth} from={{ x: width / 2, y: height - bottom - tokens.wave.barCyFromBottom }} onDone={() => setBirth(null)} /> : null}
-      {heard ? <Heard key={heard} text={heard} bottom={bottom + (expanded ? B.expandedHeight : B.idleHeight) + B.heard.gap} onDone={() => setHeard(null)} /> : null}
-      <View pointerEvents={resting ? 'none' : 'box-none'} style={[styles.dock, { bottom }]} {...(view.kind === 'idle' ? {} : swipe.panHandlers)}>
+      {heard ? <Heard key={heard} text={heard} bottom={bottom + (expanded ? B.expandedHeight : idleH) + B.heard.gap} onDone={() => setHeard(null)} /> : null}
+      <View pointerEvents={resting ? 'none' : 'box-none'} style={[styles.dock, { bottom, alignItems: ALIGN[ui.bar.align], paddingHorizontal: B.sideMargin }]} {...(view.kind === 'idle' ? {} : swipe.panHandlers)}>
         {view.kind === 'choosing' ? (
           <View style={[styles.row, { gap: t.space.sm, marginBottom: B.chipsGap }]}>
             {view.options.map((o) => (
@@ -808,7 +816,7 @@ export default function HatchBar({
               },
             ]}
           >
-            {view.kind === 'idle' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, opacity: B.idleFillOpacity }]} /> : null}
+            {view.kind === 'idle' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, opacity: ui.bar.idleOpacity }]} /> : null}
             {expanded || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
             <View style={styles.inner}>{content}</View>
           </Animated.View>

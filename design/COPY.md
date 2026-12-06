@@ -176,7 +176,7 @@ The two phone-to-phone chips stay hidden until sending to nearby phones works.
 
 | Key | String |
 |---|---|
-| `bar.idle.home` | Ask Hatch |
+| `bar.idle.home` | Ask Hatch (the default: the owner can change it, home/ui.json `bar.idleLabel`, SPEC 3.4) |
 | `bar.placeholder.home` | Make an app, or find one |
 | `bar.placeholder.app` | What should change? |
 | `bar.placeholder.pointAt` | What should change here? |

@@ -22,11 +22,12 @@ class HatchRuntimeModule : Module() {
 
   private val watchers = HashMap<String, BundleWatcher>()
   private var themeWatcher: android.os.FileObserver? = null
+  private var uiWatcher: android.os.FileObserver? = null
 
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest", "onSelfTest", "onAppVisible")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onUiChanged", "onBarRequest", "onSelfTest", "onAppVisible")
 
     // Only a trusted instance receives the scripting intents' reload events.
     OnCreate {
@@ -42,6 +43,8 @@ class HatchRuntimeModule : Module() {
       watchers.clear()
       themeWatcher?.stopWatching()
       themeWatcher = null
+      uiWatcher?.stopWatching()
+      uiWatcher = null
     }
 
     /** /sdcard/Hatch/theme.json (DESIGN 10), or null when there is none. */
@@ -69,6 +72,35 @@ class HatchRuntimeModule : Module() {
         }
         observer.startWatching()
         themeWatcher = observer
+      }
+    }
+
+    /** /sdcard/Hatch/apps/home/ui.json (SPEC 3.4: the bar and sheets look), or null. */
+    Function("readUi") {
+      val f = File(HatchPaths.appDir("home"), "ui.json")
+      if (f.isFile) f.readText() else null
+    }
+
+    /** Watches home/ui.json; sends onUiChanged (debounced) so the bar and sheets restyle. */
+    Function("watchUi") {
+      if (uiWatcher == null) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val fire = Runnable { sendEvent("onUiChanged", mapOf("path" to "apps/home/ui.json")) }
+        val dir = HatchPaths.appDir("home")
+        dir.mkdirs()
+        val observer = object : android.os.FileObserver(
+          dir,
+          android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO or android.os.FileObserver.DELETE
+        ) {
+          override fun onEvent(event: Int, path: String?) {
+            if (path == "ui.json") {
+              handler.removeCallbacks(fire)
+              handler.postDelayed(fire, 100)
+            }
+          }
+        }
+        observer.startWatching()
+        uiWatcher = observer
       }
     }
 

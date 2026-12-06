@@ -16,3 +16,6 @@
   is at its top (owner 2026-12-06). drawerPull.ts decides when a pull starts,
   drawerMotion.ts how it moves and settles; drawerGesture.test.ts in the Hatch
   repo checks both.
+- ui.json is Hatch's own look (the bar and the sheets: size, place, words,
+  Changes as list or grid). Hatch draws them and reads this file; see
+  "Hatch's own look" in ../CLAUDE.md.

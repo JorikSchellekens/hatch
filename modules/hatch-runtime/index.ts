@@ -5,6 +5,8 @@ type Events = {
   onBundleChanged(e: { appId: string }): void;
   onReloadRequest(e: { appId: string }): void;
   onThemeChanged(e: { path: string }): void;
+  /** home/ui.json changed (SPEC 3.4). */
+  onUiChanged(e: { path: string }): void;
   /** An open app was asked to open its Hatch bar ("Change it" while it is already running). */
   onBarRequest(e: { appId: string; mode: string }): void;
   /** Self-test (SPEC 4.4): native asks the test surface to remount from fresh data. */
@@ -36,6 +38,10 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   readTheme(): string | null;
   /** Starts watching theme.json; sends onThemeChanged. */
   watchTheme(): void;
+  /** /sdcard/Hatch/apps/home/ui.json (SPEC 3.4), or null. Optional: older shells lack it. */
+  readUi?(): string | null;
+  /** Starts watching home/ui.json; sends onUiChanged. */
+  watchUi?(): void;
   materialYouColors(): Record<string, string> | null;
   launchApp(pkg: string): boolean;
   startIntent(spec: {

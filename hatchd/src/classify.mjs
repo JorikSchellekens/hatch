@@ -14,6 +14,21 @@ import { fillParams } from './actions.mjs';
 const HOME = /\b(home ?screen|my home|dock|wallpaper|widgets?|grid|app icons?|icons|layout|drawer|folders?|launcher|every ?thing|all (my |the )?apps|rounder|denser|font)\b/i;
 const NEW = /^(hey |ok |please |hatch,? )*((can|could|would) you )?(make|build|create|write|design|give)( me| us)?\b|\b(an?|my own) (\w+ ){0,4}app\b|\bi (want|need) an? /i;
 
+// Hatch's own look (SPEC 3.4): the bar and the sheets read home/ui.json, so
+// these requests are home turns from anywhere, even inside an app.
+const BAR = /\b(the |hatch |ask |search |bottom )bar\b|\bpill\b/i;
+const NOT_BAR = /\bbar (chart|graph|code|tab)s?\b|\b(chocolate|candy|snack|progress|status|nav(igation)?|tool|side|title|app|menu|tab|scroll) ?bar\b/i;
+const SHEETS = /\b(changes|conversation) (sheets?|cards?|panel|screen|list)\b|\b(the|hatch'?s?|all) sheets?\b(?! (music|of))/i;
+const UI_VERB = /\b(smaller|bigger|larger|tinier|left|right|cent(er|re)d?|align(ed)?|move|grid|list|columns?|rounder|square|corners?|transparent|opacity|see-through|faded|label|words?|say|text|pictures?|images?|hide|show|size)\b/i;
+
+/** True for "make the bar smaller and left-aligned", "show the Changes cards as a grid". */
+export function isHatchUiRequest(text) {
+  const t = String(text || '');
+  if (!UI_VERB.test(t)) return false;
+  if (BAR.test(t) && !NOT_BAR.test(t)) return true;
+  return SHEETS.test(t);
+}
+
 export function classifyByRules(text) {
   const home = HOME.test(text);
   const isNew = NEW.test(text);

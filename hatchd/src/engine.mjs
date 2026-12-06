@@ -9,7 +9,7 @@ import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
-import { classify, classifyByRules } from './classify.mjs';
+import { classify, classifyByRules, isHatchUiRequest } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
 import { SelfTester, keepPictures, realErrors } from './selftest.mjs';
@@ -174,6 +174,12 @@ export class Engine {
     if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
       return this.#themeTurn({ text, requestId, from: appId ?? null });
     }
+    // "Make the bar smaller": the bar and sheets look lives in home/ui.json (SPEC 3.4), from anywhere.
+    let ui = false;
+    if (pick !== 'new' && pick !== 'app' && !pointTarget && isHatchUiRequest(text)) {
+      appId = 'home';
+      ui = true;
+    }
     let target = appId;
     let isNew = false;
     let name = null;
@@ -220,7 +226,7 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
+    const turn = { requestId, appId: target, text, ui, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -245,6 +251,12 @@ export class Engine {
       return (
         `Make a new Hatch mini-app in this folder (app id "${turn.appId}"). The person asked:\n\n${turn.text}\n\n` +
         `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then write index.tsx, then NOTES.md.`
+      );
+    }
+    if (turn.appId === 'home' && turn.ui) {
+      return (
+        `This is about Hatch's own bar or sheets, whose look lives in this home app's ui.json (see "Hatch's own look" in CLAUDE.md). ` +
+        `Change ui.json only, keep every other key as it is, and say in one line what changed. The person asked:\n\n${turn.text}`
       );
     }
     if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`;

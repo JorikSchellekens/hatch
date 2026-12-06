@@ -1,6 +1,27 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Hatch's own look is the owner's (SPEC 3.4, malleability rule gap 2). The bar and the
+  sheets read home/ui.json (shipped in apps-default/home, every knob written out): bar.align
+  (center/left/right), bar.size (0.7 to 1.3), bar.idleLabel (home's words, "" for none, 24 chars),
+  bar.idleOpacity (0.15 to 1), changes.layout (list/grid), changes.pictures, sheet.radius (sm/md/lg).
+  app/src/ui/hatchUi.ts checks and clamps every value (tests app/src/runtime/test/hatchUi.test.ts),
+  useHatchUi.ts reads it through new HatchRuntime.readUi/watchUi (FileObserver on apps/home, event
+  onUiChanged; a broken file keeps the last good look). hatchd routes "make the bar smaller", "show
+  the Changes cards as a grid" to home from anywhere (classify.mjs isHatchUiRequest, rules only;
+  tests hatchd/test/ui.test.mjs), with a prompt that says to edit ui.json only, so each is one home
+  commit: a Changes card on home and Go back. defaults.mjs keeps an owner-changed ui.json like
+  NOTES.md (does not block home updates); the host fills knobs an older file lacks. Kotlin compiled
+  by CI only. Still fixed, and why (SPEC 3.4 "Fixed"):
+  - grant and permission dialogs and their words (Grants.kt, Copy.kt): the owner must always get
+    the same plain question before anything uses their data or hardware;
+  - Go back, Undo, Remove on Changes cards and the bar's Undo chip: they are how a bad change,
+    including a bad ui.json, is taken back;
+  - the 3 s hold for safe mode and the safe-mode home: the way out when home is broken;
+  - sign-in, engine, usage-limit and error states of the bar: they report the engine's real state;
+  - the bar's rendering code itself (app/src/bar): a bar a bad edit could break would also break
+    the only way to ask for a fix. Next: a fallback bar like safe mode, then move more of the bar
+    into editable code; more knobs (motion speed, sheet copy) go in the same way.
 - 2026-12-06: Drawer: pull down at the top closes it (owner: "on the launcher swiping down when
   it's scrolled to the top should start closing it"), and the drawer is now home's own code
   (malleability rule). apps-default/home/drawer.tsx draws the list (sorting, letter headers,

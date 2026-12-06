@@ -20,7 +20,8 @@
 //   nothing is replaced: the owner's version stays, the stamp records the
 //   skipped version, and the app log says so. (A three-way merge could break a
 //   working home screen; keeping theirs cannot.)
-// - NOTES.md changed by Claude: kept as it is, does not block the update.
+// - NOTES.md or ui.json (the bar and sheets look, SPEC 3.4) changed by
+//   Claude: kept as it is, does not block the update.
 // - app.json changed: the new one, with the owner's name, icon and color.
 // - Otherwise: shipped files replaced, files dropped from the shipped app
 //   removed (only if unchanged), dist/ copied from the APK (the same build),
@@ -36,6 +37,12 @@ export const shippedRoot = () => path.join(config.root, '.shipped');
 
 /** Files that are the owner's data, never replaced. */
 const DATA = new Set(['layout.json']);
+/**
+ * Shipped files the owner (through Claude) may change without that counting
+ * as changed code: kept as they are, and they do not block the update.
+ * ui.json is Hatch's own look (SPEC 3.4); the host fills in any knob it lacks.
+ */
+const KEEP_IF_CHANGED = new Set(['NOTES.md', 'ui.json']);
 /** Folders never read or written here (dist/ is handled on its own). */
 const SKIP_DIRS = new Set(['.hatch', 'dist', 'node_modules', '.git']);
 const CODE_RE = /\.(tsx?|jsx?|mjs|cjs)$/;
@@ -109,7 +116,7 @@ export function planUpdate(appDir, v) {
         if (!files[f]) remove.push(f);
         continue;
       }
-      if (f === 'NOTES.md') keep.push(f);
+      if (KEEP_IF_CHANGED.has(f)) keep.push(f);
       else if (f === 'app.json') continue; // merged below
       else changed.push(f);
     } else if (CODE_RE.test(f) || f === 'package.json') {

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "bar": {
+    "align": "center",
+    "size": 1,
+    "idleLabel": "Ask Hatch",
+    "idleOpacity": 0.4
+  },
+  "changes": {
+    "layout": "list",
+    "pictures": true
+  },
+  "sheet": {
+    "radius": "lg"
+  }
+}
