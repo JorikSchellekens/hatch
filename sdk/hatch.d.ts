@@ -434,6 +434,8 @@ declare module 'hatch' {
     };
     /** Starts making a new app from the home screen ("Make: <text>"). */
     make(text: string): string;
+    /** Sends a question or automation request from the home screen ("Ask: <text>"); hatchd decides where it goes. */
+    ask(text: string): string;
     /** The Hatch engine, for Settings: which engine runs, and the open source parts it ships. */
     engine: {
       info(): { engine: 'v2' | 'termux'; phase: 'idle' | 'downloading' | 'preparing' | 'starting' | 'ready' | 'failed'; fellBack: boolean; claudeVersion: string | null };

@@ -301,7 +301,9 @@ old 1 s, so "Water Counter is ready" can be read.
    becomes a check that draws itself in 260 ms (`emphasized`, stroke 2.6 dp, `primary`).
    The content rolls to the done line ("Done", "{name} is ready" or Claude's
    one-line answer). Haptic `done` at 280 ms.
-3. **Hold, 700 to 1800 ms:** so the line can be read.
+3. **Hold, 700 to 1800 ms:** so the line can be read. A line that must be read (an automation answer such as
+   "Water count, every day at 05:17", or any done line over 40 characters) holds 80 ms a
+   character, up to 7 s, and may take two lines (the pill grows to the two-line height).
 4. **Collapse:** to idle on `spatial`, with Undo inside the pill (§4.1) when the
    turn changed something.
 

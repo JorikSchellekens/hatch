@@ -123,6 +123,8 @@ export function createLauncher() {
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     make: (text: string) => engine.ask(text, null, 'new'),
+    /** "Ask: <text>": questions and automations from home, routed by hatchd (no forced new app). */
+    ask: (text: string) => engine.ask(text, null),
     engine: {
       info: () => {
         const st = hatchEngine.status();

@@ -74,11 +74,16 @@ type Rect = { x: number; y: number; width: number; height: number };
 const T = {
   noMatch: (q: string) => `No apps called "${q}"`, // drawer.noMatch
   make: (q: string) => `Make: ${q}`, // drawer.make
+  ask: (q: string) => `Ask: ${q}`, // drawer.ask
   folder: 'Folder', // home.folder.default
   noRoom: 'No room here. Try another page.', // home.widgets.noRoom
   hidden: (n: string) => `${n} is hidden. Find it in Settings, Hidden apps.`, // home.hidden
   remove: 'Remove', // PLACEHOLDER (drop target while dragging)
 };
+
+/** A question or an automation is asked, not made: "what automations do I have", "remind me at 9". */
+const ASK_RE = /\?\s*$|^(what|which|who|how|when|why|do|does|did|is|are|can|have)\b|\b(automations?|reminders?|nudges?|remind me|nudge me|notify me|ping me|every ?(day|morning|evening|night|week|weekday|hour)|whenever)\b/i;
+const isAsk = (q: string) => ASK_RE.test(q);
 
 /** The grid's cell for page items, the dock and folders, resolved to something AppIcon can draw. */
 type Resolved = LauncherItem;
@@ -852,7 +857,8 @@ export default function Home() {
             query.trim() ? (
               <Pressable
                 onPress={() => {
-                  L.make(query.trim());
+                  if (isAsk(query.trim())) L.ask(query.trim());
+                  else L.make(query.trim());
                   animateDrawer(false);
                 }}
                 accessibilityRole="button"
@@ -862,7 +868,7 @@ export default function Home() {
                 ]}
               >
                 <Text variant="title" color="primary" numberOfLines={2}>
-                  {T.make(query.trim())}
+                  {isAsk(query.trim()) ? T.ask(query.trim()) : T.make(query.trim())}
                 </Text>
               </Pressable>
             ) : null

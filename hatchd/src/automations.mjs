@@ -347,10 +347,14 @@ export const LINES = {
   resumed: (a) => `${a.name} is on again`, // bar.auto.resumed
   deleted: (a) => `Removed ${a.name}`, // bar.auto.deleted
   none: 'No automations yet', // bar.auto.listNone
+  // Name and schedule each, so the answer can be read without opening Settings. The bar
+  // shows up to two lines (about 80 characters) and holds them longer.
   list: (items) => {
-    const names = items.map((a) => (a.on === false ? `${a.name} (off)` : a.name));
-    const all = joinNames(names);
-    if (all.length <= 60) return all; // bar.auto.list
+    const each = items.map((a) => `${a.name}${a.on === false ? ' (off)' : ''}, ${whenLine(a.trigger)}`);
+    const all = each.join('; ');
+    if (all.length <= 80) return all; // bar.auto.list
+    const names = joinNames(items.map((a) => (a.on === false ? `${a.name} (off)` : a.name)));
+    if (names.length + 16 <= 80) return `${items.length} automations: ${names}`; // bar.auto.listNames
     return `${items.length} automations, see Settings`; // bar.auto.listMany
   },
   cant: "Hatch can't do that on its own yet", // bar.auto.cant
@@ -373,6 +377,12 @@ let lastTouched = { id: null, t: 0 }; // "change it to 10pm" right after making 
  * before any Claude call. Also the name of an existing automation, and "it"
  * within 10 minutes of the last automation change.
  */
+/** A question about automations ("what automations do I have?"): the bar says Checking, not Setting that up. */
+export function isQuestion(text) {
+  const t = String(text || '').trim();
+  return /\?$/.test(t) || /^(what|which|how many|do i|have i|list|show|tell me (what|which))\b/i.test(t);
+}
+
 export function strongAutomation(text) {
   return STRONG_RE.test(String(text || ''));
 }
@@ -393,7 +403,7 @@ const VALUE = { type: ['string', 'number', 'boolean'] };
 const AUTOMATION_SCHEMA = {
   type: 'object',
   properties: {
-    name: { type: 'string', description: 'Short name the owner will recognise in a notification, like "Water nudge"' },
+    name: { type: 'string', description: 'Short neutral name from what it does, like "Water nudge"; no time of day the owner did not say' },
     trigger: {
       type: 'object',
       properties: {
@@ -482,7 +492,7 @@ export function promptFor(text, { actions = [], collections = [], items = read()
     `Answer with op:\n` +
     `- "create": a new automation. Triggers: time (at "HH:MM", days), once (at "YYYY-MM-DDTHH:MM"), interval (minutes >= 15), charging (on), battery (below %), wifi (ssid; "when I get home" means joining their home wifi: ask its name by answering "cant" if you do not know it), notification (package, label), data (collection). ` +
     `Optional condition: one number from a collection (count, or sum:<field>, since hour|today|24h|week|7d, optional where) compared with a value, e.g. "fewer than 6 glasses today" is {collection:"water.glasses", since:"today", measure:"count", op:"<", value:6}. ` +
-    `Steps: action (run an app's action), notify (body; {result} is the last action's answer; buttons that run actions, e.g. an "Add a glass" button; open: an app id), write (a record with fields to a collection, app: the app it belongs to), open (a notification that opens an app). "Tell me X" means: run the action that gets X, then notify with body "{result}". "Nudge me" means a notify step. Name it in 1 to 3 words.\n` +
+    `Steps: action (run an app's action), notify (body; {result} is the last action's answer; buttons that run actions, e.g. an "Add a glass" button; open: an app id), write (a record with fields to a collection, app: the app it belongs to), open (a notification that opens an app). "Tell me X" means: run the action that gets X, then notify with body "{result}". "Nudge me" means a notify step. Name it in 1 to 3 plain words from what it does (\"Water count\", not \"Morning water count\"): no time of day or other words the owner did not say.\n` +
     `- "update" with the id and the whole changed automation; "delete" (remove it), "pause" (stop, turn off), "resume" (turn back on) with the id.\n` +
     `- "list": they ask what automations they have.\n` +
     `- "needsApp": an automation is wanted but no listed action can do the main part; give appRequest, what an app should do for it.\n` +

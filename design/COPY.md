@@ -266,12 +266,14 @@ Fallback lines, used when there is no paraphrase or for each step:
 | Key | String |
 |---|---|
 | `bar.status.automation` | Setting that up… |
+| `bar.status.automationCheck` | Checking… (a question: "what automations do I have?") |
 | `bar.auto.created` | {name}: {when} |
 | `bar.auto.changed` | {name}: now {when} |
 | `bar.auto.paused` | {name} is off |
 | `bar.auto.resumed` | {name} is on again |
 | `bar.auto.deleted` | Removed {name} |
-| `bar.auto.list` | {names} ("Water nudge, Morning agenda and Home log"; "(off)" after one that is off) |
+| `bar.auto.list` | Each name and schedule ("Water count, every day at 05:17; Water nudge (off), every day at 21:00"), up to two lines; held 80 ms a character, up to 7 s |
+| `bar.auto.listNames` | {count} automations: {names} (when names and schedules do not fit in two lines) |
 | `bar.auto.listMany` | {count} automations, see Settings |
 | `bar.auto.listNone` | No automations yet |
 | `bar.auto.cant` | Hatch can't do that on its own yet |
@@ -487,6 +489,7 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `home.widgets.noRoom` | No room here. Try another page. |
 | `drawer.noMatch` | No apps called "{query}" |
 | `drawer.make` | Make: {query} |
+| `drawer.ask` | Ask: {query} (a question or an automation: "what automations do I have", "remind me at 9"; sent without forcing a new app) |
 | `home.a11y.madeBadge` | Made with Hatch |
 
 ---

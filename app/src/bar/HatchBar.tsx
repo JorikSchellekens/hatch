@@ -52,6 +52,14 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 const B = tokens.bar;
 const R = tokens.wave.resting;
 const DN = tokens.wave.done;
+/** Done lines that must be read (an automation answer, or one on two lines) hold 80 ms a character, up to 7 s. */
+const READ_MS_PER_CHAR = 80;
+const READ_HOLD_MAX = 7000;
+function readHold(tn: { appId: string | null; doneText: string | null }): number {
+  const text = tn.doneText ?? '';
+  if (tn.appId !== 'automations' && text.length <= tokens.bar.statusMaxChars) return DN.hold;
+  return Math.max(DN.hold, Math.min(READ_HOLD_MAX, text.length * READ_MS_PER_CHAR));
+}
 const M = tokens.motion;
 
 function timeOf(ms: number | null | undefined) {
@@ -243,7 +251,7 @@ export default function HatchBar({
         // A change (commit) or an action that can be undone ("add a glass", SPEC 6.8).
         if (turn.commit || turn.undoable) setUndoFor({ turn, until: Date.now() + B.undoChipFor });
         engine.dismiss(turn.requestId);
-      }, DN.settle + DN.sweep + DN.hold);
+      }, DN.settle + DN.sweep + readHold(turn));
       return () => {
         clearTimeout(a);
         clearTimeout(b);
@@ -431,7 +439,7 @@ export default function HatchBar({
   useWaveLoop(ctl, expanded || talk !== null);
 
   // Pill size: idle (wider with Undo in it), expanded, or two lines for a long error.
-  const twoLine = view.kind === 'error' && view.text.length > 40;
+  const twoLine = (view.kind === 'error' || view.kind === 'done') && view.text.length > B.statusMaxChars;
   const idleWidth = (appId === null ? B.idleWidthHome : B.idleWidthApp) + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
   const fullWidth = width - 2 * B.sideMargin;
   const pillW = useSharedValue<number>(idleWidth);
@@ -747,7 +755,7 @@ export default function HatchBar({
     content = (
       <View style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg, gap: t.space.sm }]}>
         {lead}
-        <StatusRoll line={clip(line)} color={ink} />
+        {twoLine ? <StatusRoll line={line.length > 2 * B.statusMaxChars ? line.slice(0, 2 * B.statusMaxChars - 1) + '…' : line} color={ink} lines={2} /> : <StatusRoll line={clip(line)} color={ink} />}
       </View>
     );
   } else {

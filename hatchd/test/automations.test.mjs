@@ -58,8 +58,11 @@ test('when lines for Settings and the bar', () => {
   expect(A.whenLine({ type: 'wifi', ssid: 'Home' })).toBe('when you join Home');
   expect(A.whenLine({ type: 'charging', on: false })).toBe('when you unplug');
   expect(A.whenLine({ type: 'once', at: '2030-01-02T09:30' })).toBe('2 Jan at 09:30');
-  expect(A.LINES.list([{ name: 'A' }, { name: 'B', on: false }, { name: 'C' }])).toBe('A, B (off) and C');
-  expect(A.LINES.list(Array.from({ length: 9 }, (_, i) => ({ name: `Automation number ${i}` })))).toBe('9 automations, see Settings');
+  const at = (h) => ({ type: 'time', at: h });
+  expect(A.LINES.list([{ name: 'Water count', trigger: at('05:17') }])).toBe('Water count, every day at 05:17');
+  expect(A.LINES.list([{ name: 'A', trigger: at('08:00') }, { name: 'B', on: false, trigger: at('21:00') }])).toBe('A, every day at 08:00; B (off), every day at 21:00');
+  expect(A.LINES.list(Array.from({ length: 4 }, (_, i) => ({ name: `N${i}`, trigger: at('08:00') })))).toBe('4 automations: N0, N1, N2 and N3');
+  expect(A.LINES.list(Array.from({ length: 9 }, (_, i) => ({ name: `Automation number ${i}`, trigger: at('08:00') })))).toBe('9 automations, see Settings');
 });
 
 test('routing rules: automation words yes, ordinary changes no', () => {
@@ -69,6 +72,12 @@ test('routing rules: automation words yes, ordinary changes no', () => {
   for (const t of ['make the buttons bigger', 'add a glass', 'make me a tip splitter', 'change the colour to green']) {
     expect(A.looksLikeAutomation(t)).toBe(false);
   }
+});
+
+test('questions say Checking, not Setting that up', () => {
+  expect(A.isQuestion('what automations do I have')).toBe(true);
+  expect(A.isQuestion('do I have any reminders?')).toBe(true);
+  expect(A.isQuestion('stop the water nudge')).toBe(false);
 });
 
 test('strong words: an automation even inside "make me a ..."', () => {

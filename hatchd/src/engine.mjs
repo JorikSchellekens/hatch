@@ -417,7 +417,7 @@ export class Engine {
    * ("none": the words were not about automations; route them as before).
    */
   async #automationTurn({ text, requestId, from }) {
-    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: S.automation });
+    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: automations.isQuestion(text) ? S.automationCheck : S.automation });
     const r = await this.#setUpAutomation(text, from);
     if (r.kind === 'error') {
       if (r.login) this.emit({ type: 'needs', requestId, kind: 'login' });

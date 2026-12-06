@@ -526,7 +526,9 @@ async function automationsRun(water) {
   ok(!fs.existsSync(path.join(root, 'automations.json')) && !fs.readdirSync(path.join(root, 'apps')).includes('automations'), 'nothing on the shared folder');
 
   const a2 = await ask('what automations do I have?', null);
-  ok(a2.end.line === 'Water nudge' && a2.end.commit === null, `list answer "${a2.end.line}", nothing to undo`);
+  const st2 = msgs.find((m) => m.type === 'started' && m.requestId === a2.requestId);
+  ok(st2?.summary === 'Checking…', `a question says "${st2?.summary}" while it works`);
+  ok(a2.end.line === 'Water nudge, every day at 21:00' && a2.end.commit === null, `list answer "${a2.end.line}" (name and schedule), nothing to undo`);
   const a3 = await ask('change it to 10pm', null);
   ok(a3.end.line === 'Water nudge: now every day at 22:00' && items()[0].trigger.at === '22:00' && items()[0].id === n.id, '"change it to 10pm" changes the one just made, same id');
   send({ type: 'restore', appId: 'automations', commit: `${a3.end.commit}^`, requestId: 'au1' });
