@@ -1,0 +1,152 @@
+// Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
+// WorkerHost on the phone):
+//   main.js groups --dir <private dir> [--bootstrap host:port,...] [--link-base url]
+//   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
+// stdout carries frames (frames.js) only; console output goes to stderr, which
+// Hatch writes to the app's log.
+import { input, output, errput, argv, exit, onFatal } from '#stdio';
+import { Decoder, encodeJson, encodeBin } from './frames.js';
+
+const args = parseArgs(argv);
+const write = (buf) => output.write(buf);
+const send = (obj) => write(encodeJson(obj));
+
+const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : safe(x))).join(' ') + '\n';
+for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => errput.write(fmt(a));
+
+onFatal((err) => {
+  try {
+    send({ ev: { type: 'fatal', message: String(err?.stack ?? err) } });
+  } catch {}
+  setTimeout(() => exit(70), 50);
+});
+
+if (args._[0] === 'groups') await groups();
+else if (args._[0] === 'worker') await worker();
+else {
+  console.error('usage: main.js groups --dir D | worker --app ID --entry FILE --dir D');
+  exit(2);
+}
+
+async function groups() {
+  const { GroupEngine } = await import('./engine.js');
+  const swarm = {};
+  if (args.bootstrap) swarm.bootstrap = args.bootstrap.split(',').map((hp) => {
+    const [host, port] = hp.split(':');
+    return { host, port: Number(port) };
+  });
+  const engine = new GroupEngine({ dir: args.dir, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
+  const METHODS = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'getApp', 'setMe', 'suspend', 'resume']);
+  const ready = engine.ready();
+  const decoder = new Decoder(async (msg) => {
+    if (msg.m === 'close') {
+      await engine.close().catch(() => {});
+      send({ id: msg.id, r: true });
+      return setTimeout(() => exit(0), 20);
+    }
+    try {
+      await ready;
+      if (msg.m === 'hello') return send({ id: msg.id, r: { device: engine.device, me: engine.me } });
+      if (!METHODS.has(msg.m)) throw Object.assign(new Error(`Unknown call ${msg.m}`), { code: 'BAD_CALL' });
+      const r = await engine[msg.m](...(msg.a ?? []));
+      send({ id: msg.id, r: r ?? null });
+    } catch (err) {
+      send({ id: msg.id, e: { code: err?.code ?? 'ERROR', message: String(err?.message ?? err) } });
+    }
+  }, () => {});
+  input.on('data', (c) => decoder.push(c));
+  input.on('end', async () => {
+    await engine.close().catch(() => {});
+    exit(0);
+  });
+  await ready;
+  send({ ev: { type: 'ready', device: engine.device } });
+}
+
+async function worker() {
+  // An app's own worker (sdk: "Workers"). It gets a small `hatch` object:
+  // messages and bytes to and from the app's screen, and its own folder.
+  const listeners = { message: new Set(), bytes: new Set(), stop: new Set() };
+  const hatch = {
+    appId: args.app,
+    dataDir: args.dir,
+    send: (data) => send({ msg: data }),
+    sendBytes: (bytes, meta = {}) => write(encodeBin({ meta }, bytes)),
+    on: (type, fn) => {
+      listeners[type]?.add(fn);
+      return () => listeners[type]?.delete(fn);
+    },
+    log: (...a) => console.log(...a),
+  };
+  const decoder = new Decoder(
+    (m) => {
+      if (m.stop) {
+        Promise.allSettled([...listeners.stop].map((f) => f())).then(() => exit(0));
+        return;
+      }
+      if ('msg' in m) for (const f of listeners.message) f(m.msg);
+    },
+    (meta, bytes) => {
+      for (const f of listeners.bytes) f(bytes, meta.meta ?? {});
+    }
+  );
+  input.on('data', (c) => decoder.push(c));
+  input.on('end', () => exit(0));
+  const start = await loadWorker(args.entry);
+  await start(hatch);
+  send({ ev: { type: 'ready' } });
+}
+
+/**
+ * Loads dist/worker.js (CommonJS, from hatchd's bundler) with a require() that
+ * only knows the worker table (worker-modules.cjs), like screens get the host's
+ * externals. Under Node (tests) Node's own modules stand in.
+ */
+async function loadWorker(entry) {
+  const fs = (await import('fs')).default;
+  let req;
+  if (typeof Bare !== 'undefined') {
+    await import('bare-node-runtime/global');
+    if (!globalThis.DOMException) {
+      globalThis.DOMException = class DOMException extends Error {
+        constructor(message, name = 'Error') {
+          super(message);
+          this.name = name;
+        }
+      };
+    }
+    req = (await import('./worker-modules.cjs')).default;
+  } else {
+    const { createRequire } = await import('module');
+    const nodeRequire = createRequire(import.meta.url);
+    req = (name) => {
+      if (name === 'child_process' || name === 'node:child_process') throw new Error(`${name} is not available in Hatch workers`);
+      return nodeRequire(name);
+    };
+  }
+  const code = fs.readFileSync(entry, 'utf-8');
+  const module = { exports: {} };
+  const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', code);
+  fn(req, module, module.exports, entry, entry.replace(/\/[^/]*$/, ''));
+  const e = module.exports;
+  const start = [e?.default, e, e?.start].find((f) => typeof f === 'function');
+  if (!start) throw new Error('A worker exports a default function start(hatch)');
+  return start;
+}
+
+function parseArgs(list) {
+  const out = { _: [] };
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].startsWith('--')) out[list[i].slice(2)] = list[++i];
+    else out._.push(list[i]);
+  }
+  return out;
+}
+
+function safe(x) {
+  try {
+    return x instanceof Error ? x.stack : JSON.stringify(x);
+  } catch {
+    return String(x);
+  }
+}

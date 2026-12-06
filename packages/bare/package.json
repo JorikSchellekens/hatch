@@ -1,14 +1,23 @@
 {
-  "name": "@hatch/groups",
+  "name": "@hatch/bare",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Hatch's Bare process: the groups engine (Holepunch) and per-app workers. Runs in Bare on the phone, in Node or Bare for tests.",
+  "description": "Hatch's Bare processes: the groups engine (Holepunch) and apps' own workers. Bare on the phone; Node or Bare in tests.",
   "main": "src/engine.js",
   "imports": {
-    "fs": { "bare": "bare-fs", "default": "fs" },
-    "path": { "bare": "bare-path", "default": "path" },
-    "#stdio": { "bare": "./src/stdio-bare.js", "default": "./src/stdio-node.js" }
+    "fs": {
+      "bare": "bare-fs",
+      "default": "fs"
+    },
+    "path": {
+      "bare": "bare-path",
+      "default": "path"
+    },
+    "#stdio": {
+      "bare": "./src/stdio-bare.js",
+      "default": "./src/stdio-node.js"
+    }
   },
   "scripts": {
     "test": "node --test test/",
@@ -27,7 +36,9 @@
     "hypercore-crypto": "3.7.0",
     "hyperdht": "6.37.0",
     "hyperswarm": "4.17.2",
-    "sodium-native": "5.2.2"
+    "sodium-native": "5.2.2",
+    "bare-node-runtime": "1.5.6",
+    "events": "3.3.0"
   },
   "devDependencies": {
     "bare": "1.40.0",

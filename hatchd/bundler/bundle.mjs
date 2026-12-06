@@ -14,6 +14,7 @@ import babel from '@babel/core';
 import workletsPlugin from 'react-native-worklets/plugin/index.js';
 import blockScopingPlugin from '@babel/plugin-transform-block-scoping';
 import externalsJson from './externals.json' with { type: 'json' };
+import workerExternalsJson from './worker-externals.json' with { type: 'json' };
 
 export const externals = externalsJson.modules;
 const externalSet = new Set(externals);
@@ -127,12 +128,56 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
     const v = verify(code);
     if (v && !v.ok) throw new Error(v.error);
   }
+  // The app's own worker (app.json "worker"), for Hatch's Bare process.
+  const worker = manifest.worker ? await buildWorker(appDir, manifest.worker, { cwd, minify }) : null;
   const distDir = path.join(appDir, 'dist');
   fs.mkdirSync(distDir, { recursive: true });
+  if (worker) {
+    const wtmp = path.join(distDir, '.worker.js.tmp');
+    fs.writeFileSync(wtmp, worker);
+    fs.renameSync(wtmp, path.join(distDir, 'worker.js'));
+  }
   const tmp = path.join(distDir, '.app.js.tmp');
   fs.writeFileSync(tmp, code);
   fs.renameSync(tmp, path.join(distDir, 'app.js'));
-  return { ms: Date.now() - t0, bytes: Buffer.byteLength(code), workletFiles: stats.workletFiles };
+  return { ms: Date.now() - t0, bytes: Buffer.byteLength(code), workletFiles: stats.workletFiles, workerBytes: worker ? Buffer.byteLength(worker) : 0 };
+}
+
+// ---- workers (sdk/miniapp-CLAUDE.md "Workers") ----
+// A worker runs in Hatch's Bare process with real sockets. It is CommonJS for
+// Bare (V8: no Hermes limits), Node-flavoured: Node builtins and the libraries
+// Hatch ships (worker-externals.json) stay require() calls that the Bare process
+// answers; pure-JS npm packages the app installed are bundled in.
+const workerExternalSet = new Set(workerExternalsJson.modules);
+const workerExternals = {
+  name: 'hatch-worker-externals',
+  setup(build) {
+    build.onResolve({ filter: /^[^./]/ }, (args) => {
+      if (workerExternalSet.has(args.path)) return { path: args.path, external: true };
+      const pkg = args.path.split('/')[0];
+      if (workerExternalSet.has(pkg) && !args.path.startsWith('@')) return { path: args.path, external: true };
+      return undefined;
+    });
+  },
+};
+
+export async function buildWorker(appDir, workerFile, { cwd = appDir, minify = false } = {}) {
+  const result = await esbuild.build({
+    entryPoints: [path.join(appDir, workerFile)],
+    absWorkingDir: cwd,
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    mainFields: ['module', 'main'],
+    conditions: ['node', 'import', 'require'],
+    target: 'es2022',
+    minify,
+    legalComments: 'none',
+    plugins: [workerExternals],
+    logLevel: 'silent',
+  });
+  return result.outputFiles[0].text;
 }
 
 // CLI: node hatchd/bundler/bundle.mjs <appDir> [<appDir> ...]
