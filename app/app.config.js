@@ -13,7 +13,7 @@ module.exports = {
       package: 'dev.hatch',
       versionCode,
       adaptiveIcon: {
-        backgroundColor: '#E6F4FE',
+        backgroundColor: '#056b5b', // Crack logo (design/logo, export.sh)
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
         monochromeImage: './assets/android-icon-monochrome.png',
@@ -39,6 +39,7 @@ module.exports = {
       '@react-native-community/datetimepicker',
       './plugins/withHatch',
       './plugins/withHatchLauncher',
+      './plugins/withHatchSplash',
       // v2 engine: bundled runtime in jniLibs, hatchd asset, backup excludes.
       './plugins/withHatchEngine',
     ],

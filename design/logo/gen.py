@@ -37,6 +37,7 @@ D = dict(primary="#84d6c3", onPrimary="#00382f", primaryContainer="#005144", onP
          onTertiaryContainer="#c8e6ff", surface="#0e1513", onSurface="#dee4e0")
 CREAM = "#fbf4e6"   # warm shell colour for the egg directions
 INK = "#171d1b"
+CHOSEN = "01-crack"   # owner pick 2026-12-06; export.sh ships it to app/ and site/
 
 
 # ---------------------------------------------------------------- geometry
@@ -330,6 +331,16 @@ def write_dir(d):
         "lockup-light.svg": lockup(d, "light"),
         "lockup-dark.svg": lockup(d, "dark"),
     }
+    if d["key"] == CHOSEN:
+        bx0, by0, bx1, by1 = d["box"]
+        view = f"{f(bx0)} {f(by0)} {f(bx1 - bx0)} {f(by1 - by0)}"
+        files.update({
+            # legacy full-bleed square (Expo masks it square and round itself)
+            "icon-square.svg": svg("18 18 72 72", bg + d["draw"](d["icon"], k + "sq"), 1024),
+            # the mark alone, cropped to its box, for headers and cards
+            "mark-light.svg": svg(view, d["draw"](d["light"], k + "ml")),
+            "mark-dark.svg": svg(view, d["draw"](d["dark"], k + "md")),
+        })
     for name, body in files.items():
         (out / name).write_text(body + "\n")
 

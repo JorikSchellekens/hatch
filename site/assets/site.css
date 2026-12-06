@@ -41,8 +41,8 @@ img, svg, canvas { display: block; }
   display: flex; align-items: center; justify-content: space-between;
   padding: 1.1rem clamp(1.25rem, 4vw, 3rem);
 }
-.logo { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; color: var(--deep); }
-.logo svg { width: 34px; height: 22px; }
+.logo { display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; color: var(--deep); }
+.logo img { width: 22px; height: 30px; }
 .nav .small { font-size: 0.95rem; font-weight: 600; color: var(--deep); text-decoration: none; padding: 0.45rem 0.95rem; border-radius: 999px; background: rgba(255,255,255,0.55); }
 .nav .small:hover { background: #fff; }
 

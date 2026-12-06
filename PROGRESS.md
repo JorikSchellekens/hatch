@@ -615,6 +615,23 @@
   "Overnight".
 
 ## Done
+### Logo: Crack ships everywhere (2026-12-06)
+- Owner picked direction 1, Crack (an egg whose crack is the Hatch wave, cap tipped open), from
+  the 8 in design/logo/ (sheet in design/logo/png/). gen.py marks it CHOSEN and also writes
+  icon-square.svg and mark-light/dark.svg for it; design/logo/export.sh rasterises it (rsvg-convert)
+  into app/assets and site/assets. Rerun both after any change to the mark.
+- Android: adaptive foreground (cream egg), jade background (#056b5b), Android 13 monochrome
+  layer, legacy square and round from icon.png. Checked in a prebuild: mipmap-anydpi-v26 uses all
+  three layers; the egg reaches 30.4 dp from the centre, inside the 33 dp safe zone. Circle,
+  squircle, rounded square and teardrop masks, normal and themed: design/logo/png/01-crack-launcher-masks.png.
+- Splash: new plugin withHatchSplash replaces the Expo template's placeholder splashscreen_logo.png
+  (expo-splash-screen is not a dependency) with jade plus the egg; Android 12+ splash background
+  is the same jade, so the system splash shows only the cream egg.
+- Site: favicon.svg, 32 and 16 px PNGs, apple-touch-icon on every page; header is the Crack mark
+  (assets/mark.svg, primary) next to the Bricolage word (the Fraunces lockup clashed with the
+  Bricolage display type). og.png and marketing/visuals/square.png re-rendered from card.html.
+  site/card.html and the live mempoolsurfer.com Hatch card use icon.svg.
+- The in-app wave (bar, onboarding hero, mini-app badge) is the product mark, not the logo: unchanged.
 ### Groups and workers: apps with friends, real networking (2026-12-06, SPEC 6.10)
 - Spike (research/p2p-groups, research/torrent-spike): Bun cannot run Holepunch (1.3.10 panics in
   uv_get_osfhandle; 1.4.5 stubs uv_udp_*, uv_getaddrinfo, uv_thread_create); Bare can. Mac, Bare,
@@ -1286,7 +1303,6 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 
 ## Next
 
-- Logo (branch `logo`, 2026-12-06): 8 logo directions in design/logo/ (SVGs from gen.py, sheet in design/logo/png/). Suggested top 2: Crack and Three waves. Owner picks; the shipped icon (still the Expo placeholder) is unchanged until then.
 - Finish A1: get the staged fixes committed and pushed (blocked on GPG/SSH agent), then green CI and
   hatch.apk on the `latest` release.
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
