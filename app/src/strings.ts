@@ -64,6 +64,22 @@ export const S = {
   listening: 'Listening…', // bar.listening
   didntCatch: "Didn't catch that. Try again?", // bar.didntCatch
   cancelHint: 'Let go to cancel', // bar.cancel
+  micNeeded: 'Hatch needs the microphone to hear you. Tap to allow.', // bar.micNeeded
+  // Hold to talk states (COPY.md "Listening"); app/src/bar/voiceLook.ts picks them
+  voiceListening: 'Listening', // bar.listening.title
+  voiceLetGo: 'Let go to send', // bar.listening.letGo
+  voiceTapToSend: 'Tap to send', // bar.listening.tapToSend
+  voiceTalkNow: 'Talk now', // bar.listening.empty
+  voiceFinishing: 'Catching your last words…', // bar.heard.finishing
+  voiceSending: 'Sending…', // bar.heard.sending
+  voiceStopped: 'Stopped listening', // bar.heard.stopped
+  voiceChange: 'Tap to change', // bar.heard.change
+  voiceReviewA11y: 'What you said. Tap to change it.', // bar.heard.a11y
+  voiceAskingMic: 'Allow the microphone, then talk', // bar.mic.asking
+  voiceMicBusy: 'The microphone is busy in another app.', // bar.mic.busy
+  voiceUnavailable: "Talking isn't set up on this phone. Tap to type.", // bar.voice.unavailable
+  voiceLanguage: "Hatch can't hear your language on this phone yet.", // bar.voice.language
+  voiceTrouble: "Couldn't hear you just now. Try again?", // bar.voice.trouble
   pointHint: 'Talk, or drag up onto something', // bar.listening.pointHint
   placeholderPointAt: 'What should change here?', // bar.placeholder.pointAt
   safeHint: 'Keep holding for home options', // bar.safe.hint

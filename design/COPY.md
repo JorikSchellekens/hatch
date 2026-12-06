@@ -191,8 +191,25 @@ The two phone-to-phone chips stay hidden until sending to nearby phones works.
 | `bar.listening` | Listening… |
 | `bar.cancel` | Let go to cancel |
 | `bar.didntCatch` | Didn't catch that. Try again? |
-| `bar.micNeeded` | Hatch needs the microphone to hear you. |
+| `bar.micNeeded` | Hatch needs the microphone to hear you. Tap to allow. |
 | `bar.micNeeded.button` | Allow |
+| `bar.listening.title` | Listening |
+| `bar.listening.letGo` | Let go to send |
+| `bar.listening.tapToSend` | Tap to send |
+| `bar.listening.empty` | Talk now |
+| `bar.heard.finishing` | Catching your last words… |
+| `bar.heard.sending` | Sending… |
+| `bar.heard.stopped` | Stopped listening |
+| `bar.heard.change` | Tap to change |
+| `bar.heard.a11y` | What you said. Tap to change it. |
+| `bar.mic.asking` | Allow the microphone, then talk |
+| `bar.mic.busy` | The microphone is busy in another app. |
+| `bar.voice.unavailable` | Talking isn't set up on this phone. Tap to type. |
+| `bar.voice.language` | Hatch can't hear your language on this phone yet. |
+| `bar.voice.trouble` | Couldn't hear you just now. Try again? |
+
+App code takes these through app/src/bar/voiceLook.ts (one place for every voice
+state decision, to move into editable code later).
 
 ### Choosing (when Hatch isn't sure where a request goes)
 

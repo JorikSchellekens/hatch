@@ -1,6 +1,54 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Hold to talk made reliable and clear (owner, S22 Ultra build 93: "misses a lot of
+  words... not clear if it's working or still listening... first time it popped up text").
+  Causes found: (1) the bar's GestureDetector wrapped only the idle content, so it unmounted when
+  the pill switched to Listening; RNGH then cancels the handler (RNGestureHandlerDetectorView
+  onDetachedFromWindow -> detachAllHandlers -> handler.cancel) and its events go to a view that is
+  gone, so neither release nor taps could end the hold (the 15:29 to 15:38 hold, 69 sessions,
+  ended only by Back). When the cancel event did arrive it ended the hold at once, which shows
+  "Didn't catch that": the likely "popped up text" on a first press. (2) The resting line passed
+  touches to the app (pointerEvents none), so the first touch only woke the pill. (3) Words were
+  lost at every recognizer restart (SODA ignored EXTRA_SEGMENTED_SESSION and ended at pauses every
+  5 to 15 s). Fixes:
+  - One GestureDetector around the pill stays mounted for idle, resting and the whole hold. A new
+    touch while listening is a tap that stops (G_STOPTAP). The resting line's area (72 dp + 48 dp
+    each side, 48 dp tall) takes tap and hold directly; the morph is part of the press.
+  - Native (modules/hatch-voice) watches the window's touches through a Window.Callback proxy (reads
+    the action only, passes all calls on): ACTION_UP ends a held hold, ACTION_CANCEL too, any tap
+    ends a latched one; focus loss, background (OnActivityEntersBackground) and a 10 minute cap end
+    it as well. JS also ends on AppState and its own cap. app/src/bar/hold.ts decides what each end
+    does (release/tap: review then send; slide cancel/safe mode: drop; the rest: keep the words,
+    send nothing until the person chooses); tests app/src/runtime/test/hold.test.ts.
+  - Feed mode (Android 13+): AudioFeed.kt records the mic once per hold (16 kHz mono PCM16, in
+    memory only) and feeds each recognizer session through a non-blocking pipe
+    (EXTRA_AUDIO_SOURCE, pipe shrunk to 4 KB = 128 ms). Audio between sessions waits and goes into
+    the next pipe first, plus a 300 ms replay; transcript.ts drops a 2 to 8 word overlap at a
+    restart. If the recognizer does not read the pipe (under 8 KB read 2 s into a session) or the
+    first session fails, the hold falls back to mic mode (the old restart path) and the recognizer
+    service is remembered for 3 days (SharedPreferences flag, no audio or words). Mic mode still
+    mutes STREAM_MUSIC from the first restart to the end of the hold; feed mode never mutes. The
+    level comes from Hatch's own audio (dBFS) in feed mode. Unlisted extra
+    android.speech.extra.DICTATION_MODE asks Google's recognizer for dictation.
+  - Logcat (tag HatchVoice, counts and timings only): "mode feed|mic", "release seen: up|cancel|tap|
+    focus|background|cap", and at the end "hold over: mode feed, T ms, captured C ms, fed to
+    sessions F ms (replayed R ms), gaps G ms, N session(s), segmented yes|no, words per session
+    [..]" (mic mode: "sessions listening L ms, gaps between sessions G ms").
+  - First press without the mic permission: "Allow the microphone, then talk", then listening starts
+    latched ("Tap to send"). A press that outlasts 250 ms before JS starts listening also listens
+    latched instead of opening typing.
+  - Clear states: Listening is tinted primaryContainer with "Listening", "Let go to send" / "Tap to
+    send" and every word so far (up to 4 lines, then scrolls); Heard is grey with "Sending…" and a
+    1.5 s draining line, tap the words to change them, send button; notes for no mic, mic busy,
+    no recognizer, language, trouble. COPY.md, INTERACTION 4.4, DESIGN 5.2a/5.3/5.6 updated.
+  - Malleability: every voice look-and-feel decision (copy keys, colour roles, line cap, timings,
+    haptics, recognizer settings, level range) is in app/src/bar/voiceLook.ts, the seam to move into
+    editable code; native decides nothing about the look. Still APK-only code for now, like the
+    rest of the bar.
+  - Not run on a phone (no device here; host swap nearly full, so no local Gradle): whether SODA on
+    the S22 Ultra reads EXTRA_AUDIO_SOURCE, whether its beep plays in feed mode, the dBFS range of
+    the wave, and the touch proxy on One UI all need the owner's test (TESTING.md).
 - 2026-12-06: Home can be shared like any app (SPEC 6.5, malleability rule gap 3). Home settings has
   "Share your home screen": Send to nearby phone and Share as file, the same Share.kt paths and
   .hatch zip as mini-apps (code, ui.json so the bar look travels, layout.json, NOTES.md, built

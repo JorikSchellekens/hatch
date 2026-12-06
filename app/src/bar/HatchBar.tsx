@@ -10,9 +10,12 @@
 // (sign in; usage limit lies down as dots, then an amber dot on idle), Error
 // (red only when Hatch gave up) and Choosing.
 //
-// Gestures on the idle pill: tap = type; hold 250 ms = talk; drag up while
-// talking = point at; slide 64 dp sideways = cancel; swipe up = the
-// conversation sheet. On home a silent hold opens home options at 3 s.
+// Gestures on the idle pill (and on the resting line, which acts as the bar):
+// tap = type; hold 250 ms = talk; drag up while talking = point at; slide
+// 64 dp sideways = cancel; swipe up = the conversation sheet. On home a silent
+// hold opens home options at 3 s. A hold ends on release, a tap on the
+// listening pill, a system cancel, focus or app loss, or the 10 minute cap
+// (hold.ts); one GestureDetector stays mounted through the whole hold.
 //
 // Every animation runs on the UI thread (Reanimated, Skia). The gesture is a
 // Gesture Handler pan whose callbacks are worklets; JS hears only the
@@ -22,7 +25,7 @@
 // 'bar:sheet' ({appId, mode, target?, targetName?}: open the sheet),
 // 'bar:touch' ({appId, x, y}: a touch in the app; wakes the resting bar).
 import React from 'react';
-import { Keyboard, PanResponder, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -42,6 +45,8 @@ import BarWave, { useWaveCtl, useWaveLoop } from './BarWave';
 import { DrawnCheck, Heard, StatusRoll, VoiceGlow, useHeldLine } from './pieces';
 import { PointAtLayer, usePointAt } from './PointAt';
 import { useSpeech } from './useSpeech';
+import { afterHold, HoldEnd, noteFor, pressOutcome, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type AfterHold, type EndReason, type VoiceNote } from './hold';
+import { voiceLook } from './voiceLook';
 import { speakReply } from './tts';
 import { scheduleLimitBack } from './notify';
 import { takeSnap } from './snaps';
@@ -65,6 +70,7 @@ function readHold(tn: { appId: string | null; doneText: string | null }): number
 const M = tokens.motion;
 /** ui.json bar.align to the dock's alignItems. */
 const ALIGN = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
+const VL = voiceLook;
 
 function timeOf(ms: number | null | undefined) {
   if (!ms) return null;
@@ -92,6 +98,7 @@ const G_LISTEN = 2;
 const G_CANCEL = 3;
 const G_POINT = 4;
 const G_SWIPE = 5;
+const G_STOPTAP = 6; // a new touch while a hold is listening: a tap that stops it
 
 export default function HatchBar({
   appId,
@@ -131,6 +138,14 @@ export default function HatchBar({
   const [limitIdle, setLimitIdle] = React.useState(false);
   const [limitDialog, setLimitDialog] = React.useState(false);
   const [birth, setBirth] = React.useState<string | null>(null);
+  /** After a hold: the words, shown before sending (auto: a short countdown) or kept until the person chooses. */
+  const [review, setReview] = React.useState<{ text: string; auto: boolean; waiting: boolean; target: engine.PointTarget | null } | null>(null);
+  /** A one-line voice note (no mic, mic busy...); onPress when it can be acted on. */
+  const [note, setNote] = React.useState<{ text: string; onPress?: () => void; needs?: boolean } | null>(null);
+  const [voiceWordsH, setVoiceWordsH] = React.useState(0);
+  const holdEnd = React.useRef(new HoldEnd());
+  const after = React.useRef<AfterHold>({ kind: 'review', auto: true });
+  const talkRef = React.useRef<null | 'listen' | 'cancel' | 'point'>(null);
   const bornFor = React.useRef<Set<string>>(new Set());
   const maxH = React.useRef(0);
   const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -167,14 +182,29 @@ export default function HatchBar({
     engine.connect();
   }, []);
 
+  /** The hold ended on the native side by itself (an error, a lost mic): the bar leaves Listening too. */
+  const endedUnderUs = () => {
+    if (talkRef.current === null) return;
+    if (holdEnd.current.end('systemCancel')) after.current = afterHold('systemCancel');
+    endTalk();
+  };
   const speech = useSpeech({
     onFinal: (words) => {
+      endedUnderUs();
       const target = pendingTarget.current;
       pendingTarget.current = null;
-      point.end(false);
-      send(words, target);
+      const a = after.current;
+      if (a.kind === 'drop') {
+        setReview(null);
+        point.end(false);
+        return;
+      }
+      // The words show in the pill: sent after a short countdown, or kept until the person chooses.
+      setReview({ text: words, auto: a.auto, waiting: false, target });
     },
-    onError: () => {
+    onError: (code) => {
+      endedUnderUs();
+      setReview(null);
       // Pointed but said nothing: keep the outline and ask in words (INTERACTION 4.10 step 5).
       if (pendingTarget.current) {
         point.end(true);
@@ -182,14 +212,41 @@ export default function HatchBar({
         return;
       }
       point.end(false);
-      setFlash(S.didntCatch);
-      later(() => setFlash(null), B.didntCatchFor);
+      showNote(noteFor(code));
     },
+    onReleased: (how) => finishHold(reasonFromNative(how, talkRef.current)),
   });
   const ctl = useWaveCtl(speech.level);
   const partialRef = React.useRef('');
   partialRef.current = speech.partial;
   const point = usePointAt(appId);
+  const wordsScroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const noteTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showNote = (kind: VoiceNote | 'askingMic') => {
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = null;
+    if (kind === 'didntCatch') {
+      setFlash(VL.copy.didntCatch);
+      later(() => setFlash(null), B.didntCatchFor);
+      return;
+    }
+    const n =
+      kind === 'askingMic'
+        ? { text: VL.copy.askingMic, needs: true }
+        : kind === 'micNeeded'
+          ? { text: VL.copy.micNeeded, needs: true, onPress: () => Linking.openSettings().catch(() => {}) }
+          : kind === 'unavailable'
+            ? { text: VL.copy.unavailable, onPress: () => openTyping() }
+            : { text: kind === 'micBusy' ? VL.copy.micBusy : kind === 'language' ? VL.copy.language : VL.copy.trouble };
+    setNote(n);
+    if (kind !== 'askingMic') noteTimer.current = setTimeout(() => setNote(null), VL.timings.noteFor);
+  };
+  const clearNote = () => {
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = null;
+    setNote(null);
+  };
 
   const send = (q: string, target?: engine.PointTarget | null) => {
     setHeard(q);
@@ -206,6 +263,33 @@ export default function HatchBar({
     },
     [h]
   );
+
+  // After a hold: send the words, or open them in the typing field to change them.
+  const sendReview = () => {
+    if (!review || review.waiting) return;
+    const r = review;
+    setReview(null);
+    point.end(false);
+    send(r.text, r.target);
+  };
+  const editReview = () => {
+    if (!review) return;
+    const r = review;
+    setReview(null);
+    if (r.waiting) speech.cancel(); // the last words are not in yet: what is shown is what you get
+    setText(r.text);
+    if (r.target) point.end(true);
+    openTyping(r.target ? 'point' : 'plain');
+  };
+  const reviewDrain = useSharedValue(1);
+  React.useEffect(() => {
+    if (!review || !review.auto || review.waiting) return;
+    reviewDrain.value = 1;
+    reviewDrain.value = withTiming(0, { duration: VL.timings.sendAfter, easing: Easing.linear });
+    const id = setTimeout(sendReview, VL.timings.sendAfter);
+    return () => clearTimeout(id);
+  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reviewDrainStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: reviewDrain.value }] }));
 
   const openSheet = React.useCallback(
     (mode?: SheetMode, target?: string, targetName?: string, since?: number) => {
@@ -306,6 +390,8 @@ export default function HatchBar({
     | { kind: 'idle' }
     | { kind: 'typing' }
     | { kind: 'listening' }
+    | { kind: 'review' }
+    | { kind: 'note'; text: string; onPress?: () => void; needs?: boolean }
     | { kind: 'flash'; text: string }
     | { kind: 'working'; status: string; requestId: string; turn: engine.Turn }
     | { kind: 'done'; text: string; check: boolean; reverse: boolean }
@@ -316,6 +402,8 @@ export default function HatchBar({
   const doneText = (tn: engine.Turn) =>
     tn.doneText ?? (tn.isNew && tn.name ? S.doneNewApp(tn.name) : tn.answer && tn.answer.length <= 60 ? tn.answer : S.done);
   if (talk) view = { kind: 'listening' };
+  else if (review) view = { kind: 'review' };
+  else if (note) view = { kind: 'note', ...note };
   else if (turn?.phase === 'working') view = { kind: 'working', status: turn.status || S.statusStart, requestId: turn.requestId, turn };
   else if (turn?.phase === 'done' && turn.stopped) view = { kind: 'flash', text: S.stoppedKept };
   else if (turn?.phase === 'done') {
@@ -374,6 +462,9 @@ export default function HatchBar({
     transform: [{ scaleX: 1 - rest.value * (1 - R.width / B.idleWidthApp) }, { scaleY: 1 - rest.value * 0.9 }],
   }));
   const lineRest = useAnimatedStyle(() => ({ opacity: rest.value }));
+  // The resting line acts as the bar (DESIGN 5.2a): its touch area takes the same tap and hold.
+  const rt = restingTouch({ canvasWidth: R.canvas.width, touchZone: R.touchZone }, { idleWidthApp: B.idleWidthApp, touchHeight: B.touchHeight });
+  const restingZone = { minWidth: rt.width, minHeight: rt.height };
 
   // The wave's targets for this view (the frame loop does the rest on the UI thread).
   const expanded = view.kind !== 'idle';
@@ -444,7 +535,9 @@ export default function HatchBar({
   useWaveLoop(ctl, expanded || talk !== null);
 
   // Pill size: idle (wider with Undo in it), expanded, or two lines for a long error.
-  const twoLine = (view.kind === 'error' || view.kind === 'done') && view.text.length > B.statusMaxChars;
+  const twoLine = (view.kind === 'error' || view.kind === 'done' || view.kind === 'note') && view.text.length > B.statusMaxChars;
+  // Listening and review grow with the words, up to voiceLook.layout.maxLines (then they scroll).
+  const voiceH = view.kind === 'listening' || view.kind === 'review' ? voicePillHeight(voiceWordsH, VL.layout, B.expandedHeight) : 0;
   // Size, place, words and fill of the idle pill come from home/ui.json (SPEC 3.4).
   const idleBase = Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
   const idleWidth = idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
@@ -455,21 +548,33 @@ export default function HatchBar({
   const radius = useSharedValue<number>(idleH / 2);
   React.useEffect(() => {
     pillW.value = withSpring(expanded ? fullWidth : idleWidth, M.spring.spatial);
-    pillH.value = withSpring(twoLine ? B.twoLine.height : expanded ? B.expandedHeight : idleH, M.spring.spatial);
-    radius.value = withSpring(twoLine ? B.twoLine.radius : (expanded ? B.expandedHeight : idleH) / 2, M.spring.spatial);
-  }, [expanded, fullWidth, idleWidth, idleH, twoLine, pillW, pillH, radius]);
+    pillH.value = withSpring(voiceH || (twoLine ? B.twoLine.height : expanded ? B.expandedHeight : idleH), M.spring.spatial);
+    radius.value = withSpring(voiceH ? B.twoLine.radius : twoLine ? B.twoLine.radius : (expanded ? B.expandedHeight : idleH) / 2, M.spring.spatial);
+  }, [expanded, fullWidth, idleWidth, idleH, twoLine, voiceH, pillW, pillH, radius]);
   const pill = useAnimatedStyle(() => ({ width: pillW.value, height: pillH.value, borderRadius: radius.value }));
 
   // Fill colour: amber for Needs you, red only for Error, a darker grey while "Let go to cancel".
-  const fill =
-    view.kind === 'needs'
-      ? t.colors.attentionContainer
-      : view.kind === 'error'
-        ? t.colors.errorContainer
-        : talk === 'cancel'
-          ? t.colors.surfaceContainerHighest
-          : t.colors.surfaceContainerHigh;
-  const ink = view.kind === 'needs' ? t.colors.onAttentionContainer : view.kind === 'error' ? t.colors.onErrorContainer : t.colors.onSurface;
+  // Listening is tinted (voiceLook.colors) so it can never be mistaken for Working.
+  const colors = t.colors as unknown as Record<string, string>;
+  const needsTone = view.kind === 'needs' || (view.kind === 'note' && view.needs);
+  const fill = needsTone
+    ? t.colors.attentionContainer
+    : view.kind === 'error'
+      ? t.colors.errorContainer
+      : talk === 'cancel'
+        ? colors[VL.colors.cancelFill]
+        : view.kind === 'listening'
+          ? colors[VL.colors.listeningFill]
+          : view.kind === 'review'
+            ? colors[VL.colors.reviewFill]
+            : t.colors.surfaceContainerHigh;
+  const ink = needsTone
+    ? t.colors.onAttentionContainer
+    : view.kind === 'error'
+      ? t.colors.onErrorContainer
+      : view.kind === 'listening' && talk !== 'cancel'
+        ? colors[VL.colors.listeningInk]
+        : t.colors.onSurface;
 
   const submit = () => {
     const q = text.trim();
@@ -504,39 +609,76 @@ export default function HatchBar({
   const gMode = useSharedValue(G_NONE);
   const canPoint = appId !== null;
   const glowOn = useSharedValue(0);
+  /** A hold is listening (UI-thread copy): a new touch on the pill is a tap that stops it. */
+  const holdOn = useSharedValue(false);
+  const downAt = useSharedValue(0);
   const silentHold = React.useRef<ReturnType<typeof setTimeout>[]>([]);
+  const capTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearSilent = () => {
     silentHold.current.forEach(clearTimeout);
     silentHold.current = [];
     setHint(null);
   };
+  const setTalkState = (v: null | 'listen' | 'cancel' | 'point') => {
+    talkRef.current = v;
+    holdOn.value = v !== null;
+    setTalk(v);
+  };
 
   const jsBegin = () => {
+    // The resting line acts as the bar: the morph back to the pill is part of this press.
+    setResting(false);
+    setTouchedAt(Date.now());
     later(() => {
       if (gMode.value !== G_PENDING) return;
       gMode.value = G_LISTEN;
-      beginListening();
-    }, B.holdToTalkAfter);
+      beginListening(true);
+    }, VL.timings.holdToTalkAfter);
   };
-  const beginListening = async () => {
+
+  /** held: the finger is down now. False after the permission prompt, or when the press ended before listening began. */
+  const beginListening = async (held: boolean) => {
+    if (!speech.available()) {
+      if (held) gMode.value = G_SWIPE; // swallow the release
+      showNote('unavailable');
+      return;
+    }
+    if (!speech.hasPermission()) {
+      // The system prompt takes the touch: listening starts after it, and a tap sends.
+      gMode.value = G_SWIPE;
+      showNote('askingMic');
+      const ok = await speech.requestPermission();
+      clearNote();
+      if (!ok) {
+        showNote('micNeeded');
+        return;
+      }
+      held = false;
+    }
+    clearNote();
+    setReview(null);
+    holdEnd.current.begin();
+    after.current = { kind: 'review', auto: true };
     h.talkStart();
     setResting(false);
-    setTalk('listen');
+    setTalkState('listen');
     glowOn.value = withTiming(1, { duration: M.duration.medium });
     pendingTarget.current = null;
-    // No recognizer or no mic: pointing still works, and release opens typing (jsEnd).
-    await speech.start();
+    speech.start(held);
+    // The native module caps a hold too; this ends the bar's side even if native never answers.
+    if (capTimer.current) clearTimeout(capTimer.current);
+    capTimer.current = setTimeout(() => finishHold('cap'), VL.timings.maxHold + 2000);
+    if (!held) return;
     // Home: a silent hold opens home options (owner decision 4).
     if (appId === null && onHomeOptions) {
       silentHold.current.push(
         setTimeout(() => {
-          if (!partialRef.current) setHint(S.safeHint);
+          if (!partialRef.current && talkRef.current) setHint(S.safeHint);
         }, B.safeHint),
         setTimeout(() => {
-          if (partialRef.current || gMode.value === G_NONE) return;
+          if (partialRef.current || !talkRef.current || speech.latched) return;
           gMode.value = G_SWIPE; // swallow the release
-          speech.cancel();
-          endTalk();
+          finishHold('safeMode');
           h.safeMode();
           onHomeOptions();
         }, B.safeModeHold)
@@ -544,7 +686,7 @@ export default function HatchBar({
     } else if (pointHintsShown < B.pointHintTimes) {
       silentHold.current.push(
         setTimeout(() => {
-          if (partialRef.current || gMode.value === G_NONE) return;
+          if (partialRef.current || !talkRef.current) return;
           pointHintsShown++;
           setHint(S.pointHint);
         }, B.pointHintAfter)
@@ -553,36 +695,69 @@ export default function HatchBar({
   };
   const endTalk = () => {
     clearSilent();
-    setTalk(null);
+    if (capTimer.current) clearTimeout(capTimer.current);
+    capTimer.current = null;
+    setTalkState(null);
     glowOn.value = withTiming(0, { duration: M.duration.short });
   };
-  const jsPoint = () => {
-    setTalk('point');
-    setHint(null);
-    glowOn.value = withTiming(0, { duration: M.duration.short });
-    point.start();
-  };
-  const jsCancel = (on: boolean) => setTalk((v) => (v === null ? v : on ? 'cancel' : gMode.value === G_POINT ? 'point' : 'listen'));
-  const jsEnd = (mode: number, cancel: boolean) => {
-    if (mode === G_PENDING) {
-      openTyping();
-      return;
-    }
-    if (mode === G_SWIPE || mode === G_NONE) return;
+
+  /** Every end path of a hold comes here (hold.ts); only the first one counts. */
+  const finishHold = (reason: EndReason) => {
+    if (!holdEnd.current.end(reason)) return;
+    const talkWas = talkRef.current;
+    const a = afterHold(reason);
+    after.current = a;
     endTalk();
-    if (cancel) {
+    if (a.kind === 'drop') {
       speech.cancel();
       point.end(false);
       pendingTarget.current = null;
       return;
     }
     h.talkSend();
-    if (mode === G_POINT) pendingTarget.current = point.pointed();
-    if (speech.listening) speech.stop();
-    else if (pendingTarget.current) {
+    if (talkWas === 'point') pendingTarget.current = point.pointed();
+    if (speech.active()) {
+      // The last words are on their way (at most a couple of seconds): show what we have now.
+      setReview({ text: partialRef.current, auto: a.auto, waiting: true, target: pendingTarget.current });
+      speech.stop();
+    } else if (pendingTarget.current) {
       point.end(true);
       openTyping('point');
     } else point.end(false);
+  };
+
+  // The app leaves the screen: the hold ends (native ends it too), the words wait for a choice.
+  const finishRef = React.useRef(finishHold);
+  finishRef.current = finishHold;
+  React.useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active' && talkRef.current) finishRef.current('background');
+    });
+    return () => sub.remove();
+  }, []);
+
+  const jsPoint = () => {
+    setTalkState('point');
+    setHint(null);
+    glowOn.value = withTiming(0, { duration: M.duration.short });
+    point.start();
+  };
+  const jsCancel = (on: boolean) => {
+    if (talkRef.current === null) return;
+    setTalkState(on ? 'cancel' : gMode.value === G_POINT ? 'point' : 'listen');
+  };
+  const jsEnd = (mode: number, cancel: boolean, heldMs: number) => {
+    if (mode === G_STOPTAP) {
+      finishHold('tap');
+      return;
+    }
+    if (mode === G_PENDING) {
+      if (pressOutcome(heldMs, VL.timings.holdToTalkAfter) === 'type') openTyping();
+      else beginListening(false);
+      return;
+    }
+    if (mode === G_SWIPE || mode === G_NONE) return;
+    finishHold(reasonFromGesture(cancel));
   };
   const jsSwipe = () => {
     openSheet();
@@ -593,10 +768,20 @@ export default function HatchBar({
     'worklet';
     ctl.chargeA.value = withTiming(0, { duration: M.duration.short });
   };
+  // Enabled on the idle (or resting) bar and for the whole hold; the detector below never unmounts
+  // mid-hold (it did once: the listening pill then ignored release and taps).
+  const panOn = view.kind === 'idle' || talk !== null;
   const pan = usePanGesture({
     minDistance: 0,
+    enabled: panOn,
     onBegin: (e) => {
       'worklet';
+      downAt.value = Date.now();
+      if (holdOn.value) {
+        // Listening already (latched, or a hold that lost its finger): this touch stops it.
+        gMode.value = G_STOPTAP;
+        return;
+      }
       gMode.value = G_PENDING;
       cancelFlag.value = false;
       ctl.chargeX.value = e.x;
@@ -639,8 +824,8 @@ export default function HatchBar({
       'worklet';
       const m = gMode.value;
       gMode.value = G_NONE;
-      chargeFade();
-      scheduleOnRN(jsEnd, m, cancelFlag.value);
+      if (m !== G_STOPTAP) chargeFade();
+      scheduleOnRN(jsEnd, m, cancelFlag.value, Date.now() - downAt.value);
     },
   });
 
@@ -661,7 +846,7 @@ export default function HatchBar({
   const statusRaw =
     view.kind === 'working'
       ? view.status
-      : view.kind === 'done' || view.kind === 'flash' || view.kind === 'needs' || view.kind === 'error'
+      : view.kind === 'done' || view.kind === 'flash' || view.kind === 'needs' || view.kind === 'error' || view.kind === 'note'
         ? view.text
         : view.kind === 'choosing'
           ? view.question
@@ -686,13 +871,11 @@ export default function HatchBar({
   if (view.kind === 'idle') {
     content = (
       <View style={[styles.row, styles.fill]}>
-        <GestureDetector gesture={pan}>
-          <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
-            <WaveMark width={28} height={20} />
-            {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
-            {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
-          </View>
-        </GestureDetector>
+        <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
+          <WaveMark width={28} height={20} />
+          {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
+          {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
+        </View>
         {undoFor ? (
           <Pressable
             accessibilityRole="button"
@@ -738,14 +921,60 @@ export default function HatchBar({
         <IconButton icon="arrow-up" variant={text.trim() ? 'filled' : 'standard'} onPress={submit} accessibilityLabel={S.barA11ySend} />
       </View>
     );
-  } else if (view.kind === 'listening') {
-    const words = talk === 'cancel' ? S.cancelHint : speech.partial || hint || S.listening;
-    content = (
-      <View style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg, gap: t.space.sm }]}>
-        {lead}
-        <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, textAlign: 'right', color: speech.partial && talk !== 'cancel' ? t.colors.onSurface : t.colors.onSurfaceVariant }}>
-          {words}
-        </Text>
+  } else if (view.kind === 'listening' || view.kind === 'review') {
+    // Listening: tinted pill, mic, "Listening", what to do to finish, and every word heard so far.
+    // Review: the same words on a grey pill, "Sending..." with a draining line; tap them to change.
+    const listeningNow = view.kind === 'listening';
+    const cancelNow = talk === 'cancel';
+    const words = listeningNow ? speech.partial : review?.text ?? '';
+    const accent = listeningNow && !cancelNow ? colors[VL.colors.listeningAccent] : t.colors.onSurfaceVariant;
+    const title = listeningNow
+      ? cancelNow
+        ? VL.copy.cancel
+        : VL.copy.listening
+      : review?.waiting
+        ? VL.copy.finishing
+        : review?.auto
+          ? VL.copy.sending
+          : VL.copy.stopped;
+    const right = listeningNow ? (cancelNow ? '' : speech.latched ? VL.copy.tapToSend : VL.copy.letGo) : VL.copy.change;
+    const body = (
+      <View style={[styles.fill, { paddingVertical: VL.layout.padV }]}>
+        <View style={[styles.row, { height: VL.layout.headerHeight, gap: t.space.sm }]}>
+          <Icon name={listeningNow ? 'microphone' : 'arrow-up'} size={18} color={listeningNow && !cancelNow ? 'primary' : 'onSurfaceVariant'} />
+          <Text variant="label" style={{ color: accent }}>
+            {title}
+          </Text>
+          <View style={styles.fill} />
+          <Text variant="label" style={{ color: t.colors.onSurfaceVariant }}>
+            {right}
+          </Text>
+        </View>
+        <ScrollView
+          ref={wordsScroll}
+          style={{ maxHeight: VL.layout.maxLines * VL.layout.lineHeight }}
+          scrollEnabled={!listeningNow}
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={(_w, hh) => {
+            setVoiceWordsH(hh);
+            wordsScroll.current?.scrollToEnd({ animated: false });
+          }}
+        >
+          <Text style={{ lineHeight: VL.layout.lineHeight, color: words ? ink : t.colors.onSurfaceVariant }}>{words || (listeningNow ? hint || VL.copy.talkNow : '')}</Text>
+        </ScrollView>
+      </View>
+    );
+    content = listeningNow ? (
+      // A tap here stops listening (the pan sees it as G_STOPTAP); this label is for screen readers.
+      <View accessible accessibilityRole="button" accessibilityLabel={`${VL.copy.listening}. ${speech.latched ? VL.copy.tapToSend : VL.copy.letGo}`} style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg }]}>
+        {body}
+      </View>
+    ) : (
+      <View style={[styles.row, styles.fill, { paddingLeft: t.space.lg }]}>
+        <Pressable style={[styles.fill, { alignSelf: 'stretch' }]} onPress={editReview} accessibilityRole="button" accessibilityLabel={VL.copy.reviewA11y}>
+          {body}
+        </Pressable>
+        <IconButton icon="arrow-up" variant="filled" onPress={sendReview} accessibilityLabel={S.barA11ySend} />
       </View>
     );
   } else if (view.kind === 'working') {
@@ -767,7 +996,7 @@ export default function HatchBar({
       </View>
     );
   } else {
-    const press = view.kind === 'needs' ? view.onPress : undefined;
+    const press = view.kind === 'needs' || view.kind === 'note' ? view.onPress : undefined;
     content = (
       <Pressable style={[styles.fill, { paddingHorizontal: t.space.lg, alignSelf: 'stretch' }]} onPress={press} accessibilityRole={press ? 'button' : undefined}>
         <StatusRoll line={line} color={ink} align="center" lines={twoLine ? 2 : 1} />
@@ -795,7 +1024,7 @@ export default function HatchBar({
       ) : null}
       {birth ? <Birth key={birth} appId={birth} from={{ x: width / 2, y: height - bottom - tokens.wave.barCyFromBottom }} onDone={() => setBirth(null)} /> : null}
       {heard ? <Heard key={heard} text={heard} bottom={bottom + (expanded ? B.expandedHeight : idleH) + B.heard.gap} onDone={() => setHeard(null)} /> : null}
-      <View pointerEvents={resting ? 'none' : 'box-none'} style={[styles.dock, { bottom, alignItems: ALIGN[ui.bar.align], paddingHorizontal: B.sideMargin }]} {...(view.kind === 'idle' ? {} : swipe.panHandlers)}>
+      <View pointerEvents="box-none" style={[styles.dock, { bottom, alignItems: ALIGN[ui.bar.align], paddingHorizontal: B.sideMargin }]} {...(view.kind === 'idle' || view.kind === 'listening' ? {} : swipe.panHandlers)}>
         {view.kind === 'choosing' ? (
           <View style={[styles.row, { gap: t.space.sm, marginBottom: B.chipsGap }]}>
             {view.options.map((o) => (
@@ -803,24 +1032,31 @@ export default function HatchBar({
             ))}
           </View>
         ) : null}
-        {showPill ? (
-          <Animated.View
-            style={[
-              styles.pill,
-              pill,
-              pillRest,
-              {
-                // Idle: the fill alone sits at 40 % (label and mark stay opaque), drawn by the child below.
-                backgroundColor: view.kind === 'idle' ? 'transparent' : fill,
-                elevation: view.kind === 'idle' ? 0 : 2,
-              },
-            ]}
-          >
-            {view.kind === 'idle' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, opacity: ui.bar.idleOpacity }]} /> : null}
-            {expanded || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
-            <View style={styles.inner}>{content}</View>
-          </Animated.View>
-        ) : null}
+        {/* One detector for the idle pill, the resting line and the whole hold: it never unmounts mid-hold. */}
+        <GestureDetector gesture={pan}>
+          <View collapsable={false} style={[styles.touch, resting ? restingZone : null]}>
+            {showPill ? (
+              <Animated.View
+                style={[
+                  styles.pill,
+                  pill,
+                  pillRest,
+                  {
+                    // Idle: the fill alone sits at 40 % (label and mark stay opaque), drawn by the child below.
+                    backgroundColor: view.kind === 'idle' ? 'transparent' : fill,
+                    elevation: view.kind === 'idle' ? 0 : 2,
+                  },
+                ]}
+              >
+                {view.kind === 'idle' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, opacity: ui.bar.idleOpacity }]} /> : null}
+                {expanded || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
+                <View style={styles.inner}>{content}</View>
+                {/* Review: a real countdown to sending (INTERACTION 2, no fake progress). */}
+                {view.kind === 'review' && review?.auto && !review.waiting ? <Animated.View pointerEvents="none" style={[styles.drain, { backgroundColor: t.colors.primary }, reviewDrainStyle]} /> : null}
+              </Animated.View>
+            ) : null}
+          </View>
+        </GestureDetector>
       </View>
       {sheet ? (
         <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} since={sheet.since} onClose={() => setSheet(null)} from={appId} />
@@ -859,6 +1095,7 @@ const styles = StyleSheet.create({
   inner: { flex: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
   center: { justifyContent: 'center' },
+  touch: { alignItems: 'center', justifyContent: 'flex-end' },
   tile: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   dot: { width: B.limitDot, height: B.limitDot, borderRadius: B.limitDot / 2 },
   undo: {

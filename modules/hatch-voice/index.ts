@@ -2,21 +2,50 @@
 // mini-apps do not get this module.
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 
+/** Why native ended a hold by itself: finger up, system cancel, a tap (latched), focus lost, backgrounded, the safety cap. */
+export type ReleaseHow = 'up' | 'cancel' | 'tap' | 'focus' | 'background' | 'cap';
+
 /**
  * One hold (press to release) is one or more recognizer sessions; every event
  * carries the `id` passed to start. `partial`: the piece being heard now.
- * `segment`: a finished piece (empty text: nothing heard in it). `error`: the
- * hold cannot go on. `end`: always the last event of a hold.
+ * `segment`: a finished piece (empty text: nothing heard in it). `released`:
+ * native saw the hold end (the last piece and `end` follow). `latched`: the
+ * finger was already up at start, so a tap ends this hold. `mode`: feed (Hatch
+ * records, no gaps) or mic (the recognizer records). `error`: the hold cannot
+ * go on. `end`: always the last event of a hold.
  */
 export type SpeechEvent = { id?: number | null } & (
   | { type: 'ready' }
   | { type: 'partial'; text: string }
   | { type: 'segment'; text: string }
-  | { type: 'level'; rmsDb: number }
+  /** rmsDb from the recognizer (mic mode) or dbfs measured by Hatch (feed mode). */
+  | { type: 'level'; rmsDb?: number; dbfs?: number }
+  | { type: 'released'; how: ReleaseHow }
+  | { type: 'latched' }
+  | { type: 'mode'; mode: 'feed' | 'mic' }
   /** SpeechRecognizer error codes: 9 no permission, 3 audio, 12/13 language, -1 no recognizer. */
   | { type: 'error'; code: number; message: string }
   | { type: 'end' }
 );
+
+export type StartOptions = {
+  language?: string | null;
+  id?: number;
+  /** True: the finger is down and lifting it ends the hold. False: latched, the next tap ends it. */
+  held?: boolean;
+  /** Record once and feed the recognizer (Android 13+), so restarts lose nothing. */
+  feed?: boolean;
+  /** Audio replayed into each new session, ms (0..1000). */
+  replayMs?: number;
+  /** Safety cap, ms (10 s .. 10 min). */
+  maxHoldMs?: number;
+  /** Ask Google's recognizer for dictation rather than a search query. */
+  dictation?: boolean;
+  /** RecognizerIntent.EXTRA_ENABLE_FORMATTING. */
+  formatting?: 'quality' | 'latency' | null;
+  /** SpeechRecognizer.createOnDeviceSpeechRecognizer instead of the default service. */
+  onDevice?: boolean;
+};
 
 type Events = { onSpeech(e: SpeechEvent): void };
 
@@ -24,9 +53,9 @@ declare class HatchVoiceNative extends NativeModule<Events> {
   isAvailable(): boolean;
   hasPermission(): boolean;
   requestPermission(): Promise<{ granted: boolean; status: string }>;
-  /** Listens until stop or cancel, across pauses. */
-  start(opts: { language?: string | null; id?: number } | null): void;
-  /** Release: the last piece comes as `segment`, then `end` (within 1.5 s). */
+  /** Listens until the hold ends (see ReleaseHow), stop or cancel, across pauses. */
+  start(opts: StartOptions | null): void;
+  /** Release: the last piece comes as `segment`, then `end` (within 2 s). */
   stop(): void;
   /** Drops the hold: just `end`. */
   cancel(): void;

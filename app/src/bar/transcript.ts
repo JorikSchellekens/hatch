@@ -26,6 +26,30 @@ export const emptyHeard = (): Heard => ({ done: [], partial: '', errorCode: null
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 const join = (parts: string[]) => tidy(parts.filter(Boolean).join(' '));
 
+/** Overlap at a restart: at least this many words, at most this many, are dropped. */
+const MIN_OVERLAP = 2;
+const MAX_OVERLAP = 8;
+const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+
+/**
+ * Each new session hears the last few hundred ms of the one before (so no
+ * word is lost at a restart), so its first words can repeat the last words
+ * already heard: drop that overlap. Two words or more only, so a single word
+ * said twice ("that. That is") stays.
+ */
+export function dropOverlap(before: string, text: string): string {
+  if (!before || !text) return text;
+  const a = before.split(' ').map(norm);
+  const b = text.split(' ');
+  const nb = b.map(norm);
+  for (let n = Math.min(MAX_OVERLAP, a.length, b.length); n >= MIN_OVERLAP; n--) {
+    let same = true;
+    for (let i = 0; i < n && same; i++) same = a[a.length - n + i] === nb[i] && nb[i] !== '';
+    if (same) return b.slice(n).join(' ');
+  }
+  return text;
+}
+
 /** Some recognizers repeat earlier pieces at the start of a later one: drop the repeat. */
 function newPart(done: string[], text: string): string {
   const t = tidy(text);
@@ -35,7 +59,7 @@ function newPart(done: string[], text: string): string {
     // Only on a word boundary ("go" must not eat "going").
     if (rest === '' || rest.startsWith(' ')) return rest.trim();
   }
-  return t;
+  return dropOverlap(before, t);
 }
 
 export function heardStep(h: Heard, e: HeardEvent): Heard {
