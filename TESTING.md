@@ -8,6 +8,51 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## v2 engine: no Termux (APK after v2 lands on main, about 2026-12-06 01:30 UTC)
+
+The manager installs this one over USB and checks the engine first. Then:
+
+1. [ ] Open Hatch on Wi-Fi. Expect "Unpacking..." with a progress bar (Claude, about 142 MB,
+       downloaded from Anthropic), then Ready. No Termux screens. Note roughly how long it took.
+2. [ ] Tap Sign in. The Claude page opens; sign in. Expect Hatch to say you are in. Note whether
+       the browser came back to Hatch by itself. If the button does nothing for 20 s, it now says so.
+3. [ ] From A2 below: steps 8 to 10 (water counter, "make the buttons bigger", Undo).
+
+## A5: the new bar, voice, pointing, onboarding (APK from 2026-12-06 00:47 onward)
+
+Never run on a phone yet. Nothing here is measured for smoothness: say if anything stutters.
+
+1. [ ] In any mini-app, tap the bar, type "make the title bigger", send. Expect: your words lift
+       above the bar, status lines roll, a bright dot rides the wave once per step. When the new
+       version loads, a soft colour band passes down the screen and the changed part glows.
+       Then a check draws itself with a double tick, and the bar shrinks to a small pill with
+       Undo inside and a thin line draining over 10 s.
+2. [ ] Tap Undo: the wave runs backwards, "Undoing...", then Done.
+3. [ ] Hold the bar: after about 0.25 s a circle fills it and you feel a tick. Talk: a glow follows
+       your voice and words appear live. Let go: it sends. Hold and say nothing: "Didn't catch
+       that. Try again?". Hold and slide sideways: "Let go to cancel", and nothing is sent.
+4. [ ] Pointing: hold the bar in an app, then drag up. A ring appears above your finger with a
+       thread back to the bar, the screen dims except one outlined element ("this button").
+       Move: the outline jumps between elements with light ticks. Say "make this green", let go:
+       only that element changes and glows. Let go without speaking: Typing opens with
+       "What should change here?". Drag back down onto the bar to cancel.
+5. [ ] On home, ask "make me a water counter": a dot flies from the bar to a new icon with a
+       turning dotted ring. The app opens out of the bar while still being made ("First look.
+       Still making it..."). When done, the ring closes on home.
+6. [ ] While a change runs, tap Stop: "Stopped. Your app is as it was." and nothing changed.
+7. [ ] Swipe up on the bar: a timeline with a small picture per change and "Now" on the newest.
+       Tap "Go back to here" on an older one: no dialog, the bar runs "Going back...", then Done.
+8. [ ] On home, hold the bar without speaking: "Keep holding for home options" at 1.5 s, the safe
+       menu at 3 s.
+9. [ ] Home: long-press a mini-app > Change it: the app opens with its bar ready to type.
+10. [ ] Feel: icon press, drag and drop, page swipes, the long-press menu, the drawer. Good or not?
+11. [ ] Onboarding (only if you want to start over: Settings > Apps > Hatch > Storage > Clear data,
+       which deletes your Hatch apps): Let's go, file access, engine ready, sign in,
+       "Allow everything" (permissions in order with ticks), backup, set as home, then tap a
+       first-app chip: the wave shrinks into the bar and it starts making the app.
+
+---
+
 ## A4: Hatch as your home screen (APK from 2026-12-05 23:05 onward)
 
 Never run on a phone yet. If it ever gets in your way, switch back: pull down the notification
