@@ -156,7 +156,9 @@
   (HATCH_KEYSTORE_B64 + passwords, written to $RUNNER_TEMP at build time); same key, so installed
   phones keep updating. History rewritten with git-filter-repo: keystore/, design/interaction/inspo/
   and modules/hatch-runtime/android/build/ removed from every commit, author email set to the
-  GitHub noreply address. Repo made public.
+  GitHub noreply address. GitHub kept serving the old commits by SHA (and listed them in the
+  activity feed), so the old repo was renamed to hatch-private-archive (private) and a fresh
+  JorikSchellekens/hatch got the clean history, then went public. CI runs gitleaks on every push.
 - 2026-12-06: Drawer: scroll back to the top and keep going closes it; every open starts at the top
   (owner, S22 Ultra build 101: "I scroll down, then scroll up to close and then it jumped down").
   Manager's repro on build 101: fling the list down, about 1 s later drag down (adb input swipe
