@@ -36,6 +36,7 @@ import { emit, on } from '../runtime/bus';
 import RestingLine from './RestingLine';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
+import { installDataReport } from '../runtime/dataReport';
 import BarWave, { useWaveCtl, useWaveLoop } from './BarWave';
 import { DrawnCheck, Heard, StatusRoll, VoiceGlow, useHeldLine } from './pieces';
 import { PointAtLayer, usePointAt } from './PointAt';
@@ -147,6 +148,7 @@ export default function HatchBar({
   }, []);
 
   React.useEffect(() => {
+    installDataReport();
     engine.connect();
   }, []);
 

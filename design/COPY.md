@@ -447,6 +447,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `ask.thing.calendar` | your calendar |
 | `ask.thing.openApps` | your other apps |
 | `ask.thing.ask` | Claude, to change itself |
+| `ask.thing.data` | the data your apps keep |
+| `ask.thing.collection` | your {owner} data (`{owner}` is the name of the app that owns the collection; asked of your own apps too, SPEC 6.7) |
 | `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
 | `unlock.body` | Unlocked apps can use everything your own apps can. |
 | `unlock.yes` | Unlock |

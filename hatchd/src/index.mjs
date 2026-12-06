@@ -21,6 +21,7 @@
 //   {type:"open"|"close", appId}       (watch mode while an app is on screen)
 //   {type:"rendered", appId, ok, error?} (first render after a bundle)
 //   {type:"ping"}                      -> {type:"pong"}
+//   {type:"data", collections:[{name, owner, fields}]} (hatch.data catalog: names and field types, never values)
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
 //   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
 //   needs, started, appCreated, appReady, choose, restored.
@@ -34,6 +35,7 @@ import { Engine } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as git from './git.mjs';
 import * as theme from './theme.mjs';
+import * as data from './data.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Which engine runs this hatchd: "v2" (inside Hatch, set by EngineV2.kt) or "termux".
@@ -168,6 +170,9 @@ async function handle(ws, msg) {
       return engine.closeApp(msg.appId);
     case 'rendered':
       return engine.rendered(msg);
+    case 'data':
+      data.setCatalog(msg.collections);
+      return;
     default:
       return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
   }

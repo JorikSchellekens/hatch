@@ -42,6 +42,9 @@ object Copy {
   const val BG_STOP = "Stop" // notify.background.stop
   const val BG_CHANNEL = "Apps running in the background" // PLACEHOLDER (Android channel name)
 
+  /** ask.thing.collection: another app's collection in the data store (SPEC 6.7). */
+  fun collectionThing(owner: String) = "your $owner data"
+
   /** ask.thing.* for each capability. */
   fun thing(capability: String): String = when (capability) {
     Grants.BLE -> "Bluetooth"
@@ -56,6 +59,7 @@ object Copy {
     Grants.CALENDAR -> "your calendar"
     Grants.OPEN_APPS, Grants.START_INTENT -> "your other apps"
     Grants.ASK -> "Claude, to change itself"
+    Grants.DATA -> "the data your apps keep"
     else -> capability
   }
 }

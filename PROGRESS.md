@@ -1,6 +1,18 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Personal data store (SPEC 6.7) built: `hatch.data.collection(name)` (add, update,
+  remove, get, query, count, subscribe), `hatch.data.list/today/daysAgo`, kit `useCollection`.
+  Native HatchData module (DataStore.kt, HatchDataModule.kt): JSON-lines file per collection in
+  files/hatch/data, native compaction on load, each new line sent to the other React instance
+  (onDataAppended). Another app's collection asks "{name} wants to use your {owner} data. Allow?";
+  received apps need the new `data` grant and are checked natively. The host sends hatchd the
+  catalog (names, owners, field types; never values or counts) on hello and when a collection is
+  created; hatchd keeps it in ~/.hatch/collections.json and appends it to every turn's prompt.
+  Tests: packages/kit/test/data.test.ts (8), harness section 14 (5 checks). Measured on the Mac
+  (bun): 10 000 records count 12 to 19 ms, load from lines 70 to 115 ms; Hermes on the S23
+  needs measuring. Kotlin not compiled locally (swap nearly full): CI builds it. Not run on a
+  device. Without an APK that has HatchData, hatch.data falls back to memory (nothing kept).
 - 2026-12-06: Home cold start. Owner's screen recording: wallpaper and bar at +0.2 s, grey
   circles and stacked labels at +0.55 s, icons last at +0.65 s. Now: last run's app list, mini-app
   list, layout and icon file URIs are read synchronously at start (packages/kit/src/bootCache.ts,

@@ -42,9 +42,10 @@ object Grants {
   const val CONTACTS = "contacts"
   const val CALENDAR = "calendar"
   const val ASK = "ask" // hatch.app.ask
+  const val DATA = "data" // hatch.data, the personal data store (SPEC 6.7)
 
   /** Locked for received apps until allowed. */
-  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK)
+  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA)
   /** Never granted to a received app. */
   val NEVER = setOf(SHELL)
 

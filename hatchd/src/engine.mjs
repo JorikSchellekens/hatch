@@ -12,6 +12,7 @@ import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
+import { dataContext } from './data.mjs';
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
@@ -172,7 +173,8 @@ export class Engine {
     const t0 = Date.now();
     let answer = '';
     try {
-      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn));
+      // Every turn sees the phone's hatch.data collections (SPEC 6.7).
+      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
       if (turn.cancelled) return this.#stopped(turn);
 
       // 1. bundle; 2. auto-fix once on a bundle or first-render error (SPEC 4.2).

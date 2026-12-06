@@ -195,7 +195,7 @@ Never keep it only in `useState`.
   things that belong to one device: the tab last open here, a dismissed hint.
 
 ```tsx
-const [glasses, setGlasses] = useShared('glasses', 0);
+const [goal, setGoal] = useShared('goal', 8);
 const shopping = useSharedList<{ text: string; done: boolean }>('shopping');
 shopping.push({ text: 'Milk', done: false });
 shopping.update(0, { ...shopping.items[0], done: true });
@@ -204,6 +204,53 @@ const [lastTab, setLastTab] = useStore('lastTab', 'today');
 
 Keys are per app. Pick stable keys; renaming a key loses its data (if you must,
 read the old key and copy it over once).
+
+### The person's data: hatch.data collections
+
+Things that happen in the person's life and that other apps may want too go in
+a **collection**, not in `useShared`: glasses of water, puffs, runs, moods,
+meals, expenses, sleep. Collections are shared across all their apps on this
+phone, so "how did my water and vaping go this week?" can become an app that
+reads both, and a new water app starts with their history.
+
+- Name: `<topic>.<thing>`, lowercase, joined by dots: `water.glasses`,
+  `vaping.puffs`, `runs.sessions`. Each turn's prompt ends with a Hatch note
+  listing the collections on the phone and their fields. **Reuse an existing
+  collection** for the same kind of thing (same name, same field names and
+  types); never make a parallel one. Add new fields freely; never change what
+  an existing field means.
+- One record per event, with plain JSON fields. Hatch adds `id`, `at` (when it
+  happened, ms; defaults to now, pass `{at}` to log something earlier) and `app`.
+- The app that first writes a collection owns it. Reading or writing another
+  app's collection asks the person once ("Report wants to use your Water
+  data. Allow?"); if they say no, calls reject and `useCollection` gives
+  `error`. Show a calm sentence then.
+- Keep app settings (goals, units, last tab) in `useShared` / `useStore`.
+- An existing app that keeps a log in `useShared`: when you next change it and
+  the log fits a collection, move it over once (read the old key, `add` each
+  entry with its time, then clear the key) and note it in NOTES.md.
+
+```tsx
+import { useCollection } from '@hatch/kit';
+import hatch from 'hatch';
+
+type Glass = { ml: number };
+const today = useCollection<Glass>('water.glasses', { since: hatch.data.today() });
+// today.records: [{ id, at, app, ml }], live; today.ready; today.error
+<Button onPress={() => today.add({ ml: 250 })}>Add a glass</Button>
+
+// Outside React (actions, effects): the same data
+const glasses = hatch.data.collection<Glass>('water.glasses');
+const n = await glasses.count({ since: hatch.data.today() });
+const week = await glasses.query({ since: hatch.data.daysAgo(6), newestFirst: true });
+await glasses.update(id, { ml: 300 });
+await glasses.remove(id);
+const all = await hatch.data.list(); // [{ name, owner }]
+```
+
+Query options: `since`, `until` (ms or Date), `where` (equal fields), `limit`,
+`newestFirst`. Values never leave the phone; never write them into code or
+NOTES.md.
 
 ## The hatch API
 
@@ -221,6 +268,9 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.store`: `get(key)`, `set(key, value)`, `delete(key)`, `all()` (same data as `useStore`).
 - `hatch.shared.doc()`: the app's own Yjs `Y.Doc`, for custom shared structures
   (`useShared*` covers almost everything; prefer them).
+- `hatch.data`: the person's collections, shared across apps (see "The person's
+  data" above): `collection(name)` with `add`, `update`, `remove`, `get`,
+  `query`, `count`, `subscribe`; `list()`; `today()`, `daysAgo(n)`.
 
 - `hatch.net`: raw sockets and the local network. `tcpConnect`, `tcpListen`,
   `udpBind(port, {multicastGroup?})`, `send(h, bytes, {host?, port?})`, `close(h)`,

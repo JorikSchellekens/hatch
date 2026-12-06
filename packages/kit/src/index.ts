@@ -60,6 +60,8 @@ export {
   fromBase64,
 } from './shared';
 export type { SharedList } from './shared';
+export { useCollection } from './data';
+export type { DataRecord, DataQuery, Collection } from './data';
 export {
   AppIcon,
   AppGrid,

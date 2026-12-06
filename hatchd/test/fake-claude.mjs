@@ -73,6 +73,8 @@ rl.on('line', async (line) => {
     return;
   }
   const text = String(msg.message?.content || '');
+  // FAKE_PROMPTS: the harness reads what Claude was told (hatch.data context).
+  if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text }) + '\n');
   if (/SLOW/.test(text)) await new Promise((r) => setTimeout(r, 3000));
   result(tool('Read', { file_path: path.join(process.cwd(), 'NOTES.md') }));
   const isFix = /did not work|crashed/.test(text);

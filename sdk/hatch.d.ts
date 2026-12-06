@@ -54,6 +54,61 @@ declare module 'hatch' {
     all(): Record<string, unknown>;
   };
 
+  // ---- hatch.data: the person's data, shared across apps (SPEC 6.7) ----
+
+  /** A stored record: your fields plus id, at (when it happened, ms) and app (which app wrote it). */
+  export type DataRecord<T> = T & { id: string; at: number; app: string };
+  export type DataQuery<T> = {
+    /** Only records at or after this time (ms or Date). */
+    since?: number | Date;
+    /** Only records before this time. */
+    until?: number | Date;
+    /** Only records whose fields equal these values. */
+    where?: Partial<T>;
+    /** At most this many (after sorting). */
+    limit?: number;
+    /** Newest first (default: oldest first). */
+    newestFirst?: boolean;
+  };
+  export type Collection<T> = {
+    readonly name: string;
+    /** Adds a record. `at` defaults to now. */
+    add(value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
+    /** Changes fields of a record (and its time with `at`). Resolves false if it is gone. */
+    update(id: string, patch: Partial<T> & { at?: number | Date }): Promise<boolean>;
+    /** Deletes a record. Resolves false if it was not there. */
+    remove(id: string): Promise<boolean>;
+    get(id: string): Promise<DataRecord<T> | null>;
+    query(q?: DataQuery<T>): Promise<DataRecord<T>[]>;
+    count(q?: DataQuery<T>): Promise<number>;
+    /** Called after every change, from any app. Returns an unsubscribe function. */
+    subscribe(fn: () => void): () => void;
+  };
+  export type HatchData = {
+    /**
+     * A collection by name: lowercase words joined by dots, "<topic>.<thing>"
+     * ("water.glasses"). The first app to write one owns it. Using another
+     * app's collection asks the person once; calls reject if they say no.
+     */
+    collection<T = Record<string, unknown>>(name: string): Collection<T>;
+    /** Every collection on the phone and the app that owns it. */
+    list(): Promise<{ name: string; owner: string | null }[]>;
+    /** Start of today (local time), in ms. */
+    today(): number;
+    /** Start of the day `n` days ago (local time), in ms. daysAgo(0) = today(). */
+    daysAgo(n: number): number;
+  };
+
+  // ---- actions: the Hatch bar runs these without opening the app (SPEC 6.8) ----
+
+  /** What an action returns: the line the bar shows ("6 glasses today"), and optionally how to undo it. */
+  export type ActionResult = string | { text: string; undo?: () => void | Promise<void> };
+  /**
+   * `export const actions: Actions = { addGlass: async ({ count = 1 }) => ... }`
+   * from index.tsx. Each key must match an `actions[].id` in app.json.
+   */
+  export type Actions = Record<string, (params: Record<string, any>) => ActionResult | Promise<ActionResult>>;
+
   export type HatchShared = {
     /** The app's own Y.Doc (the one useShared, useSharedList and useSharedText use). */
     doc(): Y.Doc;
@@ -488,6 +543,7 @@ declare module 'hatch' {
     device: HatchDevice;
     store: HatchStore;
     shared: HatchShared;
+    data: HatchData;
     launcher: HatchLauncher;
     ble: HatchBle;
     nearby: HatchNearby;
@@ -504,6 +560,7 @@ declare module 'hatch' {
   export const device: HatchDevice;
   export const store: HatchStore;
   export const shared: HatchShared;
+  export const data: HatchData;
   export const launcher: HatchLauncher;
   export const net: HatchNet;
   export const ble: HatchBle;

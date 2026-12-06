@@ -209,6 +209,49 @@ declare module '@hatch/kit' {
   /** Like useState, saved on this phone only. */
   export function useStore<T>(key: string, initial: T): [T, SetState<T>];
 
+  // ---- the person's data, shared across apps (SPEC 6.7, hatch.data) ------
+
+  /** A stored record: your fields plus id, at (when it happened, ms) and app (which app wrote it). */
+  export type DataRecord<T> = T & { id: string; at: number; app: string };
+  export type DataQuery<T> = {
+    /** Only records at or after this time (ms or Date). */
+    since?: number | Date;
+    /** Only records before this time. */
+    until?: number | Date;
+    /** Only records whose fields equal these values. */
+    where?: Partial<T>;
+    limit?: number;
+    /** Newest first (default: oldest first). */
+    newestFirst?: boolean;
+  };
+  export type Collection<T> = {
+    readonly name: string;
+    add(value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
+    update(id: string, patch: Partial<T> & { at?: number | Date }): Promise<boolean>;
+    remove(id: string): Promise<boolean>;
+    get(id: string): Promise<DataRecord<T> | null>;
+    query(q?: DataQuery<T>): Promise<DataRecord<T>[]>;
+    count(q?: DataQuery<T>): Promise<number>;
+    /** Called after every change, from any app. Returns an unsubscribe function. */
+    subscribe(fn: () => void): () => void;
+  };
+  /**
+   * A collection's records, live (re-renders when any app changes it).
+   * Same data as hatch.data.collection(name). `error` is set if the person
+   * said no to this app using another app's collection.
+   */
+  export function useCollection<T = Record<string, unknown>>(
+    name: string,
+    query?: DataQuery<T>
+  ): {
+    records: DataRecord<T>[];
+    ready: boolean;
+    error: string | null;
+    add: Collection<T>['add'];
+    update: Collection<T>['update'];
+    remove: Collection<T>['remove'];
+  };
+
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
   export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;

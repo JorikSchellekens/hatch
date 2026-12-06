@@ -1,6 +1,6 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared, net, ble, launcher, nearby, share. The rest
+// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share. The rest
 // arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
 import * as Device from 'expo-device';
@@ -14,6 +14,7 @@ import { createBleFor, createNetFor } from './hardware';
 import { createNearby, createShare } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { createLauncher, type Launcher } from './launcher';
+import { appData } from '../../../packages/kit/src/data';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
 let launcherApi: Launcher | null = null;
@@ -104,6 +105,9 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   // The app's own Y.Doc, the same one useShared / useSharedList / useSharedText use.
   const shared = { doc: () => appDoc(appId) };
 
+  // The person's data, shared across apps (SPEC 6.7). Other apps' collections ask first.
+  const data = appData(appId);
+
   // Phone to phone (SPEC 7) and sending apps (SPEC 6.5); grants are checked natively.
   const nearby = createNearby(HatchNearby, appId);
   const share = createShare(HatchShare);
@@ -113,6 +117,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     device,
     store,
     shared,
+    data,
     launcher: (launcherApi ??= createLauncher()),
     ble: createBleFor(appId),
     nearby,
