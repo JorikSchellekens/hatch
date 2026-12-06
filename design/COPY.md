@@ -118,6 +118,14 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.perms.sleep` | Never sleeping apps: so the phone doesn't pause Hatch |
 | `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch and the Hatch engine. |
 | `onboarding.perms.itemDone` | ✓ |
+| `onboarding.perms.state.todo` | Not yet |
+| `onboarding.perms.state.working` | Waiting for you |
+| `onboarding.perms.state.done` | Done |
+
+Each permission line is drawn as a row: the part before the colon is the name,
+the part after it is the one-line reason. The three `state` strings are read
+out by screen readers only; on screen the state is a ring, a turning ring or a
+filled tick.
 
 ### 6. Keep your apps safe
 

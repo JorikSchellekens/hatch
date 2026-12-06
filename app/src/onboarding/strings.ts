@@ -46,6 +46,10 @@ export const O = {
   permsSleepGuide: 'Tap Never sleeping apps, then add Hatch and the Hatch engine.', // onboarding.perms.sleep.guide
   permsRestricted: 'On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back.', // onboarding.perms.restricted
   itemDone: '✓', // onboarding.perms.itemDone
+  // Screen-reader state of each permission row.
+  permsStateTodo: 'Not yet', // onboarding.perms.state.todo
+  permsStateWorking: 'Waiting for you', // onboarding.perms.state.working
+  permsStateDone: 'Done', // onboarding.perms.state.done
 
   backupTitle: 'Keep your apps safe', // onboarding.backup.title
   backupBody: 'Back them up to your Google account, so a new phone gets them too.', // onboarding.backup.body

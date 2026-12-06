@@ -5,7 +5,9 @@
 //     at 30 % alpha, no numbers),
 //   - play the Done pulse at hero size ("You're in ✓"),
 //   - shrink into the Hatch bar for the finale (height and amplitude to the
-//     pill, centre line to the pill's lower edge, on the `spatial` spring).
+//     pill, centre line to the pill's lower edge, on the `spatial` spring),
+//   - lift toward the status bar at half height on screens with a list (the
+//     permissions step), so the list has room and the wave stays the same one.
 // Everything is computed in worklets from shared values: no JS per frame.
 import React from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
@@ -23,23 +25,31 @@ export function heroTop(windowHeight: number, insetTop: number) {
   return insetTop + Math.round(windowHeight * 0.12);
 }
 
-type Geo = { width: number; heroCy: number; pillCy: number; pillA: number; sideMargin: number };
+/** The lifted wave: centre line this far below the status bar, amplitude scaled by `amp`. */
+export const HERO_LIFT = { cy: 44, amp: 0.5 };
+
+/** Where screen content starts under the lifted wave. */
+export function liftedContentTop(insetTop: number, gap: number) {
+  return insetTop + HERO_LIFT.cy + HERO_A * HERO_LIFT.amp + gap;
+}
+
+type Geo = { width: number; heroCy: number; liftCy: number; pillCy: number; pillA: number; sideMargin: number };
 
 function lerp(a: number, b: number, s: number) {
   'worklet';
   return a + (b - a) * s;
 }
 
-function build(b: SkPathBuilder, layer: number, t: number, g: Geo, progress: number, pulse: number, shrink: number) {
+function build(b: SkPathBuilder, layer: number, t: number, g: Geo, progress: number, pulse: number, shrink: number, lift: number) {
   'worklet';
   const L = W8.layers[layer];
   const inset = W8.insetX;
   const x0 = lerp(inset, g.sideMargin + inset, shrink);
   const w = Math.max(1, lerp(g.width - 2 * inset, g.width - 2 * g.sideMargin - 2 * inset, shrink));
-  const cy = lerp(g.heroCy, g.pillCy, shrink);
+  const cy = lerp(lerp(g.heroCy, g.liftCy, lift), g.pillCy, shrink);
   // Done pulse: the wave settles toward a line and comes back.
   const settle = 1 - 0.85 * Math.sin(Math.PI * Math.min(1, Math.max(0, pulse)));
-  const A = lerp(HERO_A, g.pillA, shrink) * settle * (1 + W8.working.breathe.depth * Math.sin((2 * Math.PI * t * 1000) / W8.working.breathe.period));
+  const A = lerp(HERO_A * lerp(1, HERO_LIFT.amp, lift), g.pillA, shrink) * settle * (1 + W8.working.breathe.depth * Math.sin((2 * Math.PI * t * 1000) / W8.working.breathe.period));
   const end = progress < 0 ? w : Math.max(0, Math.min(1, progress)) * w;
   let started = false;
   for (let x = 0; x <= end + 0.01; x += W8.sampleStep) {
@@ -53,13 +63,13 @@ function build(b: SkPathBuilder, layer: number, t: number, g: Geo, progress: num
   }
 }
 
-function buildRest(b: SkPathBuilder, g: Geo, progress: number, shrink: number) {
+function buildRest(b: SkPathBuilder, g: Geo, progress: number, shrink: number, lift: number) {
   'worklet';
   if (progress < 0 || progress >= 1) return;
   const inset = W8.insetX;
   const x0 = lerp(inset, g.sideMargin + inset, shrink);
   const w = Math.max(1, lerp(g.width - 2 * inset, g.width - 2 * g.sideMargin - 2 * inset, shrink));
-  const cy = lerp(g.heroCy, g.pillCy, shrink);
+  const cy = lerp(lerp(g.heroCy, g.liftCy, lift), g.pillCy, shrink);
   const p = Math.max(0, progress) * w;
   b.moveTo(x0 + p, cy);
   b.lineTo(x0 + w, cy);
@@ -72,9 +82,11 @@ export type HeroWaveProps = {
   pulse: SharedValue<number>;
   /** 0 = hero, 1 = inside the Hatch bar. */
   shrink: SharedValue<number>;
+  /** 0 = hero, 1 = lifted toward the status bar at half height. */
+  lift: SharedValue<number>;
 };
 
-export default function HeroWave({ progress, pulse, shrink }: HeroWaveProps) {
+export default function HeroWave({ progress, pulse, shrink, lift }: HeroWaveProps) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -85,6 +97,7 @@ export default function HeroWave({ progress, pulse, shrink }: HeroWaveProps) {
   const geo: Geo = {
     width,
     heroCy: top + HERO_H / 2,
+    liftCy: insets.top + HERO_LIFT.cy,
     // The expanded pill's lower-edge wave line (INTERACTION 3.2: cy = h - 10).
     pillCy: height - insets.bottom - B.bottomGap - 10,
     pillA: W8.working.A,
@@ -97,19 +110,19 @@ export default function HeroWave({ progress, pulse, shrink }: HeroWaveProps) {
   };
   const p0 = usePathValue((b) => {
     'worklet';
-    build(b, 0, sec(), geo, progress.value, pulse.value, shrink.value);
+    build(b, 0, sec(), geo, progress.value, pulse.value, shrink.value, lift.value);
   });
   const p1 = usePathValue((b) => {
     'worklet';
-    build(b, 1, sec(), geo, progress.value, pulse.value, shrink.value);
+    build(b, 1, sec(), geo, progress.value, pulse.value, shrink.value, lift.value);
   });
   const p2 = usePathValue((b) => {
     'worklet';
-    build(b, 2, sec(), geo, progress.value, pulse.value, shrink.value);
+    build(b, 2, sec(), geo, progress.value, pulse.value, shrink.value, lift.value);
   });
   const rest = usePathValue((b) => {
     'worklet';
-    buildRest(b, geo, progress.value, shrink.value);
+    buildRest(b, geo, progress.value, shrink.value, lift.value);
   });
   // Text sits on the wave once it is in the bar (alphaUnderText).
   const under = useDerivedValue(() => lerp(1, W8.alphaUnderText, shrink.value));

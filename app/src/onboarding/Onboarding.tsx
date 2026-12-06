@@ -19,6 +19,7 @@ import Animated, {
   type EntryExitAnimationFunction,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import { Button, Text, tokens, useHaptics, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
@@ -26,7 +27,8 @@ import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import EngineSetup from '../engine/EngineSetup';
-import HeroWave, { HERO_H, heroTop } from './HeroWave';
+import HeroWave, { HERO_H, heroTop, liftedContentTop } from './HeroWave';
+import PermissionList from './PermissionList';
 import { hatchEngine, needsTermux, useEngineStatus } from './engineStatus';
 import { PERM_ITEMS, allowEverything, checkAll, openBackupSettings, untilBack, type PermId } from './permissions';
 import { O } from './strings';
@@ -75,6 +77,12 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
   const progress = useSharedValue(-1);
   const pulse = useSharedValue(0);
   const shrink = useSharedValue(0);
+  // Screens with a list lift the wave toward the status bar (HeroWave).
+  const lifted = step === 'perms';
+  const lift = useSharedValue(0);
+  React.useEffect(() => {
+    lift.value = withSpring(lifted ? 1 : 0, M.spring.spatial);
+  }, [lifted, lift]);
   const celebrate = React.useCallback(() => {
     pulse.value = 0;
     pulse.value = withTiming(1, { duration: M.duration.long + M.duration.medium, easing: EMPH });
@@ -144,6 +152,19 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
   const [ticks, setTicks] = React.useState<Partial<Record<PermId, boolean>>>({});
   const [hint, setHint] = React.useState<string | null>(null);
   const [walking, setWalking] = React.useState(false);
+  const [current, setCurrent] = React.useState<PermId[]>([]);
+  const doneCount = PERM_ITEMS.filter((p) => ticks[p.id]).length;
+  const allDone = doneCount === PERM_ITEMS.length;
+  // The hero wave fills as permissions are given, like Getting Hatch ready.
+  React.useEffect(() => {
+    if (step !== 'perms') return;
+    if (progress.value < 0) progress.value = 0; // grow from the left, not from the whole wave
+    progress.value = withTiming(Math.max(0.02, doneCount / PERM_ITEMS.length), { duration: M.duration.medium, easing: EMPH });
+  }, [step, doneCount, progress]);
+  // Every tick in during "Allow everything": the Done pulse.
+  React.useEffect(() => {
+    if (step === 'perms' && walking && allDone) celebrate();
+  }, [step, walking, allDone, celebrate]);
   const refreshTicks = React.useCallback(async () => {
     const r = await checkAll();
     setTicks(r);
@@ -180,6 +201,12 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
     }, M.duration.short + 420);
   };
   const textStyle = useAnimatedStyle(() => ({ opacity: textFade.value }));
+  const [bottomH, setBottomH] = React.useState(0);
+  // Content starts under the wave; when the wave lifts, so does the content.
+  // The content box ends above the buttons (measured), so a list can scroll.
+  const topHero = heroTop(height, insets.top) + HERO_H + t.space.xl;
+  const topLifted = liftedContentTop(insets.top, t.space.xl);
+  const contentStyle = useAnimatedStyle(() => ({ top: topHero + (topLifted - topHero) * lift.value }));
 
   // Termux fallback: the old setup screens, full screen.
   if (step === 'ready' && files && needsTermux(status)) {
@@ -263,36 +290,37 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
     case 'perms':
       screen = {
         title: O.permsTitle,
-        body: hint ?? O.permsBody,
+        body: hint ? null : O.permsBody,
         extra: (
-          <View style={{ alignSelf: 'stretch', gap: t.space.xs }}>
-            {PERM_ITEMS.map((p) => (
-              <View key={p.id} style={styles.row}>
-                <Text variant="label" color="onSurfaceVariant" style={{ flex: 1 }} numberOfLines={2}>
-                  {p.label}
-                </Text>
-                <Text variant="label" color="primary" style={{ width: 24, textAlign: 'right', opacity: ticks[p.id] ? 1 : 0 }}>
-                  {O.itemDone}
+          <>
+            {hint ? (
+              <View style={[styles.hint, { backgroundColor: t.colors.secondaryContainer, borderRadius: t.radius.md, padding: t.space.md, gap: t.space.md }]}>
+                <MaterialCommunityIcons name="information-outline" size={20} color={t.colors.onSecondaryContainer} />
+                <Text variant="label" style={{ flex: 1, color: t.colors.onSecondaryContainer }}>
+                  {hint}
                 </Text>
               </View>
-            ))}
-          </View>
+            ) : null}
+            <PermissionList ticks={ticks} current={current} />
+          </>
         ),
-        button: {
-          label: O.permsButton,
-          disabled: walking,
-          onPress: async () => {
-            setWalking(true);
-            try {
-              await allowEverything({ hint: setHint, refresh: refreshTicks });
-            } finally {
-              setHint(null);
-              setWalking(false);
-            }
-            next();
-          },
-        },
-        secondary: { label: O.permsSkip, onPress: next },
+        button: allDone
+          ? { label: O.next, onPress: next }
+          : {
+              label: O.permsButton,
+              disabled: walking,
+              onPress: async () => {
+                setWalking(true);
+                try {
+                  await allowEverything({ hint: setHint, refresh: refreshTicks, current: setCurrent });
+                } finally {
+                  setHint(null);
+                  setWalking(false);
+                }
+                next();
+              },
+            },
+        secondary: allDone ? null : { label: O.permsSkip, onPress: next },
       };
       break;
     case 'backup':
@@ -340,12 +368,11 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
       break;
   }
 
-  const top = heroTop(height, insets.top) + HERO_H + t.space.xl;
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface }]}>
-      <HeroWave progress={progress} pulse={pulse} shrink={shrink} />
-      <Animated.View style={[styles.content, { top, paddingHorizontal: t.space.lg }, textStyle]}>
-        <Animated.View key={step} entering={enter} exiting={exit} style={{ gap: t.space.md, alignItems: 'center' }}>
+      <HeroWave progress={progress} pulse={pulse} shrink={shrink} lift={lift} />
+      <Animated.View style={[styles.content, { bottom: bottomH + t.space.md, paddingHorizontal: t.space.lg }, contentStyle, textStyle]}>
+        <Animated.View key={step} entering={enter} exiting={exit} style={{ gap: t.space.md, alignItems: 'center', maxHeight: '100%' }}>
           <Text variant="display" style={styles.center}>
             {screen.title}
           </Text>
@@ -357,7 +384,10 @@ export default function Onboarding({ onFinish }: { onFinish: () => void }) {
           {screen.extra}
         </Animated.View>
       </Animated.View>
-      <Animated.View style={[styles.bottom, { paddingBottom: insets.bottom + t.space.lg, paddingHorizontal: t.space.lg, gap: t.space.sm }, textStyle]}>
+      <Animated.View
+        onLayout={(e) => setBottomH(e.nativeEvent.layout.height)}
+        style={[styles.bottom, { paddingBottom: insets.bottom + t.space.lg, paddingHorizontal: t.space.lg, gap: t.space.sm }, textStyle]}
+      >
         <View style={styles.dots} accessibilityElementsHidden>
           {STEPS.map((s, k) => (
             <View key={s} style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: 4, backgroundColor: t.colors.onSurface, opacity: k === i ? 1 : 0.3 }} />
@@ -419,7 +449,7 @@ const styles = StyleSheet.create({
   content: { position: 'absolute', left: 0, right: 0 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
   dots: { flexDirection: 'row', justifyContent: 'center', marginBottom: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
+  hint: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 8 },
   chip: { minHeight: 48, paddingHorizontal: 16, justifyContent: 'center', elevation: 1 },
   field: { minHeight: 48, paddingHorizontal: 16 },

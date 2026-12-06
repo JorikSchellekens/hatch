@@ -1,6 +1,13 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: UI polish from the owner's phone test. Drawer swipe: ease-out curve (22 % of the
+  screen shows 80 % of the drawer), snap by flick speed (500 dp/s) then by position, spring
+  carries the finger's speed (apps-default/home/drawerMotion.ts; kit swipe speed now from the
+  last 80 ms, packages/kit/src/velocity.ts). Permissions step: wave lifts and fills as ticks
+  come in, one row per permission with glyph, reason and state (to do, turning ring, filled
+  tick) in app/src/onboarding/PermissionList.tsx. Not run on a device; the flick speed and the
+  curve need tuning on the S23. Home changes reach an existing install only after "Reset home".
 - 2026-12-05: A5 ("Make it feel unbelievably good") built: voice, the full Hatch bar, point-at,
   timeline sheet, onboarding for the v2 engine, Change it opens the bar. CI only: no device or
   emulator run (the Mac's swap was nearly full), so nothing here is measured on the S23 yet.

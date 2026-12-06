@@ -13,20 +13,29 @@ import { O } from './strings';
 
 export type PermId = 'mic' | 'notifications' | 'nearby' | 'location' | 'camera' | 'contacts' | 'files' | 'dots' | 'install' | 'sleep';
 
-export type PermItem = { id: PermId; label: string };
+/** `label` is the COPY.md line; `glyph` a Material Community icon name. */
+export type PermItem = { id: PermId; label: string; glyph: string };
 
 export const PERM_ITEMS: PermItem[] = [
-  { id: 'mic', label: O.permsMic },
-  { id: 'notifications', label: O.permsNotifications },
-  { id: 'dots', label: O.permsDots },
-  { id: 'nearby', label: O.permsNearby },
-  { id: 'location', label: O.permsLocation },
-  { id: 'camera', label: O.permsCamera },
-  { id: 'contacts', label: O.permsContacts },
-  { id: 'files', label: O.permsFiles },
-  { id: 'install', label: O.permsInstall },
-  { id: 'sleep', label: O.permsSleep },
+  { id: 'mic', label: O.permsMic, glyph: 'microphone-outline' },
+  { id: 'notifications', label: O.permsNotifications, glyph: 'bell-outline' },
+  { id: 'dots', label: O.permsDots, glyph: 'bell-badge-outline' },
+  { id: 'nearby', label: O.permsNearby, glyph: 'access-point' },
+  { id: 'location', label: O.permsLocation, glyph: 'map-marker-outline' },
+  { id: 'camera', label: O.permsCamera, glyph: 'camera-outline' },
+  { id: 'contacts', label: O.permsContacts, glyph: 'account-box-outline' },
+  { id: 'files', label: O.permsFiles, glyph: 'folder-outline' },
+  { id: 'install', label: O.permsInstall, glyph: 'tray-arrow-down' },
+  { id: 'sleep', label: O.permsSleep, glyph: 'battery-heart-variant' },
 ];
+
+/** "Microphone: so you can talk to Hatch" -> name "Microphone", reason "So you can talk to Hatch". */
+export function splitLabel(label: string): { name: string; reason: string } {
+  const at = label.indexOf(': ');
+  if (at < 0) return { name: label, reason: '' };
+  const reason = label.slice(at + 2);
+  return { name: label.slice(0, at), reason: reason.charAt(0).toLocaleUpperCase() + reason.slice(1) };
+}
 
 const P = PermissionsAndroid.PERMISSIONS;
 const api = typeof Platform.Version === 'number' ? Platform.Version : 0;
@@ -106,20 +115,41 @@ export type WalkHooks = {
   hint: (text: string | null) => void;
   /** Re-check and redraw the ticks. */
   refresh: () => Promise<Record<PermId, boolean>>;
+  /** The items whose system screen or dialog is up now (empty when none). */
+  current?: (ids: PermId[]) => void;
 };
 
 /** "Allow everything": walks every missing item, one system screen after another. */
-export async function allowEverything({ hint, refresh }: WalkHooks): Promise<void> {
+export async function allowEverything({ hint, refresh, current = () => {} }: WalkHooks): Promise<void> {
+  try {
+    await walk(hint, refresh, current);
+  } finally {
+    current([]);
+  }
+}
+
+async function walk(hint: WalkHooks['hint'], refresh: WalkHooks['refresh'], current: (ids: PermId[]) => void): Promise<void> {
   let state = await refresh();
 
   // 1. Runtime permissions: back-to-back system dialogs.
   const ask: Permission[] = [];
-  for (const item of PERM_ITEMS) if (!state[item.id]) ask.push(...(RUNTIME[item.id] ?? []));
-  if (ask.length) await PermissionsAndroid.requestMultiple(ask).catch(() => null);
+  const asking: PermId[] = [];
+  for (const item of PERM_ITEMS) {
+    const rt = RUNTIME[item.id] ?? [];
+    if (!state[item.id] && rt.length) {
+      ask.push(...rt);
+      asking.push(item.id);
+    }
+  }
+  if (ask.length) {
+    current(asking);
+    await PermissionsAndroid.requestMultiple(ask).catch(() => null);
+  }
   state = await refresh();
 
   // 2. Files (all files access) for /sdcard/Hatch.
   if (!state.files) {
+    current(['files']);
     safe(() => HatchRuntime.requestAllFilesAccess(), undefined);
     await untilBack();
     state = await refresh();
@@ -128,6 +158,7 @@ export async function allowEverything({ hint, refresh }: WalkHooks): Promise<voi
   // 3. Notification access. Android 13+ blocks it for sideloaded apps until
   //    "Allow restricted settings" is tapped in Hatch's App info.
   if (!state.dots && HatchLauncher) {
+    current(['dots']);
     if (api >= 33) {
       hint(O.permsRestricted);
       HatchLauncher.openHatchAppInfo();
@@ -141,6 +172,7 @@ export async function allowEverything({ hint, refresh }: WalkHooks): Promise<voi
 
   // 4. Install apps (so Hatch can update itself).
   if (!state.install) {
+    current(['install']);
     await startFirst([
       { action: 'android.settings.MANAGE_UNKNOWN_APP_SOURCES', params: { data: `package:${pkg()}` } },
       { action: 'android.settings.MANAGE_UNKNOWN_APP_SOURCES' },
@@ -151,6 +183,7 @@ export async function allowEverything({ hint, refresh }: WalkHooks): Promise<voi
 
   // 5. Battery: not optimised, then Samsung's "Never sleeping apps".
   if (!state.sleep) {
+    current(['sleep']);
     const optimised = await Battery.isBatteryOptimizationEnabledAsync().catch(() => true);
     if (optimised) {
       await startFirst([
