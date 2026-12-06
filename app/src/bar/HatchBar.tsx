@@ -45,7 +45,7 @@ import BarWave, { useWaveCtl, useWaveLoop } from './BarWave';
 import { DrawnCheck, Heard, StatusRoll, VoiceGlow, useHeldLine } from './pieces';
 import { PointAtLayer, usePointAt } from './PointAt';
 import { useSpeech } from './useSpeech';
-import { afterHold, HoldEnd, noteFor, pressOutcome, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type AfterHold, type EndReason, type VoiceNote } from './hold';
+import { afterHold, HoldEnd, noteFor, pressCheck, pressEnded, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type AfterHold, type EndReason, type VoiceNote } from './hold';
 import { voiceLook } from './voiceLook';
 import { speakReply } from './tts';
 import { scheduleLimitBack } from './notify';
@@ -636,7 +636,6 @@ export default function HatchBar({
   const glowOn = useSharedValue(0);
   /** A hold is listening (UI-thread copy): a new touch on the pill is a tap that stops it. */
   const holdOn = useSharedValue(false);
-  const downAt = useSharedValue(0);
   const silentHold = React.useRef<ReturnType<typeof setTimeout>[]>([]);
   const capTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearSilent = () => {
@@ -654,11 +653,23 @@ export default function HatchBar({
     // The resting line acts as the bar: the morph back to the pill is part of this press.
     setResting(false);
     setTouchedAt(Date.now());
-    later(() => {
-      if (gMode.value !== G_PENDING) return;
-      gMode.value = G_LISTEN;
-      beginListening(true);
-    }, VL.timings.holdToTalkAfter);
+    checkPress(false);
+  };
+
+  /**
+   * Tap or hold, from the touch's own down and up times (hold.ts pressCheck),
+   * not from when JS got here: a tap handled late by a busy JS thread still
+   * types, and only a finger still down past holdToTalkAfter listens.
+   */
+  const checkPress = (waited: boolean) => {
+    const step = pressCheck({ pending: gMode.value === G_PENDING, touch: speech.touch(), waited }, VL.timings.holdToTalkAfter);
+    if (step.kind === 'wait') {
+      later(() => checkPress(true), step.ms);
+      return;
+    }
+    if (step.kind !== 'listen') return;
+    gMode.value = G_LISTEN;
+    beginListening(true);
   };
 
   /** held: the finger is down now. False after the permission prompt, or when the press ended before listening began. */
@@ -771,14 +782,15 @@ export default function HatchBar({
     if (talkRef.current === null) return;
     setTalkState(on ? 'cancel' : gMode.value === G_POINT ? 'point' : 'listen');
   };
-  const jsEnd = (mode: number, cancel: boolean, heldMs: number) => {
+  const jsEnd = (mode: number, cancel: boolean) => {
     if (mode === G_STOPTAP) {
       finishHold('tap');
       return;
     }
     if (mode === G_PENDING) {
-      if (pressOutcome(heldMs, VL.timings.holdToTalkAfter) === 'type') openTyping();
-      else beginListening(false);
+      // The finger lifted before listening began: typing, however late this runs (never the mic).
+      if (pressEnded(talkRef.current !== null || holdEnd.current.active) === 'type') openTyping();
+      else finishHold('release');
       return;
     }
     if (mode === G_SWIPE || mode === G_NONE) return;
@@ -803,7 +815,6 @@ export default function HatchBar({
     hitSlop: undoFor && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : undefined,
     onBegin: (e) => {
       'worklet';
-      downAt.value = Date.now();
       if (holdOn.value) {
         // Listening already (latched, or a hold that lost its finger): this touch stops it.
         gMode.value = G_STOPTAP;
@@ -852,7 +863,7 @@ export default function HatchBar({
       const m = gMode.value;
       gMode.value = G_NONE;
       if (m !== G_STOPTAP) chargeFade();
-      scheduleOnRN(jsEnd, m, cancelFlag.value, Date.now() - downAt.value);
+      scheduleOnRN(jsEnd, m, cancelFlag.value);
     },
   });
 

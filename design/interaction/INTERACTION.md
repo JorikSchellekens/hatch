@@ -246,6 +246,10 @@ when the change finishes. The line never replaces a pill that still offers Undo.
    while the system asks. Once allowed, Listening starts at once with "Tap to send"
    (the prompt took the finger). Denied: "Hatch needs the microphone to hear you.
    Tap to allow." (opens settings).
+6b2. **Tap or hold comes from the touch itself:** when the finger went down and
+   came up, not when the app got to it. A finger that lifted before 250 ms always
+   opens typing, however busy the phone was; only a finger still down past 250 ms
+   starts listening. A lifted finger never starts the microphone.
 6c. **Other notes (calm, 3 s):** "The microphone is busy in another app.",
    "Talking isn't set up on this phone. Tap to type.", "Hatch can't hear your
    language on this phone yet.", "Couldn't hear you just now. Try again?".

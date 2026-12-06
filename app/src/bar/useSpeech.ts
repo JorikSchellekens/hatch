@@ -41,6 +41,8 @@ export type Speech = {
   cancel(): void;
   /** A hold is running (until its `end`). */
   active(): boolean;
+  /** The finger now, from the touch's own down and up times (native). null: not known here. */
+  touch(): { down: boolean; heldMs: number } | null;
   /** Everything said so far in this hold, in order, the live words last. */
   partial: string;
   listening: boolean;
@@ -199,5 +201,14 @@ export function useSpeech(
 
   const active = React.useCallback(() => hold.current !== 0, []);
 
-  return { available, hasPermission, requestPermission, start, stop, cancel, active, partial, listening, latched, level };
+  const touch = React.useCallback(() => {
+    try {
+      const t = HatchVoice?.touch?.();
+      return t && t.known ? { down: t.down, heldMs: t.heldMs } : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  return { available, hasPermission, requestPermission, start, stop, cancel, active, touch, partial, listening, latched, level };
 }

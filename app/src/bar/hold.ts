@@ -88,10 +88,43 @@ export class HoldEnd {
   }
 }
 
-/** A press on the idle (or resting) bar that ended before listening began. */
-export function pressOutcome(heldMs: number, holdAfter: number): 'type' | 'listenLatched' {
-  // Held long enough, but listening had not started yet (a busy moment): listen, and a tap sends.
-  return heldMs < holdAfter ? 'type' : 'listenLatched';
+/**
+ * The finger on the bar, from the touch's own down and up times (native
+ * MotionEvent times via modules/hatch-voice), never from when JS got to it: a
+ * busy JS thread must not turn a 50 ms tap into a hold.
+ */
+export type TouchNow = { down: boolean; heldMs: number };
+
+/** What a press that has not started listening does now. */
+export type PressStep = { kind: 'none' } | { kind: 'listen' } | { kind: 'wait'; ms: number };
+
+/**
+ * A press on the idle (or resting) bar, checked when JS sees it and again
+ * until it is decided (INTERACTION 4.4). Only a finger still down past
+ * holdAfter listens; a lifted finger never starts the mic (the gesture's end
+ * then opens typing, pressEnded). touch null: no window watch on this build,
+ * so the gesture's own state decides (pending: the finger is down) after one
+ * wait of holdAfter.
+ */
+export function pressCheck(p: { pending: boolean; touch: TouchNow | null; waited: boolean }, holdAfter: number): PressStep {
+  // The gesture ended or became a swipe: its end decides.
+  if (!p.pending) return { kind: 'none' };
+  if (!p.touch) return p.waited ? { kind: 'listen' } : { kind: 'wait', ms: holdAfter };
+  // Lifted, however late JS got here: a tap, never the mic.
+  if (!p.touch.down) return { kind: 'none' };
+  if (p.touch.heldMs >= holdAfter) return { kind: 'listen' };
+  return { kind: 'wait', ms: holdAfter - p.touch.heldMs };
+}
+
+/**
+ * The bar's gesture ended a press that was still pending (listening had not
+ * started when the finger lifted): typing, however long the press or however
+ * late JS handles it. listening: JS started listening in the moment between
+ * the lift and this (a real hold, pressCheck saw the finger down past
+ * holdAfter): that hold ends as a release.
+ */
+export function pressEnded(listening: boolean): 'type' | 'release' {
+  return listening ? 'release' : 'type';
 }
 
 /** A hold to talk that ended with no words: which note the bar shows. */
