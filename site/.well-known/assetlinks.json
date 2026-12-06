@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.hatch",
+      "sha256_cert_fingerprints": ["C1:B0:36:AC:CE:75:67:ED:10:99:17:05:40:68:E6:30:7F:6E:99:7C:44:66:A2:7A:77:DE:88:D8:B1:43:67:26"]
+    }
+  }
+]
