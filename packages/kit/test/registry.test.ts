@@ -2,7 +2,6 @@
 import { expect, test, mock } from 'bun:test';
 
 mock.module('expo', () => ({ requireOptionalNativeModule: () => null }));
-mock.module('react-native', () => ({ StyleSheet: { flatten: (s: unknown) => s }, Appearance: { addChangeListener: () => ({ remove() {} }) }, useColorScheme: () => 'light' }));
 const { changedTags, outermost, keyProps } = await import('../src/registry');
 
 const r = (id: string, x: number, y: number, w: number, h: number, styleHash = 's') => ({

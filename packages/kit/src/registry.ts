@@ -14,7 +14,6 @@
 //     outline what is new, moved or restyled.
 // Not exported from the kit's index: host code imports this file directly.
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { useAppIdOrNull } from './shared';
 
 export type HatchSource = { fileName?: string; lineNumber?: number; columnNumber?: number };
@@ -51,6 +50,13 @@ export type TagRect = {
 };
 
 const apps = new Map<string, Set<Entry>>();
+
+/** StyleSheet.flatten without importing react-native (keeps this file testable on its own). */
+function flatten(style: unknown): Record<string, unknown> | null {
+  if (!style) return null;
+  if (Array.isArray(style)) return style.reduce<Record<string, unknown>>((acc, x) => Object.assign(acc, flatten(x) ?? {}), {});
+  return typeof style === 'object' ? (style as Record<string, unknown>) : null;
+}
 let seq = 0;
 
 function hash(s: string) {
@@ -124,7 +130,7 @@ export function tagCount(appId: string): number {
 }
 
 function radiusOf(kind: TagKind, style: unknown, h: number): number {
-  const flat = (StyleSheet.flatten(style as any) ?? {}) as { borderRadius?: number };
+  const flat = (flatten(style) ?? {}) as { borderRadius?: number };
   if (typeof flat.borderRadius === 'number') return Math.min(flat.borderRadius, h / 2);
   switch (kind) {
     case 'button':
@@ -194,7 +200,7 @@ export async function measureTags(appId: string): Promise<TagRect[]> {
       width: w,
       height: h,
       radius: radiusOf(e.kind, e.style, h),
-      styleHash: hash(safeJson(e.props) + safeJson(StyleSheet.flatten(e.style as any) ?? null)),
+      styleHash: hash(safeJson(e.props) + safeJson(flatten(e.style))),
     };
   });
 }
