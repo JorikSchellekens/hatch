@@ -37,7 +37,7 @@ function withEngineBins(config) {
       fs.rmSync(assets, { recursive: true, force: true });
       const out = path.join(assets, 'hatchd');
       fs.mkdirSync(out, { recursive: true });
-      execFileSync('bun', ['build', path.join(REPO_ROOT, 'hatchd/src/index.mjs'), '--target=bun', `--outfile=${path.join(out, 'hatchd.js')}`], {
+      execFileSync('bun', [path.join(REPO_ROOT, 'hatchd/build-v2.mjs'), path.join(REPO_ROOT, 'hatchd/src/index.mjs'), path.join(out, 'hatchd.js')], {
         stdio: ['ignore', 'ignore', 'inherit'],
       });
       fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/engine/tools.mjs'), path.join(out, 'tools.mjs'));
