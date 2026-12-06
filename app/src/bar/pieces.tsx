@@ -8,7 +8,14 @@ import { Canvas, Path, RadialGradient, Rect, Skia, vec } from '@shopify/react-na
 import { Text, tokens, useTheme } from '@hatch/kit';
 
 const M = tokens.motion;
-const ease = (k: keyof typeof M.easing) => Easing.bezier(...(M.easing[k] as [number, number, number, number]));
+const EASINGS = M.easing;
+// A worklet: rollIn/rollOut call it on the UI thread. As a plain JS function it
+// crashed the whole app the first time a status line rolled (2026-12-06).
+const ease = (k: keyof typeof M.easing) => {
+  'worklet';
+  const [a, b, c, d] = EASINGS[k] as [number, number, number, number];
+  return Easing.bezier(a, b, c, d);
+};
 
 /** Status lines roll: the new line rises 10 dp in, the old one rises 10 dp out. */
 const rollIn = () => {
