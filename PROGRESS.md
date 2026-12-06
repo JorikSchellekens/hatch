@@ -20,6 +20,30 @@
   history, wait 3 s for the line: the empty state's words fade out under it instead of being
   crossed; scroll to the end: nothing under the fade; the line still takes tap and hold; dark
   theme: the fade matches the background.
+- 2026-12-06: Recents icon on One UI: cause found, no in-app fix exists (branch recents-icon).
+  - Owner's S22 Ultra (One UI, SDK 36): every mini-app card in Recents shows Hatch's icon, with
+    the right app name. Cause: Samsung's Recents is drawn by One UI Home, and One UI Home never
+    reads the TaskDescription icon. In a decompiled One UI Home 18.0.00.67 (smali, targetSdk 37)
+    the only TaskDescription calls are getLabel, getPrimaryColor and getBackgroundColor; there
+    is no getIcon, getInMemoryIcon, getIconFilename or loadTaskDescriptionIcon anywhere. The
+    card icon comes from its IconSource.getAppIconAndLabel(ComponentKey(task component, user)),
+    which loads the application icon on a miss, and when a package has one launcher activity it
+    reuses that activity's cached icon. So every task of dev.hatch gets Hatch's icon, whatever
+    setTaskDescription passes (Builder or bitmap constructor, Icon or bitmap, before or after
+    the first frame). This matches the S23 report after A1 (letter bitmap ignored).
+  - Stock Android honours it. Launcher3 quickstep TaskIconCache uses the TaskDescription in-memory
+    icon, then the icon file, and only then the activity icon; no same-package rule. Checked on
+    the Medium_Phone_API_36 emulator (Pixel launcher), CI build of 43fc7ac: a mini-app task
+    (MiniAppActivity, hatch://app/...) shows its generated letter icon, and a two-task probe APK
+    (same package, bitmap constructor, a different android:icon on the activity) shows each
+    task's own bitmap. No code change was needed for stock Android.
+  - Options that would change One UI, none taken: activity-alias slots with their own
+    android:icon are static resources (and One UI may still fold them into the single launcher
+    activity's icon); Samsung's own task header has no other input. The only route that gives a
+    per-app icon on One UI is one package per app (what Chrome does with WebAPKs): build, sign
+    and install a small launcher-shell APK per mini-app. That is a large feature (install prompt
+    per app, signing key on the phone) and needs an owner decision.
+  - Change: MiniAppActivity's comment says this; SPEC 6 no longer promises an icon on One UI.
 - 2026-12-06: Ready marks for apps made while away; EmptyState text never crossed (branch ready-markers).
   - Owner's S22 Ultra, build 108: a new app made while Android Settings was in front got no
     ready dot, no "is ready" notification, and home showed Undo 6 minutes later. Cause: on
@@ -1252,7 +1276,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   575 MiB (see above).
 - A2: first-turn latency through proot (cold) vs a warm turn, and hatchd start time in Termux.
 - A2: the claude login callback on 127.0.0.1 reached from Chrome while claude runs inside proot.
-- A2: does One UI Recents show the TaskDescription bitmap icon?
+- A2: does One UI Recents show the TaskDescription bitmap icon? Answered 2026-12-06: no (One UI Home never reads it).
 - Open time per app (emulator read+eval was 56 to 2048 ms under heavy host load; not meaningful).
 - Memory per MiniAppActivity instance (SPEC §6).
 - The S23 was not connected to adb during A1.

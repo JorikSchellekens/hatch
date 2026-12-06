@@ -587,7 +587,7 @@ Document it all in `sdk/KIT.md`, with one short example per component. Ship Type
 
 Decided: **local apps share one React Native instance; received apps and `home` each get their own.**
 
-- **Shared instance for local apps:** all mini-apps built on this phone run in one React host. Each one renders as its own surface, in its own Activity and task (`documentLaunchMode`), so it still shows up in Recents with its own name and icon. Memory stays low no matter how many apps are open.
+- **Shared instance for local apps:** all mini-apps built on this phone run in one React host. Each one renders as its own surface, in its own Activity and task (`documentLaunchMode`), so it still shows up in Recents with its own name and icon. (One UI Recents shows the name but always Hatch's icon: One UI Home ignores TaskDescription icons. Stock Android shows both.) Memory stays low no matter how many apps are open.
 - **Separate instance for `home`:** the home screen gets its own instance in the HOME activity, never torn down while Hatch is the default home app. A misbehaving mini-app then can't take the launcher down with it, and safe mode (§3.3) only has to watch one instance.
 - **Separate instance for each received app:** apps from other people each get their own instance. That's what makes the sandbox (§13) unfakeable: the native grants check is keyed to the instance, and a received app can't reach the shared runtime's objects.
 - **Crash isolation in the shared instance:**

@@ -91,6 +91,12 @@ class MiniAppActivity : ReactActivity() {
    * generated icon the home grid shows (AppIcon). TaskDescription.Builder only
    * takes a bitmap Icon from API 37 (setIcon(Icon) is absent from the API
    * 33-36 SDKs); below that the bitmap constructor is the only way.
+   *
+   * Stock Recents (Launcher3 quickstep, Pixel) draws this icon. Samsung's
+   * Recents (One UI Home) does not: it reads only the label and colours from a
+   * TaskDescription and takes the icon from the task's component, so every
+   * mini-app card shows Hatch's icon there. No API in one package changes
+   * that; see PROGRESS.md "Recents icon on One UI".
    */
   private fun applyTaskDescription() {
     val spec = AppIcon.spec(appId, intent?.getStringExtra(EXTRA_NAME), intent?.getStringExtra(EXTRA_COLOR))
