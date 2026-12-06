@@ -161,7 +161,10 @@ export function onMessage(l: MsgListener) {
 }
 
 export function send(msg: object) {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  // Only after hatchd accepted our hello: before that it drops every message
+  // (and closes with 4001 on a token mismatch), so queue until 'hello' flushes.
+  // A sign-in tap was lost this way on the owner's phone (2026-12-06).
+  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify(msg));
   else {
     queue.push(msg);
     connect();
@@ -517,6 +520,10 @@ export function dismiss(requestId: string) {
 export function startLogin() {
   set({ login: { stage: 'starting', url: null } });
   send({ type: 'login' });
+  // Never leave the button doing nothing: no login page within 20 s means failed.
+  setTimeout(() => {
+    if (state.login.stage === 'starting') set({ login: { stage: 'failed', url: null } });
+  }, 20_000);
 }
 
 export function sendLoginCode(code: string) {
@@ -543,7 +550,7 @@ export function appClosed(appId: string) {
  * hatchd can ignore a late report about an older build.
  */
 export function reportRender(appId: string, ok: boolean, error?: string, seq?: number | null) {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined }));
+  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined }));
 }
 
 /** True while a turn is running for this app (the sheet's live view, the crash screen). */
