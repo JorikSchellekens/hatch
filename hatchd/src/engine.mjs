@@ -539,8 +539,10 @@ export function pointedAt(target) {
   const props = target.props && typeof target.props === 'object'
     ? Object.entries(target.props).slice(0, 8).map(([k, v]) => `${clip(k, 40)}=${JSON.stringify(typeof v === 'string' ? clip(v, 80) : v)}`).join(' ')
     : '';
-  const src = target.source && target.source.fileName
-    ? ` in ${clip(target.source.fileName, 160)}${target.source.lineNumber ? ` line ${Number(target.source.lineNumber)}` : ''}${target.source.columnNumber ? `, column ${Number(target.source.columnNumber)}` : ''}`
+  // Bundles built from /sdcard name files from the engine's home; keep the part inside the app.
+  const file = target.source && target.source.fileName ? String(target.source.fileName).replace(/^.*\/apps\/[^/]+\//, '') : '';
+  const src = file
+    ? ` in ${clip(file, 160)}${target.source.lineNumber ? ` line ${Number(target.source.lineNumber)}` : ''}${target.source.columnNumber ? `, column ${Number(target.source.columnNumber)}` : ''}`
     : '';
   const comp = clip(target.component || 'element', 60);
   return `\n\n(While saying this, the person pointed at "${clip(target.label || 'this part', 40)}" on screen: <${comp}${props ? ' ' + props : ''}>${src}. "This" means that element.)`;

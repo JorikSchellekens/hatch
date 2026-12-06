@@ -5,6 +5,7 @@
 // react-native-worklets plugin, at the same version the host runs.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import babel from '@babel/core';
@@ -81,9 +82,14 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
   const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
   const entry = path.join(appDir, manifest.entry || 'index.tsx');
   const stats = { workletFiles: [] };
+  // On Android, esbuild cannot resolve anything when its working folder is
+  // under /sdcard or /storage (measured on the S22: "Could not resolve" for
+  // the entry itself). Absolute paths there work from any other working
+  // folder, so build from the engine's home instead.
+  const cwd = /^\/(sdcard|storage)\//.test(appDir) ? process.env.HOME || os.tmpdir() : appDir;
   const result = await esbuild.build({
     entryPoints: [entry],
-    absWorkingDir: appDir,
+    absWorkingDir: cwd,
     bundle: true,
     write: false,
     format: 'cjs',
