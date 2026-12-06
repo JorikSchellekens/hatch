@@ -26,8 +26,12 @@ import {
   launchItem,
   matchesQuery,
   useHatchBarInset,
+  bootCache,
+  iconsPending,
+  sinceProcessStartMs,
   useHaptics,
   useInstalledApps,
+  whenIconsSettled,
   useNotificationCounts,
   tokens,
   useTheme,
@@ -61,6 +65,8 @@ import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
 
 const L = hatch.launcher;
+/** Home stays hidden until its icons are drawn, but never longer than this after it mounts. */
+const FIRST_FRAME_CAP_MS = 500;
 /** The drawer's spring (`spatial`). */
 const DRAWER_SPRING = tokens.motion.spring.spatial;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -78,13 +84,18 @@ const T = {
 type Resolved = LauncherItem;
 
 function useMiniApps(): MiniApp[] | null {
-  const [minis, setMinis] = React.useState<MiniApp[] | null>(null);
+  // Last run's list first, so the first frame has the mini-app tiles; the live list replaces it.
+  const [minis, setMinis] = React.useState<MiniApp[] | null>(() => bootCache.get<MiniApp[]>('home.minis'));
   React.useEffect(() => {
     let live = true;
     const load = () =>
       L.miniApps.list().then(
-        (m) => live && setMinis(m),
-        () => live && setMinis([])
+        (m) => {
+          if (!live) return;
+          bootCache.set('home.minis', m);
+          setMinis((prev) => (prev && JSON.stringify(prev) === JSON.stringify(m) ? prev : m));
+        },
+        () => live && setMinis((prev) => prev ?? [])
       );
     load();
     const offs = [L.on('miniAppsChanged', load), L.on('homeShown', load)];
@@ -98,7 +109,10 @@ function useMiniApps(): MiniApp[] | null {
 
 /** layout.json, kept in step with the disk: saved after changes, re-read when someone else changed it. */
 function useLayout(apps: InstalledApp[] | null, minis: MiniApp[] | null) {
-  const [layout, setLayoutState] = React.useState<Layout | null>(null);
+  // Last run's layout first (bootCache), so home draws complete at once. layout.json
+  // is still read and wins; nothing is written to it until that read is done.
+  const [layout, setLayoutState] = React.useState<Layout | null>(() => sanitize(bootCache.get('home.layout')));
+  const [diskRead, setDiskRead] = React.useState(false);
   const saved = React.useRef<string>('');
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const ready = apps !== null && minis !== null;
@@ -132,24 +146,31 @@ function useLayout(apps: InstalledApp[] | null, minis: MiniApp[] | null) {
 
   // First load, once apps and mini-apps are known.
   React.useEffect(() => {
-    if (!ready || layout) return;
+    if (!ready || diskRead) return;
     let live = true;
     read().then((fromDisk) => {
       if (!live) return;
       const base = fromDisk ?? defaultLayout(apps!, minis!);
       const next = reconcile(base, apps!, minis!);
       saved.current = fromDisk ? JSON.stringify(fromDisk) : '';
-      setLayoutState(next);
+      // Same as the cached layout already on screen: keep it, so nothing redraws.
+      setLayoutState((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      setDiskRead(true);
       if (!fromDisk || next !== base) save(next);
     });
     return () => {
       live = false;
     };
-  }, [ready, layout, apps, minis, read, save]);
+  }, [ready, diskRead, apps, minis, read, save]);
+
+  // Saved for the next cold start.
+  React.useEffect(() => {
+    if (layout) bootCache.set('home.layout', layout);
+  }, [layout]);
 
   // Installs, uninstalls, new mini-apps.
   React.useEffect(() => {
-    if (!ready || !layout) return;
+    if (!ready || !layout || !diskRead) return;
     setLayout((l) => reconcile(l, apps!, minis!));
   }, [apps, minis]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -423,6 +444,40 @@ export default function Home() {
   // ---- grid cells -------------------------------------------------------
 
   const [gridBox, setGridBox] = React.useState({ width, height: 0 });
+
+  // ---- first full frame ---------------------------------------------------
+  // Home stays invisible (wallpaper and bar only) until the layout, the grid
+  // size and every icon image are ready, then appears in one frame. Capped at
+  // FIRST_FRAME_CAP_MS so a slow icon never hides home. The log line
+  // "home first full frame N ms" is for timing with adb (N = ms since the
+  // Hatch process started; "since home mounted" when the build lacks it).
+  const [shown, setShown] = React.useState(false);
+  const mountedAt = React.useRef(Date.now()).current;
+  const firstFrameLogged = React.useRef(false);
+  React.useEffect(() => {
+    if (shown) return;
+    const cap = setTimeout(() => setShown(true), FIRST_FRAME_CAP_MS);
+    return () => clearTimeout(cap);
+  }, [shown]);
+  React.useEffect(() => {
+    if (shown || !layout || gridBox.height <= 0) return;
+    return whenIconsSettled(() => setShown(true));
+  }, [shown, !!layout, gridBox.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    if (!shown || firstFrameLogged.current) return;
+    firstFrameLogged.current = true;
+    const waiting = iconsPending();
+    requestAnimationFrame(() => {
+      const fromStart = sinceProcessStartMs();
+      const sinceMount = Date.now() - mountedAt;
+      const what = waiting ? `capped at ${FIRST_FRAME_CAP_MS} ms, ${waiting} icons still loading` : 'complete';
+      console.info(
+        fromStart != null
+          ? `home first full frame ${Math.round(fromStart)} ms (${what}; ${sinceMount} ms after home mounted)`
+          : `home first full frame ${sinceMount} ms since home mounted (${what})`
+      );
+    });
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const cellW = layout ? gridBox.width / layout.grid.columns : 0;
   const cellH = layout ? Math.max(0, (gridBox.height - 20) / layout.grid.rows) : 0;
 
@@ -741,7 +796,7 @@ export default function Home() {
   const menuOpen = !!menu;
 
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { opacity: shown ? 1 : 0 }]}>
       {/* Top shadow: keeps the status bar readable on bright wallpapers. */}
       <LinearGradient
         pointerEvents="none"
@@ -789,7 +844,7 @@ export default function Home() {
           query={query}
           columns={layout.grid.columns}
           handlers={drawerHandlers}
-          renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} />}
+          renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} holdsFirstFrame={false} />}
           bottomInset={barInset}
           onPullDown={onPullDown}
           emptyText={query.trim() && results.length === 0 ? T.noMatch(query.trim()) : undefined}

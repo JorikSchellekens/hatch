@@ -308,6 +308,8 @@ class HatchLauncherModule : Module() {
       mapOf("recent" to s.recentCount, "safe" to s.safe, "lastError" to s.lastError)
     }
     Function("clearHomeCrashes") { SafeState.clear(context) }
+    // For the "home first full frame N ms" log line: ms since this process started.
+    Function("sinceProcessStart") { android.os.SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() }
     Function("restartHome") { HomeHost.reload("restart") }
     Function("homeInstance") { if (HomeHost.current() != null) "separate" else "shared" }
     Function("setHomeInstanceSeparate") { separate: Boolean -> SafeState.setSeparateInstance(context, separate) }

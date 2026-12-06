@@ -270,6 +270,8 @@ declare module '@hatch/kit' {
     badge?: boolean;
     pressed?: boolean;
     lifted?: boolean;
+    /** Home waits for this icon's image before its first frame (default true; turn off for hidden lists). */
+    holdsFirstFrame?: boolean;
     onPress?: (rect: Rect) => void;
     onLongPress?: (rect: Rect) => void;
     style?: ViewStyle;
@@ -396,8 +398,16 @@ declare module '@hatch/kit' {
   /** Key into notification counts for an app item. */
   export function dotKey(item: LauncherItem): string | null;
   export function useIconUri(item: LauncherItem, look?: IconLook): string | null;
-  /** Installed Android apps, live. Null while loading. */
+  /** Installed Android apps, live. Starts from last run's list when there is one; null while loading. */
   export function useInstalledApps(): import('hatch').InstalledApp[] | null;
+  /** Calls cb once every on-screen icon that holds the first frame has drawn its image. Returns cancel. */
+  export function whenIconsSettled(cb: () => void): () => void;
+  /** Icons on screen still loading. */
+  export function iconsPending(): number;
+  /** Milliseconds since the Hatch process started, or null on older builds. */
+  export function sinceProcessStartMs(): number | null;
+  /** Small start-up cache: synchronous get of last run's value, batched async set. Values are JSON. */
+  export const bootCache: { get<T>(key: string): T | null; set(key: string, value: unknown): void };
   /** Notification counts by package. Empty without notification access. */
   export function useNotificationCounts(): Record<string, number>;
 

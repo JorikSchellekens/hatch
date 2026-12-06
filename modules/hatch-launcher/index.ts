@@ -165,6 +165,8 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   nextAlarm(): number | null;
   battery(): Battery | null;
   homeCrashState(): CrashState;
+  /** Milliseconds since this process started (for start-up timing logs). Missing on builds before 2026-12-06. */
+  sinceProcessStart?(): number;
   recordHomeCrash(error: string | null): CrashState;
   clearHomeCrashes(): void;
   restartHome(): void;

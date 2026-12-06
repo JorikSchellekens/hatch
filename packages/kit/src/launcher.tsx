@@ -49,6 +49,7 @@ import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
 import { velocityTracker } from './velocity';
+import { bootCache, fileStillThere } from './bootCache';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 
 type Runtime = { appIcon(id: string, size: number): string | null };
@@ -129,8 +130,96 @@ function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> 
   }
 }
 
+// ---- start-up: icons from last time, and the first full frame ------------
+//
+// Icon URIs are saved (bootCache 'icons') so the first render after a cold
+// start already has them. A saved URI is used at once (if its file is still
+// there) and checked against native in the background; it only changes on
+// screen if native gives a different file (an app update).
+
+const ICONS_KEY = 'icons';
+let iconsSeeded = false;
+/** Keys whose URI came from the saved cache and has not been checked this run. */
+const fromCache = new Set<string>();
+const fileChecked = new Set<string>();
+
+function seedIcons() {
+  if (iconsSeeded) return;
+  iconsSeeded = true;
+  const saved = bootCache.get<Record<string, string>>(ICONS_KEY) ?? {};
+  for (const [k, uri] of Object.entries(saved)) {
+    if (iconUris.has(k) || typeof uri !== 'string') continue;
+    iconUris.set(k, uri);
+    fromCache.add(k);
+  }
+}
+
+function saveIcons() {
+  const out: Record<string, string> = {};
+  for (const [k, v] of iconUris) if (v && v.startsWith('file://')) out[k] = v;
+  bootCache.set(ICONS_KEY, out);
+}
+
+/** Icon images that have been drawn once this run (Fresco has them in memory). */
+const loadedUris = new Set<string>();
+/** Icons on screen still waiting for their URI or their image. */
+const pendingIcons = new Set<object>();
+const settledWaiters = new Set<() => void>();
+
+function setIconPending(token: object, pending: boolean) {
+  if (pending) pendingIcons.add(token);
+  else if (pendingIcons.delete(token) && pendingIcons.size === 0) {
+    for (const w of [...settledWaiters]) w();
+  }
+}
+
+/**
+ * Calls `cb` once every icon on screen that holds the first frame has its
+ * image (checked after the next frame, so icons that just mounted count).
+ * Returns a cancel function.
+ */
+export function whenIconsSettled(cb: () => void): () => void {
+  let done = false;
+  const fire = () => {
+    if (done) return;
+    done = true;
+    settledWaiters.delete(fire);
+    cb();
+  };
+  const raf = requestAnimationFrame(() => {
+    if (pendingIcons.size === 0) fire();
+    else settledWaiters.add(fire);
+  });
+  return () => {
+    done = true;
+    cancelAnimationFrame(raf);
+    settledWaiters.delete(fire);
+  };
+}
+
+/** How many icons on screen are still loading (for the first-frame log line). */
+export function iconsPending(): number {
+  return pendingIcons.size;
+}
+
+/** Milliseconds since this process started, or null on builds without it. */
+export function sinceProcessStartMs(): number | null {
+  try {
+    const ms = HatchLauncher?.sinceProcessStart?.();
+    return typeof ms === 'number' && Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The icon image for a launcher item: a cached file URI, or null while loading or when there is none. */
 export function useIconUri(item: LauncherItem, look: IconLook = {}): string | null {
+  return useIconState(item, look).uri;
+}
+
+/** The icon URI, and whether the lookup has finished (false while native is still making it). */
+function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | null; fetched: boolean } {
+  seedIcons();
   const t = useTheme();
   const size = look.size ?? tokens.home.iconSize;
   const shape = look.shape ?? 'system';
@@ -138,6 +227,15 @@ export function useIconUri(item: LauncherItem, look: IconLook = {}): string | nu
   const themed = look.themed ? `themed:${t.colors.primaryContainer}:${t.colors.onPrimaryContainer}` : 'plain';
   const key = itemIconKey(item, { size, shape, themed: !!look.themed, pack }, themed);
   const [, force] = React.useReducer((x: number) => x + 1, 0);
+  // A saved URI whose file was cleared (cache cleanup) counts as unknown.
+  if (fromCache.has(key) && !fileChecked.has(key)) {
+    fileChecked.add(key);
+    const u = iconUris.get(key);
+    if (u && !fileStillThere(u)) {
+      iconUris.delete(key);
+      fromCache.delete(key);
+    }
+  }
 
   React.useEffect(() => {
     hookIconEvents();
@@ -148,11 +246,18 @@ export function useIconUri(item: LauncherItem, look: IconLook = {}): string | nu
   }, []);
 
   React.useEffect(() => {
-    if (iconUris.has(key)) return;
+    // Known this run: nothing to do. Known from last run: check it quietly.
+    if (iconUris.has(key) && !fromCache.has(key)) return;
     let live = true;
     const done = (uri: string | null) => {
+      const before = iconUris.get(key);
+      const had = iconUris.has(key);
+      fromCache.delete(key);
       iconUris.set(key, uri);
-      if (live) force();
+      if (!had || uri !== before) {
+        saveIcons();
+        if (live) force();
+      }
     };
     if (item.type === 'mini') {
       // The same generated icon Recents shows (DESIGN 8).
@@ -178,7 +283,7 @@ export function useIconUri(item: LauncherItem, look: IconLook = {}): string | nu
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return iconUris.get(key) ?? null;
+  return { uri: iconUris.get(key) ?? null, fetched: iconUris.has(key) };
 }
 
 /** Launches an item the standard way, growing it out of `rect`. */
@@ -265,6 +370,8 @@ export type AppIconProps = {
   pressed?: boolean;
   /** Lifted look while dragging (scale 1.1). */
   lifted?: boolean;
+  /** Home waits for this icon's image before its first frame (default true; off for the hidden drawer). */
+  holdsFirstFrame?: boolean;
   /** When set, AppIcon handles its own taps (standalone use). */
   onPress?: (rect: Rect) => void;
   onLongPress?: (rect: Rect) => void;
@@ -363,11 +470,22 @@ function MakingRing({ id, size }: { id: string; size: number }) {
 
 const BORN_FRESH_MS = 2000;
 
-function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
+function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
   const t = useTheme();
   const { width: winW, height: winH } = useWindowDimensions();
   const size = look?.size ?? tokens.home.iconSize;
-  const uri = useIconUri(item, look);
+  const { uri, fetched } = useIconState(item, look);
+
+  // First full frame: this icon is pending until its URI is known and its image is drawn.
+  const [, imageDrawn] = React.useReducer((x: number) => x + 1, 0);
+  const token = React.useRef({}).current;
+  const pending = holdsFirstFrame && (!fetched || (uri != null && !loadedUris.has(uri)));
+  React.useEffect(() => setIconPending(token, pending), [token, pending]);
+  React.useEffect(() => () => setIconPending(token, false), [token]);
+  const onImage = React.useCallback(() => {
+    if (uri) loadedUris.add(uri);
+    imageDrawn();
+  }, [uri]);
   const ref = innerRef;
   const imageRef = React.useRef<ViewRef>(null);
   const showBadge = badge ?? item.type === 'mini';
@@ -417,7 +535,7 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   }, [miniId, measureRect]);
 
   let image: React.ReactNode;
-  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} />;
+  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} onLoad={onImage} onError={onImage} />;
   else if (item.type === 'mini') {
     // Until the generated icon arrives: the same letter tile (DESIGN 8).
     const base = item.color ?? tokens.seed;
@@ -762,7 +880,8 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
           return (
             <View key={pi} style={{ width: size.width, height: size.height - dotsH }} {...empty}>
               {pi === 0 && props.header ? <View style={{ height: headerH }}>{props.header}</View> : null}
-              {items.map((item) => {
+              {/* No cells until the grid has its size: a zero height would stack every row at the top. */}
+              {cellH <= 0 ? null : items.map((item) => {
                 const w = item.w ?? 1;
                 const h = item.h ?? 1;
                 const cell = { width: cellW * w, height: cellH * h };
@@ -1215,15 +1334,21 @@ export function WidgetPreview({ provider, user, style }: { provider: string; use
 
 /** Installed Android apps, kept up to date on install, uninstall and update. */
 export function useInstalledApps(): InstalledApp[] | null {
-  const [apps, setApps] = React.useState<InstalledApp[] | null>(null);
+  // Last run's list first (bootCache 'apps'), so home can draw at once; the live list replaces it.
+  const [apps, setApps] = React.useState<InstalledApp[] | null>(() => bootCache.get<InstalledApp[]>('apps'));
   React.useEffect(() => {
     if (!HatchLauncher) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = () =>
       HatchLauncher!.listApps().then(
-        (a) => live && setApps(a),
-        () => live && setApps([])
+        (a) => {
+          if (!live) return;
+          bootCache.set('apps', a);
+          // Same list as the cached one: keep the old array, so nothing re-renders.
+          setApps((prev) => (prev && JSON.stringify(prev) === JSON.stringify(a) ? prev : a));
+        },
+        () => live && setApps((prev) => prev ?? [])
       );
     load();
     const sub = HatchLauncher.addListener('onAppsChanged', () => {

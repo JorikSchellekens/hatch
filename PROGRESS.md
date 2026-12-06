@@ -1,6 +1,15 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Home cold start. Owner's screen recording: wallpaper and bar at +0.2 s, grey
+  circles and stacked labels at +0.55 s, icons last at +0.65 s. Now: last run's app list, mini-app
+  list, layout and icon file URIs are read synchronously at start (packages/kit/src/bootCache.ts,
+  files in the app cache folder) and checked against live data in the background, keeping the
+  same objects when nothing changed. Home stays invisible until the grid has its size and every
+  icon on it has drawn its image (cap 500 ms after mount), then shows in one frame. The grid draws
+  no cells before it has a height (that is what stacked the labels). Log line in the home app log
+  and logcat: "home first full frame N ms" (N since process start, from the new native
+  HatchLauncher.sinceProcessStart; needs an APK built after this commit). Not measured yet.
 - 2026-12-06: UI polish from the owner's phone test. Drawer swipe: ease-out curve (22 % of the
   screen shows 80 % of the drawer), snap by flick speed (500 dp/s) then by position, spring
   carries the finger's speed (apps-default/home/drawerMotion.ts; kit swipe speed now from the
