@@ -523,7 +523,7 @@ object EngineV2 {
       return
     }
     val text = servers.joinToString("") { "nameserver $it\n" } +
-      (props.domains?.takeIf { it.isNotBlank() }?.let { "search $it\n" } ?: "")
+      (props?.domains?.takeIf { it.isNotBlank() }?.let { "search $it\n" } ?: "")
     if (resolvConf.isFile && resolvConf.readText() == text) return
     engineDir.mkdirs()
     val t = File(engineDir, "resolv.conf.tmp")
