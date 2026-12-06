@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.7.5';
+export const VERSION = '0.7.6';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not

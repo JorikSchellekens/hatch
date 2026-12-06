@@ -16,9 +16,10 @@ import { SectionList, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, GestureStateManager, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
-import { ItemCell, LetterScroller, Text, matchesQuery, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
+import { ItemCell, Text, matchesQuery, useHaptics, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
 import { dragProgress } from './drawerMotion';
 import { PULL_NEVER, PULL_START, justClosed, listOffset, pullAnchor, pullVerdict } from './drawerPull';
+import { estimatedOffset, scrubTouch, sectionFor } from './letterScrub';
 
 /** The list, with its scroll offset also read on the UI thread (useAnimatedScrollHandler). */
 const AnimatedSectionList = Animated.createAnimatedComponent(SectionList) as unknown as typeof SectionList;
@@ -27,6 +28,8 @@ const AnimatedSectionList = Animated.createAnimatedComponent(SectionList) as unk
 const SCRUBBER_MIN_LETTERS = 6;
 /** Height of the grab handle strip at the top (dp). */
 const HANDLE_H = 28;
+/** Width of the letter scrubber's touch strip on the right edge (dp). */
+const SCRUBBER_W = 24;
 
 /** Sort key and letter header (locale-aware). */
 function letterOf(label: string): string {
@@ -156,6 +159,34 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
     },
   });
 
+  // ---- the letter scrubber jumps the list (letterScrub.ts) ---------------
+  // A section far down may not be laid out yet (the list renders in
+  // batches): then scrollToLocation fails, so scroll to an estimate and try
+  // the jump once more after the rows there have rendered.
+  const titles = sections.map((s) => s.title);
+  const pending = React.useRef<{ section: number; retried: boolean } | null>(null);
+  const jump = React.useCallback((section: number) => {
+    list.current?.scrollToLocation({ sectionIndex: section, itemIndex: 0, animated: false, viewOffset: 0 });
+  }, []);
+  const onLetter = (l: string) => {
+    const idx = sectionFor(titles, l);
+    if (idx < 0) return;
+    pending.current = { section: idx, retried: false };
+    jump(idx);
+  };
+  const onJumpFailed = React.useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      const p = pending.current;
+      list.current?.getScrollResponder()?.scrollTo({ x: 0, y: estimatedOffset(info.index, info.averageItemLength), animated: false });
+      if (!p || p.retried) return;
+      p.retried = true;
+      setTimeout(() => {
+        if (pending.current === p) jump(p.section);
+      }, 60);
+    },
+    [jump]
+  );
+
   // ---- every open starts at the top -------------------------------------
   // Once the drawer is fully closed (off screen), the list goes back to its
   // top and its offsets to 0, so the next open shows the top of the list and a
@@ -220,22 +251,79 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
             )}
             ListEmptyComponent={emptyText ? <Text color="onSurfaceVariant" style={{ padding: t.space.lg, textAlign: 'center' }}>{emptyText}</Text> : undefined}
             ListFooterComponent={<View style={{ paddingBottom: bottomInset }}>{footer}</View>}
-            onScrollToIndexFailed={() => {}}
+            onScrollToIndexFailed={onJumpFailed}
           />
         </View>
       </GestureDetector>
       {!query.trim() && letters.length > SCRUBBER_MIN_LETTERS ? (
-        <LetterScroller
-          letters={letters}
-          onLetter={(l) => {
-            const idx = sections.findIndex((s) => s.title === l);
-            if (idx >= 0) list.current?.scrollToLocation({ sectionIndex: idx, itemIndex: 0, animated: false, viewOffset: 0 });
-          }}
-          bottomInset={bottomInset}
-        />
+        <Scrubber letters={letters} onLetter={onLetter} bottomInset={bottomInset} />
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 } });
+/**
+ * The A-Z strip on the right edge: tap a letter or slide along it, and the
+ * list jumps to that letter, with a light tap of haptics per letter. It owns
+ * its touches through its own gesture (so the list's scroll and the
+ * pull-to-close never take them), and reads the finger in its own
+ * coordinates, which stay right while the drawer slides (letterScrub.ts).
+ */
+function Scrubber({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
+  const t = useTheme();
+  const h = useHaptics();
+  const [active, setActive] = React.useState<string | null>(null);
+  const height = React.useRef(0);
+  const latest = React.useRef({ letters, onLetter, tap: h.tap });
+  latest.current = { letters, onLetter, tap: h.tap };
+  const touch = React.useMemo(
+    () =>
+      scrubTouch((l) => {
+        setActive(l);
+        latest.current.tap();
+        latest.current.onLetter(l);
+      }),
+    []
+  );
+  const pick = React.useCallback((y: number) => touch.move(y, height.current, latest.current.letters), [touch]);
+  const end = React.useCallback(() => {
+    touch.end();
+    setActive(null);
+  }, [touch]);
+  // Callbacks run on the UI thread; the jump and the haptic tick run on JS.
+  const scrub = usePanGesture({
+    minDistance: 0,
+    onBegin: (e) => {
+      'worklet';
+      scheduleOnRN(pick, e.y);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      scheduleOnRN(pick, e.y);
+    },
+    onFinalize: () => {
+      'worklet';
+      scheduleOnRN(end);
+    },
+  });
+  return (
+    <GestureDetector gesture={scrub}>
+      <View
+        collapsable={false}
+        onLayout={(e) => (height.current = e.nativeEvent.layout.height)}
+        style={[styles.scrubber, { bottom: bottomInset + t.space.md }]}
+      >
+        {letters.map((l) => (
+          <Text key={l} variant="small" style={{ color: l === active ? t.colors.primary : t.colors.onSurfaceVariant, textAlign: 'center', fontSize: 11, lineHeight: 15 }}>
+            {l}
+          </Text>
+        ))}
+      </View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  scrubber: { position: 'absolute', right: 0, top: HANDLE_H + 12, width: SCRUBBER_W, justifyContent: 'space-between' },
+});

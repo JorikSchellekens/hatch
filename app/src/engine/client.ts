@@ -122,7 +122,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.7.5';
+export const HATCHD_VERSION = '0.7.6';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -643,6 +643,20 @@ export async function chat(appId: string): Promise<ChatItem[] | null> {
 export async function history(appId: string): Promise<HistoryItem[] | null> {
   const r = await request<{ items: HistoryItem[] }>({ type: 'history', appId }, (m) => m.type === 'history' && m.appId === appId);
   return r ? r.items : null;
+}
+
+/** A Hatch update that could not be merged with the owner's changes yet (hatchd defaults.mjs). */
+export type WaitingUpdate = { version: string; conflicts: string[] };
+
+/** Changes plus the update waiting for Try again, if any. */
+export async function historyFull(appId: string): Promise<{ items: HistoryItem[]; waiting: WaitingUpdate | null } | null> {
+  const r = await request<{ items: HistoryItem[]; waiting?: WaitingUpdate | null }>({ type: 'history', appId }, (m) => m.type === 'history' && m.appId === appId);
+  return r ? { items: r.items, waiting: r.waiting ?? null } : null;
+}
+
+/** Try again on a waiting Hatch update; hatchd answers with defaultRetried (broadcast). */
+export function retryDefault(appId: string) {
+  send({ type: 'retryDefault', appId });
 }
 
 export async function recent(): Promise<RecentItem[] | null> {

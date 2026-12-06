@@ -439,7 +439,10 @@ After when there is an earlier picture, and one short line saying what changed.
 Under it, small and muted, what the person asked for (`history.asked`). The
 sheet's title is "Changes" (not "What you asked for"): it also holds changes
 nobody asked for. Overnight changes carry the reason, from how the app is used,
-and the label `history.overnight` instead of a request.
+and the label `history.overnight` instead of a request. A Hatch update that
+could not be merged with the owner's own changes shows a calm note at the top
+(`history.update.waiting`) with `history.update.try`; the owner's version stays
+until it merges.
 
 | Key | String |
 |---|---|
@@ -450,6 +453,9 @@ and the label `history.overnight` instead of a request.
 | `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
 | `history.line.overnight` | {what}: {why} |
 | `history.asked` | You asked: {request} |
+| `history.update.waiting` | A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now. |
+| `history.update.try` | Try again |
+| `history.update.trying` | Trying… |
 
 ---|---|
 | `overnight.title` | Changed overnight |

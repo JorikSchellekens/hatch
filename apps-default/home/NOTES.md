@@ -5,7 +5,8 @@
   "move", "pin", "put X in the dock" requests; the home app re-reads it.
 - Files: index.tsx (screen, drag and drop), layout.ts (layout.json rules),
   glance.tsx (date, alarm, now playing), menus.tsx (long-press menus, History),
-  drawer.tsx (the A-Z drawer: list, scrubber, pull down to close),
+  drawer.tsx (the A-Z drawer: list, scrubber, pull down to close; letterScrub.ts
+  is the scrubber's maths),
   widgets.tsx (widget picker), settings.tsx (Home settings).
 - Never remove the drawer (swipe up, or typing in the Hatch bar) or the ability
   to open apps.

@@ -43,6 +43,9 @@ export const S = {
   historyRemove: 'Remove', // history.remove
   historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
   historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
+  historyUpdateWaiting: 'A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now.', // history.update.waiting
+  historyUpdateTry: 'Try again', // history.update.try
+  historyUpdateTrying: 'Trying…', // history.update.trying
 
   // What Hatch learns (COPY.md "What Hatch learns (in an app's History)")
   learnsImprove: 'Let Hatch improve this app', // learns.improve

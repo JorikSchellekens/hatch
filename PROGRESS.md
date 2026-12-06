@@ -1,6 +1,33 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Drawer letter scrubber fixed; built-in app updates merge with the owner's changes.
+  - Scrubber (owner on the S22 Ultra, build 107: "Clicking the small letters on the [drawer]
+    doesn't work"; adb taps on S and M and a slide M to S left the list at 1Password). Cause:
+    the kit LetterScroller measured itself with measureInWindow at layout. The drawer is always
+    mounted and slides in by translateY (index.tsx), and a transform never lays out again, so the
+    measure was one window height too low: every touch read as above the first letter, picked
+    "#" and jumped to the top. Fix: home now owns its scrubber (drawer.tsx Scrubber,
+    letterScrub.ts), an RNGH pan (minDistance 0, worklet callbacks, scheduleOnRN) that reads y in
+    its own coordinates, so the list scroll and pull-to-close never get its touches; one light
+    haptic tick per letter; a jump to a section not laid out yet scrolls to an estimate and tries
+    once more (onScrollToIndexFailed was a no-op). The kit LetterScroller (kit Drawer) takes its
+    origin from the touch (pageY - locationY). Tests in drawerGesture.test.ts (the adb bounds).
+    Reaches the phone as a home update (no new APK needed for home), through the merge below if
+    the owner changed home.
+  - Built-in app updates (defaults.mjs) no longer skip an app the owner changed: three-way merge
+    per file (git merge-file --diff3; base = newest version in the app's git history whose blob
+    hash Hatch shipped). Clean merge: engine.resolveUpdate runs the checks and a self-test render
+    (0 taps), then one commit "Hatch updated your home screen" (Hatch-Merged trailer). Conflicts:
+    one Claude turn (HATCH_MERGE_MAX_MS, 180 s) resolves the markers keeping the owner's intent,
+    then the checks. A clean merge that fails the checks gets that one turn to fix them. Failure:
+    files and dist/ put back exactly, stamp `waiting`, the history message carries `waiting`, and
+    Changes shows history.update.waiting with Try again (retryDefault). Old `skipped` stamps are
+    ignored, so phones that skipped updates get them merged now. app.json merges key by key.
+    Owner-deleted apps and files stay deleted. Tests: hatchd/test/defaults.test.mjs (17).
+    hatchd 0.7.6. Phone checks still to do (owner's S22, not touched here): tap S, tap M, slide
+    M to S in the drawer; pull-to-close and fling-then-drag still work; a home with an owner
+    change gets the update as one change with Go back.
 - 2026-12-06: Premium by default (owner: apps and icons "much more beautiful by default,
   premium", "thought through as products"). Measured off the phone with real Claude on the same 5
   requests, before and after: research/premium/compare/index.html (screens side by side, icons,

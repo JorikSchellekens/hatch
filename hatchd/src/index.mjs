@@ -5,7 +5,7 @@
 //   {type:"hello", token}
 //   {type:"prompt", appId|null, text, pick?, requestId, target?} (target: point-at {component, label, props, source})
 //   {type:"cancel", requestId}
-//   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}]}
+//   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}], waiting:{version,conflicts}|null}
 //                                         (appId "theme": changes to theme.json)
 //                                         then {type:"summary", appId, commit, summary} (broadcast) for each
 //                                         older change that had no card line yet (summary.mjs backfill)
@@ -25,6 +25,8 @@
 //   {type:"ping"}                      -> {type:"pong"}
 //   {type:"updateDefaults"}            -> {type:"defaultsUpdated", results} (broadcast; built-in apps follow
 //                                         the APK, defaults.mjs; also run at start)
+//   {type:"retryDefault", appId}       -> {type:"defaultRetried", appId, result} (broadcast; Try again on a
+//                                         Hatch update that waits in Changes, defaults.mjs)
 //   {type:"applySharedHome"}           -> {type:"restored", appId:"home", commit, shared:{from}} (broadcast; a home
 //                                         screen the owner chose to try, sharedHome.mjs; also after defaults)
 //   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
@@ -208,6 +210,9 @@ async function handle(ws, msg) {
       return void updateDefaults();
     case 'applySharedHome':
       return void sharedHome();
+    case 'retryDefault':
+      if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', message: 'bad appId' });
+      return void retryDefault(msg.appId);
     case 'status':
       return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
     case 'prompt':
@@ -227,7 +232,9 @@ async function handle(ws, msg) {
       if (msg.appId === 'theme') return send(ws, { type: 'history', appId: 'theme', items: theme.history() });
     {
       const items = apps.ID_RE.test(msg.appId) ? await git.history(msg.appId) : [];
-      send(ws, { type: 'history', appId: msg.appId, items });
+      // A Hatch update waiting for Try again (defaults.mjs): a calm note at the top of Changes.
+      const waiting = apps.ID_RE.test(msg.appId) ? defaults.waitingUpdate(msg.appId) : null;
+      send(ws, { type: 'history', appId: msg.appId, items, waiting });
       // Older changes have no card line yet: write them now, the sheet refreshes on each.
       summary
         .backfill(msg.appId, items, (commit, line) => broadcast({ type: 'summary', appId: msg.appId, commit, summary: line }), {
@@ -360,6 +367,7 @@ function updateDefaults() {
         appLog(id, line);
       },
       run: (id, job) => engine.queued(id, job),
+      finish: (args) => engine.resolveUpdate(args),
     })
     .then((results) => {
       const updated = results.filter((r) => r.result === 'updated');
@@ -376,6 +384,35 @@ function updateDefaults() {
       }
     });
   return defaultsRun;
+}
+
+/**
+ * "Try again" in Changes: a Hatch update that could not be merged with the
+ * owner's changes (defaults.mjs) runs once more, queued behind that app's turns.
+ */
+function retryDefault(appId) {
+  return engine
+    .queued(appId, () =>
+      defaults.retryOne(appId, {
+        log: (id, line) => {
+          log(`built-in app ${id}: ${line}`);
+          appLog(id, line);
+        },
+        finish: (args) => engine.resolveUpdate(args),
+      })
+    )
+    .then((r) => {
+      if (r.result === 'updated') {
+        broadcast({ type: 'defaultsUpdated', results: [r] });
+        broadcast({ type: 'restored', appId, commit: r.commit, to: null, removed: false, update: true });
+      }
+      broadcast({ type: 'defaultRetried', appId, result: r.result });
+      return r;
+    })
+    .catch((e) => {
+      log('built-in app retry failed', e);
+      broadcast({ type: 'defaultRetried', appId, result: 'kept' });
+    });
 }
 
 /** A home screen someone sent, once the owner said Try it (sharedHome.mjs). Queued behind home's turns. */

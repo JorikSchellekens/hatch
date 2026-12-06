@@ -62,6 +62,9 @@ export default function Sheet({
   const [mode, setMode] = React.useState<SheetMode>(initialMode);
   const [chat, setChat] = React.useState<engine.ChatItem[] | null>(null);
   const [hist, setHist] = React.useState<engine.HistoryItem[] | null>(null);
+  // A Hatch update that waits for Try again (hatchd defaults.mjs), and whether it is being tried.
+  const [waiting, setWaiting] = React.useState<engine.WaitingUpdate | null>(null);
+  const [trying, setTrying] = React.useState(false);
   const [recent, setRecent] = React.useState<engine.RecentItem[] | null>(null);
   const [confirmNew, setConfirmNew] = React.useState(false);
   // "Add someone" for apps that use groups (SPEC 6.10).
@@ -92,7 +95,12 @@ export default function Sheet({
   const refresh = React.useCallback(() => {
     if (mode === 'recent') engine.recent().then((r) => r && setRecent(r));
     else if (appId && mode === 'chat') engine.chat(appId).then((r) => r && setChat(r));
-    else if (appId && mode === 'history') engine.history(appId).then((r) => r && setHist(r));
+    else if (appId && mode === 'history')
+      engine.historyFull(appId).then((r) => {
+        if (!r) return;
+        setHist(r.items);
+        setWaiting(r.waiting);
+      });
   }, [appId, mode]);
 
   React.useEffect(refresh, [refresh]);
@@ -101,7 +109,8 @@ export default function Sheet({
   React.useEffect(
     () =>
       engine.onMessage((m) => {
-        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary'].includes(m.type) && (m.appId === appId || mode === 'recent')) {
+        if (m.type === 'defaultRetried' && m.appId === appId) setTrying(false);
+        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || mode === 'recent')) {
           setTimeout(refresh, 100);
         }
       }),
@@ -218,6 +227,20 @@ export default function Sheet({
     content = (
       <View>
         {appId ? <Learns appId={appId} name={name} /> : null}
+        {appId && waiting ? (
+          <View style={[styles.waiting, { backgroundColor: t.colors.surfaceContainer, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.md }]}>
+            <Text color="onSurfaceVariant">{S.historyUpdateWaiting}</Text>
+            <Button
+              title={trying ? S.historyUpdateTrying : S.historyUpdateTry}
+              variant="text"
+              disabled={trying}
+              onPress={() => {
+                setTrying(true);
+                engine.retryDefault(appId);
+              }}
+            />
+          </View>
+        ) : null}
         {hist && hist.length === 0 ? <Text color="onSurfaceVariant" style={styles.empty}>{S.historyEmpty}</Text> : null}
         <View style={grid ? { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.sm } : undefined}>
         {list.map((it, i) => (
@@ -666,4 +689,5 @@ const styles = StyleSheet.create({
   pic: { width: 34, height: 70, borderRadius: 7, borderWidth: 1, overflow: 'hidden' },
   liveNode: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', paddingVertical: 32 },
+  waiting: { alignItems: 'flex-start', gap: 4 },
 });

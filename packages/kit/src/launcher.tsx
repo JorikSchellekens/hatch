@@ -1204,7 +1204,7 @@ export function matchesQuery(label: string, query: string): boolean {
 /**
  * Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`.
  * Kept for apps that use it; the default home draws its own drawer from
- * ItemCell and LetterScroller (apps-default/home/drawer.tsx), so how the
+ * ItemCell and its own scrubber (apps-default/home/drawer.tsx), so how the
  * drawer scrolls and closes is the owner's to change (SPEC 0, malleability).
  */
 export function Drawer<T extends LauncherItem>({ items, query = '', columns = tokens.home.columns, renderItem, handlers, footer, header, emptyText, bottomInset = 0, onPullDown }: DrawerProps<T>) {
@@ -1300,35 +1300,49 @@ function chunk<T>(list: T[], n: number): T[][] {
 
 /**
  * The letter scrubber on the right edge of a list (the drawer's A-Z). A
- * building block: home's drawer (apps-default/home/drawer.tsx) decides where
- * it sits and what a letter does.
+ * building block for apps that draw their own list. Home's drawer has its own
+ * scrubber (apps-default/home/drawer.tsx), so the owner can change it.
  */
 export function LetterScroller({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
   const t = useTheme();
   const h = useHaptics();
   const [active, setActive] = React.useState<string | null>(null);
-  const layout = React.useRef({ y: 0, height: 1 });
-  const ref = React.useRef<ViewRef>(null);
+  // The strip's top in page coordinates, taken from the touch itself (pageY -
+  // locationY) when the finger goes down. A measure at layout time goes stale
+  // when a parent moves by transform (home's drawer slides in with
+  // translateY), and every touch then read as the first letter.
+  const origin = React.useRef(0);
+  const height = React.useRef(1);
+  const last = React.useRef<string | null>(null);
   const pick = (pageY: number) => {
-    const i = Math.max(0, Math.min(letters.length - 1, Math.floor(((pageY - layout.current.y) / layout.current.height) * letters.length)));
+    const i = Math.max(0, Math.min(letters.length - 1, Math.floor(((pageY - origin.current) / height.current) * letters.length)));
     const l = letters[i];
-    if (l !== active) {
+    if (l != null && l !== last.current) {
+      last.current = l;
       setActive(l);
       h.tap();
       onLetter(l);
     }
   };
+  const end = () => {
+    last.current = null;
+    setActive(null);
+  };
   return (
     <View
-      ref={ref}
       collapsable={false}
+      pointerEvents="box-only"
       style={[styles.scroller, { bottom: bottomInset + t.space.md }]}
-      onLayout={() => ref.current?.measureInWindow((_x, y, _w, height) => (layout.current = { y, height }))}
+      onLayout={(e) => (height.current = Math.max(1, e.nativeEvent.layout.height))}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => pick(e.nativeEvent.pageY)}
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={(e) => {
+        origin.current = e.nativeEvent.pageY - e.nativeEvent.locationY;
+        pick(e.nativeEvent.pageY);
+      }}
       onResponderMove={(e) => pick(e.nativeEvent.pageY)}
-      onResponderRelease={() => setActive(null)}
-      onResponderTerminate={() => setActive(null)}
+      onResponderRelease={end}
+      onResponderTerminate={end}
     >
       {letters.map((l) => (
         <Text key={l} variant="small" style={{ color: l === active ? t.colors.primary : t.colors.onSurfaceVariant, textAlign: 'center', fontSize: 11, lineHeight: 15 }}>

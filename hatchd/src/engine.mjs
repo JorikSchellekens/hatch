@@ -33,6 +33,8 @@ export const MAX_FIX_ROUNDS = 2;
  * HATCH_REVIEW: "new" (default: new apps only), "all" (every change), "off".
  */
 export const REVIEW_MAX_MS = Number(process.env.HATCH_REVIEW_MAX_MS || 150000);
+/** The one Claude turn that resolves a Hatch update's merge conflicts (resolveUpdate). */
+export const MERGE_MAX_MS = Number(process.env.HATCH_MERGE_MAX_MS || 180000);
 const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? process.env.HATCH_REVIEW : 'new';
 
 /** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
@@ -586,6 +588,81 @@ export class Engine {
     this.turns.set(requestId, turn);
     await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
     return { ...(turn.result || { error: 'stopped' }), summary: turn.summary ?? null, afterTest: turn.lastTest ?? null };
+  }
+
+  /**
+   * A Hatch update merged into a built-in app the owner changed
+   * (defaults.mjs mergeOne): the files are already written, conflicts marked.
+   * Runs inside that app's queue (defaults.updateAll uses queued), with a
+   * working slot. Conflicts get one Claude turn, bounded by
+   * MERGE_MAX_MS, to resolve them keeping the owner's intent; then the
+   * normal checks and a self-test render (no taps: home's icons would open
+   * apps). A clean merge whose checks fail gets that one turn to fix them.
+   * Never commits and never throws: resolves {ok, reason?}; the caller
+   * commits, or puts the owner's version back.
+   */
+  async resolveUpdate({ appId, conflicts = [], merged = [], version = '' }) {
+    const requestId = `update-${appId}-${Date.now()}`;
+    const turn = { requestId, appId, text: 'Hatch update', auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: 0, selfTestTag: 'update' };
+    await this.#slot(requestId);
+    let timer;
+    try {
+      const oneTurn = async (prompt) => {
+        if (Date.now() < this.limitedUntil) throw new Error('usage limit');
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('the merge took too long')), MERGE_MAX_MS);
+        });
+        const run = this.#claudeTurn(turn, prompt);
+        run.catch(() => {}); // after a timeout it rejects when its process is stopped
+        try {
+          await Promise.race([run, timeout]);
+        } catch (e) {
+          // Cut off mid-edit: stop that claude process; the caller puts the files back.
+          this.pool.drop(appId);
+          throw e;
+        } finally {
+          clearTimeout(timer);
+          clearTimeout(turn.liveTimer);
+          turn.final = true;
+          if (turn.liveBundle) await turn.liveBundle.catch(() => {});
+        }
+      };
+      const intro =
+        `Hatch has a new version of this built-in app's code (${version.slice(0, 8)}). The person changed this app before, ` +
+        `and those changes must stay. Hatch merged its update into their version`;
+      if (conflicts.length) {
+        await oneTurn(
+          `${intro}, but in ${conflicts.join(', ')} both changed the same lines. Those places are marked:\n` +
+            `<<<<<<< yours (the person's version)\n||||||| shipped before (what both started from)\n=======\n>>>>>>> Hatch update (the new version)\n\n` +
+            `Resolve every marked place: keep what the person wanted (their intent, their look and behaviour), and bring in what Hatch's update fixes or adds around it. ` +
+            `Remove every marker line. Change nothing outside the marked places unless the merge needs it to build. Do not touch layout.json. ` +
+            `Reply with one short line for yourself, not for the person.`
+        );
+      }
+      let check = await this.#checks(turn);
+      if (!check.ok && !check.soft && !conflicts.length) {
+        turn.fixed = true;
+        await oneTurn(
+          `${intro} (files: ${merged.join(', ') || 'none'}). The merged code does not pass the checks:\n\n${check.error}\n\n` +
+            `Fix it with the smallest change that keeps both the person's changes and Hatch's update. Do not touch layout.json. ` +
+            `Reply with one short line for yourself, not for the person.`
+        );
+        check = await this.#checks(turn);
+      }
+      if (!check.ok && !check.soft) return { ok: false, reason: `checks: ${String(check.error).split('\n')[0].slice(0, 200)}` };
+      appLog(appId, `Hatch update ${version.slice(0, 8)}: merged${conflicts.length ? `, resolved ${conflicts.join(', ')}` : ''}, checks passed`);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: String(e?.message || e).slice(0, 200) };
+    } finally {
+      clearTimeout(timer);
+      this.#release();
+    }
+  }
+
+  /** Builds an app again from its files (after a Hatch update put the owner's version back). */
+  rebundle(appId) {
+    return this.#bundle(appId);
   }
 
   /**

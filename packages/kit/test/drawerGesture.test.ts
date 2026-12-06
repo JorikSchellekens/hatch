@@ -491,3 +491,86 @@ describe('fling, then drag down: the list scrolls, the drawer waits for the top'
     expect(r.pulledAt!).toBeGreaterThan(PULL_TOP);
   });
 });
+
+// ---- the A-Z letter scrubber (apps-default/home/letterScrub.ts) ----------
+// Build 107 on the S22 Ultra: adb taps on "S" (bounds [1013,1547][1080,1581])
+// and "M" ([1013,1067][1080,1101]) and a slide from M to S all left the list at
+// the top. The scrubber was measured once at layout, while the drawer sat one
+// window height lower (translateY), so every touch read as the first letter.
+import { estimatedOffset, letterIndexAt, scrubTouch, sectionFor } from '../../../apps-default/home/letterScrub';
+
+/** Letter centres in a strip laid out like drawer.tsx (justifyContent space-between, 15 dp lines). */
+function centres(n: number, H: number): number[] {
+  const pitch = (H - 15) / (n - 1);
+  return Array.from({ length: n }, (_, i) => i * pitch + 7.5);
+}
+
+// A drawer with these letters puts M and S where adb found them: pitch
+// (1564 - 1084) px / 5 letters = 96 px; strip top = M centre - 9 pitches - 7.5 dp.
+const LETTERS = ['#', 'A', 'B', 'C', 'D', 'F', 'G', 'H', 'K', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'W', 'Y'];
+const PITCH = dp(1564 - 1084) / 5;
+const STRIP_H = PITCH * (LETTERS.length - 1) + 15;
+const STRIP_TOP = dp(1084) - 9 * PITCH - 7.5;
+
+describe('the letter scrubber', () => {
+  test('every letter centre picks that letter, for 7 to 27 letters and short to tall strips', () => {
+    for (let n = 7; n <= 27; n++) {
+      // At least n lines of 15 dp: shorter strips cannot lay out.
+      for (const H of [15 * n, 300, 500, 700].filter((h) => h >= 15 * n)) {
+        centres(n, H).forEach((y, i) => expect(letterIndexAt(y, H, n)).toBe(i));
+      }
+    }
+  });
+
+  test('above the strip is the first letter, below it the last, nothing with no letters', () => {
+    expect(letterIndexAt(-40, 300, 10)).toBe(0);
+    expect(letterIndexAt(900, 300, 10)).toBe(9);
+    expect(letterIndexAt(10, 300, 0)).toBe(-1);
+    expect(letterIndexAt(10, 0, 5)).toBe(0);
+    expect(letterIndexAt(Number.NaN, 300, 5)).toBe(0);
+  });
+
+  test('the adb taps on M and S pick M and S, wherever the drawer has slid to', () => {
+    // The gesture handler gives y in the strip's own coordinates: the page
+    // y minus where the strip is now (drawer open: translateY 0).
+    for (const translateY of [0, 120, 400]) {
+      const top = STRIP_TOP + translateY;
+      const at = (pagePx: number) => LETTERS[letterIndexAt(dp(pagePx) + translateY - top, STRIP_H, LETTERS.length)];
+      expect(at(1084)).toBe('M');
+      expect(at(1564)).toBe('S');
+    }
+  });
+
+  test('build 107: measured with the drawer closed, every tap read as the first letter', () => {
+    const closedTop = STRIP_TOP + dp(2316); // measureInWindow while translateY was the window height
+    const old = (pagePx: number) => LETTERS[letterIndexAt(dp(pagePx) - closedTop, STRIP_H, LETTERS.length)];
+    expect(old(1084)).toBe('#');
+    expect(old(1564)).toBe('#');
+  });
+
+  test('a tap jumps once and ticks once', () => {
+    const got: string[] = [];
+    const touch = scrubTouch((l) => got.push(l));
+    touch.move(dp(1564) - STRIP_TOP, STRIP_H, LETTERS);
+    touch.move(dp(1566) - STRIP_TOP, STRIP_H, LETTERS); // a jitter on the same letter
+    touch.end();
+    expect(got).toEqual(['S']);
+    touch.move(dp(1564) - STRIP_TOP, STRIP_H, LETTERS); // the same letter again on a new touch
+    expect(got).toEqual(['S', 'S']);
+  });
+
+  test('a slide from M to S jumps through each letter between, once each, in order', () => {
+    const got: string[] = [];
+    const touch = scrubTouch((l) => got.push(l));
+    for (let px = 1084; px <= 1564; px += 4) touch.move(dp(px) - STRIP_TOP, STRIP_H, LETTERS);
+    expect(got).toEqual(['M', 'N', 'O', 'P', 'R', 'S']);
+  });
+
+  test('a letter goes to its section; a fallback scroll when the rows are not laid out yet', () => {
+    expect(sectionFor(LETTERS, 'S')).toBe(14);
+    expect(sectionFor(LETTERS, 'Q')).toBe(-1);
+    expect(estimatedOffset(40, 90)).toBe(3600);
+    expect(estimatedOffset(0, 90)).toBe(0);
+    expect(estimatedOffset(12, 0)).toBe(0);
+  });
+});

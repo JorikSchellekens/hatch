@@ -1,6 +1,8 @@
 // Built-in apps follow the APK (hatchd/src/defaults.mjs): an old home with no
 // stamp is updated with layout.json untouched, the same version changes
-// nothing, a home the owner changed is kept. Real git in a temp folder.
+// nothing, a home the owner changed is merged three ways (clean, conflict
+// resolved, conflict that fails and keeps the owner's copy). Real git in a
+// temp folder; `finish` stands in for the engine's checks and Claude turn.
 // `bun test hatchd/test/defaults.test.mjs`.
 import { beforeEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -123,7 +125,7 @@ test('a fresh install of this version: stamped, no commit', async () => {
   expect(fs.existsSync(path.join(home, '.hatch', 'default.json'))).toBe(true);
 });
 
-test('home the owner changed: their version stays, nothing committed, said once in the log', async () => {
+test('home the owner changed on the same line: no one to resolve it, so their version stays and the update waits', async () => {
   const mine = 'export default function Home() { return null; } // my weather row\n';
   fs.writeFileSync(path.join(home, 'index.tsx'), mine);
   await git.commitPaths(['home/'], 'add a weather row');
@@ -131,25 +133,191 @@ test('home the owner changed: their version stays, nothing committed, said once 
   const lines = [];
   const [r] = await D.updateAll({ log: (id, l) => lines.push(`${id}: ${l}`) });
   expect(r.result).toBe('kept');
-  expect(r.changed).toEqual(['index.tsx']);
+  expect(r.waiting).toBe(true);
+  expect(r.conflicts).toEqual(['index.tsx']);
   expect(read('index.tsx')).toBe(mine);
   expect(read('menus.tsx')).toBe(OLD['menus.tsx']);
   expect(fs.existsSync(path.join(home, 'drawerMotion.ts'))).toBe(false);
   expect(read('dist/app.js')).toBe('// old bundle\n');
   expect(read('layout.json')).toBe(LAYOUT);
   expect(sh('rev-parse', 'HEAD')).toBe(head);
+  expect(sh('status', '--porcelain', '--', 'home/index.tsx', 'home/menus.tsx', 'home/drawerMotion.ts')).toBe('');
   expect(lines.length).toBe(1);
-  // Next start: still kept, not logged again.
+  // Next start: still waiting, not logged again.
   const [again] = await D.updateAll({ log: (id, l) => lines.push(l) });
   expect(again.result).toBe('kept');
   expect(lines.length).toBe(1);
 });
 
-test('an added code file counts as a change too', async () => {
+test('an added code file of the owner stays, and the rest is updated', async () => {
   fs.writeFileSync(path.join(home, 'weather.tsx'), 'export const W = 1;\n');
-  const [r] = await D.updateAll();
+  const [r] = await D.updateAll({ finish: async () => ({ ok: true }) });
+  expect(r.result).toBe('updated');
+  expect(read('weather.tsx')).toBe('export const W = 1;\n');
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
+  expect(read('drawerMotion.ts')).toBe(NEW['drawerMotion.ts']);
+});
+
+// ---- the three-way merge (SPEC 0: owners change home and still get fixes) ----
+
+const DRAWER_OLD = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n';
+const DRAWER_NEW = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber fix\n';
+
+/** Ships drawer.tsx too: DRAWER_OLD in the old home (committed, known), `newDrawer` in this APK. */
+async function shipDrawer(newDrawer = DRAWER_NEW) {
+  fs.writeFileSync(path.join(home, 'drawer.tsx'), DRAWER_OLD);
+  await git.commitPaths(['home/drawer.tsx'], 'Hatch apps (drawer)');
+  writeTree(path.join(shipped, 'home'), { 'drawer.tsx': newDrawer });
+  const v = appVersion(path.join(shipped, 'home'), null, null);
+  for (const [f, text] of Object.entries({ ...OLD, 'drawer.tsx': DRAWER_OLD })) v.known[f] = [...(v.known[f] || []), D.blobHash(Buffer.from(text))];
+  fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
+  return v;
+}
+
+/** The owner asks for a change to drawer.tsx (a turn commits it). */
+async function ownerEdits(text) {
+  fs.writeFileSync(path.join(home, 'drawer.tsx'), text);
+  await git.commitPaths(['home/'], 'make the letters bigger');
+  return sh('rev-parse', 'HEAD');
+}
+
+test('clean merge: the owner\'s line and Hatch\'s fix both land, as one change with Go back', async () => {
+  await shipDrawer();
+  const mine = 'line 1: bigger letters\nline 2\nline 3\nline 4\nline 5\nline 6\n';
+  const head = await ownerEdits(mine);
+  const calls = [];
+  const [r] = await D.updateAll({ finish: async (a) => (calls.push(a), { ok: true }) });
+  expect(r.result).toBe('updated');
+  expect(r.merged).toBe(true);
+  expect(calls.length).toBe(1);
+  expect(calls[0].conflicts).toEqual([]);
+  expect(calls[0].merged).toEqual(['drawer.tsx']);
+  expect(read('drawer.tsx')).toBe('line 1: bigger letters\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber fix\n');
+  // The untouched files came along too.
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
+  expect(read('drawerMotion.ts')).toBe(NEW['drawerMotion.ts']);
+  expect(read('layout.json')).toBe(LAYOUT);
+  expect(sh('rev-list', '--count', `${head}..HEAD`)).toBe('1');
+  const [top] = await git.history('home');
+  expect(top.message).toBe('Hatch updated your home screen');
+  expect(sh('show', '--name-only', '--format=', 'HEAD')).not.toContain('home/layout.json');
+  expect(D.waitingUpdate('home')).toBe(null);
+  // Go back: the owner's version as it was, layout untouched.
+  await git.restoreTo('home', `${top.commit}^`);
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(read('layout.json')).toBe(LAYOUT);
+});
+
+test('conflict resolved: Claude gets the marked file, keeps the owner\'s intent, the checks pass, one change', async () => {
+  await shipDrawer();
+  const mine = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine, red letters\n';
+  const head = await ownerEdits(mine);
+  let seen = null;
+  const resolved = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber fix, red letters\n';
+  const [r] = await D.updateAll({
+    finish: async (a) => {
+      seen = { ...a, text: read('drawer.tsx') };
+      fs.writeFileSync(path.join(home, 'drawer.tsx'), resolved); // the Claude turn
+      return { ok: true };
+    },
+  });
+  expect(seen.conflicts).toEqual(['drawer.tsx']);
+  expect(seen.text).toContain('<<<<<<< yours');
+  expect(seen.text).toContain('||||||| shipped before');
+  expect(seen.text).toContain('>>>>>>> Hatch update');
+  expect(r.result).toBe('updated');
+  expect(r.conflicts).toEqual(['drawer.tsx']);
+  expect(read('drawer.tsx')).toBe(resolved);
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
+  expect(sh('rev-list', '--count', `${head}..HEAD`)).toBe('1');
+  expect(sh('log', '-1', '--format=%B')).toContain('Hatch-Merged: resolved');
+  expect(JSON.parse(read('.hatch/default.json')).version).toBe(D.shippedVersion('home').version);
+});
+
+test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again runs it once more', async () => {
+  await shipDrawer();
+  const mine = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine, red letters\n';
+  const head = await ownerEdits(mine);
+  const lines = [];
+  let calls = 0;
+  const [r] = await D.updateAll({
+    log: (_id, l) => lines.push(l),
+    finish: async () => {
+      calls++;
+      // The Claude turn wrote something that does not pass the checks.
+      fs.writeFileSync(path.join(home, 'drawer.tsx'), 'broken(');
+      fs.mkdirSync(path.join(home, 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(home, 'dist', 'app.js'), '// half-merged bundle\n');
+      fs.writeFileSync(path.join(home, 'extra.tsx'), 'export const x = 1;\n');
+      return { ok: false, reason: 'the app could not be built' };
+    },
+  });
   expect(r.result).toBe('kept');
-  expect(r.changed).toEqual(['weather.tsx']);
+  expect(r.waiting).toBe(true);
+  // Every file back to the owner's, their bundle too, nothing committed.
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(read('index.tsx')).toBe(OLD['index.tsx']);
+  expect(fs.existsSync(path.join(home, 'drawerMotion.ts'))).toBe(false);
+  expect(fs.existsSync(path.join(home, 'extra.tsx'))).toBe(false);
+  expect(read('dist/app.js')).toBe('// old bundle\n');
+  expect(read('layout.json')).toBe(LAYOUT);
+  expect(sh('rev-parse', 'HEAD')).toBe(head);
+  expect(sh('status', '--porcelain', '--', 'home/')).toBe('');
+  expect(D.waitingUpdate('home')).toEqual({ version: D.shippedVersion('home').version, conflicts: ['drawer.tsx'] });
+  expect(lines.length).toBe(1);
+  expect(lines[0]).toContain('your version stays');
+  // A restart does not try again on its own.
+  const [again] = await D.updateAll({ finish: async () => (calls++, { ok: true }) });
+  expect(again.result).toBe('kept');
+  expect(calls).toBe(1);
+  // Markers left behind count as a failure too.
+  const marked = await D.retryOne('home', { finish: async () => (calls++, { ok: true }) });
+  expect(calls).toBe(2);
+  expect(marked.result).toBe('kept');
+  expect(marked.reason).toContain('conflict markers');
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(D.waitingUpdate('home')).not.toBe(null);
+  // Try again in Changes, and this time the turn resolves it.
+  const fixed = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber fix, red letters\n';
+  const done = await D.retryOne('home', {
+    finish: async () => {
+      calls++;
+      fs.writeFileSync(path.join(home, 'drawer.tsx'), fixed);
+      return { ok: true };
+    },
+  });
+  expect(done.result).toBe('updated');
+  expect(read('drawer.tsx')).toBe(fixed);
+  expect(D.waitingUpdate('home')).toBe(null);
+});
+
+test('owner-deleted app is not revived, waiting or not; an owner-deleted file stays deleted', async () => {
+  await shipDrawer();
+  await ownerEdits('line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine\n');
+  // An owner-deleted file stays deleted in a merge.
+  fs.rmSync(path.join(home, 'menus.tsx'));
+  await git.commitPaths(['home/'], 'remove the menus');
+  const [r] = await D.updateAll({ finish: async () => ({ ok: false, reason: 'no' }) });
+  expect(r.result).toBe('kept');
+  const ok = await D.retryOne('home', {
+    finish: async () => {
+      fs.writeFileSync(path.join(home, 'drawer.tsx'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine + fix\n');
+      return { ok: true };
+    },
+  });
+  expect(ok.result).toBe('updated');
+  expect(fs.existsSync(path.join(home, 'menus.tsx'))).toBe(false);
+  // Then the owner deletes home altogether (with an update waiting for another version).
+  const v = D.shippedVersion('home');
+  fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: { ...v, version: 'next-version' } }));
+  fs.writeFileSync(path.join(home, '.hatch', 'default.json'), JSON.stringify({ version: v.version, waiting: 'next-version', conflicts: ['drawer.tsx'] }));
+  fs.rmSync(home, { recursive: true, force: true });
+  const out = await D.updateAll({ finish: async () => ({ ok: true }) });
+  expect(out[0].result).toBe('skipped');
+  const retried = await D.retryOne('home', { finish: async () => ({ ok: true }) });
+  expect(retried.result).toBe('skipped');
+  expect(fs.existsSync(home)).toBe(false);
+  expect(D.waitingUpdate('home')).toBe(null);
 });
 
 test('changed NOTES.md and app.json name do not block: notes kept, name kept, code updated', async () => {
