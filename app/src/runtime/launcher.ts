@@ -7,6 +7,7 @@ import HatchLauncher, { type Rect } from '../../../modules/hatch-launcher';
 import { hatchEngine } from '../onboarding/engineStatus';
 import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
@@ -114,6 +115,8 @@ export function createLauncher() {
       /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
       improveOvernight: async () => (await engine.improveSettings())?.nightly ?? true,
       setImproveOvernight: async (on: boolean) => (await engine.improveSettings({ nightly: on }))?.nightly ?? on,
+      /** "Permissions": what the app may use (health, calendar, ...); untick to take back. Hatch's own screens only. */
+      permissions: (id: string) => HatchGrants.manage(id),
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     make: (text: string) => engine.ask(text, null, 'new'),

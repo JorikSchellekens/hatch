@@ -1,0 +1,45 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- hatch.calendar (read; write only with the calendarWrite grant) and hatch.contacts. -->
+  <uses-permission android:name="android.permission.READ_CALENDAR" />
+  <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+  <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+  <!-- hatch.health: Health Connect, read only. -->
+  <uses-permission android:name="android.permission.health.READ_STEPS" />
+  <uses-permission android:name="android.permission.health.READ_SLEEP" />
+  <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+
+  <!-- Android 13 and older: the Health Connect app is a separate package. -->
+  <queries>
+    <package android:name="com.google.android.apps.healthdata" />
+  </queries>
+
+  <application>
+    <!--
+      Health Connect will not show its permission screen to an app that does
+      not declare where its privacy policy is. Android 13 and older open the
+      activity with ACTION_SHOW_PERMISSIONS_RATIONALE; Android 14 and newer
+      open the ViewPermissionUsageActivity alias.
+    -->
+    <activity
+      android:name="dev.hatch.personal.HealthPrivacyActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight">
+      <intent-filter>
+        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+      </intent-filter>
+    </activity>
+    <activity-alias
+      android:name="dev.hatch.personal.ViewPermissionUsageActivity"
+      android:exported="true"
+      android:targetActivity="dev.hatch.personal.HealthPrivacyActivity"
+      android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+      </intent-filter>
+    </activity-alias>
+  </application>
+</manifest>

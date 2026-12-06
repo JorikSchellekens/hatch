@@ -45,8 +45,15 @@ class HatchNotificationListener : NotificationListenerService() {
     super.onListenerDisconnected()
   }
 
-  override fun onNotificationPosted(sbn: StatusBarNotification) = scheduleRecount()
-  override fun onNotificationRemoved(sbn: StatusBarNotification) = scheduleRecount()
+  override fun onNotificationPosted(sbn: StatusBarNotification) {
+    scheduleRecount()
+    observers.forEach { runCatching { it(sbn, true) } }
+  }
+
+  override fun onNotificationRemoved(sbn: StatusBarNotification) {
+    scheduleRecount()
+    observers.forEach { runCatching { it(sbn, false) } }
+  }
   override fun onNotificationRankingUpdate(rankingMap: RankingMap) = scheduleRecount()
 
   private val recountRunnable = Runnable { recount() }
@@ -137,6 +144,11 @@ class HatchNotificationListener : NotificationListenerService() {
     @Volatile var instance: HatchNotificationListener? = null
     @Volatile var counts: Map<String, Int> = emptyMap()
     @Volatile var media: Map<String, Any?>? = null
+    /**
+     * Posted (true) and removed (false) notifications, for hatch.notifications
+     * (modules/hatch-personal), which filters them per app and per granted source.
+     */
+    val observers = java.util.concurrent.CopyOnWriteArrayList<(StatusBarNotification, Boolean) -> Unit>()
 
     fun hasAccess(ctx: Context): Boolean =
       NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)

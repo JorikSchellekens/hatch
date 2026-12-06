@@ -1,6 +1,7 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share. The rest
+// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share, and the
+// phone data modules health, calendar, contacts, photos, notifications. The rest
 // arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
 import * as Device from 'expo-device';
@@ -15,6 +16,8 @@ import { createNearby, createShare } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { createLauncher, type Launcher } from './launcher';
 import { appData } from '../../../packages/kit/src/data';
+import { createPersonal } from './personal';
+import * as PersonalNative from '../../../modules/hatch-personal';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
 let launcherApi: Launcher | null = null;
@@ -112,6 +115,19 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   const nearby = createNearby(HatchNearby, appId);
   const share = createShare(HatchShare);
 
+  // Phone data: Health Connect, calendar, contacts, photos, other apps' notifications.
+  // Grants are checked natively and asked once per app.
+  const personal = createPersonal(
+    {
+      health: PersonalNative.HatchHealth,
+      calendar: PersonalNative.HatchCalendar,
+      contacts: PersonalNative.HatchContacts,
+      photos: PersonalNative.HatchPhotos,
+      notifications: PersonalNative.HatchNotifications,
+    },
+    appId
+  );
+
   const api = {
     app,
     device,
@@ -122,6 +138,11 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     ble: createBleFor(appId),
     nearby,
     share,
+    health: personal.health,
+    calendar: personal.calendar,
+    contacts: personal.contacts,
+    photos: personal.photos,
+    notifications: personal.notifications,
     wifiDirect: notYet('wifiDirect'),
     net: createNetFor(appId),
     fs: notYet('fs'),
@@ -135,8 +156,9 @@ export const TEST_RUN_BLOCKED = 'Not used in a test run';
 
 /**
  * A self-test (SPEC 4.4) runs the app for real but must not reach outside it:
- * no notifications, intents, other apps, links, sockets, Bluetooth, Nearby or
- * shell. store and shared stay (they are scratch copies, kit shared.tsx).
+ * no notifications, intents, other apps, links, sockets, Bluetooth, Nearby,
+ * shell, or phone data (health, calendar, contacts, photos, notifications).
+ * store and shared stay (they are scratch copies, kit shared.tsx).
  */
 function dryRun<T extends Record<string, any>>(api: T): T {
   const blocked = (what: string) => () => {
@@ -165,6 +187,12 @@ function dryRun<T extends Record<string, any>>(api: T): T {
     nearby: blockAll('nearby', api.nearby),
     share: blockAll('share', api.share),
     net: blockAll('net', api.net),
+    // Phone data would ask the person for grants from an off-screen test run.
+    health: blockAll('health', api.health),
+    calendar: blockAll('calendar', api.calendar),
+    contacts: blockAll('contacts', api.contacts),
+    photos: blockAll('photos', api.photos),
+    notifications: blockAll('notifications', api.notifications),
   } as T;
 }
 

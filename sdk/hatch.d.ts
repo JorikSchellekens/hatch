@@ -422,6 +422,8 @@ declare module 'hatch' {
       /** "Improve my apps overnight" (default on). Resolves the current value. */
       improveOvernight(): Promise<boolean>;
       setImproveOvernight(on: boolean): Promise<boolean>;
+      /** Shows what the app may use (health, calendar, ...); untick to take back. Home screen only. */
+      permissions(id: string): Promise<boolean>;
     };
     /** Starts making a new app from the home screen ("Make: <text>"). */
     make(text: string): string;
@@ -538,6 +540,181 @@ declare module 'hatch' {
     shareFile(appId: string): Promise<void>;
   };
 
+  // ---- personal data (health, calendar, contacts, photos, notifications) ----
+  // Each one is a grant the person allows per app: Hatch asks on first use
+  // ("Allow once", "Always", "No"). "No" rejects with code ERR_HATCH_NOT_ALLOWED.
+  // Times are epoch milliseconds.
+
+  export type TimeRange = {
+    /** Start, as a Date or epoch milliseconds. */
+    from: Date | number;
+    /** End (default: now). */
+    to?: Date | number;
+  };
+
+  // ---- health ----
+
+  export type HealthStatus = 'available' | 'needsUpdate' | 'unavailable';
+  export type StepsBucket = { start: number; end: number; count: number };
+  export type SleepStage = 'awake' | 'outOfBed' | 'light' | 'deep' | 'rem' | 'asleep' | 'unknown';
+  export type SleepSession = {
+    start: number;
+    end: number;
+    title: string | null;
+    stages: { start: number; end: number; stage: SleepStage }[];
+    /** Package of the app that recorded it (Samsung Health, a watch app, ...). */
+    source: string;
+  };
+  export type HeartRateSample = { time: number; bpm: number };
+  export type WorkoutType =
+    | 'running' | 'walking' | 'hiking' | 'cycling' | 'swimming' | 'strength' | 'yoga' | 'pilates'
+    | 'hiit' | 'elliptical' | 'rowing' | 'stairs' | 'dancing' | 'tennis' | 'other';
+  export type Workout = { start: number; end: number; type: WorkoutType; title: string | null; source: string };
+
+  export type HatchHealth = {
+    /** Whether Health Connect is on this phone. "needsUpdate": it must be installed or updated first. */
+    status(): HealthStatus;
+    /** True if this app may read health data already (no prompt). */
+    isAllowed(): Promise<boolean>;
+    /** Opens Health Connect, where the person connects Samsung Health or a watch. */
+    openSettings(): boolean;
+    /** Step totals per local day (default), per hour, or one total. */
+    steps(range: TimeRange & { by?: 'day' | 'hour' | 'total' }): Promise<StepsBucket[]>;
+    /** Steps since local midnight. */
+    stepsToday(): Promise<number>;
+    /** Sleep sessions overlapping the range, with stages when the tracker records them. */
+    sleep(range: TimeRange): Promise<SleepSession[]>;
+    /** Heart rate samples, oldest first. */
+    heartRate(range: TimeRange): Promise<HeartRateSample[]>;
+    /** Workouts overlapping the range. */
+    exercise(range: TimeRange): Promise<Workout[]>;
+  };
+
+  // ---- calendar ----
+
+  export type Calendar = {
+    id: string;
+    name: string;
+    account: string;
+    color: string | null;
+    /** New events can go here. */
+    writable: boolean;
+    primary: boolean;
+    visible: boolean;
+  };
+  export type CalendarEvent = {
+    /** The event's id. A repeating event shows once per occurrence, with the same id. */
+    id: string;
+    start: number;
+    end: number;
+    title: string;
+    /** All-day events start and end at local midnight. */
+    allDay: boolean;
+    location: string | null;
+    notes: string | null;
+    calendarId: string;
+    calendar: string;
+    repeats: boolean;
+  };
+  export type NewCalendarEvent = {
+    title: string;
+    start: Date | number;
+    /** Default: an hour after start (the next day for all-day events). */
+    end?: Date | number;
+    allDay?: boolean;
+    location?: string;
+    notes?: string;
+    /** Default: the phone's main calendar. */
+    calendarId?: string;
+  };
+
+  export type HatchCalendar = {
+    calendars(): Promise<Calendar[]>;
+    /** Event occurrences in the range, by start time. */
+    events(range: TimeRange & { calendarIds?: string[] }): Promise<CalendarEvent[]>;
+    /** Adds an event (asks for "add events" first). Resolves with its id. */
+    addEvent(event: NewCalendarEvent): Promise<string>;
+    /** Changes an event this app added. */
+    updateEvent(id: string, patch: Partial<NewCalendarEvent>): Promise<void>;
+    /** Deletes an event this app added. */
+    deleteEvent(id: string): Promise<void>;
+  };
+
+  // ---- contacts ----
+
+  export type Contact = {
+    id: string;
+    name: string;
+    starred: boolean;
+    phones: { number: string; label: string }[];
+    emails: { address: string; label: string }[];
+    /** "1990-04-12", or "--04-12" when the year is not known. */
+    birthday: string | null;
+  };
+
+  export type HatchContacts = {
+    /** Contacts sorted by name; `query` matches names. Default limit 500. */
+    list(opts?: { query?: string; limit?: number }): Promise<Contact[]>;
+    get(id: string): Promise<Contact | null>;
+  };
+
+  // ---- photos ----
+
+  export type Photo = {
+    /** content:// URI: pass it to <Image source={{ uri }} /> or expo-image. */
+    uri: string;
+    name: string | null;
+    mimeType: string | null;
+    width: number;
+    height: number;
+    /** Bytes. */
+    size: number | null;
+    /** When it was taken (from the photo), if known. */
+    takenAt: number | null;
+  };
+
+  export type HatchPhotos = {
+    /** Opens the phone's photo picker. Resolves with the photos picked ([] if none). */
+    pick(opts?: { max?: number }): Promise<Photo[]>;
+    /** The bytes of a photo this app picked (up to 20 MB). */
+    read(uri: string): Promise<Uint8Array>;
+    /** Stops keeping access to a picked photo. */
+    forget(uri: string): Promise<void>;
+  };
+
+  // ---- notifications ----
+
+  export type PhoneNotification = {
+    key: string;
+    /** The app that posted it, e.g. "com.whatsapp". */
+    package: string;
+    /** That app's name. */
+    app: string;
+    title: string | null;
+    text: string | null;
+    postedAt: number;
+    category: string | null;
+    ongoing: boolean;
+  };
+
+  export type HatchNotifications = {
+    /** True if Hatch has notification access (the same switch as the home screen's dots). */
+    hasAccess(): boolean;
+    /** True if this app may read notifications from `source` already (no prompt). */
+    isAllowed(source: string): boolean;
+    /** Notifications from `source` (a package name) showing now, newest first. */
+    list(source: string): Promise<PhoneNotification[]>;
+    /**
+     * New notifications from `source` as they arrive. Asks on first use. Returns
+     * an unsubscribe function; Hatch also stops it when the app closes.
+     */
+    on(
+      source: string,
+      fn: (n: PhoneNotification) => void,
+      opts?: { onRemoved?: (key: string) => void; onError?: (e: Error) => void }
+    ): () => void;
+  };
+
   /** Modules that arrive in later versions of Hatch. Calling them throws. */
   type NotYet = () => never;
 
@@ -551,6 +728,11 @@ declare module 'hatch' {
     ble: HatchBle;
     nearby: HatchNearby;
     share: HatchShare;
+    health: HatchHealth;
+    calendar: HatchCalendar;
+    contacts: HatchContacts;
+    photos: HatchPhotos;
+    notifications: HatchNotifications;
     wifiDirect: NotYet;
     net: HatchNet;
     fs: NotYet;
@@ -569,4 +751,9 @@ declare module 'hatch' {
   export const ble: HatchBle;
   export const nearby: HatchNearby;
   export const share: HatchShare;
+  export const health: HatchHealth;
+  export const calendar: HatchCalendar;
+  export const contacts: HatchContacts;
+  export const photos: HatchPhotos;
+  export const notifications: HatchNotifications;
 }

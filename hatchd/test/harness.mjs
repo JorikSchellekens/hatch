@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { describeGrants, grantsNote } from '../src/grants.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-a3-'));
@@ -158,7 +159,18 @@ async function route(text, appId) {
   return { requestId, m, ms: Date.now() - t0 };
 }
 
+function grantsChecks() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-grants-'));
+  ok(grantsNote(dir) === '', 'grants note: nothing when there is no grants.json');
+  fs.mkdirSync(path.join(dir, '.hatch'));
+  fs.writeFileSync(path.join(dir, '.hatch', 'grants.json'), JSON.stringify({ health: true, calendar: true, 'notifications:com.whatsapp': true, contacts: false }));
+  const list = describeGrants(JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'grants.json'), 'utf8')));
+  ok(list.length === 3 && !list.some((x) => x.startsWith('contacts')), `grants note lists only allowed things: ${JSON.stringify(list)}`);
+  ok(/already allowed to use .*health/.test(grantsNote(dir)), 'grants note goes into the prompt text');
+}
+
 async function fakeRun() {
+  grantsChecks();
   // 1. A new app from home opens on its first bundle and commits.
   const a = await ask('make me a counter', null);
   const started = msgs.find((m) => m.type === 'started' && m.requestId === a.requestId);

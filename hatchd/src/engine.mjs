@@ -7,6 +7,7 @@ import { bundleApp } from '../bundler/bundle.mjs';
 import { config } from './config.mjs';
 import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
+import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
 import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
@@ -204,7 +205,7 @@ export class Engine {
         `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
       );
     }
-    return turn.text + (turn.pointed ?? '');
+    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId));
   }
 
   async #runTurn(turn) {

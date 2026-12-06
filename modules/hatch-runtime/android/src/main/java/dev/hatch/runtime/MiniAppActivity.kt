@@ -54,6 +54,8 @@ class MiniAppActivity : ReactActivity() {
     super.onDestroy()
     if (isFinishing) {
       BackgroundService.stop(this, appId)
+      // "Allow once" for personal data ends with this run of the app (local apps too).
+      Grants.endAppSession(appId)
       if (received) {
         Grants.endSession(Instances.RECEIVED_PREFIX + appId)
         Instances.release(appId)

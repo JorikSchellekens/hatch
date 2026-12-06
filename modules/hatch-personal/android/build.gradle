@@ -1,0 +1,30 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.hatch.personal'
+version = '0.1.0'
+
+android {
+  namespace "dev.hatch.personal"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // The grants check and the React instances it is keyed by.
+  implementation project(':hatch-runtime')
+  // The notification listener (notification dots) lives in the launcher module.
+  implementation project(':hatch-launcher')
+  // Health Connect (hatch.health). 1.1.0 is the latest stable (checked 2026-12-06).
+  implementation 'androidx.health.connect:connect-client:1.1.0'
+  // ActivityResultRegistry: the Health Connect permission sheet and the photo picker.
+  implementation 'androidx.activity:activity:1.11.0'
+}

@@ -33,9 +33,14 @@ declare class HatchGrantsNative extends NativeModule {
   /** Asks the owner on first use for a received app; always true for local apps. */
   check(capability: string): Promise<boolean>;
   isGranted(capability: string): boolean;
+  /** Personal data, asked once per app (local apps too). */
+  checkFor(appId: string, capability: string): Promise<boolean>;
+  isGrantedFor(appId: string, capability: string): boolean;
   receivedInfo(appId: string): { from: string; name: string } | null;
   saved(appId: string): Record<string, boolean>;
   revoke(appId: string, capability: string | null): void;
+  /** Shows what the app may use, to take things back. */
+  manage(appId: string): Promise<boolean>;
   /** Asks "... so it's locked. Unlock it?"; resolves true if unlocked. */
   unlock(appId: string): Promise<boolean>;
 }

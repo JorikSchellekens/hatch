@@ -18,10 +18,17 @@ import java.io.File
  * native code, keyed by the calling React instance (Instances.idOf). JS cannot
  * pass its own instance id: modules derive it from their own ReactContext.
  *
- * - "local" instances (the shared instance, home) pass everything.
+ * - "local" instances (the shared instance, home) pass everything, except
+ *   personal data (PERSONAL: health, calendar, contacts, photos, notifications
+ *   from another app), which the owner allows per app, for their own apps too.
  * - Received apps are locked for the capabilities below. On first use Hatch
  *   asks: Allow once (this run of the app) / Always (saved) / No (this run).
  * - SHELL can never be granted to a received app.
+ *
+ * Which app is asking: for a received app, always the app its instance belongs
+ * to (native, unfakeable). Local apps share one instance, so for personal data
+ * the app id comes from the app's own `hatch` facade; the owner's own apps are
+ * trusted (SPEC 1), so this is consent per app, not a sandbox between them.
  *
  * "Always" grants are saved in Hatch's private storage, which is what the check
  * reads, and mirrored to /sdcard/Hatch/apps/<id>/.hatch/grants.json (SPEC 13).
@@ -43,11 +50,23 @@ object Grants {
   const val CALENDAR = "calendar"
   const val ASK = "ask" // hatch.app.ask
   const val DATA = "data" // hatch.data, the personal data store (SPEC 6.7)
+  const val HEALTH = "health" // Health Connect: steps, sleep, heart rate, exercise (read)
+  const val CALENDAR_WRITE = "calendarWrite" // add events, change the ones the app added
+  const val PHOTOS = "photos" // the system photo picker
+  /** "notifications:<package>": notifications posted by one other app. */
+  const val NOTIFICATIONS_PREFIX = "notifications:"
 
   /** Locked for received apps until allowed. */
-  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA)
+  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA, HEALTH, CALENDAR_WRITE, PHOTOS)
   /** Never granted to a received app. */
   val NEVER = setOf(SHELL)
+  /** Personal data: asked per app, for the owner's own apps too. */
+  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS)
+
+  fun isPersonal(capability: String): Boolean =
+    capability in PERSONAL || (capability.startsWith(NOTIFICATIONS_PREFIX) && capability.length > NOTIFICATIONS_PREFIX.length)
+
+  private const val LOCAL_SESSION = "local:"
 
   private const val TAG = "HatchGrants"
   private val main = Handler(Looper.getMainLooper())
@@ -63,28 +82,47 @@ object Grants {
    * a received app when needed and suspends until the owner answers. Unknown
    * capability names are treated as locked.
    */
-  suspend fun checkGrant(instanceId: String, capability: String): Boolean {
-    if (!Instances.isLocked(instanceId)) return true
-    val appId = Instances.appIdOf(instanceId) ?: return false // a spare, or an instance being torn down
-    if (capability in NEVER) {
+  suspend fun checkGrant(instanceId: String, capability: String): Boolean = checkFor(instanceId, null, capability)
+
+  /**
+   * The app a call is made for: the received app the instance belongs to, or,
+   * in a local instance, the app id its facade claims. Null if there is none
+   * (a spare instance, a bad id, or a local call that names no app).
+   */
+  fun appIdFor(instanceId: String, claimedAppId: String?): String? {
+    val id = if (Instances.isLocked(instanceId)) Instances.appIdOf(instanceId) else claimedAppId
+    return id?.takeIf { HatchPaths.isValidId(it) }
+  }
+
+  /**
+   * [checkGrant] that also covers personal data for local apps: pass the
+   * calling app's id ([claimedAppId], ignored for received apps). Personal
+   * capabilities are asked for once per app, local or received.
+   */
+  suspend fun checkFor(instanceId: String, claimedAppId: String?, capability: String): Boolean {
+    val locked = Instances.isLocked(instanceId)
+    if (!locked && (claimedAppId == null || !isPersonal(capability))) return true
+    val appId = appIdFor(instanceId, claimedAppId) ?: return false // a spare, or an instance being torn down
+    if (locked && capability in NEVER) {
       showNever(appId)
       return false
     }
     val ctx = Foreground.application ?: return false
-    if (capability !in LOCKED && capability.isNotEmpty()) {
+    if (capability !in LOCKED && !isPersonal(capability) && capability.isNotEmpty()) {
       Log.w(TAG, "unknown capability $capability: treated as locked")
     }
     if (saved(ctx, appId).optBoolean(capability, false)) return true
-    synchronized(this) { session[instanceId]?.get(capability) }?.let { return it }
+    val sessionKey = if (locked) instanceId else LOCAL_SESSION + appId
+    synchronized(this) { session[sessionKey]?.get(capability) }?.let { return it }
 
-    val key = "$instanceId|$capability"
+    val key = "$sessionKey|$capability"
     val (deferred, mine) = synchronized(this) {
       val existing = pending[key]
       if (existing != null) existing to false
       else CompletableDeferred<Boolean>().also { pending[key] = it } to true
     }
     if (mine) {
-      main.post { ask(ctx, instanceId, appId, capability, deferred) }
+      main.post { ask(ctx, sessionKey, appId, capability, deferred) }
     }
     return try {
       deferred.await()
@@ -100,19 +138,31 @@ object Grants {
   }
 
   /** No prompt: true only if already allowed (local, Always, or Allow once this run). */
-  fun isGranted(instanceId: String, capability: String): Boolean {
-    if (!Instances.isLocked(instanceId)) return true
-    val appId = Instances.appIdOf(instanceId) ?: return false
-    if (capability in NEVER) return false
+  fun isGranted(instanceId: String, capability: String): Boolean = isGrantedFor(instanceId, null, capability)
+
+  /** [isGranted] for personal data too (see [checkFor]). */
+  fun isGrantedFor(instanceId: String, claimedAppId: String?, capability: String): Boolean {
+    val locked = Instances.isLocked(instanceId)
+    if (!locked && (claimedAppId == null || !isPersonal(capability))) return true
+    val appId = appIdFor(instanceId, claimedAppId) ?: return false
+    if (locked && capability in NEVER) return false
     val ctx = Foreground.application ?: return false
     if (saved(ctx, appId).optBoolean(capability, false)) return true
-    return synchronized(this) { session[instanceId]?.get(capability) == true }
+    val sessionKey = if (locked) instanceId else LOCAL_SESSION + appId
+    return synchronized(this) { session[sessionKey]?.get(capability) == true }
   }
 
   /** Forget per-run answers (Allow once / No) when an app's instance ends. */
   @Synchronized
   fun endSession(instanceId: String) {
     session.remove(instanceId)
+  }
+
+  /** Forget per-run answers of one app (its screen closed), local or received. */
+  @Synchronized
+  fun endAppSession(appId: String) {
+    session.remove(LOCAL_SESSION + appId)
+    session.remove(Instances.RECEIVED_PREFIX + appId)
   }
 
   /** Saved grants of an app, as {capability: true}. */
@@ -128,6 +178,36 @@ object Grants {
     val json = saved(context, appId)
     if (capability == null) json.keys().asSequence().toList().forEach { json.remove(it) } else json.remove(capability)
     write(context, appId, json)
+    // An "Allow once" still running ends too: the next use asks again.
+    for (key in listOf(LOCAL_SESSION + appId, Instances.RECEIVED_PREFIX + appId)) {
+      if (capability == null) session.remove(key) else session[key]?.remove(capability)
+    }
+  }
+
+  /**
+   * "Permissions" in the app's menu: what this app was allowed ("Always"),
+   * ticked. Untick and tap Done to take it back; the next use asks again.
+   */
+  fun manage(activity: Activity, appId: String, done: () -> Unit = {}) {
+    val ctx = activity.applicationContext
+    val name = appName(ctx, appId)
+    val json = saved(ctx, appId)
+    val caps = json.keys().asSequence().filter { json.optBoolean(it, false) }.sorted().toList()
+    val b = Dialogs.builder(activity).setTitle(Copy.grantsTitle(name))
+    if (caps.isEmpty()) {
+      b.setMessage(Copy.grantsEmpty(name)).setPositiveButton(Copy.GRANTS_DONE) { _, _ -> }
+      b.setOnDismissListener { done() }
+      b.show()
+      return
+    }
+    val keep = BooleanArray(caps.size) { true }
+    val labels = caps.map { Copy.grantLabel(ctx, it) }.toTypedArray<CharSequence>()
+    b.setMultiChoiceItems(labels, keep) { _, i, on -> keep[i] = on }
+      .setPositiveButton(Copy.GRANTS_DONE) { _, _ ->
+        caps.forEachIndexed { i, cap -> if (!keep[i]) revoke(ctx, appId, cap) }
+      }
+      .setOnDismissListener { done() }
+      .show()
   }
 
   private fun file(context: Context, appId: String) =
@@ -156,7 +236,8 @@ object Grants {
     return if (own != null && cur === own) own else cur
   }
 
-  private fun ask(context: Context, instanceId: String, appId: String, capability: String, result: CompletableDeferred<Boolean>) {
+  /** [sessionKey]: where "Allow once" and "No" are kept for this run (see [checkFor]). */
+  private fun ask(context: Context, sessionKey: String, appId: String, capability: String, result: CompletableDeferred<Boolean>) {
     val activity = dialogHost(appId)
     if (activity == null) {
       // Nobody to ask (Hatch is in the background): the answer is no, and it asks again later.
@@ -164,7 +245,7 @@ object Grants {
       return
     }
     fun answer(allowed: Boolean, always: Boolean) {
-      synchronized(this) { session.getOrPut(instanceId) { HashMap() }[capability] = allowed }
+      synchronized(this) { session.getOrPut(sessionKey) { HashMap() }[capability] = allowed }
       if (always && allowed) {
         synchronized(this) {
           val json = saved(context, appId)
@@ -175,8 +256,11 @@ object Grants {
       result.complete(allowed)
     }
     try {
-      val dialog = Dialogs.builder(activity)
-        .setTitle(Copy.askTitle(appName(context, appId), Copy.thing(capability)))
+      val builder = Dialogs.builder(activity)
+      // DESIGN 6 "Ask dialogs": the app's icon at the top, the title, then the
+      // permission as a row like the onboarding list (glyph, name, reason).
+      builder.setView(AskView.build(builder.context, appId, appName(context, appId), capability))
+      val dialog = builder
         .setPositiveButton(Copy.ASK_ALWAYS) { _, _ -> answer(true, true) }
         .setNeutralButton(Copy.ASK_ONCE) { _, _ -> answer(true, false) }
         .setNegativeButton(Copy.ASK_NO) { _, _ -> answer(false, false) }

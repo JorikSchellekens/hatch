@@ -500,10 +500,55 @@ carry the reason, from how the app is used.
 | `ask.thing.ask` | Claude, to change itself |
 | `ask.thing.data` | the data your apps keep |
 | `ask.thing.collection` | your {owner} data (`{owner}` is the name of the app that owns the collection; asked of your own apps too, SPEC 6.7) |
+| `ask.thing.health` | your steps, sleep, heart rate and workouts |
+| `ask.thing.calendarWrite` | your calendar to add events |
+| `ask.thing.photos` | photos you pick |
+| `ask.thing.notifications` | notifications from {source} |
 | `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
 | `unlock.body` | Unlocked apps can use everything your own apps can. |
 | `unlock.yes` | Unlock |
 | `unlock.no` | Keep locked |
+
+### Asking before any app reads personal data
+
+Health, calendar, contacts, photos and notifications from other apps are asked
+for per app, for the person's own apps too, with the same `ask.*` title and
+buttons. Under the title the ask shows the permission as a row like the
+onboarding list: the part before the colon is the name, the rest the reason.
+`{source}` is the other app's name ("WhatsApp").
+
+| Key | String |
+|---|---|
+| `ask.row.health` | Health Connect: Steps, sleep, heart rate and workouts. It can only read them. |
+| `ask.row.calendar` | Calendar: Your events. It can only read them. |
+| `ask.row.calendarWrite` | Calendar: Add events, and change the ones it added. |
+| `ask.row.contacts` | Contacts: Names, numbers, emails and birthdays. It can only read them. |
+| `ask.row.photos` | Photos: Only the ones you pick. |
+| `ask.row.notifications` | Notifications from {source}: What they say, as they arrive. |
+
+### Taking permissions back (an app's long-press menu, Permissions)
+
+| Key | String |
+|---|---|
+| `home.menu.permissions` | Permissions |
+| `grants.title` | What {name} can use |
+| `grants.empty` | {name} hasn't asked for anything yet. |
+| `grants.done` | Done |
+
+Each allowed thing is a ticked line: the `ask.row.*` name ("Health Connect",
+"Contacts", "Notifications from WhatsApp"), "Calendar" for reading and
+"Calendar: add events" for adding. Untick and tap Done to take it back.
+
+### Health Connect privacy screen
+
+Health Connect opens this from its permission screen ("privacy policy").
+
+| Key | String |
+|---|---|
+| `health.privacy.title` | Hatch and your health data |
+| `health.privacy.body1` | Hatch reads steps, sleep, heart rate and workouts from Health Connect only for apps you allow, and only while you use them. |
+| `health.privacy.body2` | Hatch itself keeps no copy and sends nothing anywhere. An app you allowed can save what it reads, or send it, so only allow apps you trust. |
+| `health.privacy.body3` | To take access back, long-press the app, tap Permissions and untick Health Connect. You can also turn Hatch off in Health Connect. |
 
 ---
 

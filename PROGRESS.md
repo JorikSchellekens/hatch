@@ -1,6 +1,18 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Phone data for mini-apps (owner decision; modules/hatch-personal, separate from the hatch.data store below): hatch.health (Health Connect: steps,
+  sleep, heart rate, workouts, read only), hatch.calendar (read; add/change/delete only events the
+  app added, with a separate calendarWrite grant), hatch.contacts (read), hatch.photos (system
+  photo picker, no storage permission) and hatch.notifications (one grant per source app, on the
+  existing notification listener). New native module modules/hatch-personal; every call checks the
+  grant in Kotlin (Access.require -> Grants.checkFor) before touching data. Phone data is asked
+  once per app for local apps too (Allow once / Always / No); the ask shows the app icon, title and
+  an onboarding-style row (AskView.kt). Home long-press menu: Permissions (untick to take back).
+  hatchd adds a note to each turn listing the app's saved grants (from .hatch/grants.json).
+  Health Connect needs a privacy screen: HealthPrivacyActivity + ViewPermissionUsageActivity alias.
+  Facade unit tests in app/src/runtime/test/personal.test.ts. Native code: see TESTING.md and the
+  grants entry under Known issues for what is verified.
 - 2026-12-06: Actions from the bar (SPEC 6.8) built. app.json `actions` (id, title, phrases with
   {param} slots, params) + `export const actions` in index.tsx; result string or {text, undo}.
   hatchd: phrase rules on every prompt before anything else (also through usage limits and
@@ -30,7 +42,7 @@
   received apps need the new `data` grant and are checked natively. The host sends hatchd the
   catalog (names, owners, field types; never values or counts) on hello and when a collection is
   created; hatchd keeps it in ~/.hatch/collections.json and appends it to every turn's prompt.
-  Tests: packages/kit/test/data.test.ts (8), harness section 14 (5 checks). Measured on the Mac
+  Tests: packages/kit/test/personal.test.ts (8), harness section 14 (5 checks). Measured on the Mac
   (bun): 10 000 records count 12 to 19 ms, load from lines 70 to 115 ms; Hermes on the S23
   needs measuring. Kotlin not compiled locally (swap nearly full): CI builds it. Not run on a
   device. Without an APK that has HatchData, hatch.data falls back to memory (nothing kept).
@@ -752,6 +764,23 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
     bundle that reaches `globalThis.expo.modules` or React Native's NativeModules directly gets
     past that (react-native-ble-plx is always stubbed for received apps; they use hatch.ble). Closing it needs a per-instance native filter (for example a filtered Expo module
     registry in Instances.create).
+  - 2026-12-06: the new personal-data APIs (modules/hatch-personal) do not have this gap: the check is
+    inside Hatch's own Kotlin. The old Expo libraries cannot be closed the same way (their native
+    code never calls Grants). They can be closed differently: build each received instance with
+    its own ExpoModulesPackage whose ModuleRegistryAdapter gets a ModulesProvider without the
+    gated modules (LocationModule, CameraViewModule, ContactsModule, CalendarModule, ...), so the
+    modules do not exist in that instance at all; an "Allow" then needs that instance restarted.
+    Not built yet. Simpler for contacts and calendar: drop expo-contacts / expo-calendar for
+    received apps (always stub) now that hatch.contacts / hatch.calendar exist.
+- Phone data (2026-12-06):
+  - Local apps share one React instance, so for them the app id in a grant comes from the app's
+    own facade: a local app could claim another local app's grants. Received apps cannot (their
+    id comes from their instance). The owner's own apps are trusted (SPEC 1).
+  - Health Connect: reads work only while Hatch is in front (no READ_HEALTH_DATA_IN_BACKGROUND)
+    and reach back 30 days before Hatch was first allowed (no READ_HEALTH_DATA_HISTORY).
+  - Home menu changes reach an existing install only after "Reset home".
+  - Revocation takes back Hatch's grant only; Hatch keeps its Android permissions (contacts,
+    calendar, Health Connect) for other apps.
 - Background mode is the minimum for nearby-chat. Still to do from SPEC 8: keep the service up
   while an app holds an open BLE, Nearby or socket handle (not only `background: true`); the
   headless `backgroundTask` per app; Stop for more than three apps; a monochrome Hatch glyph for

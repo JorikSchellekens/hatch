@@ -1,5 +1,7 @@
 package dev.hatch.runtime
 
+import android.content.Context
+
 /**
  * Native strings for sharing, receiving and permission asks. Keys and text are
  * from design/COPY.md sections 6 and 9 (the key is in each comment). Entries
@@ -46,20 +48,66 @@ object Copy {
   fun collectionThing(owner: String) = "your $owner data"
 
   /** ask.thing.* for each capability. */
-  fun thing(capability: String): String = when (capability) {
-    Grants.BLE -> "Bluetooth"
-    Grants.NEARBY -> "nearby phones"
-    Grants.WIFI_DIRECT -> "direct Wi-Fi to other phones"
-    Grants.NET -> "your Wi-Fi network"
-    Grants.FILES -> "your files"
-    Grants.LOCATION -> "your location"
-    Grants.CAMERA -> "the camera"
-    Grants.MIC -> "the microphone"
-    Grants.CONTACTS -> "your contacts"
-    Grants.CALENDAR -> "your calendar"
-    Grants.OPEN_APPS, Grants.START_INTENT -> "your other apps"
-    Grants.ASK -> "Claude, to change itself"
-    Grants.DATA -> "the data your apps keep"
+  fun thing(ctx: Context, capability: String): String = when {
+    capability == Grants.BLE -> "Bluetooth"
+    capability == Grants.NEARBY -> "nearby phones"
+    capability == Grants.WIFI_DIRECT -> "direct Wi-Fi to other phones"
+    capability == Grants.NET -> "your Wi-Fi network"
+    capability == Grants.FILES -> "your files"
+    capability == Grants.LOCATION -> "your location"
+    capability == Grants.CAMERA -> "the camera"
+    capability == Grants.MIC -> "the microphone"
+    capability == Grants.CONTACTS -> "your contacts"
+    capability == Grants.CALENDAR -> "your calendar"
+    capability == Grants.OPEN_APPS || capability == Grants.START_INTENT -> "your other apps"
+    capability == Grants.ASK -> "Claude, to change itself"
+    capability == Grants.DATA -> "the data your apps keep"
+    capability == Grants.HEALTH -> "your steps, sleep, heart rate and workouts" // ask.thing.health
+    capability == Grants.CALENDAR_WRITE -> "your calendar to add events" // ask.thing.calendarWrite
+    capability == Grants.PHOTOS -> "photos you pick" // ask.thing.photos
+    capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications from ${source(ctx, capability)}" // ask.thing.notifications
     else -> capability
+  }
+
+  /** ask.row.*: the permission as an onboarding-style row, name and reason. Personal data only. */
+  fun row(ctx: Context, capability: String): Pair<String, String>? = when {
+    capability == Grants.HEALTH -> "Health Connect" to "Steps, sleep, heart rate and workouts. It can only read them."
+    capability == Grants.CALENDAR -> "Calendar" to "Your events. It can only read them."
+    capability == Grants.CALENDAR_WRITE -> "Calendar" to "Add events, and change the ones it added."
+    capability == Grants.CONTACTS -> "Contacts" to "Names, numbers, emails and birthdays. It can only read them."
+    capability == Grants.PHOTOS -> "Photos" to "Only the ones you pick."
+    capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "Notifications from ${source(ctx, capability)}" to "What they say, as they arrive."
+    else -> null
+  }
+
+  /** Material Icons glyph for the row's tile (same meaning as the onboarding glyphs). */
+  fun glyph(capability: String): String = when {
+    capability == Grants.HEALTH -> "monitor_heart"
+    capability == Grants.CALENDAR -> "event"
+    capability == Grants.CALENDAR_WRITE -> "edit_calendar"
+    capability == Grants.CONTACTS -> "contacts"
+    capability == Grants.PHOTOS -> "photo_library"
+    capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications"
+    else -> "lock"
+  }
+
+  fun grantsTitle(name: String) = "What $name can use" // grants.title
+  fun grantsEmpty(name: String) = "$name hasn't asked for anything yet." // grants.empty
+  const val GRANTS_DONE = "Done" // grants.done
+
+  /** One line per allowed thing in the Permissions list (grants.title). */
+  fun grantLabel(ctx: Context, capability: String): String =
+    row(ctx, capability)?.let { if (capability == Grants.CALENDAR_WRITE) "Calendar: add events" else it.first }
+      ?: thing(ctx, capability).replaceFirstChar { it.uppercase() }
+
+  /** The other app's name in "notifications:<package>". */
+  fun source(ctx: Context, capability: String): String {
+    val pkg = capability.removePrefix(Grants.NOTIFICATIONS_PREFIX)
+    return try {
+      val pm = ctx.packageManager
+      pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) {
+      pkg
+    }
   }
 }

@@ -19,6 +19,7 @@ const T = {
   changeIt: 'Change it', // home.menu.changeIt
   send: 'Send to nearby phone', // home.menu.send
   history: 'History', // home.menu.history
+  permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
   from: (s: string) => `From ${s}`, // home.menu.from
   deleteTitle: (n: string) => `Delete ${n}?`, // home.delete.title
@@ -173,6 +174,7 @@ export function ItemMenu(props: {
       rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => void hatch.share.sendNearby(item.id).catch(() => 'failed')) });
       rows.push({ icon: 'share-variant-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
+      rows.push({ icon: 'shield-check-outline', label: T.permissions, onPress: close(() => void L.miniApps.permissions(item.id).catch(() => false)) });
       rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
     } else {
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { user: item.user })) });

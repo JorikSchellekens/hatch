@@ -101,6 +101,13 @@ object AppIcon {
     return f
   }
 
+  /** The Material Icons font and the glyph for `name` ("event", "monitor_heart"), for native dialogs. */
+  fun glyph(ctx: Context, name: String): Pair<Typeface, String>? {
+    val cp = glyphFor(ctx, name) ?: return null
+    val tf = font ?: return null
+    return tf to String(Character.toChars(cp))
+  }
+
   @Synchronized
   private fun glyphFor(ctx: Context, name: String): Int? {
     if (glyphs == null) {

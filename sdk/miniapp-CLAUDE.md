@@ -350,6 +350,12 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
   and `on('nearby:found' | 'nearby:lost' | 'nearby:connected' | 'nearby:disconnected' | 'nearby:payload', fn)`.
   Incoming connections are accepted automatically. Use your own serviceId,
   like `dev.hatch.<app id>`. One app at a time can advertise and discover.
+- Phone data, read straight from the phone (details and examples below):
+  `hatch.health` (steps, sleep, heart rate, workouts from Health Connect),
+  `hatch.calendar` (events; adding events is a separate permission),
+  `hatch.contacts` (names, numbers, emails, birthdays), `hatch.photos`
+  (the photo picker) and `hatch.notifications` (notifications from one other
+  app, like WhatsApp).
 - Background: `"background": true` in app.json keeps the app running with the
   screen off (Hatch shows a notification with Stop). Events and promises keep
   working; `setTimeout`/`setInterval` pause while the app is not on screen, so
@@ -406,6 +412,64 @@ React.useEffect(() => {
 }, []);
 // later: hatch.nearby.send(endpointId, JSON.stringify(move))
 ```
+
+### Phone data: health, calendar, contacts, photos, notifications
+
+Use these whenever an app is about the person's own life: a habit tracker
+counts real steps and sleep, a birthday app reads contacts, a planner reads
+the calendar. Prefer them to asking the person to type numbers in, and to
+`expo-contacts` / `expo-calendar`.
+
+The first time an app uses one, Hatch asks the person ("Habits wants to use
+your steps, sleep, heart rate and workouts. Allow?"). You never ask yourself
+and never explain permissions in the UI. A "No" rejects with code
+`ERR_HATCH_NOT_ALLOWED`: show a calm line and a way to try again, never a crash.
+Hatch may tell you in a note which of these an app is already allowed; the
+rest will ask. Times are epoch milliseconds; ranges are `{ from, to? }` (Date
+or ms, `to` defaults to now). Read data on screen open and on pull to refresh,
+not in a timer: health data can only be read while the app is on screen.
+
+```tsx
+// Steps per day for the last week, and last night's sleep
+const weekAgo = Date.now() - 7 * 86400000;
+const days = await hatch.health.steps({ from: weekAgo });            // [{start, end, count}]
+const today = await hatch.health.stepsToday();
+const nights = await hatch.health.sleep({ from: Date.now() - 36 * 3600000 });
+const hours = nights.map((n) => (n.end - n.start) / 3600000);       // stages: n.stages
+const runs = await hatch.health.exercise({ from: weekAgo });        // [{type: 'running', start, end}]
+const hr = await hatch.health.heartRate({ from: Date.now() - 3600000 }); // [{time, bpm}]
+if (hatch.health.status() !== 'available') { /* say "Health Connect isn't set up on this phone" */ }
+// No data yet? Samsung Health must share with Health Connect:
+// a button "Connect Samsung Health" -> hatch.health.openSettings()
+```
+
+```tsx
+// Calendar: read; adding asks for its own permission
+const events = await hatch.calendar.events({ from: startOfDay, to: endOfDay }); // [{id, title, start, end, allDay}]
+const id = await hatch.calendar.addEvent({ title: 'Run', start: new Date(2026, 11, 8, 7, 0), end: new Date(2026, 11, 8, 7, 45) });
+await hatch.calendar.updateEvent(id, { title: 'Long run' }); // only events this app added
+await hatch.calendar.deleteEvent(id);
+```
+
+```tsx
+// Contacts (read only) and photos (the person picks; no permission screen)
+const people = await hatch.contacts.list({ query: 'Sam' });   // [{id, name, phones, emails, birthday}]
+const soon = people.filter((p) => p.birthday);                  // "1990-04-12" or "--04-12"
+const [photo] = await hatch.photos.pick();                      // [] if they backed out
+<Image source={{ uri: photo.uri }} style={{ width: 120, height: 120 }} />
+// keep photo.uri with useShared to show it again later; hatch.photos.read(uri) gives the bytes
+```
+
+```tsx
+// Notifications from one other app, by package name
+React.useEffect(() => hatch.notifications.on('com.whatsapp', (n) => add(n.title, n.text), {
+  onError: () => setBlocked(true),
+}), []);
+const now = await hatch.notifications.list('com.whatsapp');
+// hatch.notifications.hasAccess() false: Hatch needs notification access (home screen settings, Notification dots)
+```
+
+Find a package name with `hatch.launcher.apps.list()` (`package`, `label`).
 
 Apps sent by other people run locked: Hatch asks the person before they use
 Bluetooth, nearby phones, the camera and so on. Write apps so a "No" (an error

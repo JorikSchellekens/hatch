@@ -34,6 +34,15 @@ class HatchGrantsModule : Module() {
     /** No prompt. */
     Function("isGranted") { capability: String -> Grants.isGranted(instanceId, capability) }
 
+    /**
+     * Personal data (health, calendar, contacts, photos, notifications:<pkg>),
+     * asked once per app. `appId` is the calling app; a received app's own id
+     * is used whatever it passes.
+     */
+    AsyncFunction("checkFor") Coroutine { appId: String, capability: String -> Grants.checkFor(instanceId, appId, capability) }
+
+    Function("isGrantedFor") { appId: String, capability: String -> Grants.isGrantedFor(instanceId, appId, capability) }
+
     // ---- for Hatch's own screens (local instances only) ----
 
     /** {from, name} if the app came from someone else, else null. */
@@ -51,6 +60,17 @@ class HatchGrantsModule : Module() {
     Function("revoke") { appId: String, capability: String? ->
       requireLocal()
       Grants.revoke(context, appId, capability)
+    }
+
+    /** "Permissions" in an app's menu: what it may use, untick to take back. Resolves when closed. */
+    AsyncFunction("manage") Coroutine { appId: String ->
+      requireLocal()
+      if (!HatchPaths.isValidId(appId)) return@Coroutine false
+      val activity = appContext.currentActivity ?: Foreground.current() ?: return@Coroutine false
+      val closed = CompletableDeferred<Unit>()
+      activity.runOnUiThread { Grants.manage(activity, appId) { closed.complete(Unit) } }
+      closed.await()
+      true
     }
 
     /** Asks "<App> came from <sender>, so it's locked. Unlock it?" and unlocks on yes. */

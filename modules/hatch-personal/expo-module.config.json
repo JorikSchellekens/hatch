@@ -1,0 +1,12 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": [
+      "dev.hatch.personal.HatchHealthModule",
+      "dev.hatch.personal.HatchCalendarModule",
+      "dev.hatch.personal.HatchContactsModule",
+      "dev.hatch.personal.HatchPhotosModule",
+      "dev.hatch.personal.HatchNotificationsModule"
+    ]
+  }
+}
