@@ -26,7 +26,7 @@ class HatchRuntimeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest", "onSelfTest")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onBarRequest", "onSelfTest", "onAppVisible")
 
     // Only a trusted instance receives the scripting intents' reload events.
     OnCreate {
@@ -162,6 +162,44 @@ class HatchRuntimeModule : Module() {
       watchers.remove(id)?.stop()
     }
 
+    // Hatch's own files per app (<apps>/<id>/.hatch/<name>): usage.json, improve.json,
+    // snaps/<commit>.jpg|.json (SPEC 4.4). Written here, not with expo-file-system's File:
+    // its permission check refuses to create a new file on shared storage (it asks
+    // File.canWrite(), which is false for a file that does not exist yet).
+    Function("writeHatchFile") { id: String, name: String, content: String, base64: Boolean ->
+      hatchOnly()
+      val f = hatchFile(id, name)
+      try {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, ".${f.name}.tmp")
+        if (base64) tmp.writeBytes(android.util.Base64.decode(content, android.util.Base64.DEFAULT)) else tmp.writeText(content)
+        if (!tmp.renameTo(f)) {
+          f.delete()
+          if (!tmp.renameTo(f)) throw java.io.IOException("could not rename into ${f.path}")
+        }
+        f.length()
+      } catch (e: Exception) {
+        android.util.Log.w("HatchFiles", "write ${f.path} failed", e)
+        throw CodedException("ERR_HATCH_FILE", "Could not write ${f.path}: ${e.message}", e)
+      }
+    }
+
+    Function("readHatchFile") { id: String, name: String ->
+      hatchOnly()
+      val f = hatchFile(id, name)
+      if (f.isFile) f.readText() else null
+    }
+
+    Function("hatchFileExists") { id: String, name: String ->
+      hatchOnly()
+      hatchFile(id, name).isFile
+    }
+
+    Function("deleteHatchFile") { id: String, name: String ->
+      hatchOnly()
+      hatchFile(id, name).delete()
+    }
+
     Function("appendLog") { id: String, line: String ->
       requireOwn(id)
       AppLog.append(id, line)
@@ -274,6 +312,15 @@ class HatchRuntimeModule : Module() {
     Grants.checkGrantAsync(id, capability) { ok -> if (ok) action() }
   }
 
+  /** <apps>/<id>/.hatch/<name>; name is one or two plain path parts (no "..", no absolute paths). */
+  private fun hatchFile(id: String, name: String): File {
+    requireId(id)
+    if (!Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,80})?$").matches(name) || name.contains("..")) {
+      throw CodedException("ERR_BAD_NAME", "Not a valid Hatch file name: $name", null)
+    }
+    return File(File(HatchPaths.appDir(id), ".hatch"), name)
+  }
+
   private fun requireId(id: String) {
     if (!HatchPaths.isValidId(id)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $id", null)
   }
@@ -291,6 +338,17 @@ class HatchRuntimeModule : Module() {
       for (m in list) {
         try {
           m.sendEvent("onBarRequest", mapOf("appId" to appId, "mode" to mode))
+        } catch (_: Exception) {
+        }
+      }
+    }
+
+    /** A mini-app's window came to the front or left it (usage sessions, SPEC 4.4). JS filters by appId. */
+    fun emitAppVisible(appId: String, visible: Boolean) {
+      val list = synchronized(trusted) { trusted.mapNotNull { it.get() } }
+      for (m in list) {
+        try {
+          m.sendEvent("onAppVisible", mapOf("appId" to appId, "visible" to visible))
         } catch (_: Exception) {
         }
       }

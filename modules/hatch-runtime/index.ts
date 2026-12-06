@@ -9,6 +9,8 @@ type Events = {
   onBarRequest(e: { appId: string; mode: string }): void;
   /** Self-test (SPEC 4.4): native asks the test surface to remount from fresh data. */
   onSelfTest(e: { testId: string; action: 'reset' }): void;
+  /** A mini-app's window came to the front (visible) or left it: usage sessions (SPEC 4.4). */
+  onAppVisible(e: { appId: string; visible: boolean }): void;
 };
 
 declare class HatchRuntimeNative extends NativeModule<Events> {
@@ -25,6 +27,11 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   watchBundle(id: string): void;
   unwatchBundle(id: string): void;
   appendLog(id: string, line: string): void;
+  /** Hatch's own files under <apps>/<id>/.hatch/ (host only). Throws on failure; returns bytes written. */
+  writeHatchFile(id: string, name: string, content: string, base64: boolean): number;
+  readHatchFile(id: string, name: string): string | null;
+  hatchFileExists(id: string, name: string): boolean;
+  deleteHatchFile(id: string, name: string): boolean;
   /** /sdcard/Hatch/theme.json, or null. */
   readTheme(): string | null;
   /** Starts watching theme.json; sends onThemeChanged. */

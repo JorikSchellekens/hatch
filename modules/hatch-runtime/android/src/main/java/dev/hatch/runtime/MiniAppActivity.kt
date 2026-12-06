@@ -74,6 +74,14 @@ class MiniAppActivity : ReactActivity() {
     super.onResume()
     // app.json may have changed (new name, icon or colour) since the task was made.
     applyTaskDescription()
+    // A usage session starts (SPEC 4.4). AppState cannot tell: all local apps and home
+    // share one process, so it stays "active" when the person goes home.
+    if (!received) HatchRuntimeModule.emitAppVisible(appId, true)
+  }
+
+  override fun onPause() {
+    if (!received) HatchRuntimeModule.emitAppVisible(appId, false)
+    super.onPause()
   }
 
   /**

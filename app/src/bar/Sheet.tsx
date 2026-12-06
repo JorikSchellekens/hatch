@@ -12,7 +12,7 @@ import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
-import { beforeUri, exists, hasSnap, snapInfo, snapUri } from './snaps';
+import { beforeUri, hasBefore, hasSnap, snapInfo, snapUri } from './snaps';
 import { focusFor, placeCrop, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
@@ -465,8 +465,7 @@ function ChangeCard({
     const info = after ? snapInfo(appId, item.commit) : null;
     const focus = focusFor(info, item.lines);
     // Before: the overnight run's own picture, else the picture after the previous change.
-    const ownBefore = beforeUri(appId, item.commit);
-    const before = exists(ownBefore) ? ownBefore : prev && hasSnap(appId, prev.commit) ? snapUri(appId, prev.commit) : null;
+    const before = hasBefore(appId, item.commit) ? beforeUri(appId, item.commit) : prev && hasSnap(appId, prev.commit) ? snapUri(appId, prev.commit) : null;
     const aspect = info && info.w ? info.h / info.w : 2.1;
     return { after, before: focus ? before : null, focus, aspect };
   }, [appId, item.commit, item.lines, prev]);

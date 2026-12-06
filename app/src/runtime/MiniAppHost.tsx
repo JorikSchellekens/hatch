@@ -11,7 +11,7 @@
 //     replaces a working one.
 //   - Any later error shows the friendly crash screen with Undo and Fix it.
 import React from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView, GestureDetector, useLongPressGesture } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, HatchAppProvider, HatchBarProvider, Text, ThemeProvider, useTheme } from '@hatch/kit';
@@ -270,11 +270,17 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     return () => engine.appClosed(appId);
   }, [appId, received]);
 
-  // Sessions for "What Hatch learns" (SPEC 4.4): on screen = a session.
+  // Sessions for "What Hatch learns" (SPEC 4.4): this app's window in front = a session.
+  // Not AppState: home and every local app share one process, so AppState stays
+  // "active" when the person goes home (no session ever ended, device test, build 71).
   React.useEffect(() => {
     if (received) return;
     usage.sessionStart(appId);
-    const sub = AppState.addEventListener('change', (a) => (a === 'active' ? usage.sessionStart(appId) : usage.sessionEnd(appId)));
+    const sub = HatchRuntime.addListener('onAppVisible', (e) => {
+      if (e.appId !== appId) return;
+      if (e.visible) usage.sessionStart(appId);
+      else usage.sessionEnd(appId);
+    });
     return () => {
       sub.remove();
       usage.sessionEnd(appId);

@@ -102,6 +102,37 @@ export function mergeInto(file: UsageFile, delta: { days: Record<string, Day>; l
 }
 
 /**
+ * A flush: read the file, merge the deltas, write it back. `io.write` returns
+ * false when the write failed (it logs that itself); the deltas are then
+ * handed back so the next flush tries again. Never throws.
+ */
+export function flushTo(
+  io: { read(): string | null; write(text: string): boolean },
+  delta: { days: Record<string, Day>; labels: Record<string, string>; raw: RawEvent[] },
+  now: number
+): boolean {
+  let file: UsageFile | null = null;
+  try {
+    const text = io.read();
+    if (text) file = JSON.parse(text);
+  } catch {
+    file = null; // unreadable: start again rather than stop recording
+  }
+  const merged = mergeInto(file ? structuredCloneSafe(file) : emptyFile(), delta, now);
+  return io.write(JSON.stringify(merged));
+}
+
+const structuredCloneSafe = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+
+/** Puts deltas back into a recorder after a failed write. */
+export function giveBack(r: Recorder, delta: { days: Record<string, Day>; labels: Record<string, string>; raw: RawEvent[] }) {
+  for (const [k, d] of Object.entries(delta.days)) mergeDay((r.days[k] ??= emptyDay()), d);
+  for (const [k, v] of Object.entries(delta.labels)) if (!(k in r.labels)) r.labels[k] = v;
+  r.raw = [...delta.raw, ...r.raw].slice(-RAW_MAX);
+  r.dirty = true;
+}
+
+/**
  * One app's recorder. Everything is O(1) per event: a counter bump and, for
  * the raw log, one small array push.
  */

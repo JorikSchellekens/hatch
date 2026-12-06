@@ -9,12 +9,14 @@
 // "snap <commit> <bytes> B <ms> ms", so storage per change can be measured
 // on the S23; no numbers are assumed here.
 import type React from 'react';
-import { Directory, File } from 'expo-file-system';
 import { ImageFormat, Skia, makeImageFromView } from '@shopify/react-native-skia';
 import { Dimensions } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
 import type { SnapInfo, SnapTag } from './historyFocus';
+import { hatchFileExists, logOnce, readHatchFile, writeHatchFile } from '../runtime/hatchFiles';
+
+const TAG = 'HatchSnaps';
 
 const views = new Map<string, React.RefObject<unknown>>();
 
@@ -42,8 +44,6 @@ export function beforeUri(appId: string, commit: string) {
   return `${dir(appId)}/${commit}.before.jpg`;
 }
 
-const infoUri = (appId: string, commit: string) => `${dir(appId)}/${commit}.json`;
-
 /** Element rectangles with source locations, as "file:line:col" (the visual history zooms with them). */
 export function compactTags(rects: TagRect[]): SnapTag[] {
   return rects
@@ -61,22 +61,24 @@ export function compactTags(rects: TagRect[]): SnapTag[] {
 /** The sidecar for a picture, or null. */
 export function snapInfo(appId: string, commit: string): SnapInfo | null {
   try {
-    const f = new File(infoUri(appId, commit));
-    return f.exists ? (JSON.parse(f.textSync()) as SnapInfo) : null;
+    const text = readHatchFile(TAG, appId, `snaps/${commit}.json`);
+    return text ? (JSON.parse(text) as SnapInfo) : null;
   } catch {
     return null;
   }
 }
 
-export function exists(uri: string): boolean {
-  try {
-    return new File(uri).exists;
-  } catch {
-    return false;
-  }
+/** Whether an overnight change kept its own Before picture. */
+export function hasBefore(appId: string, commit: string): boolean {
+  return hatchFileExists(appId, `snaps/${commit}.before.jpg`);
 }
 
-/** Takes the picture for `commit`. Never throws; a failed picture only means no picture on the rail. */
+/**
+ * Takes the picture for `commit`. Never throws; a failed picture only means no
+ * picture in the history. Written through HatchRuntime (hatchFiles.ts): before
+ * build 72 expo-file-system refused to create these files on shared storage,
+ * and the error was lost because write() was not awaited.
+ */
 export async function takeSnap(appId: string, commit: string): Promise<void> {
   const ref = views.get(appId);
   if (!ref?.current) return;
@@ -91,33 +93,23 @@ export async function takeSnap(appId: string, commit: string): Promise<void> {
     surface.getCanvas().drawImageRect(full, Skia.XYWHRect(0, 0, full.width(), full.height()), Skia.XYWHRect(0, 0, w, h), Skia.Paint());
     surface.flush();
     const small = surface.makeImageSnapshot();
-    const bytes = small.encodeToBytes(ImageFormat.JPEG, QUALITY);
-    const d = new Directory(dir(appId));
-    if (!d.exists) d.create({ intermediates: true, idempotent: true });
-    const f = new File(snapUri(appId, commit));
-    if (f.exists) f.delete();
-    f.create();
-    f.write(bytes);
+    const b64 = small.encodeToBase64(ImageFormat.JPEG, QUALITY);
+    if (!writeHatchFile(TAG, appId, `snaps/${commit}.jpg`, b64, true)) return;
     // Where each element is, for zooming to the changed part in the history (SPEC 4.4).
     try {
       const { width, height } = Dimensions.get('window');
       const info: SnapInfo = { w: width, h: height, tags: compactTags(await measureTags(appId)) };
-      const fi = new File(infoUri(appId, commit));
-      if (fi.exists) fi.delete();
-      fi.create();
-      fi.write(JSON.stringify(info));
-    } catch {}
-    HatchRuntime.appendLog(appId, `snap ${commit} ${bytes.length} B ${Date.now() - t0} ms (${w}x${h})`);
+      writeHatchFile(TAG, appId, `snaps/${commit}.json`, JSON.stringify(info));
+    } catch (e) {
+      logOnce(TAG, appId, 'measure elements', e);
+    }
+    HatchRuntime.appendLog(appId, `snap ${commit} ${Math.round((b64.length * 3) / 4)} B ${Date.now() - t0} ms (${w}x${h})`);
   } catch (e) {
-    HatchRuntime.appendLog(appId, `snap ${commit} failed: ${e instanceof Error ? e.message : String(e)}`);
+    logOnce(TAG, appId, 'take picture', e);
   }
 }
 
 /** Whether a picture exists for this commit. */
 export function hasSnap(appId: string, commit: string): boolean {
-  try {
-    return new File(snapUri(appId, commit)).exists;
-  } catch {
-    return false;
-  }
+  return hatchFileExists(appId, `snaps/${commit}.jpg`);
 }

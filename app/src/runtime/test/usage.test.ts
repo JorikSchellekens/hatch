@@ -1,6 +1,8 @@
 // What Hatch learns (SPEC 4.4): the recorder, the merge and its cost.
 import { expect, test } from 'bun:test';
-import { dayKey, emptyFile, makeTracker, mergeInto, Recorder, RAW_MAX } from '../usageCore';
+import { dayKey, emptyFile, flushTo, giveBack, makeTracker, mergeInto, Recorder, RAW_MAX } from '../usageCore';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const src = { fileName: '/x/apps/notes/index.tsx', lineNumber: 12, columnNumber: 5 };
 
@@ -102,4 +104,41 @@ test('cost per tap and per render (micro benchmark, printed)', () => {
   const bareNs = ((performance.now() - t0) * 1e6) / N;
   console.log(`usage cost (bun, Mac): props transform ${renderNs.toFixed(0)} ns/element, tap ${tapNs.toFixed(0)} ns (bare call ${bareNs.toFixed(0)} ns)`);
   expect(tapNs).toBeLessThan(20_000);
+});
+
+test('flush: merges into the file; a failed write keeps the counts for the next flush', () => {
+  const now = Date.UTC(2026, 11, 6, 12);
+  const r = new Recorder(() => now);
+  r.start();
+  r.tap('k', 'Add a glass');
+  r.tap('k', 'Add a glass');
+  r.end();
+  let disk: string | null = null;
+  // The device bug (build 71): every write failed and nothing was kept.
+  const failing = { read: () => disk, write: () => false };
+  const d1 = r.take();
+  expect(flushTo(failing, d1, now)).toBe(false);
+  giveBack(r, d1);
+  expect(r.dirty).toBe(true);
+  const ok = { read: () => disk, write: (t: string) => ((disk = t), true) };
+  expect(flushTo(ok, r.take(), now)).toBe(true);
+  const f = JSON.parse(disk as unknown as string);
+  expect(f.days[dayKey(now)].taps.k).toBe(2);
+  expect(f.days[dayKey(now)].s).toBe(1);
+  // A second session adds to what is on disk.
+  r.start();
+  r.tap('k', 'Add a glass');
+  r.end();
+  flushTo(ok, r.take(), now);
+  expect(JSON.parse(disk as unknown as string).days[dayKey(now)]).toMatchObject({ s: 2, taps: { k: 3 } });
+  // An unreadable file does not stop recording.
+  disk = '{broken';
+  expect(flushTo(ok, { days: {}, labels: {}, raw: [] }, now)).toBe(true);
+});
+
+test("usage and history pictures never write with expo-file-system's File (it cannot create files on /sdcard)", () => {
+  for (const f of ['../usage.ts', '../../bar/snaps.ts']) {
+    const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
+    expect(src).not.toMatch(/from 'expo-file-system'/);
+  }
 });

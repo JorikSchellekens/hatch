@@ -14,11 +14,10 @@
 // Stored in <apps>/<id>/.hatch/usage.json, on the phone only. It leaves the
 // phone only as a short digest inside that app's own improve prompt (hatchd
 // usage.mjs).
-import { File } from 'expo-file-system';
-import HatchRuntime from '../../../modules/hatch-runtime';
+import { deleteHatchFile, hatchFileExists, readHatchFile, writeHatchFile } from './hatchFiles';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
 import { setUsageSink } from '../../../packages/kit/src/usage';
-import { keyOf, makeTracker as makeTrackerFor, mergeInto, Recorder, type UsageFile } from './usageCore';
+import { flushTo, giveBack, keyOf, makeTracker as makeTrackerFor, Recorder } from './usageCore';
 
 const FLUSH_EVERY_MS = 30_000;
 const DEAD_TAP_MS = 400;
@@ -28,20 +27,13 @@ const DEAD_TAP_WAIT_MS = 350;
 const recorders = new Map<string, Recorder>();
 const enabled = new Map<string, boolean>();
 
-function appsDir() {
-  return HatchRuntime.paths().apps;
-}
-
-function fileOf(appId: string, name: string) {
-  return new File(`file://${appsDir()}/${appId}/.hatch/${name}`);
-}
+const TAG = 'HatchUsage';
 
 /** "Let Hatch improve this app": off also stops recording. Read once per session start. */
 function readEnabled(appId: string): boolean {
   try {
-    const f = fileOf(appId, 'improve.json');
-    if (!f.exists) return true;
-    return JSON.parse(f.textSync())?.enabled !== false;
+    const text = readHatchFile(TAG, appId, 'improve.json');
+    return text ? JSON.parse(text)?.enabled !== false : true;
   } catch {
     return true;
   }
@@ -63,19 +55,10 @@ export function flush(appId: string) {
   const r = recorders.get(appId);
   if (!r || !r.dirty) return;
   const delta = r.take();
-  try {
-    const f = fileOf(appId, 'usage.json');
-    let file: UsageFile | null = null;
-    if (f.exists) {
-      try {
-        file = JSON.parse(f.textSync());
-      } catch {}
-    } else f.create({ intermediates: true });
-    const merged = mergeInto(file as UsageFile, delta, Date.now());
-    f.write(JSON.stringify(merged));
-  } catch {
-    // Usage must never take an app down (no storage access, disk full, ...).
-  }
+  // Never throws: usage must not take an app down. A failed write is logged once
+  // (HatchUsage) and the counts wait for the next flush.
+  const ok = flushTo({ read: () => readHatchFile(TAG, appId, 'usage.json'), write: (text) => writeHatchFile(TAG, appId, 'usage.json', text) }, delta, Date.now());
+  if (!ok) giveBack(r, delta);
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -94,10 +77,7 @@ export function sessionEnd(appId: string) {
 /** "Clear" in What Hatch learns: forgets everything, here and on disk. */
 export function clearUsage(appId: string) {
   recorders.get(appId)?.take();
-  try {
-    const f = fileOf(appId, 'usage.json');
-    if (f.exists) f.delete();
-  } catch {}
+  if (hatchFileExists(appId, 'usage.json')) deleteHatchFile(TAG, appId, 'usage.json');
 }
 
 /** The switch changed: start or stop recording at once. */

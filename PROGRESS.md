@@ -161,6 +161,18 @@
   from the background on One UI, Doze), SelfTest from a process woken by WorkManager, the
   notification tap reaching the home JS (OnNewIntent / takeMorning), the zoomed pictures'
   sharpness, the card look, snap size per change.
+- 2026-12-06: fix after the device test (build 71, S22 Ultra): no usage was ever recorded.
+  Two causes. (1) Sessions came from AppState, but home and every local app share one process,
+  so AppState stayed "active" when the person went home: no session ever ended, so nightly saw
+  "no app was used this week". Now MiniAppActivity onResume/onPause sends onAppVisible per app.
+  (2) expo-file-system's File refuses to create a new file on shared storage (its write check
+  asks File.canWrite(), false for a file that does not exist yet), and usage.ts swallowed that.
+  The same affected the history pictures (snaps.ts), whose write() was not even awaited, so A5's
+  timeline pictures were most likely never written on a phone either. Both now write through
+  HatchRuntime.writeHatchFile (confined to <app>/.hatch/, tmp file then rename). A failure is
+  logged once per app as "HatchUsage" / "HatchSnaps" (console and the app log; native logcat
+  tag HatchFiles) and the counts wait for the next flush. Tests: flush with a failing write,
+  and a guard that usage.ts and snaps.ts do not import expo-file-system.
 
 ## Done
 ### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)
