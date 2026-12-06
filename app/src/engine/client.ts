@@ -456,7 +456,7 @@ function addTurn(turn: Turn) {
 export function askFor(appId: string, text: string, from: string | null): string {
   const requestId = newRequestId();
   addTurn({ ...localTurn(requestId, text, from), appId });
-  send({ type: 'prompt', appId, text, requestId });
+  send({ type: 'prompt', appId, text, requestId, pick: 'app' });
   return requestId;
 }
 

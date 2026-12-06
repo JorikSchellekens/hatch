@@ -317,6 +317,10 @@ async function fakeRun() {
   open.add(id);
   send({ type: 'open', appId: id });
 
+  // 8i. History's Remove quotes an old request; with pick "app" it never becomes a theme change.
+  const rm = await ask('Remove this feature: make everything rounder, introduced in abc1234. Keep everything else as it is.', id, { pick: 'app' });
+  ok(rm.end.type === 'done' && rm.end.appId === id, `Remove runs as a turn on the app (${rm.end.appId})`);
+
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();
   send({ type: 'fix', appId: id, error: 'TypeError: x is undefined\n at onPress', requestId: f });

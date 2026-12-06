@@ -98,7 +98,8 @@ export class Engine {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
     // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
-    if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && theme.isThemeRequest(text))) {
+    // pick 'app': this app, never the theme (History's Remove quotes old requests).
+    if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
       return this.#themeTurn({ text, requestId, from: appId ?? null });
     }
     let target = appId;
