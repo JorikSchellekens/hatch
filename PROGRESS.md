@@ -1,6 +1,28 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Ready marks for apps made while away; EmptyState text never crossed (branch ready-markers).
+  - Owner's S22 Ultra, build 108: a new app made while Android Settings was in front got no
+    ready dot, no "is ready" notification, and home showed Undo 6 minutes later. Cause: on
+    appReady the home bar opened the first look even with home in the background; Android
+    started that MiniAppActivity behind Settings (never resumed), and MiniAppHost told hatchd
+    "visible" on mount. hatchd then saw the app on screen when it finished (no ready entry)
+    and a Hatch window in front (no notification). Fix: the first look opens only while a
+    window of the asking instance is in front (client.ts visibleNow); MiniAppHost reports
+    visibility from the activity's real resume state (HatchRuntime.isInFront +
+    onAppVisible, runtime/appVisibility.ts). The bar skips Done and Undo for a Done it did
+    not watch (bar/doneSeen.ts: window not in front, or the Done older than 3 s because
+    paused timers ran late); before, the paused timers played Done and a fresh 10 s Undo
+    on return. Test: client.test.ts plays the phone's sequence through the client,
+    hatchd's AppStatus and the app window tracking.
+  - EmptyState: the illustration is a clipped box above the words (explicit insets,
+    kit/src/emptyArt.ts), the words a separate block. Off device the old layout showed no
+    line either (react-native-web), so the line on the phone may come from the app's own
+    code or the bar; needs the Deep Focus source or a phone picture to confirm. Tests:
+    packages/kit/test/emptyState.test.ts and `bun run test:render`
+    (research/premium/render/emptyState.check.mjs: 280/320/412 dp, font x1 and x2).
+    Phone checks to do: request on home, go to Settings, wait for it: notification and dot;
+    a request on home watched to the end still opens the first look with Done and Undo.
 - 2026-12-06: Drawer letter scrubber fixed; built-in app updates merge with the owner's changes.
   - Scrubber (owner on the S22 Ultra, build 107: "Clicking the small letters on the [drawer]
     doesn't work"; adb taps on S and M and a slide M to S left the list at 1Password). Cause:
