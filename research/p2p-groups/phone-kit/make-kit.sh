@@ -16,4 +16,13 @@ cp "$SPIKE/peer.mjs" "$SPIKE/compat.mjs" "$SPIKE/package.json" "$OUT/"
 rsync -a --exclude 'bare' --exclude 'bare-runtime*' --exclude '.bin' "$SPIKE/node_modules/" "$OUT/node_modules/"
 # Keep only android-arm64 prebuilds.
 find "$OUT/node_modules" -type d -path '*/prebuilds/*' -maxdepth 4 ! -name 'android-arm64' -prune -exec rm -rf {} +
-du -sh "$OUT" "$OUT/node_modules" "$OUT/bare"
+# Second layout, as the APK will have it: one bundle with linked addons, the addons
+# renamed to their linked names in lib/ (LD_LIBRARY_PATH), like jniLibs.
+L=$HERE/out/hatch-p2p-linked; rm -rf "$L"; mkdir -p "$L/lib" "$L/tmp"; cp "$OUT/bare" "$L/bare"
+(cd "$SPIKE" && ./node_modules/.bin/bare-pack --linked --host android-arm64 --defer node:fs --defer node:os --defer node:path --out "$L/peer.bundle" peer.mjs)
+for f in $(find "$SPIKE/node_modules" -path '*/prebuilds/android-arm64/*.bare'); do
+  pkg=$(basename "$f" .bare); dir=${f%/prebuilds/*}
+  ver=$(node -p "require('$dir/package.json').version")
+  cp "$f" "$L/lib/lib$pkg.$ver.so"
+done
+du -sh "$OUT" "$OUT/node_modules" "$OUT/bare" "$L/peer.bundle" "$L/lib"

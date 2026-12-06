@@ -17,6 +17,7 @@
     "hyperswarm": "4.17.2"
   },
   "devDependencies": {
-    "bare": "1.40.0"
+    "bare": "1.40.0",
+    "bare-pack": "3.4.0"
   }
 }
