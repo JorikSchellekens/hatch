@@ -1,6 +1,23 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Hold to talk listens until release (owner: "the audio input stops listening shortly
+  into the statement"). The recognizer ran one plain session, which ends at the first pause, so the
+  bar sent the first sentence while the owner still held. Now (modules/hatch-voice) a hold lasts
+  until stop or cancel: on Android 13+ the intent asks for a segmented session
+  (EXTRA_SEGMENTED_SESSION = EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 10 min, plus 10 min silence
+  hints); pieces come in onSegmentResults. Whenever a session still ends while held (onResults,
+  no match, speech timeout, onEndOfSegmentedSession), a new one starts at once; busy/client/network
+  errors retry after 150 ms x n, up to 5 in a row; permission, audio and language errors end the
+  hold. From the first restart in a hold STREAM_MUSIC is muted (only if it was not muted already)
+  and unmuted 400 ms after the hold ends, to hide the restart beeps; which stream carries the
+  recognizer's beep on the S22 Ultra is not known yet. Release: stopListening, wait up to 1.5 s for
+  the last piece, then send; JS sends what it has after 2.5 s regardless. Events carry a hold id.
+  JS joins the pieces in app/src/bar/transcript.ts (empty pieces keep the partial words, repeated
+  prefixes are dropped); tests app/src/runtime/test/transcript.test.ts. The default recognizer is
+  kept (createOnDeviceSpeechRecognizer is not used: unknown quality on Samsung); logcat logs the
+  recognizer service and on-device availability. Kotlin is compiled by CI only; not run on a phone
+  (TESTING.md "Hold to talk listens until you let go").
 - 2026-12-06: the drawer was "still impossible" on the owner's S22 Ultra (build 89) because the
   phone ran the home copied at first install (4d9bf77, 828 lines, no drawerMotion): DefaultApps
   skipped existing folders, so no home fix since install reached it. Three fixes:

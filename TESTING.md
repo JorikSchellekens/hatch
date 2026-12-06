@@ -8,6 +8,19 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Hold to talk listens until you let go (APK after the "Hold to talk listens until release" commit, 2026-12-06)
+1. [ ] Hold the bar and talk for about 30 s with a few 3 s pauses ("make me a water counter ...
+       pause ... with big buttons ... pause ... and a reset at midnight"). The bar keeps listening
+       through every pause and shows everything said so far, newest words at the right.
+2. [ ] Let go: everything you said is sent as one request, nothing from before a pause is missing.
+3. [ ] During the pauses: say whether you hear a beep each time (on older recognizers Hatch restarts
+       listening at each pause and mutes the media sound while you hold). If music was playing,
+       it comes back at its old volume after you let go.
+4. [ ] Hold for 2 minutes, talking now and then, then let go: still listening, all of it is sent.
+5. [ ] Hold, say nothing, let go: "Didn't catch that". Hold, talk, slide sideways to cancel: nothing is sent.
+For the manager (logcat tag `HatchVoice`): "segmented session is on" means one session for the whole
+hold; "session N in this hold" lines mean the restart path. "hold over" gives the count.
+
 ## Home follows the APK, one landing page, drawer from anywhere (APK after the "Home follows the APK" commit, 2026-12-06)
 1. [ ] Install over the old one and open Hatch. Within a few seconds home redraws once. Swipe up
        from the gap above the dock, from an icon, from the date at the top: the drawer opens each

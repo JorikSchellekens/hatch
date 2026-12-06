@@ -1,11 +1,12 @@
 // Hold to talk (SPEC 4.0, DESIGN 5.4): Android's SpeechRecognizer through
-// modules/hatch-voice. Partial words come back as React state (a few per
+// modules/hatch-voice, listening until release. Partial words come back as React state (a few per
 // second); the mic level goes straight into a shared value, so the wave can
 // follow it on the UI thread without a React render per level event.
 import React from 'react';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { tokens } from '@hatch/kit';
 import HatchVoice, { type SpeechEvent } from '../../../modules/hatch-voice';
+import { emptyHeard, heardOutcome, heardStep, heardText, type Heard } from './transcript';
 
 const L = tokens.wave.listening;
 
@@ -18,67 +19,77 @@ export function levelFromRms(rmsDb: number): number {
 export type Speech = {
   /** Starts listening. False when there is no recognizer or the mic is not allowed. */
   start(): Promise<boolean>;
-  /** Stops and delivers what was heard to onFinal (or onError when nothing was heard). */
+  /** Release: stops and delivers everything heard in this hold to onFinal (or onError when nothing was heard). */
   stop(): void;
-  /** Drops the utterance: neither onFinal nor onError is called. */
+  /** Drops the hold: neither onFinal nor onError is called. */
   cancel(): void;
-  /** Live partial words. */
+  /** Everything said so far in this hold, in order, the live words last. */
   partial: string;
   listening: boolean;
   /** Mapped mic level 0..1, not smoothed (the wave smooths it). */
   level: SharedValue<number>;
 };
 
+/** Release waits for the native `end` (which itself waits at most 1.5 s); past this, send what we have. */
+const END_CAP_MS = 2500;
+let nextHoldId = 1;
+
+/**
+ * A hold listens until release, across pauses: the native module starts a new
+ * recognizer session (or segment) at every pause and this joins the pieces
+ * (transcript.ts). Only stop (release) or cancel ends it.
+ */
 export function useSpeech(opts: { onFinal?: (text: string) => void; onError?: (code: number) => void; language?: string | null } = {}): Speech {
   const [partial, setPartial] = React.useState('');
   const [listening, setListening] = React.useState(false);
   const level = useSharedValue(0);
   const cb = React.useRef(opts);
   cb.current = opts;
-  // Partial words seen so far: some recognizers return an empty final after good partials.
-  const lastPartial = React.useRef('');
+  const heard = React.useRef<Heard>(emptyHeard());
   const cancelled = React.useRef(false);
-  const active = React.useRef(false);
+  /** The hold in progress (0: none). Events of other holds are dropped. */
+  const hold = React.useRef(0);
+  const endCap = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const finish = React.useCallback(() => {
+    if (endCap.current) clearTimeout(endCap.current);
+    endCap.current = null;
+    hold.current = 0;
+    level.value = 0;
+    setListening(false);
+    if (cancelled.current) return;
+    const out = heardOutcome(heard.current);
+    if ('text' in out) cb.current.onFinal?.(out.text);
+    else cb.current.onError?.(out.code);
+  }, [level]);
 
   React.useEffect(() => {
     if (!HatchVoice) return;
     const sub = HatchVoice.addListener('onSpeech', (e: SpeechEvent) => {
-      if (!active.current) return;
+      if (!hold.current || e.id !== hold.current) return;
       switch (e.type) {
         case 'level':
           level.value = levelFromRms(e.rmsDb);
           return;
         case 'partial':
-          lastPartial.current = e.text;
-          setPartial(e.text);
+        case 'segment':
+        case 'error':
+          heard.current = heardStep(heard.current, e);
+          setPartial(heardText(heard.current));
           return;
-        case 'final': {
-          const text = (e.text || lastPartial.current).trim();
-          if (cancelled.current) return;
-          if (text) cb.current.onFinal?.(text);
-          else cb.current.onError?.(7); // ERROR_NO_MATCH
-          return;
-        }
-        case 'error': {
-          if (cancelled.current) return;
-          // A stop after good partials can still end in "no match": keep the words.
-          const text = lastPartial.current.trim();
-          if (text) cb.current.onFinal?.(text);
-          else cb.current.onError?.(e.code);
-          return;
-        }
         case 'end':
-          active.current = false;
-          level.value = 0;
-          setListening(false);
+          finish();
           return;
       }
     });
     return () => {
       sub.remove();
-      if (active.current) HatchVoice?.cancel();
+      if (hold.current) {
+        cancelled.current = true;
+        HatchVoice?.cancel();
+      }
     };
-  }, [level]);
+  }, [level, finish]);
 
   const start = React.useCallback(async () => {
     if (!HatchVoice) return false;
@@ -91,25 +102,36 @@ export function useSpeech(opts: { onFinal?: (text: string) => void; onError?: (c
     } catch {
       return false;
     }
+    if (endCap.current) clearTimeout(endCap.current);
+    endCap.current = null;
     cancelled.current = false;
-    lastPartial.current = '';
-    active.current = true;
+    heard.current = emptyHeard();
+    hold.current = nextHoldId++;
     level.value = 0;
     setPartial('');
     setListening(true);
-    HatchVoice.start({ language: cb.current.language ?? null });
+    HatchVoice.start({ language: cb.current.language ?? null, id: hold.current });
     return true;
   }, [level]);
 
   const stop = React.useCallback(() => {
-    if (active.current) HatchVoice?.stop();
-  }, []);
+    if (!hold.current || endCap.current) return;
+    HatchVoice?.stop();
+    const id = hold.current;
+    endCap.current = setTimeout(() => {
+      endCap.current = null;
+      if (hold.current !== id) return;
+      HatchVoice?.cancel();
+      finish();
+    }, END_CAP_MS);
+  }, [finish]);
 
   const cancel = React.useCallback(() => {
-    if (!active.current) return;
+    if (!hold.current) return;
     cancelled.current = true;
     HatchVoice?.cancel();
-  }, []);
+    finish(); // the native `end` that follows is for a hold that is over
+  }, [finish]);
 
   return { start, stop, cancel, partial, listening, level };
 }
