@@ -574,6 +574,69 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `receive.home.no` | Not now |
 | `receive.home.trying` | Switching to the new home screen… |
 
+### Groups: apps you share with friends (SPEC 6.10)
+
+Calm and short. A group is "the group" or its name ("Trip to Lisbon"); members
+are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
+
+| Key | String |
+|---|---|
+| `group.invite.button` | Add someone |
+| `group.invite.title` | Add someone to {group} |
+| `group.invite.body` | Send them this link. They need Hatch. The link works for 7 days. |
+| `group.invite.share` | Send the link |
+| `group.invite.copy` | Copy link |
+| `group.invite.copied` | Link copied |
+| `group.invite.message` | Join {group} on Hatch: {link} |
+| `group.join.title` | {sender} invited you to {group} |
+| `group.join.title.noSender` | You're invited to {group} |
+| `group.join.body` | You'll get {app} and what the group shares. It starts locked, like any app from someone else. |
+| `group.join.nameAsk` | What should your friends see? |
+| `group.join.nameHint` | Your name |
+| `group.join.yes` | Join |
+| `group.join.no` | Not now |
+| `group.join.joining` | Joining {group}… |
+| `group.join.connecting` | Finding the group… |
+| `group.join.waiting` | Waiting for someone from the group to open Hatch… |
+| `group.join.gettingApp` | Getting the app from the group… |
+| `group.join.joined` | You're in {group} ✓ |
+| `group.join.nobody.title` | Nobody from the group is online |
+| `group.join.nobody.body` | Someone who's already in needs Hatch open for a moment. Try again when they do. |
+| `group.join.failed.title` | That didn't work |
+| `group.join.failed.body` | Nothing changed on your phone. Try again in a moment. |
+| `group.join.retry` | Try again |
+| `group.join.later` | Later |
+| `group.join.badLink` | That link isn't a Hatch invite. |
+| `group.join.unavailable` | This version of Hatch can't join groups yet. Update Hatch first. |
+| `group.status.online` | {n} of {total} here now |
+| `group.status.justYou` | Just you so far |
+| `group.status.onlyYou` | Only you are here now |
+| `group.status.synced` | Up to date {when} |
+| `group.status.syncedNow` | Up to date just now |
+| `group.status.connecting` | Catching up… |
+| `group.status.offline` | Offline. Your changes go out when you're back. |
+| `group.status.removed` | You're no longer in this group. What you had stays on your phone. |
+| `group.members.title` | People |
+| `group.members.you` | You |
+| `group.members.here` | Here now |
+| `group.members.away` | Away |
+| `group.members.remove` | Remove from group |
+| `group.members.remove.confirm` | Remove {name}? They keep what they've seen, but won't see anything new. |
+| `group.leave` | Leave group |
+| `group.leave.confirm` | Leave {group}? Your phone keeps what you have. |
+| `group.update.title` | {sender} changed {app} |
+| `group.update.body` | Your copy is up to date. Undo puts the old one back on this phone. |
+| `group.update.undo` | Undo |
+| `group.file.waiting` | Waiting for someone who has this to be online… |
+| `group.file.getting` | Getting it… |
+
+### Workers (an app's own background part, SPEC 6.10)
+
+| Key | String |
+|---|---|
+| `worker.stopped` | {name} hit a snag in the background. Reopen it to start again. |
+| `worker.unavailable` | This version of Hatch can't run that part of {name}. Update Hatch first. |
+
 ### Asking before a received app uses something
 
 `{thing}` comes from the list below.

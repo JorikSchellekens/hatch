@@ -733,6 +733,137 @@ declare module 'hatch' {
     ): () => void;
   };
 
+  // ---- groups: share this app's data with friends (SPEC 6.10) ----
+  // End-to-end encrypted, kept on every member's phone, synced with whoever is
+  // online. No server. Writes made offline merge when phones meet.
+
+  export type GroupMember = {
+    /** Stable per phone. */
+    id: string;
+    name: string;
+    /** This phone. */
+    me: boolean;
+    /** Connected right now (always true for you). */
+    online: boolean;
+    /** Made the group. Their app changes reach everyone. */
+    creator: boolean;
+  };
+
+  export type GroupInfo = {
+    id: string;
+    name: string;
+    appId: string | null;
+    appName: string | null;
+    /** This phone's member id. */
+    me: string;
+    /** The creator's member id. */
+    creator: string | null;
+    members: GroupMember[];
+    /** How many members are online, you included. */
+    online: number;
+    /** Last time something arrived from another phone (ms), or null. */
+    lastSync: number | null;
+    /** You can write (false for a moment right after joining). */
+    writable: boolean;
+    /** You were removed or left: the data you had stays, nothing new arrives. */
+    removed: boolean;
+  };
+
+  /** A record in a group collection: your fields plus id, at (ms), by (member id) and first (who added it). */
+  export type GroupRecord<T> = T & { id: string; at: number; by: string; first: string };
+
+  /** A file in a group: keep it in a record; anyone in the group can open it. */
+  export type GroupFile = { core: string; blob: unknown; size: number; name: string; type: string };
+
+  export type GroupCollection<T> = {
+    readonly name: string;
+    /** Adds a record with a new id. */
+    add(value: T, opts?: { id?: string; at?: number | Date }): Promise<GroupRecord<T>>;
+    /** Sets a record (replaces all its fields). */
+    set(id: string, value: T, opts?: { at?: number | Date }): Promise<void>;
+    /** Changes some fields. `null` deletes a field. Resolves false if the record is gone. */
+    update(id: string, patch: Partial<{ [K in keyof T]: T[K] | null }>): Promise<boolean>;
+    remove(id: string): Promise<boolean>;
+    get(id: string): Promise<GroupRecord<T> | null>;
+    /** All records, oldest first by `at`. */
+    list(): Promise<GroupRecord<T>[]>;
+    /** Called after every change to this collection, from any member. */
+    subscribe(fn: () => void): () => void;
+  };
+
+  export type GroupInvite = {
+    /** https://hatch.mempoolsurfer.com/j/... Send it any way you like. */
+    link: string;
+    /** The link as a QR code: an SVG path in a size x size box (draw with react-native-svg, or use <InviteQr />). */
+    qr: { path: string; size: number };
+    /** When the link stops working (ms). */
+    expires: number;
+  };
+
+  export type Group = {
+    readonly id: string;
+    info(): Promise<GroupInfo>;
+    collection<T = Record<string, unknown>>(name: string): GroupCollection<T>;
+    members(): Promise<GroupMember[]>;
+    /** Your member id in this group. */
+    me(): Promise<string>;
+    files: {
+      /** Adds a file (up to 64 MB). Keep the reference in a record. */
+      add(bytes: Uint8Array | { base64: string }, opts?: { name?: string; type?: string }): Promise<GroupFile>;
+      /** A file:// URI for the file, downloaded from whoever has it if needed. Rejects ERR_GROUP_UNAVAILABLE if nobody who has it is online. */
+      uri(file: GroupFile): Promise<string>;
+    };
+    /** A link (and QR code) that lets one or more people join for 7 days, or `days`. */
+    invite(opts?: { days?: number }): Promise<GroupInvite>;
+    rename(name: string): Promise<void>;
+    /** Removes a member: the group moves to new keys they do not get. */
+    remove(memberId: string): Promise<void>;
+    /** Leaves the group. Your copy stays on your phone. */
+    leave(): Promise<void>;
+    /** Called on any change: records, members, who is online, sync. */
+    subscribe(fn: (e: GroupEvent) => void): () => void;
+  };
+
+  export type GroupEvent =
+    | { type: 'change'; group: string; collection: string }
+    | { type: 'members' | 'status' | 'app'; group: string }
+    | { type: 'joined'; group: string; name: string }
+    | { type: 'moved'; group: string; to: string };
+
+  export type HatchGroups = {
+    /** False on a Hatch without groups (an old version). */
+    readonly available: boolean;
+    /** This app's groups on this phone. */
+    list(): Promise<GroupInfo[]>;
+    /** Makes a group for this app, with you in it. */
+    create(name: string): Promise<Group>;
+    open(id: string): Group;
+    /** Called when this app's groups change (one added, joined, left, renamed). */
+    subscribe(fn: () => void): () => void;
+  };
+
+  // ---- worker: this app's own background part (SPEC 6.10) ----
+  // worker.js next to index.tsx runs in a separate process with real sockets
+  // (TCP, UDP) and npm libraries. Apps from someone else ask for network first.
+
+  export type WorkerEventMap = {
+    message: unknown;
+    bytes: { bytes: Uint8Array; meta: Record<string, unknown> };
+    exit: { code: number; error: string | null };
+  };
+
+  export type HatchWorker = {
+    /** Starts this app's worker (worker.js), or attaches to the running one. Apps from someone else ask for network access first. */
+    start(): Promise<void>;
+    /** Sends a JSON-able message to the worker (hatch.on('message') there). */
+    send(message: unknown): void;
+    /** Sends bytes (up to 16 MB) with optional JSON meta (hatch.on('bytes') there). */
+    sendBytes(bytes: Uint8Array, meta?: Record<string, unknown>): void;
+    on<K extends keyof WorkerEventMap>(event: K, fn: (e: WorkerEventMap[K]) => void): () => void;
+    /** Stops it. It also stops when the app closes. */
+    stop(): void;
+  };
+
   /** Modules that arrive in later versions of Hatch. Calling them throws. */
   type NotYet = () => never;
 
@@ -753,6 +884,8 @@ declare module 'hatch' {
     notifications: HatchNotifications;
     wifiDirect: NotYet;
     net: HatchNet;
+    group: HatchGroups;
+    worker: HatchWorker;
     fs: NotYet;
     shell: NotYet;
   };
@@ -774,4 +907,6 @@ declare module 'hatch' {
   export const contacts: HatchContacts;
   export const photos: HatchPhotos;
   export const notifications: HatchNotifications;
+  export const group: HatchGroups;
+  export const worker: HatchWorker;
 }

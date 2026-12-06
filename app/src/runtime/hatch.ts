@@ -1,6 +1,6 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share, and the
+// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share, group, worker, and the
 // phone data modules health, calendar, contacts, photos, notifications. The rest
 // arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
@@ -9,8 +9,10 @@ import * as Application from 'expo-application';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Notifications from 'expo-notifications';
 import { appDoc, appStore } from '@hatch/kit';
+import { appGroups, appWorker } from '../../../packages/kit/src/groups';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
+import { onRelease } from './resources';
 import { createBleFor, createNetFor } from './hardware';
 import { createNearby, createShare } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
@@ -129,6 +131,15 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     appId
   );
 
+  // Groups and the app's own worker (SPEC 6.10); native scopes both to this app.
+  // The worker stops when the app closes or reloads (resources.ts).
+  const worker = appWorker(appId);
+  onRelease(appId, () => {
+    try {
+      worker.stop();
+    } catch {}
+  });
+
   const api = {
     app,
     device,
@@ -146,6 +157,8 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     notifications: personal.notifications,
     wifiDirect: notYet('wifiDirect'),
     net: createNetFor(appId),
+    group: appGroups(appId),
+    worker,
     fs: notYet('fs'),
     shell: notYet('shell'),
   };

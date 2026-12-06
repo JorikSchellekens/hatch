@@ -254,6 +254,43 @@ declare module '@hatch/kit' {
     remove: Collection<T>['remove'];
   };
 
+  // ---- groups (SPEC 6.10): the same API as hatch.group, as hooks ----
+  type Group = import('hatch').Group;
+  type GroupInfo = import('hatch').GroupInfo;
+  type GroupRecord<T> = import('hatch').GroupRecord<T>;
+  export type UseGroup = {
+    /** False until the first load finished. */
+    ready: boolean;
+    /** This app's group, or null before one is made or joined. */
+    group: Group | null;
+    /** Its name, members, who is online, last sync. Updates live. */
+    info: GroupInfo | null;
+    /** Makes the group (you are the first member). */
+    create(name: string): Promise<Group>;
+    /** A short line for the top of the screen: "3 of 5 here now", "Up to date just now". */
+    status: string;
+    /** Set when groups are missing (old Hatch) or the last call failed. */
+    error: string | null;
+  };
+  /** The app's group (most group apps have one). Pass an id to pick one of several. */
+  export function useGroup(id?: string): UseGroup;
+  export type UseGroupList<T> = {
+    items: GroupRecord<T>[];
+    ready: boolean;
+    add(value: T, opts?: { id?: string; at?: number | Date }): Promise<GroupRecord<T>>;
+    set(id: string, value: T): Promise<void>;
+    update(id: string, patch: Partial<{ [K in keyof T]: T[K] | null }>): Promise<boolean>;
+    remove(id: string): Promise<boolean>;
+  };
+  /** A live list of one collection in a group, oldest first. */
+  export function useGroupList<T = Record<string, unknown>>(group: Group | null, name: string): UseGroupList<T>;
+  /** The status line for a group ("3 of 5 here now"). */
+  export function groupStatus(info: GroupInfo | null, now?: number): string;
+  /** An invite link as a QR code (from group.invite()). */
+  export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;
+  /** The link as a QR code path (InviteQr draws it). */
+  export function qrPath(text: string): { path: string; size: number };
+
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
   export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;

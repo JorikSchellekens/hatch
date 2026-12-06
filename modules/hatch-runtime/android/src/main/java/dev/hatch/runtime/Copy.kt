@@ -149,4 +149,32 @@ object Copy {
       pkg
     }
   }
+
+  // ---- groups (design/COPY.md "Groups") ----
+  fun joinTitle(sender: String?, group: String?): String {
+    val g = group ?: "a group"
+    return if (sender != null) "$sender invited you to $g" else "You're invited to $g" // group.join.title
+  }
+  fun joinBody(app: String?) = "You'll get ${app ?: "the app"} and what the group shares. It starts locked, like any app from someone else." // group.join.body
+  const val JOIN_NAME_ASK = "What should your friends see?" // group.join.nameAsk
+  const val JOIN_NAME_HINT = "Your name" // group.join.nameHint
+  const val JOIN_YES = "Join" // group.join.yes
+  const val JOIN_NO = "Not now" // group.join.no
+  fun joining(group: String?) = "Joining ${group ?: "the group"}…" // group.join.joining
+  const val JOIN_CONNECTING = "Finding the group…" // group.join.connecting
+  const val JOIN_WAITING = "Waiting for someone from the group to open Hatch…" // group.join.waiting
+  const val JOIN_GETTING_APP = "Getting the app from the group…" // group.join.gettingApp
+  fun joined(group: String) = "You're in ${group.ifEmpty { "the group" }} ✓" // group.join.joined
+  const val JOIN_NOBODY_TITLE = "Nobody from the group is online" // group.join.nobody.title
+  const val JOIN_NOBODY_BODY = "Someone who's already in needs Hatch open for a moment. Try again when they do." // group.join.nobody.body
+  const val JOIN_FAILED_TITLE = "That didn't work" // group.join.failed.title
+  const val JOIN_FAILED_BODY = "Nothing changed on your phone. Try again in a moment." // group.join.failed.body
+  const val JOIN_RETRY = "Try again" // group.join.retry
+  const val JOIN_LATER = "Later" // group.join.later
+  const val JOIN_BAD_LINK = "That link isn't a Hatch invite." // group.join.badLink
+  const val JOIN_UNAVAILABLE = "This version of Hatch can't join groups yet. Update Hatch first." // group.join.unavailable
+  const val GROUP_CHANNEL = "Group apps" // PLACEHOLDER: notification channel name
+  fun groupUpdateTitle(sender: String?, app: String) = "${sender ?: "Someone"} changed $app" // group.update.title
+  const val GROUP_UPDATE_BODY = "Your copy is up to date. Undo puts the old one back on this phone." // group.update.body
+  const val GROUP_UPDATE_UNDO = "Undo" // group.update.undo
 }

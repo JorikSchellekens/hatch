@@ -20,6 +20,7 @@ import { useEngine } from '../engine/useEngine';
 import { S } from '../strings';
 import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
+import InviteSheet, { usesGroups } from '../groups/InviteSheet';
 
 export type SheetMode = 'chat' | 'history' | 'recent';
 
@@ -63,6 +64,25 @@ export default function Sheet({
   const [hist, setHist] = React.useState<engine.HistoryItem[] | null>(null);
   const [recent, setRecent] = React.useState<engine.RecentItem[] | null>(null);
   const [confirmNew, setConfirmNew] = React.useState(false);
+  // "Add someone" for apps that use groups (SPEC 6.10).
+  const [groupy, setGroupy] = React.useState(false);
+  const [inviting, setInviting] = React.useState(false);
+  React.useEffect(() => {
+    if (!appId) return;
+    let live = true;
+    (async () => {
+      let manifest: { groups?: boolean } | null = null;
+      try {
+        const entry = (await HatchRuntime.listApps()).find((a) => a.id === appId);
+        manifest = entry?.manifest ? JSON.parse(entry.manifest) : null;
+      } catch {}
+      const yes = await usesGroups(appId, manifest);
+      if (live) setGroupy(yes);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [appId]);
   const [note, setNote] = React.useState<string | null>(null);
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -299,6 +319,7 @@ export default function Sheet({
             </Text>
             {mode === 'chat' && appId ? (
               <>
+                {groupy ? <IconButton icon="account-plus" onPress={() => setInviting(true)} accessibilityLabel={S.groupInviteButton} /> : null}
                 <Button title={S.history} variant="text" onPress={() => setMode('history')} />
                 <Button title={S.sheetNewConversation} variant="text" onPress={() => setConfirmNew(true)} />
               </>
@@ -335,6 +356,7 @@ export default function Sheet({
         }}
         onDismiss={() => setConfirmNew(false)}
       />
+      {inviting && appId ? <InviteSheet appId={appId} appName={name} onClose={() => setInviting(false)} /> : null}
     </View>
   );
 }

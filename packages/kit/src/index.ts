@@ -94,3 +94,7 @@ export type { AppStatusItem, AppStatusState, AppStatusLook } from './appStatus';
 export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';
 export { searchSuggestion } from './searchSuggestion';
 export type { SearchSuggestion } from './searchSuggestion';
+// hatch.group / hatch.worker themselves come from ./groups (app/src/runtime/hatch.ts); types from 'hatch'.
+export { qrPath, groupStatus } from './groups';
+export { useGroup, useGroupList, InviteQr } from './groupHooks';
+export type { UseGroup, UseGroupList } from './groupHooks';

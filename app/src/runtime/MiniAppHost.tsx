@@ -10,6 +10,7 @@
 //     goes back to its last good build if it has one: a broken bundle never
 //     replaces a working one.
 //   - Any later error shows the friendly crash screen with Undo and Fix it.
+import { requireOptionalNativeModule } from 'expo';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView, GestureDetector, useLongPressGesture } from 'react-native-gesture-handler';
@@ -29,6 +30,19 @@ import * as engine from '../engine/client';
 import { markScratch } from '../../../packages/kit/src/shared';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 import * as usage from './usage';
+
+/**
+ * Groups (SPEC 6.10): the creator's changes reach everyone in the app's groups.
+ * Native packs the app only if its code changed and this phone made the group;
+ * it does nothing for apps without groups or from someone else.
+ */
+function publishToGroups(appId: string) {
+  const bare = requireOptionalNativeModule('HatchBare') as { available(): boolean; groupPublish(id: string): Promise<number> } | null;
+  try {
+    if (!bare?.available()) return;
+    bare.groupPublish(appId).catch(() => {});
+  } catch {}
+}
 
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
 const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
@@ -297,9 +311,14 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     const subs = selfTest
       ? [HatchRuntime.addListener('onSelfTest', (e) => e.testId === appId && e.action === 'reset' && load('reload'))]
       : [
-          HatchRuntime.addListener('onBundleChanged', (e) => e.appId === appId && load('reload')),
+          HatchRuntime.addListener('onBundleChanged', (e) => {
+            if (e.appId !== appId) return;
+            load('reload');
+            publishToGroups(appId);
+          }),
           HatchRuntime.addListener('onReloadRequest', (e) => e.appId === appId && load('reload')),
         ];
+    if (!selfTest) publishToGroups(appId);
     const offReload = on('app:reload', (id: string) => id === appId && load('reload'));
     const offCrash = registerSurface(appId, onAppError);
     return () => {

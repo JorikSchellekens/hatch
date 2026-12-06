@@ -45,5 +45,26 @@
         <data android:pathPattern=".*\\..*\\..*\\.hatch" />
       </intent-filter>
     </activity>
+
+    <!-- Group invite links (SPEC 6.10): an Android App Link, verified through
+         https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
+    <activity
+      android:name="dev.hatch.runtime.JoinActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:noHistory="false"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" />
+        <data android:host="hatch.mempoolsurfer.com" />
+        <data android:pathPrefix="/j/" />
+      </intent-filter>
+    </activity>
+
+    <!-- Undo on "{sender} changed {app}" (SPEC 6.10). -->
+    <receiver android:name="dev.hatch.runtime.GroupUndoReceiver" android:exported="false" />
   </application>
 </manifest>
