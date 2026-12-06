@@ -248,7 +248,7 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
 - On startup, hatchd runs one trivial prompt to check the login. If the login has expired, the bar shows "Sign in to Claude" and opens the sign-in flow (§5).
 - **Usage limits:** when `claude` reports a limit, the bar shows a calm message with the reset time. To stay within limits:
   - at most 2 apps can be working at once;
-  - auto-fix runs at most once per turn;
+  - auto-fix runs at most 2 fix rounds per turn (§4.4);
   - Claude's context is limited to the target app's folder.
 
 ### 4.2 Sessions: each app has its own Claude Code, with memory
@@ -283,7 +283,7 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 
 **After every turn, hatchd:**
 1. bundles the app (§6.2);
-2. if the bundle or the first render fails, sends the error back to Claude once to fix ("auto-fix");
+2. runs the checks (§4.4); if any fails, sends the errors back to Claude to fix, at most 2 rounds ("auto-fix");
 3. commits to git, with the prompt as the commit message;
 4. reports Done.
 
@@ -313,6 +313,99 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
   - Restore is `git checkout <commit> -- <id>/`, then rebundle, then commit.
 - **One turn at a time per app;** the rest queue.
 - **Keeping it alive:** Hatch starts hatchd via Termux's `com.termux.RUN_COMMAND` intent, with `termux-wake-lock`. Hatch pings it every 10 s while the bar is active, and restarts it silently if there's no answer.
+
+### 4.4 Checks, self-tests, usage and overnight improvements
+
+Owner request 2026-12-06: Hatch checks every change before it goes live, can try an app out on
+its own, learns from how the owner uses each app, and improves the most used app overnight.
+
+**Checks before a change goes live** (every turn, after Claude finishes, before Done)
+1. Bundle and smoke check (as before, §6.2).
+2. In a child process (`hatchd --check-app <dir>`, so its memory is freed afterwards), one
+   TypeScript program over the app does two checks:
+   - (a) a strict typecheck against `sdk/kit.d.ts`, `sdk/hatch.d.ts` and the host's libraries;
+   - (b) the UI-thread rule from `scripts/check-worklets.mjs` (shared code:
+     `hatchd/src/worklets.mjs`): worklet code must not call a plain JS function, because that
+     takes the whole Hatch process down.
+
+   The phone has no node_modules, so TypeScript reads a **type pack**: one JSON file of every
+   `.d.ts` it touches when checking a probe that imports every host module
+   (`hatchd/types/build-pack.mjs`, built with the APK next to `hatchd.js`). Mac: 1823 files,
+   9.5 MB, 1.6 MB gzipped (measured 2026-12-06). Time and memory on the S23 need measuring.
+3. (c) Render: the phone's render report when the app is on screen or new (as before);
+   otherwise a render-only self-test (below) when a client offers one.
+
+Any failure goes back to the **same Claude session** as "The checks failed: … Fix them.", at most
+**2 fix rounds** per turn (this replaces "auto-fix at most once"). The bar stays calm Working
+("Checking it over…", then "Fixing a small problem…"), never red. After 2 rounds:
+- a bundle, smoke, render or UI-thread failure puts the app back as it was (as before) and says so;
+- type errors alone do not throw away a change that builds and renders: the change is kept and
+  the chat records "N type problems left". (Rejected: blocking on type errors. A wrong line in
+  a `.d.ts` would then block every change to an app.)
+
+**Self-test: Claude sees and tries the app on its own**
+- Native (`SelfTest.kt`): a private `VirtualDisplay` with the phone's real size and density,
+  backed by an `ImageReader`, shows a `Presentation` that holds a React surface of the shared
+  instance (`HatchMiniApp` with `selfTest: true`). Pictures come from the ImageReader. Taps are
+  real `MotionEvent`s dispatched into that window. Nothing shows on the screen and no permission
+  is needed: an app may always use its own private display.
+- The app runs on a **scratch copy of its data**: `useShared` and `useStore` read the real data
+  and keep writes in memory only; side effects (notifications, intents, launching apps, opening
+  links, shell, sockets, Bluetooth, Nearby, `app.ask`) do nothing. Usage is not recorded.
+- Targets are the tagged elements of point-at (§4.0) that can be pressed, at most 6, each tapped
+  from a fresh mount. Result in `<id>/.hatch/selftest/`: JPEG pictures at half size (start, then
+  one after each tap), errors and the log tail, `report.json`. Claude gets the picture paths in
+  its prompt and reads them (the claude CLI reads image files).
+- hatchd asks over the socket (`selfTest`) a client that offered `selfTest` in its hello: the
+  host JS (forwards to native) or the nightly worker (native). Without one, the self-test is
+  skipped and the turn says so to Claude.
+- Rejected:
+  - launching `MiniAppActivity` on the virtual display (activity launch rules on private
+    displays, keyguard at night, Recents entries);
+  - a JS renderer with stubs inside hatchd (no pictures, and stubs drift from the real kit);
+  - the real screen while the phone is idle (the owner may pick it up);
+  - MediaProjection (a consent dialog every time);
+  - adb or UI Automator (needs a computer).
+
+**Usage: what Hatch learns from each app** (local only)
+- Recorded by the host with no work from the app: taps per element (source location from the
+  jsxDev runtime plus a readable label), dead taps (a touch that runs no handler, with the
+  tagged element under the finger), screen time (kit `Tabs`/`Stack`) or time in app, sessions
+  and their length, quick exits (under 5 s with no tap), scroll depth (kit `Screen`), text input
+  (count and length only, **never the text**), errors and slow handlers (over 100 ms).
+- Stored on the phone in `<id>/.hatch/usage.json` (git-ignored, never shared, not in sends):
+  per-day aggregates for 30 days, raw events for 24 hours, at most 200. Never recorded during
+  a self-test.
+- It leaves the phone only as a **digest of a few hundred tokens inside that app's own improve
+  prompt to Claude**. The per-app setting says so.
+- The History sheet shows "What Hatch learns from this app": the digest, a Clear button and the
+  per-app switch.
+
+**Overnight improvements**
+- Android WorkManager (`NightlyWorker.kt`): charging, unmetered network, device idle; it runs
+  only between 02:00 and 06:00 (a one-time request delayed to 02:00, re-enqueued each night).
+- Each night hatchd picks **one app**: the most used in the last 7 days (sessions, then time)
+  that the owner did not switch off, that was not improved in the last 3 days, and that is not
+  `home` or from someone else. Apps with no use in 7 days are skipped.
+- The turn: self-test before; a prompt with the usage digest, the pictures and errors, asking
+  Claude to reason about what the owner is trying to do, and make **one** focused improvement
+  (speed, look, ease of use, or a small, clearly wanted feature). It **must not delete data or
+  change how stored data is shaped** (`useShared`/`useStore` keys and value shapes,
+  files). All checks must pass, then a self-test after.
+- It lands as a normal history entry with Undo, marked "Overnight" (git trailer
+  `Hatch-Auto: overnight`). Claude's last line, `SUMMARY: <what>: <why from usage>`, becomes the
+  history message and the card line, e.g. "Bigger add button: you tap it 40 times a week".
+- Morning: one quiet notification, one line per app. Tapping it opens the app with a small card:
+  before and after pictures side by side (self-test pictures), the line, and Undo. Keeping the
+  change needs no action. No chat, no explanation flow.
+- Settings: "Improve my apps overnight" (Home settings) and "Let Hatch improve this app" (the
+  app's History sheet), both on by default. Off for an app also stops recording its usage.
+- Claude reports its usage limit: stop for the night.
+- `autoApply` (in `/sdcard/Hatch/improve.json`, default true) decides whether a change lands at
+  once. False ("propose, then approve in the morning") is not built yet: the code keeps the
+  finished change in one place (`Engine.#landImprovement`) so a proposal store can be added there.
+- Try it now (testing): `adb shell am broadcast -a dev.hatch.IMPROVE_NOW -n dev.hatch/dev.hatch.engine.NightlyReceiver`
+  runs the pass at once, without the constraints or the time window.
 
 ---
 

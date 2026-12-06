@@ -233,6 +233,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.queued` | Next in line… |
 | `bar.status.queuedBusy` | Two apps are being made. Yours is next. |
 | `bar.status.waking` | Waking the Hatch engine… |
+| `bar.status.checking` | Checking it over… |
+| `bar.status.tryingOut` | Trying your app out… |
 
 `{part}` is a plain name: "the main screen", "the buttons", "the colours",
 "the list", "the settings screen". Never a file name.
@@ -331,6 +333,32 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
 | `history.title` | What you asked for |
 | `history.empty` | No changes yet. Everything you ask for shows up here, and you can go back to any of it. |
+| `history.overnight` | Overnight |
+| `sheet.step.checked` | Checked it over |
+| `sheet.step.typeProblems` | {count} small type problems left |
+
+### What Hatch learns (in an app's History)
+
+| Key | String |
+|---|---|
+| `learns.improve` | Let Hatch improve this app |
+| `learns.improve.body` | At night, while your phone charges, Hatch may make one small change to {name}. You can undo it. |
+| `learns.title` | What Hatch learns from this app |
+| `learns.body` | Hatch notices which buttons you use, how long you stay and what goes wrong. It stays on this phone. A short summary goes to Claude only when Hatch improves this app. Never anything you type. |
+| `learns.empty` | Nothing yet. Use {name} for a bit. |
+| `learns.clear` | Clear |
+| `learns.cleared` | Cleared. |
+
+### Overnight card
+
+| Key | String |
+|---|---|
+| `overnight.title` | Changed overnight |
+| `overnight.before` | Before |
+| `overnight.after` | After |
+| `overnight.undo` | Undo |
+| `overnight.keep` | Keep it |
+| `overnight.undone` | Undone. {name} is back how it was. |
 
 ---
 
@@ -483,6 +511,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `settings.home.hidden` | Hidden apps |
 | `settings.home.hiddenEmpty` | No hidden apps. |
 | `settings.home.reset` | Reset home screen |
+| `settings.improve` | Improve my apps overnight |
+| `settings.improve.body` | While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning. |
 | `settings.phones` | My phones |
 | `settings.phones.add` | Add a phone |
 | `settings.phones.tap` | Hold the phones together |
@@ -543,4 +573,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `notify.background.body` | {names} |
 | `notify.background.stop` | Stop |
 | `notify.updated` | Hatch updated. Getting your apps ready… |
+| `notify.overnight.title` | Better this morning |
+| `notify.overnight.line` | {name}: {change} |
+| `notify.overnight.channel` | Overnight changes |
 | `toast.copied` | Copied |
