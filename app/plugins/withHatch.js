@@ -162,9 +162,12 @@ function withDefaultApps(config) {
     async (cfg) => {
       const dest = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/assets/apps-default');
       fs.rmSync(dest, { recursive: true, force: true });
-      // examples/ (udp-ping, ble-scanner) ship the same way, installed when missing.
-      const dirs = ['apps-default', 'examples'].map((d) => path.join(REPO_ROOT, d));
-      for (const appDir of dirs.flatMap((src) => fs.readdirSync(src).map((id) => path.join(src, id)))) {
+      // Exactly the apps `bun run bundle:defaults` builds ship (apps-default/ and the
+      // examples listed there), installed when missing. Other examples (water) are
+      // reference code only, not shipped.
+      const script = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).scripts['bundle:defaults'];
+      const shipped = script.split(/\s+/).filter((a) => /^(apps-default|examples)\//.test(a));
+      for (const appDir of shipped.map((rel) => path.join(REPO_ROOT, rel))) {
         const id = path.basename(appDir);
         if (!fs.statSync(appDir).isDirectory()) continue;
         if (!fs.existsSync(path.join(appDir, 'dist/app.js'))) {
