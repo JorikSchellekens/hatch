@@ -27,6 +27,10 @@ jobs:
       HATCH_VERSION_CODE: ${{ github.run_number }}
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_MAXSIZE: 2G
+      # Do not hash the compile directory (paths are the same every run) and
+      # allow the precompiled headers that reanimated/worklets use.
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -107,6 +111,9 @@ jobs:
         # exhaust a hosted runner, which then gets cancelled with no error.
         run: |
           ccache --zero-stats
+          if [ "$GITHUB_REF" = refs/heads/speed ]; then
+            export CCACHE_DEBUG=1 CCACHE_DEBUGDIR=/tmp/ccdbg
+          fi
           ./gradlew assembleRelease --console=plain --max-workers=2 \
             --build-cache --profile \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" \
@@ -116,6 +123,25 @@ jobs:
       - name: ccache stats
         if: always()
         run: ccache --show-stats --verbose || true
+
+      - name: Collect ccache debug inputs (speed branch)
+        if: always() && github.ref == 'refs/heads/speed'
+        run: |
+          mkdir -p /tmp/ccdbg-small
+          find /tmp/ccdbg -name '*.ccache-input-text' | while read -r f; do
+            n=${f#/tmp/ccdbg/}; n=${n//\//__}; o="/tmp/ccdbg-small/${n%.ccache-input-text}"
+            awk '/^### cpp$/{skip=1; print; next} /^### cppstderr$/{skip=0} !skip' "$f" > "$o.txt"
+          done
+          find /tmp/ccdbg -name '*.ccache-log' | head -50 | while read -r f; do cp "$f" "/tmp/ccdbg-small/$(basename "$f")"; done
+          du -sh /tmp/ccdbg-small; find /tmp/ccdbg-small -type f | wc -l
+
+      - name: Upload ccache debug inputs
+        if: always() && github.ref == 'refs/heads/speed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccache-debug-${{ github.run_number }}
+          path: /tmp/ccdbg-small/
+          retention-days: 3
 
       - name: Save ccache
         if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/speed')
