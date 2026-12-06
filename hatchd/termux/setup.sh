@@ -90,6 +90,10 @@ mkdir -p "$HOME/.hatch"
 printf '["proot-distro","login","%s","--user","%s","--","/usr/local/bin/hatch-claude","{cwd}"]\n' "$DISTRO" "$DEB_USER" > "$HOME/.hatch/claude.json"
 cp -f "$ENGINE/start.sh" "$HOME/.hatch/start.sh"
 chmod 755 "$HOME/.hatch/start.sh"
+# Setup cannot read Hatch's token (it is in Hatch's private storage). Drop any old
+# token file so hatchd never runs on a stale one: Hatch's first hello then gets 4001
+# and Hatch hands its token over at once (client.ts handOverToken -> start.sh --token).
+rm -f "$HOME/.hatch/token"
 bash "$HOME/.hatch/start.sh" --restart || fail "start hatchd"
 for _ in $(seq 1 30); do
   pgrep -f 'hatchd/src/index.mjs' >/dev/null && break

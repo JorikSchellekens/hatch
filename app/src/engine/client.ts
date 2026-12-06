@@ -2,6 +2,7 @@
 // reads. One instance per JS runtime: the grid and every mini-app surface
 // share it, so a turn started on the grid keeps showing Working inside the
 // app it opens.
+import { AppState } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hatchEngine, restartV2 } from './hatchEngine';
 
@@ -267,6 +268,40 @@ function v2Busy() {
 }
 
 let engineStarted = false;
+/** Last time the token was handed to hatchd after an auth close (4001). */
+let tokenHandedAt = 0;
+const TOKEN_HANDOVER_EVERY = 10_000;
+
+/**
+ * Connect now: forget earlier failures and the backoff, clear "down". Used when
+ * Hatch comes to the foreground (engine setup ends by bringing Hatch back) and
+ * when the engine reports ready.
+ */
+export function connectNow() {
+  failures = 0;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (state.down) set({ down: false });
+  if (wanted && (!ws || ws.readyState > 1)) connect();
+}
+
+/**
+ * hatchd closed the socket with 4001: it does not have Hatch's token (setup.sh
+ * starts it without one, or another hatchd holds the port). Hand the token over
+ * at once, not under the once-a-minute restart throttle, but at most every 10 s.
+ * Termux: start.sh --token stores it and restarts hatchd. v2: restart our hatchd,
+ * which reads the token from Hatch's private storage (and asks a Termux hatchd
+ * holding the port to stop). Returns true when it handed the token over.
+ */
+function handOverToken(): boolean {
+  if (Date.now() - tokenHandedAt < TOKEN_HANDOVER_EVERY) return false;
+  tokenHandedAt = Date.now();
+  restartedAt = Date.now();
+  startEngine(true);
+  return true;
+}
 
 export function connect() {
   wanted = true;
@@ -274,15 +309,13 @@ export function connect() {
     engineStarted = true;
     // Hatch starts its engine at launch; when it reports ready, connect at once.
     hatchEngine.onStatus((s) => {
-      if (s.phase === 'ready' && (!ws || ws.readyState > 1)) {
-        failures = 0;
-        if (reconnectTimer) {
-          clearTimeout(reconnectTimer);
-          reconnectTimer = null;
-        }
-        if (wanted) connect();
-      }
+      if (s.phase === 'ready') connectNow();
     });
+    try {
+      AppState.addEventListener('change', (a) => {
+        if (a === 'active') connectNow();
+      });
+    } catch {}
     startEngine(false);
   }
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -303,9 +336,19 @@ export function connect() {
       handle(JSON.parse(String(e.data)));
     } catch {}
   };
-  sock.onclose = () => {
+  sock.onclose = (e) => {
     if (ws === sock) ws = null;
     if (state.connected) set({ connected: false });
+    if (e?.code === 4001 && handOverToken()) {
+      // hatchd restarts with the token: try again shortly, without counting a failure.
+      if (!reconnectTimer && wanted) {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connect();
+        }, 1500);
+      }
+      return;
+    }
     failures++;
     // After a few failed tries, start hatchd again (silently, at most once a minute).
     if (failures >= 2 && Date.now() - restartedAt > 60_000) {
