@@ -648,14 +648,33 @@ export class Engine {
 }
 
 /**
+ * Holds the wake lock (and, in the v2 engine, the foreground service) for work
+ * that is not a turn, such as a sign-in waiting for its code. Returns release().
+ */
+export function holdWake() {
+  otherHolds++;
+  wakeLock(turnsWorking);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    otherHolds--;
+    wakeLock(turnsWorking);
+  };
+}
+
+/**
  * Keeps the phone's CPU awake while any turn runs. Taken when the first turn
  * starts, released after the last. In Termux: termux-wake-lock. In the v2
  * engine (inside Hatch): a "@@hatch:wake:1|0" line on stdout, which Hatch reads
  * to hold a wake lock and its foreground service. Elsewhere a no-op.
  */
 let locked = false;
+let turnsWorking = 0;
+let otherHolds = 0;
 function wakeLock(working) {
-  const want = working > 0;
+  turnsWorking = working;
+  const want = working + otherHolds > 0;
   if (want === locked) return;
   if (process.env.HATCH_ENGINE === 'v2') {
     locked = want;

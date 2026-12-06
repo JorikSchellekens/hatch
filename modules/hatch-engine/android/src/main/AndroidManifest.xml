@@ -1,10 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
   xmlns:tools="http://schemas.android.com/tools">
   <application>
-    <!-- v2 engine: in the foreground while a turn runs, so One UI does not stop
-         Hatch (and hatchd, its child process) halfway through making an app. -->
+    <!-- v2 engine: hatchd, Bun and claude run in their own process, so closing a
+         Hatch window in Recents ("remove task") does not kill them. Started while
+         the engine runs, in the foreground while a turn or a sign-in runs. -->
     <service
       android:name="dev.hatch.engine.EngineService"
+      android:process=":engine"
+      android:stopWithTask="false"
       android:exported="false"
       android:foregroundServiceType="dataSync" />
     <!-- Overnight improvements (Nightly.kt): the pass runs as a foreground worker. -->

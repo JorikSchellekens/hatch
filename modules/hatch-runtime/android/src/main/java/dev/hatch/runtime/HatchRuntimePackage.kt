@@ -22,6 +22,9 @@ class HatchRuntimePackage : Package {
   override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
+        // The engine process (":engine", modules/hatch-engine) runs no UI: no
+        // Nearby receiver and no spare React instance there.
+        if (Application.getProcessName().endsWith(":engine")) return
         Foreground.init(application)
         Share.startReceiver(application)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Instances.warmSpare(application) }, 5_000)

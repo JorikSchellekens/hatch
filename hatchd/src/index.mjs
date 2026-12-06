@@ -39,7 +39,7 @@ import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
 import { authStatus } from './claude.mjs';
-import { Engine } from './engine.mjs';
+import { Engine, holdWake } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
 import { runNightly } from './nightly.mjs';
@@ -108,6 +108,9 @@ function startLogin() {
   const proc = spawn(cmd, args, { cwd: spawnCwd, env: { ...claudeEnv(), BROWSER: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] });
   const login = { proc, url: null, out: '' };
   state.login = login;
+  // A sign-in waits minutes for its code: keep the engine in the foreground so
+  // Android does not stop it while the person is in the browser.
+  const release = holdWake();
   const onData = (d) => {
     login.out = (login.out + d).slice(-8000);
     const m = /https:\/\/\S+/.exec(login.out);
@@ -120,8 +123,16 @@ function startLogin() {
   proc.stderr.on('data', onData);
   proc.stdin.on('error', () => {});
   const timer = setTimeout(() => proc.kill('SIGTERM'), 15 * 60 * 1000);
+  proc.on('error', (e) => {
+    clearTimeout(timer);
+    release();
+    log('login could not start:', e.message);
+    broadcast({ type: 'login', stage: 'failed', ok: false });
+    if (state.login === login) state.login = null;
+  });
   proc.on('exit', async (code) => {
     clearTimeout(timer);
+    release();
     const s = await authStatus();
     state.loggedIn = s.loggedIn;
     log('login finished, code', code, 'signed in:', s.loggedIn);

@@ -9,12 +9,20 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * JS face of the v2 engine (app/src/engine/hatchEngine.ts, types in types.ts).
  * Host only: received apps get ERR_HATCH_NOT_ALLOWED, like the other engine calls.
+ * EngineV2 itself runs in the ":engine" process; this module reaches it through EngineClient.
  */
 class HatchEngineModule : Module() {
   private val context: Context
     get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val listener: (Map<String, Any?>) -> Unit = { s -> sendEvent("onStatus", s) }
+
+  /** The engine runs in its own process (EngineService, ":engine"); errors become ERR_ENGINE_UNREACHABLE. */
+  private fun <T> engine(block: () -> T): T = try {
+    block()
+  } catch (e: IllegalStateException) {
+    throw CodedException("ERR_ENGINE_UNREACHABLE", e.message ?: "The engine is not reachable", e)
+  }
 
   private fun hatchOnly() {
     if (Instances.isLocked(Instances.idOf(appContext.reactContext))) {
@@ -37,14 +45,14 @@ class HatchEngineModule : Module() {
       json
     }
 
-    OnStartObserving { EngineV2.addListener(listener) }
-    OnStopObserving { EngineV2.removeListener(listener) }
+    OnStartObserving { EngineClient.addListener(listener); EngineClient.bind(context) }
+    OnStopObserving { EngineClient.removeListener(listener) }
 
-    Function("status") { hatchOnly(); EngineV2.init(context); EngineV2.status }
-    Function("start") { hatchOnly(); EngineV2.start(context) }
-    Function("restart") { hatchOnly(); EngineV2.restart(context) }
-    Function("mode") { hatchOnly(); EngineV2.init(context); EngineV2.mode() }
-    Function("setMode") { mode: String -> hatchOnly(); EngineV2.setMode(context, mode) }
+    Function("status") { hatchOnly(); engine { EngineClient.status(context) } }
+    Function("start") { hatchOnly(); engine { EngineClient.call(context, "start") }; Unit }
+    Function("restart") { hatchOnly(); engine { EngineClient.call(context, "restart") }; Unit }
+    Function("mode") { hatchOnly(); engine { EngineClient.call(context, "mode") } }
+    Function("setMode") { mode: String -> hatchOnly(); engine { EngineClient.call(context, "setMode", mode) }; Unit }
     Function("claudeVersion") { EngineV2.CLAUDE_VERSION }
   }
 }

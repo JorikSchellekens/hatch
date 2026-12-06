@@ -33,7 +33,10 @@ import java.util.concurrent.TimeUnit
  *   pinned version, checked against the release manifest and the pin, stored
  *   read-only, and run unmodified through libclaudeexe.so (musl's loader with a
  *   34-line patch: loads $HATCH_CLAUDE_BIN, keeps argv[0], reads $HATCH_RESOLV_CONF).
- * - hatchd runs under the bundled Bun as a child process of Hatch.
+ * - hatchd runs under the bundled Bun as a child process of Hatch's engine
+ *   process (":engine", EngineService), not of the app process, so closing a
+ *   Hatch window in Recents does not kill it. The app reaches this object
+ *   through EngineClient; everything here runs in the engine process.
  *
  * Everything runs on one worker thread; status changes go to [listeners].
  */
@@ -153,6 +156,8 @@ object EngineV2 {
   /** Sets up (if needed) and starts the engine. Idempotent. */
   fun start(context: Context) {
     init(context)
+    // Started, the engine process outlives "remove task" (see EngineService).
+    EngineService.keep(app)
     synchronized(this) {
       if (running) return
       val p = status["phase"]
@@ -704,7 +709,7 @@ object EngineV2 {
     emit("idle")
   }
 
-  // ---- while a turn runs: wake lock + foreground service ----
+  // ---- while a turn or a sign-in runs: wake lock + foreground service ----
   @Synchronized
   private fun busy(on: Boolean) {
     if (on) {
@@ -714,10 +719,10 @@ object EngineV2 {
       }
       // Bounded: a turn that hangs must not keep the phone awake forever.
       wakeLock?.acquire(30 * 60_000L)
-      EngineService.start(app)
+      EngineService.busy(app, true)
     } else {
       wakeLock?.let { if (it.isHeld) it.release() }
-      EngineService.stop(app)
+      EngineService.busy(app, false)
     }
   }
 }
