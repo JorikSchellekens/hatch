@@ -163,6 +163,24 @@
   sharpness, the card look, snap size per change.
 
 ## Done
+### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)
+- The reply is the text after the last tool use. hatchd joined every text block of the turn, so
+  working talk ("Good. Now the notes.") led the chat answer and the Done line. #claudeTurn now
+  resets the answer on each tool; the client's live answer resets on each tool too. Harness 16
+  (fake claude TALKY) checks the done answer and the chat answer.
+- A new app whose first making gives up (or is stopped) is removed and stays removed. git.discard
+  removed the folder, then the chat line ("error"/"stopped") made .hatch/ again, and home lists
+  every folder, so a stub icon opened "hit a snag". appendChat no longer creates a missing app
+  folder; Engine.#discard drops the warm claude; `removed` is true on the error (and on a stopped
+  done); Grid and HomeHost refresh on it. The chat goes with the folder (this matches the existing
+  "a new app that never worked is removed" in engine.mjs and client.ts); the bar's gaveUp copy
+  asks the person to say it another way. Harness 17 (fake claude NEVER_BUILDS) checks no folder and no list entry.
+- scripts/engine/test/mock-api.mjs looked for "Working directory:", but Claude Code 2.1.337 says
+  "Primary working directory:", so cwd was undefined and Write got a relative path. It now matches
+  case-insensitively, with the probe's `pwd` line as a fallback. Verified on the Mac: hatchd +
+  real CLI 2.1.337 + mock (EngineV2's env prefix) logs the cwd, writes an absolute path, bundles
+  and commits. Not re-run on the emulator.
+
 ### v2 engine in its own process (2026-12-06)
 Problem (owner's S23): removing Hatch from Recents killed the app process ("remove task", adj 900)
 and with it hatchd, Bun and claude (phantom processes of that process), so a sign-in or turn died.

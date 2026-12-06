@@ -255,7 +255,8 @@ function handle(m: any) {
       if (id && !state.turns.some((t) => t.requestId === id)) return adopt(m);
       return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null });
     case 'tool':
-      return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps }));
+      // Text before a tool is working talk; the reply is what comes after the last tool (as in hatchd).
+      return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps, answer: '' }));
     case 'fixing':
       // INTERACTION 4.12: Hatch is fixing it by itself, so calm Working, no red, no haptic.
       return id && updateTurn(id, { phase: 'working', fixing: true, status: STATUS_FIXING });
@@ -271,6 +272,12 @@ function handle(m: any) {
       return;
     case 'done':
       if (!id) return;
+      if (m.stopped && m.removed && m.appId) {
+        // Stopped before a new app ever worked: hatchd removed it.
+        try {
+          HatchRuntime.closeApp(m.appId);
+        } catch {}
+      }
       if (m.stopped) return updateTurn(id, { phase: 'done', status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
       return updateTurn(id, (t) => ({ phase: 'done', commit: m.commit ?? null, name: m.name ?? t.name, answer: m.answer || '', doneText: t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText }));
     case 'error':

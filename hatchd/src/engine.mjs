@@ -243,11 +243,11 @@ export class Engine {
         // Back to the last committed version (a new app that never worked is
         // removed), and rebuild it: a bundle that built but failed to render
         // may already be on disk, and it must not stay there (SPEC 6.2).
-        await git.discard(appId);
+        const removed = await this.#discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         apps.appendChat(appId, { role: 'error', text: check.error, requestId });
         turn.result = { error: check.error };
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed: !fs.existsSync(apps.appDir(appId)), auto: turn.auto || undefined });
+        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed, auto: turn.auto || undefined });
         return;
       }
 
@@ -362,10 +362,23 @@ export class Engine {
   }
 
   async #stopped(turn) {
-    await git.discard(turn.appId).catch(() => {});
-    if (fs.existsSync(apps.appDir(turn.appId))) await this.#bundle(turn.appId).catch(() => {});
+    const removed = await this.#discard(turn.appId).catch(() => false);
+    if (!removed) await this.#bundle(turn.appId).catch(() => {});
     apps.appendChat(turn.appId, { role: 'stopped', requestId: turn.requestId });
-    this.emit({ type: 'done', requestId: turn.requestId, appId: turn.appId, commit: null, stopped: true });
+    this.emit({ type: 'done', requestId: turn.requestId, appId: turn.appId, commit: null, stopped: true, removed });
+  }
+
+  /**
+   * Back to the last committed version. An app that never had a working
+   * version has nothing to go back to, so its folder is removed (git.discard)
+   * and stays removed: no chat line or warm claude brings it back. Returns
+   * true when the app is gone.
+   */
+  async #discard(appId) {
+    await git.discard(appId);
+    if (fs.existsSync(apps.appDir(appId))) return false;
+    this.pool.drop(appId);
+    return true;
   }
 
   #fixPrompt(appId, check) {
@@ -410,9 +423,12 @@ export class Engine {
     const warm = proc.alive;
     const result = await proc.run(text, (ev) => {
       if (ev.kind === 'text') {
+        // The reply is the text after the last tool use: what Claude says
+        // between tools ("Good. Now the notes.") is working talk, not the answer.
         answer += (answer ? '\n' : '') + ev.text;
         this.emit({ type: 'text', requestId, delta: ev.text });
       } else if (ev.kind === 'tool') {
+        answer = '';
         pending.set(ev.id, ev);
         const line = stepLine(ev);
         const st = sheetStep(ev);

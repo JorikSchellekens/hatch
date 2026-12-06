@@ -75,10 +75,14 @@ http.createServer((req, res) => {
     if (!results.length) log("tools: " + (body.tools || []).map((t) => t.name).join(","));
     for (const r of results.slice(-1)) log("tool_result: " + JSON.stringify(r.content).slice(0, 1500));
     let step = steps[results.length];
-    // The Write tool wants an absolute path: take the working directory from the prompt.
-    const cwd = /Working directory: ([^\s"\\]+)/.exec(JSON.stringify(body.system || "") + JSON.stringify(body.messages || []))?.[1];
+    // The Write tool wants an absolute path, as the real CLI writes: take the working
+    // directory from the prompt's environment block (Claude Code 2.1.337 says
+    // " - Primary working directory: <path>"), else from the first probe's `pwd` line.
+    const cwd =
+      /working directory: ([^\s"\\]+)/i.exec(JSON.stringify(body.system || "") + JSON.stringify(body.messages || []))?.[1] ||
+      /\\n(\/[^\s"\\]+)\\n/.exec(JSON.stringify(results[0]?.content ?? ""))?.[1];
     if (step && step.name === "Write" && cwd) step = { ...step, input: { ...step.input, file_path: `${cwd}/${step.input.file_path}` } };
-    if (step && results.length === 0) log("cwd: " + cwd);
+    if (step && step.name === "Write") log("cwd: " + cwd);
     // SLOW_MS: hold the first answer that long, for a turn that is still running
     // while a test does something else (closing Hatch in Recents, for example).
     if (step && results.length === 0 && SLOW_MS > 0) {

@@ -10,6 +10,9 @@
 //   TYPES_ALWAYS  like BREAK_TYPES, and every fix round leaves the type error
 //   BREAK_WORKLET writes an index.tsx whose worklet calls a plain function
 //   SLOW          waits 3 s before answering (for cancel tests)
+//   NEVER_BUILDS  a new app whose index.tsx never builds, in every fix round too
+//   TALKY         says something before its tools and between them ("Good. Now
+//                 the notes."), like the real CLI; only the last text is the reply
 //   TAP_CRASH     writes an index.tsx that builds and renders; the harness's fake
 //                 test run reports an error after its first tap
 // An overnight prompt ("overnight improvement pass") is saved to
@@ -60,6 +63,7 @@ let n = 0;
 let breakAgain = false;
 let breaksLeft = 0;
 let typesAgain = false;
+let bundleAgain = false;
 let fixes = 0;
 const fixPrompts = [];
 
@@ -90,6 +94,9 @@ function tool(name, input) {
 function result(id) {
   out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
 }
+function say(text) {
+  out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+}
 function write(file, text) {
   const id = tool('Write', { file_path: path.join(process.cwd(), file), content: text });
   fs.writeFileSync(file, text);
@@ -110,9 +117,12 @@ rl.on('line', async (line) => {
   // FAKE_PROMPTS: the harness reads what Claude was told (hatch.data context).
   if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text }) + '\n');
   if (/SLOW/.test(text)) await new Promise((r) => setTimeout(r, 3000));
+  const talky = /TALKY/.test(text);
+  if (talky) say('Let me look at the app first.');
   result(tool('Read', { file_path: path.join(process.cwd(), 'NOTES.md') }));
   const isFix = /checks failed|crashed/.test(text);
   if (!isFix) {
+    bundleAgain = false;
     breakAgain = false;
     typesAgain = false;
     breaksLeft = 0;
@@ -128,9 +138,11 @@ rl.on('line', async (line) => {
       ? [{ id: 'addGlass', title: 'Add a glass', phrases: ['add a glass', 'add {count} glasses'], params: { count: { type: 'number', default: 1 } } }]
       : undefined;
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
-    write('index.tsx', good('v1'));
+    bundleAgain = /NEVER_BUILDS/.test(text);
+    write('index.tsx', bundleAgain ? bundleBreak : good('v1'));
   } else if (isFix) {
-    if (typesAgain) write('index.tsx', typeBreak);
+    if (bundleAgain) write('index.tsx', bundleBreak);
+    else if (typesAgain) write('index.tsx', typeBreak);
     else if (breakAgain || breaksLeft-- > 0) write('index.tsx', renderBreak);
     else write('index.tsx', good(`fixed ${++fixes}`));
     // What the fix prompt said, for the harness to check.
@@ -158,6 +170,7 @@ rl.on('line', async (line) => {
     const id = tool('Edit', { file_path: path.join(process.cwd(), 'index.tsx'), old_string: 'a', new_string: 'a' });
     result(id);
   }
+  if (talky) say('Good. Now the notes.');
   write('NOTES.md', `notes ${Date.now()}\n`);
   const said = isFix ? 'It works again.' : overnight ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week' : 'Done it.';
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });

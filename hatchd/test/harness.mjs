@@ -471,6 +471,26 @@ async function fakeRun() {
   const r6 = await route('zap', null);
   ok(r6.m.type !== 'action', 'and its phrases do not route');
   if (r6.m.type === 'started') await settle(r6.requestId).catch(() => {});
+
+  // 16. The reply is the text after the last tool, not the working talk in between.
+  const tk = await ask('TALKY make the button blue', id);
+  const tkDeltas = msgs.filter((m) => m.type === 'text' && m.requestId === tk.requestId).map((m) => m.delta);
+  ok(tkDeltas.includes('Good. Now the notes.'), `fake claude talked between tools (${JSON.stringify(tkDeltas)})`);
+  ok(tk.end.type === 'done' && tk.end.answer === 'Done it.', `done answer is only the last text: "${tk.end.answer}"`);
+  send({ type: 'chat', appId: id });
+  const chat16 = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.at(-1)?.requestId === tk.requestId);
+  ok(chat16.turns.at(-1).answer === 'Done it.', `chat answer is only the last text: ${JSON.stringify(chat16.turns.at(-1).answer)}`);
+
+  // 17. A new app whose first making gives up is removed, and stays removed:
+  // no folder with only .hatch/ left behind for home to show as an icon.
+  const nb = await ask('NEVER_BUILDS a broken thing', null, { pick: 'new' });
+  const nbId = msgs.find((m) => m.type === 'started' && m.requestId === nb.requestId)?.appId;
+  ok(msgs.some((m) => m.type === 'appCreated' && m.requestId === nb.requestId), 'never-built app got a placeholder first');
+  ok(nb.end.type === 'error' && nb.end.removed === true && nb.end.appId === nbId, `gave up and said removed (${JSON.stringify({ t: nb.end.type, removed: nb.end.removed })})`);
+  ok(!fs.existsSync(path.join(root, 'apps', nbId)), `no folder left for "${nbId}"`);
+  send({ type: 'recent' });
+  const list17 = await wait((m) => m.type === 'recent');
+  ok(!list17.items.some((a) => a.appId === nbId), 'not in the recent list');
 }
 
 async function realRun() {

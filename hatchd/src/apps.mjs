@@ -47,6 +47,9 @@ export function newConversation(id) {
 }
 
 export function appendChat(id, entry) {
+  // Never brings back a folder that was removed (a new app that never worked,
+  // SPEC 6.2): home lists every folder, so a lone .hatch/ would show as an icon.
+  if (!fs.existsSync(appDir(id))) return;
   try {
     fs.mkdirSync(hatchDir(id), { recursive: true });
     fs.appendFileSync(path.join(hatchDir(id), 'chat.jsonl'), JSON.stringify({ t: Date.now(), ...entry }) + '\n');
