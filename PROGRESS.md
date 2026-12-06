@@ -1,6 +1,26 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Automations (SPEC 6.9): Tasker without a screen. hatchd owns the list
+  ($HATCH_PRIVATE/automations.json, history of 50 revisions, Undo by `<rev>^`); the bar manages
+  them ("what automations do I have?", "stop the water nudge", "change it to 10pm") through one
+  Haiku call with a JSON schema, validated in hatchd/src/automations.mjs (own apps' declared
+  actions only, received apps refused, intervals 15 min or more, no data loops). App turns can ask
+  for one with an `AUTOMATION:` line (sdk/miniapp-CLAUDE.md). Settings shows a read-only list with
+  switches. The runner is Kotlin in the main app process (Automations.kt): one exact alarm for the
+  next time slot (USE_EXACT_ALARM), power receivers, a Wi-Fi network callback, the notification
+  listener and DataStore appends; WorkManager does the work. Conditions are checked in Kotlin;
+  action steps start the shared React host and run a headless task; notify, write and open steps
+  never start React. Notifications carry the automation's name as title. It never starts hatchd.
+  Verified on the emulator (Medium_Phone_API_36, CI build of `auto`, mock Claude API): created
+  "in two minutes" from turn.mjs, swiped Hatch away and killed it; at the minute the system
+  started the app process for AutomationReceiver, the water action ran and the notification
+  "Test nudge / 2 glasses today" was posted. Run record (n=1 each, emulator under host load):
+  warm 5.3 s late, action 2.6 s, total 6.5 s, CPU 1.5 s; cold 2.1 s late, React start 71 ms,
+  action 8.2 s (a failed first headless start, then the retry), total 8.4 s, CPU 2.2 s. After the
+  fix (wait for an active React instance), cold again: 7.6 s late, React start 1.9 s, action
+  6.0 s, total 6.3 s, CPU 4.4 s, no failed start. Lateness is mostly the loaded emulator. Not measured: battery on a real phone, Samsung alarm behaviour, Wi-Fi/battery/
+  notification triggers on a device, Undo of an automation made inside an app turn.
 - 2026-12-06: Phone data for mini-apps (owner decision; modules/hatch-personal, separate from the hatch.data store below): hatch.health (Health Connect: steps,
   sleep, heart rate, workouts, read only), hatch.calendar (read; add/change/delete only events the
   app added, with a separate calendarWrite grant), hatch.contacts (read), hatch.photos (system
