@@ -67,11 +67,11 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
       # Saves ~/.gradle (dependencies and, with --build-cache below, the local
-      # build cache of Kotlin/Java/dex outputs). Only main (and the speed test
-      # branch) write it; other branches read main's copy.
+      # build cache of Kotlin/Java/dex outputs). Only main writes it; other
+      # branches read main's copy.
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/speed' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       # ccache for every CMake/NDK build (expo-modules-core, reanimated,
       # worklets, screens, gesture-handler, skia binding, app). The
@@ -125,7 +125,7 @@ jobs:
         run: ccache --show-stats --verbose || true
 
       - name: Save ccache
-        if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/speed')
+        if: always() && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ~/.ccache
