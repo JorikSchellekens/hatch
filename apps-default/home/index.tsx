@@ -240,7 +240,7 @@ export default function Home() {
       }
       if (r.type === 'mini') {
         const m = miniById.get(r.id);
-        return m ? { type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready } : null;
+        return m ? { type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready, iconStamp: m.iconStamp ?? undefined } : null;
       }
       return { type: 'shortcut', key: refKey(r), package: r.package, shortcutId: r.shortcutId, user: r.user, label: r.label };
     },
@@ -264,7 +264,7 @@ export default function Home() {
     const hidden = new Set(layout?.hidden ?? []);
     const out: Resolved[] = [];
     for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work });
-    for (const m of minis ?? []) out.push({ type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready });
+    for (const m of minis ?? []) out.push({ type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready, iconStamp: m.iconStamp ?? undefined });
     return out;
   }, [apps, minis, layout?.hidden]);
 

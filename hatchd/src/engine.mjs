@@ -12,8 +12,9 @@ import * as git from './git.mjs';
 import { classify, classifyByRules, isHatchUiRequest } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
-import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors } from './selftest.mjs';
+import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
 import { summarizeChange } from './summary.mjs';
+import { refreshGlyph } from './glyph.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext, getCatalog } from './data.mjs';
@@ -22,6 +23,17 @@ import * as automations from './automations.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
+
+/**
+ * The look-over (SPEC 4.4, owner 2026-12-06 "premium by default"): after a new
+ * app passes its checks, Hatch takes pictures of its screens (the self-test)
+ * and Claude reviews them against the premium checklist in CLAUDE.md and fixes
+ * what it sees, once. Bounded: a review that runs past REVIEW_MAX_MS, or that
+ * breaks the checks, is dropped and the app stays as it was before the review.
+ * HATCH_REVIEW: "new" (default: new apps only), "all" (every change), "off".
+ */
+export const REVIEW_MAX_MS = Number(process.env.HATCH_REVIEW_MAX_MS || 150000);
+const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? process.env.HATCH_REVIEW : 'new';
 
 /** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
 const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line "SUMMARY: <what changed, under 8 plain words>".)';
@@ -322,7 +334,11 @@ export class Engine {
     if (turn.isNew) {
       return (
         `Make a new Hatch mini-app in this folder (app id "${turn.appId}"). The person asked:\n\n${turn.text}\n\n` +
-        `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then write index.tsx, then NOTES.md.`
+        `Make it premium: a finished, beautiful app someone would pay for, not a functional sketch. ` +
+        `First decide the product (who and when, the one main job, what the opening screen shows at a glance, the first run with no data), ` +
+        `then design it with "Design: premium by default" in CLAUDE.md. ` +
+        `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then draw icon.svg, then write index.tsx, ` +
+        `then NOTES.md with the Product block. Check every screen against the premium checklist before you finish.`
       );
     }
     if (turn.appId === 'home' && turn.ui) {
@@ -379,11 +395,12 @@ export class Engine {
       }
       if (turn.cancelled) return this.#stopped(turn);
       if (!check.ok && check.soft) {
-        // Only type errors are left, and the app builds and renders: keep the
-        // change rather than let a wrong line in a .d.ts block it (SPEC 4.4).
+        // Only type errors (or an icon glyph that falls back to its symbol) are
+        // left, and the app builds and renders: keep the change rather than let a
+        // wrong line in a .d.ts block it (SPEC 4.4).
         turn.typeProblems = check.typeErrors;
         apps.appendChat(appId, { role: 'checks', soft: true, text: check.error, requestId });
-        this.#step(turn, { kind: 'typeProblems', count: check.typeErrors });
+        if (check.typeErrors) this.#step(turn, { kind: 'typeProblems', count: check.typeErrors });
       } else if (!check.ok) {
         // Back to the last committed version (a new app that never worked is
         // removed), and rebuild it: a bundle that built but failed to render
@@ -394,6 +411,12 @@ export class Engine {
         turn.result = { error: check.error };
         this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed, auto: turn.auto || undefined });
         return;
+      }
+
+      // The look-over: pictures of the screens, one review and fix pass (bounded).
+      if (!turn.auto && !turn.cancelled && (REVIEW === 'all' || (REVIEW === 'new' && turn.isNew)) && this.tester.available()) {
+        await this.#review(turn);
+        if (turn.cancelled) return this.#stopped(turn);
       }
 
       // An automation the turn asked for (SPEC 6.9): `AUTOMATION: <request>` lines, or the
@@ -444,6 +467,8 @@ export class Engine {
         ...(line ? { line } : {}),
         ms: Date.now() - t0,
         rounds: turn.rounds,
+        model: turn.model ?? null,
+        timing: turn.timing ?? null,
         typeProblems: turn.typeProblems || 0,
         auto: turn.auto || undefined,
       });
@@ -454,6 +479,74 @@ export class Engine {
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
       this.emit({ type: 'error', requestId, appId, message: S.couldntReach, detail: String(e?.message || e) });
     }
+  }
+
+  /**
+   * One look-over pass (see REVIEW_MAX_MS). Never throws; leaves the app either
+   * reviewed and passing its checks, or exactly as it was before the review.
+   */
+  async #review(turn) {
+    const { appId, requestId } = turn;
+    const t0 = Date.now();
+    const dir = apps.appDir(appId);
+    const before = snapshot(dir);
+    this.emit({ type: 'tool', requestId, appId, summary: S.polishing });
+    turn.status = S.polishing;
+    const test = await this.tester.run(appId, { taps: 3, tag: 'review', timeoutMs: 40000 });
+    const testMs = Date.now() - t0;
+    if (!test || test.skipped || !(test.shots || []).some((s) => s.file)) {
+      appLog(appId, `look-over skipped: no pictures (${testMs} ms)`);
+      turn.timing = { ...(turn.timing || {}), reviewMs: Date.now() - t0, reviewTestMs: testMs, reviewed: false };
+      return;
+    }
+    turn.lastTest = test;
+    let outcome = 'kept';
+    turn.reviewing = true;
+    let timer;
+    try {
+      const icon = path.join(dir, '.hatch', 'icon.png');
+      const prompt =
+        `Look over the app you just made, as a demanding product designer would, before the person sees it.\n\n` +
+        `${describeReport(test, 'Pictures of its screens')}\n` +
+        (fs.existsSync(icon) ? `Its home screen icon, as Hatch draws it: ${icon} (read it too).\n` : '') +
+        `\nRead every picture. Check them against "The premium checklist" in CLAUDE.md. Then fix the three most visible problems, ` +
+        `in as few edits as you can (this pass is short: no new features, no rewrites). If it already meets the checklist, change nothing. ` +
+        `Keep every action and saved key working. Reply with one short line for yourself, not for the person.`;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('look-over took too long'), { reviewTimeout: true })), Math.max(Math.min(10000, REVIEW_MAX_MS), REVIEW_MAX_MS - testMs));
+      });
+      const reviewing = this.#claudeTurn(turn, prompt);
+      reviewing.catch(() => {}); // after a timeout it rejects when its process is stopped
+      await Promise.race([reviewing, timeout]);
+      clearTimeout(timer);
+      if (turn.cancelled) return;
+      const check = await this.#checks(turn);
+      if (!check.ok && !check.soft) {
+        outcome = 'dropped (checks failed)';
+        restoreSnapshot(dir, before);
+        await this.#bundle(appId).catch(() => {});
+      } else if (snapshotChanged(dir, before)) {
+        this.#step(turn, { kind: 'polished' });
+        outcome = 'changed';
+      } else outcome = 'no changes';
+    } catch (e) {
+      clearTimeout(timer);
+      if (turn.cancelled) return;
+      outcome = e?.reviewTimeout ? 'dropped (time)' : `dropped (${String(e?.message || e).slice(0, 80)})`;
+      // A review cut off mid-edit: stop that claude process and put the files back.
+      this.pool.drop(appId);
+      clearTimeout(turn.liveTimer);
+      turn.final = true;
+      if (turn.liveBundle) await turn.liveBundle.catch(() => {});
+      restoreSnapshot(dir, before);
+      await this.#bundle(appId).catch(() => {});
+    } finally {
+      turn.reviewing = false;
+    }
+    const ms = Date.now() - t0;
+    turn.timing = { ...(turn.timing || {}), reviewMs: ms, reviewTestMs: testMs, reviewed: outcome };
+    appLog(appId, `look-over: ${outcome}, ${Math.round(ms / 1000)} s (pictures ${Math.round(testMs / 1000)} s)`);
+    console.log(new Date().toISOString(), `look-over ${appId}: ${outcome}, ${ms} ms`);
   }
 
   /** Records one sheet step (chat.jsonl) and, unless `announce` is false, tells the client. */
@@ -657,7 +750,13 @@ export class Engine {
         turn.needs = { needs: 'limit', detail: { resetsAt: ev.resetsAt } };
       }
     });
-    turn.timing = { ...(turn.timing || {}), [`turn${turn.fixed ? 'Fix' : ''}Ms`]: Date.now() - started, warm };
+    const ms = Date.now() - started;
+    turn.timing = { ...(turn.timing || {}), [`turn${turn.fixed ? 'Fix' : ''}Ms`]: ms, warm };
+    // Which model made this turn, in the app's log and hatchd's (SPEC 4.1: Hatch picks the model).
+    turn.model = proc.model ?? proc.asked ?? 'cli default';
+    const kind = turn.reviewing ? 'review' : turn.fixed ? 'fix' : 'turn';
+    appLog(appId, `${kind}: model ${turn.model}${proc.asked && proc.model && !proc.model.includes(proc.asked) ? ` (asked for ${proc.asked})` : ''}, ${Math.round(ms / 1000)} s${warm ? '' : ', cold start'}`);
+    console.log(new Date().toISOString(), `${kind} ${appId}: model ${turn.model}, ${ms} ms`);
     if (result.isError) {
       const err = new Error(result.text || 'claude reported an error');
       if (turn.needs) Object.assign(err, turn.needs);
@@ -753,11 +852,22 @@ export class Engine {
       stage = stage || 'types';
       fails.push(`TypeScript (checked against ../../sdk/kit.d.ts and ../../sdk/hatch.d.ts):\n${stat.typecheck.text}`);
     }
+    // The app's own icon glyph (icon.svg): checked at icon size; never blocks a change (soft).
+    let glyph = null;
+    try {
+      glyph = refreshGlyph(apps.appDir(appId), config.root);
+    } catch {}
+    turn.glyph = glyph;
+    const hard = fails.length > (typeErrors ? 1 : 0);
+    if (glyph && !glyph.ok) {
+      stage = stage || 'icon';
+      fails.push(`The icon glyph (icon.svg) cannot be used yet, so the icon shows the Material Symbol instead:\n- ${glyph.problems.join('\n- ')}\nRedraw icon.svg to fix this (see "The icon" in CLAUDE.md).`);
+    }
     turn.timing = { ...(turn.timing || {}), [`checks${turn.rounds}Ms`]: Date.now() - t0, [`static${turn.rounds}Ms`]: stat.wallMs ?? null };
     const skipped = [stat.error, stat.typecheck?.skipped, stat.worklets?.skipped].filter(Boolean);
     if (skipped.length) apps.appendChat(appId, { role: 'checks', skipped: skipped.join('; '), requestId });
     if (!fails.length) return { ok: true };
-    return { ok: false, stage, error: fails.join('\n\n').slice(0, 6000), soft: stage === 'types', typeErrors };
+    return { ok: false, stage, error: fails.join('\n\n').slice(0, 6000), soft: !hard, typeErrors };
   }
 
   /** Checks (a) and (b) in a child process; an app that does not bundle is not checked. */
@@ -874,6 +984,9 @@ export class Engine {
     return this.#enqueue(appId, requestId, async () => {
       const { existed } = await git.restoreTo(appId, commit);
       if (existed) {
+        try {
+          refreshGlyph(apps.appDir(appId), config.root); // the icon follows the restored icon.svg
+        } catch {}
         await this.#bundle(appId).catch((e) => this.emit({ type: 'bundleError', appId, message: String(e?.message || e) }));
       } else {
         this.pool.drop(appId);
@@ -944,6 +1057,39 @@ function wakeLock(working) {
     p.on('error', () => {});
     p.unref();
   } catch {}
+}
+
+/** The app's own files (not dist/, .hatch/, node_modules/), for putting a dropped look-over back. */
+function snapshot(dir) {
+  const files = new Map();
+  const walk = (d, rel) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (!rel && /^(dist|\.hatch|node_modules|\.git)$/.test(e.name)) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(d, e.name), r);
+      else if (e.isFile()) files.set(r, fs.readFileSync(path.join(d, e.name)));
+    }
+  };
+  try {
+    walk(dir, '');
+  } catch {}
+  return files;
+}
+
+function snapshotChanged(dir, before) {
+  const now = snapshot(dir);
+  if (now.size !== before.size) return true;
+  for (const [f, b] of now) if (!before.get(f)?.equals(b)) return true;
+  return false;
+}
+
+function restoreSnapshot(dir, before) {
+  const now = snapshot(dir);
+  for (const f of now.keys()) if (!before.has(f)) fs.rmSync(path.join(dir, f), { force: true });
+  for (const [f, b] of before) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), b);
+  }
 }
 
 /**

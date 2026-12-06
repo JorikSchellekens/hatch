@@ -213,6 +213,7 @@ The bar, the conversation sheet, Changes, and the permissions and settings sheet
 - **Routing:** "make the bar smaller", "put the bar on the left", "show the Changes cards as a grid", said anywhere, go to the `home` session (hatchd, rules only), not to the open app.
 - **Defaults:** the shipped ui.json writes out every knob with its default value, so Claude sees what exists. The host merges a missing or unknown-version file with the same defaults, so a new APK's new knobs work with an old ui.json.
 - **Validation in the host:** every value is checked and clamped (`app/src/ui/hatchUi.ts`); a broken file keeps the last good look. The bar can be moved, resized and re-labelled but never hidden or shrunk below a usable touch target.
+- **Icons** (2026-12-06): `icons.style` (`tile`: the house tile, a gradient of the app colour with a light glyph and soft depth; `flat`: the earlier one-tone look), `icons.gradient` and `icons.depth` (0 to 1), `icons.glyphs` (use the glyph each app drew). Read natively by AppIcon.kt (Recents, the home grid, permission dialogs) and by hatchd for the icon preview; the grid reloads an icon when its `iconStamp` changes.
 - **First slice of knobs:** `bar.align` (center, left, right), `bar.size` (0.7 to 1.3, idle pill), `bar.idleLabel` (home's idle words, empty hides them), `bar.idleOpacity` (0.15 to 1); `changes.layout` (list, grid), `changes.pictures` (show the before/after pictures); `sheet.radius` (corner size, from the theme's radii). More knobs (motion speed, more copy) are added the same way: a default in ui.json, a check in hatchUi.ts, a line in miniapp-CLAUDE.md.
 - **Fixed (needs a reason tied to permissions, security or data safety):** the grant and permission dialogs and their words (the owner must always read the same plain question); Go back, Undo and Remove on Changes cards and the bar's Undo (they are how a bad change is taken back); the 3 s hold for safe mode; sign-in, engine and usage-limit states. These stay in the APK and are not in ui.json.
 - **Code, not just knobs, later:** the bar's rendering itself stays in the APK for now: a bar that a bad edit could break would also break the only way to ask for a fix. Moving more of it into editable code needs a safe fallback bar first (like safe mode for home).
@@ -268,6 +269,14 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
   - at most 2 apps can be working at once;
   - auto-fix runs at most 2 fix rounds per turn (§4.4);
   - Claude's context is limited to the target app's folder.
+- **The model is Hatch's choice, not the CLI's** (owner 2026-12-06): app turns run with
+  `--model opus` (config.mjs `model`), Claude Code's alias for the latest Opus, which is also
+  the CLI default on every subscription plan today; pinning it means a CLI update cannot
+  quietly change how apps are made. Not `fable`: on some plans it bills usage credits instead
+  of the plan's included use. Override with `HATCH_MODEL` or `{"model": "...", "effort": "..."}`
+  in `/sdcard/Hatch/engine.json` (read at each Claude process start; `"default"` = no flag).
+  Each turn logs the model the CLI reports (`turn: model claude-opus-5-5, 74 s`) in the app's
+  log and hatchd's, and `done` carries it. Classification, theme and summary calls stay on `haiku`.
 
 ### 4.2 Sessions: each app has its own Claude Code, with memory
 
@@ -336,6 +345,21 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 
 Owner request 2026-12-06: Hatch checks every change before it goes live, can try an app out on
 its own, learns from how the owner uses each app, and improves the most used app overnight.
+
+**The look-over** (owner 2026-12-06: "premium by default"): after a new app passes its checks,
+hatchd asks the phone for a self-test with 3 taps (pictures of its main screens) and gives
+Claude one review turn: read the pictures and the icon preview, check them against "The
+premium checklist" in miniapp-CLAUDE.md, fix the three most visible problems. Bounded: the
+pass (pictures included) stops at `HATCH_REVIEW_MAX_MS` (default 150 s); a pass that runs out
+of time or breaks the checks is dropped and the files go back to the pre-review version, so the
+app is never worse than without it. The bar says "Polishing the details…", the sheet step
+"Polished the details". `HATCH_REVIEW`: `new` (default), `all`, `off`. Measured added time:
+research/premium/compare/index.html.
+
+**The app's own icon glyph** (§6.1, DESIGN 8): every turn's checks also check `icon.svg` at
+icon size (hatchd/src/glyph.mjs). Its problems go back to Claude with the other failures but
+never block a change (soft, like type errors): until the glyph passes, the icon uses the
+Material Symbol named in app.json.
 
 **Checks before a change goes live** (every turn, after Claude finishes, before Done)
 1. Bundle and smoke check (as before, §6.2).
@@ -513,14 +537,15 @@ v2 (bundled runtime) removes screens 2 and 3 entirely. Once v1 works, prioritise
 app.json        { id, name, icon, color, entry: "index.tsx", bar: "auto", background: false,
                   origin: "local"|"received", from?: "Sam", health?: ["steps", ...] }
 index.tsx       default-exports the root component
+icon.svg        the icon's glyph, drawn by Claude (24 x 24 filled shapes; DESIGN 8)
 *.tsx / *.ts    anything else
 NOTES.md        Claude's memory for this app
 package.json    only if the app uses pure-JS npm packages
 dist/app.js     built bundle (git-ignored)
-.hatch/         session id, chat log, grants (git-ignored)
+.hatch/         session id, chat log, grants, glyph.json + icon.png (checked glyph, preview) (git-ignored)
 ```
 
-If there's no `icon`, Hatch generates one in the kit's icon style, from the first letter and `color`. All-files access (`MANAGE_EXTERNAL_STORAGE`) lets Hatch read the folder directly.
+Hatch generates the icon (DESIGN 8): the house tile in `color`, with the app's own glyph from `icon.svg` once hatchd has checked it at icon size, else the Material Symbol named by `icon`, else the first letter. All-files access (`MANAGE_EXTERNAL_STORAGE`) lets Hatch read the folder directly.
 
 ### 6.2 Bundling (in hatchd)
 
@@ -930,8 +955,8 @@ This is what Claude reads every time it builds or changes a mini-app, so it's th
 - **The contract:** the folder layout, `app.json`, and `index.tsx` default-exporting a component.
 - **Only build from what's there:** `@hatch/kit` first; then React Native core and the preinstalled libraries in `NATIVE_LIBS.md`. Pure-JS npm packages are fine. **Anything with native code will not work.**
 - **The `hatch` API,** with one example per module. The full types are in `hatch.d.ts`.
-- **The house style** from the design agent: kit components and theme tokens (never hard-coded colours), big touch targets, the plain voice, light and dark mode automatically.
-- **Order of work:** write `app.json` first, so the icon appears immediately.
+- **Design: premium by default** (owner 2026-12-06): product first (who and when, the one main job, what the screen shows at a glance, the first run), then the premium checklist (hierarchy, spacing rhythm, one accent, real empty states, motion, copy, nothing default-looking), the premium kit blocks (`Hero`, `StatCard`, `Grid`, `Tile`, `BarChart`, `Sparkline`, `Ring`, `Appear`) and four short example screens. Plus kit components and theme tokens (never hard-coded colours), big touch targets, the plain voice, light and dark mode automatically.
+- **Order of work:** the product decision, then `app.json` (so the icon appears immediately) and `icon.svg`.
 - **Memory:** read `NOTES.md` and `../PREFERENCES.md` first; update `NOTES.md` last.
 - **For the `home` app:** the layout lives in `layout.json`. Never remove the drawer or the ability to launch apps, and test that it renders.
 - **For theme requests:** edit `../../theme.json`, not individual apps.

@@ -38,6 +38,8 @@ const env = {
   HATCH_PRIVATE: path.join(root, 'private'),
   FAKE_PROMPTS: path.join(root, 'prompts.jsonl'),
   HATCH_TYPES: typesPack,
+  // The look-over pass (engine.mjs #review) adds a turn to every new app; hatchd/test/review.test.mjs covers it.
+  HATCH_REVIEW: process.env.HATCH_REVIEW || 'off',
 };
 if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.join(here, 'fake-claude.mjs')]);
 // HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's

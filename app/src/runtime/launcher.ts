@@ -21,6 +21,8 @@ export type MiniApp = {
   ready: boolean;
   origin: 'local' | 'received';
   from: string | null;
+  /** Changes when the generated icon would (app.json, icon.svg, home/ui.json icons). */
+  iconStamp: string | null;
 };
 
 const EVENTS = {
@@ -69,6 +71,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         ready: a.hasBundle,
         origin: m.origin === 'received' ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
+        iconStamp: a.iconStamp ?? null,
       } as MiniApp;
     });
 }

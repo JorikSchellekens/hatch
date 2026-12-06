@@ -10,6 +10,7 @@ export const S = {
   fixing: 'Fixing a small problem…', // bar.status.fixing
   checking: 'Checking it over…', // bar.status.checking
   tryingOut: 'Trying your app out…', // bar.status.tryingOut
+  polishing: 'Polishing the details…', // bar.status.polishing
   queued: 'Next in line…', // bar.status.queued
   queuedBusy: 'Two apps are being made. Yours is next.', // bar.status.queuedBusy
   chooseQuestion: 'New app, or change your home screen?', // bar.choose.question
@@ -27,6 +28,7 @@ export const S = {
   stepChangedCount: (part, n) => `Changed ${part} · ${n} edits`, // sheet.step.changedCount
   stepTried: 'Tried it out', // sheet.step.triedIt
   stepFixed: 'Fixed a small problem', // sheet.step.fixed
+  stepPolished: 'Polished the details', // sheet.step.polished
   stepTypeProblems: (n) => `Small type problems left: ${n}`, // sheet.step.typeProblems
   // Away from the app (COPY.md "Working away" and section 8)
   changingApp: (name) => `Changing ${name}…`, // bar.away.changing
@@ -93,6 +95,7 @@ export function collapseSteps(steps) {
     if (r.kind === 'changed') return r.count > 1 ? S.stepChangedCount(r.part, r.count) : S.stepChanged(r.part);
     if (r.kind === 'tried') return S.stepTried;
     if (r.kind === 'fixed') return S.stepFixed;
+    if (r.kind === 'polished') return S.stepPolished;
     if (r.kind === 'typeProblems') return S.stepTypeProblems(r.count);
     return r.text;
   });

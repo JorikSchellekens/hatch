@@ -403,22 +403,35 @@ Top to bottom:
 
 ## 8. Mini-app icons
 
-Used when `app.json` has no image `icon`.
+Used when `app.json` has no image `icon`. The look is a default the owner can
+change: `home/ui.json` `icons` (SPEC 3.4).
 
 - Shape: the system's adaptive icon shape.
-- **Background:** the app's `color`, as its tone 90 (light) / tone 30 (dark).
-- **Foreground**, one of:
-  - a Material Symbols glyph, if `app.json` `icon` is a symbol name (e.g.
-    `"calculate"`), at 50 % of the icon size; or
-  - the first letter of the name, weight 600, cap height 44 % of the icon.
-- Foreground colour: the same hue at tone 30 (light) / tone 90 (dark).
+- **House tile** (`icons.style` `"tile"`, the default since 2026-12-06,
+  owner: "premium by default"):
+  - Background: a vertical gradient of the app's `color`, tone 62 + 12 g at the
+    top to 62 - 12 g at the bottom (light; 48 +- 12 g dark), chroma up to 60,
+    where g is `icons.gradient` (default 0.6). A white highlight fades from
+    22 % x d at the top to nothing at 55 % of the height, d = `icons.depth`
+    (default 0.5).
+  - Glyph: near-white (the same hue at tone 99, chroma 8), with a soft shadow
+    (tone 22, 35 % x d, blur 3 %, 1.6 % down).
+  - The glyph is, in order: the app's own drawing (`icon.svg`, 24 x 24 filled
+    shapes, drawn at 52 % of the icon) once hatchd has checked it at icon size
+    (`hatchd/src/glyph.mjs`: covers 6 to 60 % of its box, inside 0.5..23.5,
+    at least half its ink in pixels that stay at least half covered at 24 px);
+    else the Material Symbols glyph named by `app.json` `icon` at 50 %; else
+    the first letter of the name.
+- **Flat** (`icons.style` `"flat"`, the earlier look): background tone 90
+  (light) / 30 (dark), glyph in the same hue at tone 30 / 90, no gradient or shadow.
 - Themed icons on: background `primaryContainer`, foreground
   `onPrimaryContainer`, like every other themed icon.
-- No gradients, no shadows, no outlines. Flat and calm, so they sit next to
-  Gmail and Maps without shouting.
+- `icons.glyphs` `false` ignores every app's own drawing (symbols only).
 
-`miniapp-CLAUDE.md` tells Claude to set `icon` to a fitting symbol name and
-`color` to a hex hue that suits the app, so most apps get a glyph, not a letter.
+`miniapp-CLAUDE.md` ("The icon") tells Claude to draw `icon.svg`, pick a
+fitting symbol name as the fallback and a confident `color`. hatchd writes the
+checked glyph to `.hatch/glyph.json` (absolute M, L, C, Z; the phone draws it
+only while its sha1 matches `icon.svg`) and a preview to `.hatch/icon.png`.
 
 ## 9. Onboarding look
 

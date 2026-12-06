@@ -5,7 +5,7 @@
 // One warm process per app reads user messages (one JSON line each) from
 // stdin and answers each with a stream of events ending in a "result" event.
 import { spawn } from 'node:child_process';
-import { config, claudeArgv, claudeEnv } from './config.mjs';
+import { config, claudeArgv, claudeEnv, turnModel } from './config.mjs';
 
 const SYSTEM_APPEND = (appId) =>
   `You are building and changing the Hatch mini-app "${appId}". Your working directory is its folder. ` +
@@ -48,6 +48,8 @@ export class ClaudeProcess {
     this.lastUsed = Date.now();
     this.startedAt = 0;
     this.stderr = '';
+    this.asked = null; // the model asked for (--model), null = CLI default
+    this.model = null; // the model the CLI reports it runs (system init)
   }
 
   get alive() {
@@ -64,7 +66,11 @@ export class ClaudeProcess {
       '--dangerously-skip-permissions',
       '--append-system-prompt', SYSTEM_APPEND(this.appId),
     ];
-    if (config.model) args.push('--model', config.model);
+    const { model, effort } = turnModel();
+    this.asked = model;
+    this.model = null;
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     const { cmd, args: argv, spawnCwd } = claudeArgv(this.dir, args);
     this.startedAt = Date.now();
     this.proc = spawn(cmd, argv, { cwd: spawnCwd, env: claudeEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -99,7 +105,11 @@ export class ClaudeProcess {
 
   #onMessage(m) {
     // Once the CLI has written the session, later processes must --resume it.
-    if (m.type === 'system' && m.subtype === 'init') this.resume = true;
+    if (m.type === 'system' && m.subtype === 'init') {
+      this.resume = true;
+      if (typeof m.model === 'string') this.model = m.model;
+    }
+    if (m.type === 'assistant' && typeof m.message?.model === 'string' && m.message.model !== '<synthetic>') this.model = m.message.model;
     const t = this.turn;
     if (!t) return;
     for (const ev of interpret(m)) {

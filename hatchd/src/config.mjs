@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.7.4';
+export const VERSION = '0.7.5';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -47,14 +47,37 @@ export const config = {
   host: '127.0.0.1',
   port: Number(process.env.HATCH_PORT || 7457),
   claude: claudeCommand(),
-  // Optional model override for turns (unset = the CLI default for the plan).
-  model: process.env.HATCH_MODEL || null,
+  // The model for app turns. Hatch picks it explicitly rather than taking whatever
+  // the CLI defaults to, so a CLI update cannot quietly change how apps are made.
+  // 'opus' is Claude Code's alias for the latest Opus, which is also the CLI default
+  // on every subscription plan (Pro, Max, Team: code.claude.com/docs/en/model-config,
+  // checked 2026-12-06 with Claude Code 2.1.337). 'fable' is not the default because
+  // on some plans it bills usage credits instead of the plan's included use.
+  // Override: HATCH_MODEL, or {"model": "..."} in <root>/engine.json; "default" = no flag.
+  model: process.env.HATCH_MODEL || 'opus',
+  // Effort for app turns (low, medium, high, xhigh, max); null = the model's default.
+  effort: process.env.HATCH_EFFORT || null,
   classifyModel: process.env.HATCH_CLASSIFY_MODEL || 'haiku',
   maxWorking: 2, // SPEC 4.1: at most 2 apps working at once
   maxWarm: 3, // the app on screen plus up to 2 recently used (SPEC 4.2)
   idleCloseMs: 10 * 60 * 1000,
   renderWaitMs: Number(process.env.HATCH_RENDER_WAIT_MS || 6000),
 };
+
+/**
+ * The model and effort for the next app turn: <root>/engine.json wins over the
+ * environment, read at each process start so a change needs no engine restart.
+ */
+export function turnModel() {
+  let file = {};
+  try {
+    file = JSON.parse(fs.readFileSync(path.join(config.root, 'engine.json'), 'utf8')) || {};
+  } catch {}
+  const ok = (v) => typeof v === 'string' && /^[\w.\[\]-]{1,60}$/.test(v);
+  const model = ok(file.model) ? file.model : config.model;
+  const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(file.effort) ? file.effort : config.effort;
+  return { model: model === 'default' ? null : model, effort: effort || null };
+}
 
 /** Environment for every claude child: no paid-API fallbacks (SPEC 4.1). */
 export function claudeEnv() {

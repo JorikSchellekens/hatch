@@ -119,12 +119,28 @@ export function Section({ title, children, style }: { title?: string; children?:
   );
 }
 
-/** What goes here and how to add the first one. */
-export function EmptyState({ icon, title, body, action }: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void } }) {
+/**
+ * What goes here and how to add the first one. With an `icon` it is drawn as a
+ * small illustration: the icon on a tinted disc with two accent dots
+ * (`plain` for just the icon).
+ */
+export function EmptyState({ icon, title, body, action, plain }: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean }) {
   const t = useTheme();
+  const art = icon && !plain;
   return (
-    <View style={{ alignItems: 'center', justifyContent: 'center', padding: t.space.xl, gap: t.space.sm }}>
-      {icon ? <PaperIcon source={icon} size={48} color={t.colors.onSurfaceVariant} /> : null}
+    <View style={{ alignItems: 'center', justifyContent: 'center', padding: t.space.xl, paddingTop: art ? t.space.xxl : t.space.xl, gap: t.space.sm }}>
+      {art ? (
+        <View style={{ width: 132, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: t.space.md }}>
+          <View style={{ position: 'absolute', width: 112, height: 112, borderRadius: 56, backgroundColor: t.colors.primaryContainer, opacity: 0.55 }} />
+          <View style={{ width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primaryContainer }}>
+            <PaperIcon source={icon} size={40} color={t.colors.onPrimaryContainer} />
+          </View>
+          <View style={{ position: 'absolute', right: 4, top: 10, width: 18, height: 18, borderRadius: 9, backgroundColor: t.colors.tertiaryContainer }} />
+          <View style={{ position: 'absolute', left: 10, bottom: 12, width: 11, height: 11, borderRadius: 6, backgroundColor: t.colors.secondary, opacity: 0.5 }} />
+        </View>
+      ) : icon ? (
+        <PaperIcon source={icon} size={48} color={t.colors.onSurfaceVariant} />
+      ) : null}
       <Text variant="title" style={{ textAlign: 'center' }}>
         {title}
       </Text>

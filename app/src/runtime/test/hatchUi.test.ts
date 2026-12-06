@@ -60,3 +60,9 @@ test('the idle pill centre follows the alignment', () => {
   expect(idleCenterX('left', 400, 168, 16)).toBe(100);
   expect(idleCenterX('right', 400, 168, 16)).toBe(300);
 });
+
+test('icons: the house tile by default, values clamped, flat on request', () => {
+  expect(validUi({}).icons).toEqual({ style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true });
+  expect(validUi({ icons: { style: 'flat', gradient: 3, depth: -1, glyphs: false } }).icons).toEqual({ style: 'flat', gradient: 1, depth: 0, glyphs: false });
+  expect(validUi({ icons: { style: 'neon' } }).icons.style).toBe('tile');
+});

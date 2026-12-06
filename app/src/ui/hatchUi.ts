@@ -16,6 +16,7 @@ export type ChangesLayout = 'list' | 'grid';
 export type SheetRadius = 'sm' | 'md' | 'lg';
 export type StatusWorking = 'ring' | 'none';
 export type StatusReady = 'dot' | 'ring' | 'none';
+export type IconStyle = 'tile' | 'flat';
 
 export type HatchUi = {
   bar: {
@@ -49,6 +50,20 @@ export type HatchUi = {
     /** An Android notification when Hatch is not on screen (hatchd reads this one). */
     notify: boolean;
   };
+  /**
+   * Mini-app icons (drawn natively by AppIcon.kt, previewed by hatchd/src/glyph.mjs;
+   * this copy is for the app's own use and tests): the house tile or the flat look.
+   */
+  icons: {
+    /** 'tile': gradient of the app colour, light glyph, soft depth. 'flat': one tone, coloured glyph. */
+    style: IconStyle;
+    /** How strong the tile's top-to-bottom gradient is, 0 to 1. */
+    gradient: number;
+    /** Highlight on the top half and shadow under the glyph, 0 to 1. */
+    depth: number;
+    /** Use the glyph each app drew for itself (icon.svg) when it passed Hatch's checks. */
+    glyphs: boolean;
+  };
 };
 
 export const UI_DEFAULTS: HatchUi = {
@@ -56,6 +71,7 @@ export const UI_DEFAULTS: HatchUi = {
   changes: { layout: 'list', pictures: true },
   sheet: { radius: 'lg' },
   status: { working: 'ring', ready: 'dot', bar: true, notify: true },
+  icons: { style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true },
 };
 
 export const UI_LIMITS = {
@@ -75,6 +91,7 @@ export function validUi(input: unknown): HatchUi {
   const changes = obj(o.changes);
   const sheet = obj(o.sheet);
   const status = obj(o.status);
+  const icons = obj(o.icons);
   const D = UI_DEFAULTS;
   const label = typeof bar.idleLabel === 'string' ? bar.idleLabel.replace(/\s+/g, ' ').trim().slice(0, UI_LIMITS.idleLabelMax) : D.bar.idleLabel;
   return {
@@ -94,6 +111,12 @@ export function validUi(input: unknown): HatchUi {
       ready: pick(status.ready, ['dot', 'ring', 'none'] as const, D.status.ready),
       bar: typeof status.bar === 'boolean' ? status.bar : D.status.bar,
       notify: typeof status.notify === 'boolean' ? status.notify : D.status.notify,
+    },
+    icons: {
+      style: pick(icons.style, ['tile', 'flat'] as const, D.icons.style),
+      gradient: clamp(icons.gradient, [0, 1], D.icons.gradient),
+      depth: clamp(icons.depth, [0, 1], D.icons.depth),
+      glyphs: typeof icons.glyphs === 'boolean' ? icons.glyphs : D.icons.glyphs,
     },
   };
 }

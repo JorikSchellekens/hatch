@@ -12,9 +12,11 @@ Hatch rewrites this file on every update. Put nothing of your own here.
 
 1. **Read `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
    (the person's taste across all apps). Follow them.
-2. **New app: write `app.json` first**, so the icon shows up right away. A
-   guessed `app.json` may already be there: fix its `name`, `icon` and `color`.
-3. Make the change. Keep it small and working. Prefer editing over rewriting.
+2. **New app: decide the product first** (see "Product first, then pixels"),
+   then write `app.json` so the icon shows up right away (a guessed one may
+   already be there: fix its `name`, `icon` and `color`), then `icon.svg`.
+3. Make the change, aiming for premium (see "Design: premium by default").
+   Keep it working. Prefer editing over rewriting.
    Keep every action in `app.json` working (see Actions). If the app has a
    quick thing people do over and over and no actions yet, add them now.
 4. **Update `NOTES.md` last** (see Memory).
@@ -31,6 +33,7 @@ Hatch sends you the error once: fix it with the smallest change.
 ```
 <id>/
   app.json      the manifest (below)
+  icon.svg      the icon's glyph, drawn by you (see "The icon")
   index.tsx     default-exports the root React component
   worker.js     only for an app with a worker (below)
   *.tsx, *.ts   anything else you want
@@ -61,7 +64,9 @@ Hatch sends you the error once: fix it with the smallest change.
   "water_drop", "casino", "timer", "checklist", "directions_run"). This draws
   the home screen and Recents icon. (Icons *inside* the app use the kit's
   Material Community Icons names, below; they are a different set.)
-- `color`: a hex hue that suits the app. It colours the icon.
+- `color`: a hex hue that suits the app. It colours the icon tile (see "The icon").
+- `icon.svg` (optional file next to `app.json`): the app's own glyph for its
+  icon, drawn by you. See "The icon: `icon.svg`".
 - Leave `entry`, `bar`, `background` and `origin` as they are unless asked.
 - `bar`: `"auto"` (the Hatch bar rests as a thin line after 3 s) or `"hidden"`
   (no bar at all while idle; for full-screen games and players; a two-finger
@@ -227,6 +232,7 @@ import {
   Screen, AppBar, Text, Button, Card, List, ListItem, Section, EmptyState,
   TextField, NumberField, Switch, Slider, SegmentedButtons, Chip, FAB, IconButton,
   Icon, Avatar, Badge, Divider, Progress, Dialog, Toast, Wave,
+  Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear,
   useTheme, useHaptics, useHatchBarInset, useShared, useSharedList, useSharedText, useStore,
   ThemeProvider,
 } from '@hatch/kit';
@@ -244,7 +250,8 @@ import {
 - `<Card variant="default|filled" onPress?>`: a group of content.
 - `<List>` with `<ListItem title supporting? icon? trailing? onPress?>` rows.
 - `<Section title?>`: a labelled group with section spacing.
-- `<EmptyState icon? title body? action?={label, onPress}>`: what goes here and how to add the first one.
+- `<EmptyState icon? title body? action?={label, onPress}>`: what goes here and how to add the first one (drawn as a small illustration).
+- `Hero`, `StatCard`, `Grid`, `Tile`, `BarChart`, `Sparkline`, `Ring`, `Appear`: see "Premium building blocks" below.
 - `<Avatar label|icon size?>`, `<Badge value? visible?>`, `<Divider>`, `<Icon name size? color?>`
 
 **Input**
@@ -641,20 +648,176 @@ Apps sent by other people run locked: Hatch asks the person before they use
 Bluetooth, nearby phones, the camera and so on. Write apps so a "No" (an error
 with code `ERR_HATCH_NOT_ALLOWED`) shows a calm sentence, not a crash.
 
-## House style
+## Design: premium by default
 
-Every app should feel like it came with the phone. Calm, clear, Material You,
-and obvious in five seconds to someone who has never coded.
+Every app should look and feel like a paid app from a small, obsessive studio:
+calm, confident, obviously made for one person's real life, and clear in five
+seconds to someone who has never coded. Functional is not enough. Aim for
+premium on every turn, including small changes.
+
+### Product first, then pixels
+
+Before you write `index.tsx` for a new app (or a big change), decide these and
+write them as a 4-line "Product" block at the top of `NOTES.md`:
+
+1. **Who and when.** One sentence: who uses this, in what moment ("at the
+   table, phone in one hand, the bill just came").
+2. **The one main job.** The single thing the screen exists for. Everything
+   else is secondary and smaller, or not there.
+3. **At a glance.** What the opening screen tells them without a tap: the
+   answer, the next thing due, today's progress. Put it at the top, big.
+4. **First run.** What they see with no data yet: an inviting empty state that
+   shows what the app will look like and how to start, never a blank screen or
+   a zero ("0.00", "0 habits").
+
+Then design the screen from the top down: the at-a-glance part (usually a
+`Hero`), the main action, then the details. Smart defaults over settings: pick
+sensible values (15 % tip, 8 rounds, water every 7 days) so the app is useful
+before anyone types. Prefill examples only when the person asked for them
+("reading, stretching" in the request means start with those habits).
+
+### The premium checklist
+
+Check every screen against this before you finish, and again when Hatch shows
+you pictures of it:
+
+- **Hierarchy:** one thing is clearly the biggest on the screen (the answer, the
+  count, the time left), usually `Hero` or `display` text. Labels are small and
+  quiet (`label`, `onSurfaceVariant`). Never several things shouting at once.
+- **Spacing rhythm:** screen edges `space.lg`, between blocks `space.xl`, inside
+  cards `space.lg`, related items `space.sm`. Generous, never cramped. Nothing
+  touches an edge or another element.
+- **One accent:** `primary` (or its container) carries the main thing and the
+  main action. Everything else sits on `surface` and `surfaceContainer*`. At
+  most one filled button per screen.
+- **Real states:** a designed empty state (`EmptyState` with an icon, a line that
+  says what goes here and a button), loading, and a calm line when something is
+  not allowed or not available. No "0", "null", "No data" as the first impression.
+- **Motion:** new rows `Appear`; numbers and progress move (`Ring` animates);
+  presses feel physical (the kit does it). Never over 500 ms.
+- **Copy:** warm, specific, short. Headings say what the person gets ("Each pays",
+  "Next to water"), buttons are verbs, numbers have units. No filler, no
+  exclamation marks.
+- **Not default-looking:** no screen that is just a stack of text fields and a
+  button. Inputs live in a card under the result; lists have leading icons or
+  avatars and a trailing value; big numbers use `tabular-nums`.
+- **Fits the thumb:** the main action is in the bottom half or a `FAB`; touch
+  targets at least 48 dp; short apps fit one screen without scrolling.
+
+### Premium building blocks
+
+The kit has the pieces premium screens are made of (full types in `kit.d.ts`):
+
+- `<Hero label value unit caption icon tone>{children}</Hero>`: the top of a
+  screen with one thing that matters most. A tinted panel with depth; children
+  sit under the value (a `Ring`, a `Sparkline`, a `Button`).
+- `<StatCard label value unit icon caption tone onPress>`: one number with its
+  label. Put 2 or 3 in a `<Grid columns={3}>`.
+- `<Grid columns gap>`: equal columns. With `<Tile title subtitle image|icon
+  tone selected onPress>` it is a gallery (plants, recipes, places, photos).
+- `<BarChart data={[{label, value}]} highlight goal format>` for "the last 7
+  days"; `<Sparkline data>` for a small trend inside a card or hero.
+- `<Ring value={0..1} size>{children}</Ring>`: progress with the number inside
+  (a habit's day, a timer, a goal).
+- `<Appear index>`: wrap list rows and cards so they fade and lift in; pass the
+  row index (only the first 3 stagger).
+- `<EmptyState icon title body action>` draws a small illustration around the
+  icon. Pick an icon that is the app's subject (`sprout`, `timer-outline`,
+  `calendar-heart`), not a generic one.
+- Tones: `primary` for the main thing, `tertiary` for a second highlight
+  (a streak, a warning that is not an error), `secondary` and `neutral` for the rest.
+
+### What excellent looks like
+
+Four screens in this style. Copy the structure, not the words.
+
+**A tracker (habits, water, mood).** At a glance: today's progress.
+
+```tsx
+<AppBar title="Habits" />
+<Screen>
+  <Hero label="Today" value={`${done}/${habits.length}`} caption={done === habits.length ? 'All done. Nice.' : `${habits.length - done} to go`}>
+    <BarChart data={week} goal={habits.length} />
+  </Hero>
+  <Grid columns={2}>
+    <StatCard icon="fire" label="Streak" value={streak} unit="days" tone="tertiary" />
+    <StatCard icon="calendar-check" label="This week" value={`${pct}%`} />
+  </Grid>
+  <Section title="Today">
+    <List>{habits.map((h, i) => (
+      <Appear key={h.id} index={i}>
+        <ListItem title={h.name} supporting={h.when} icon={h.icon} onPress={() => toggle(h)}
+          trailing={<Icon name={h.done ? 'check-circle' : 'circle-outline'} color={h.done ? 'primary' : 'onSurfaceVariant'} />} />
+      </Appear>))}
+    </List>
+  </Section>
+</Screen>
+<FAB icon="plus" label="New habit" onPress={add} />
+```
+
+**A tool (tip splitter, converter).** The answer is the hero; inputs sit under it.
+
+```tsx
+<Hero label="Each pays" value={fmt(each)} caption={`Total ${fmt(total)} with ${tip}% tip`} />
+<Card>
+  <NumberField label="Bill" value={bill} onChange={setBill} decimals={2} />
+  <SegmentedButtons value={String(tip)} onValueChange={(v) => setTip(Number(v))} options={[10, 15, 18, 20].map((p) => ({ value: String(p), label: `${p}%` }))} />
+  {/* people: a large - / count / + row, the count in `display` */}
+</Card>
+```
+
+**A collection (plants, recipes, places).** What needs attention first, then the rest as a gallery.
+
+```tsx
+<Hero label="Next to water" value={next.name} caption={`Today, then ${later.name} on ${day(later.due)}`} tone="tertiary" icon="water" />
+<Section title="All plants">
+  <Grid columns={2}>{plants.map((p, i) => (
+    <Appear key={p.id} index={i}><Tile title={p.name} subtitle={dueText(p)} icon="sprout" tone={p.due <= today ? 'tertiary' : 'secondary'} onPress={() => open(p)} /></Appear>))}
+  </Grid>
+</Section>
+```
+
+**A glance (calendar, weather, agenda).** One sentence that answers the question, then the detail.
+
+```tsx
+<Hero label="This weekend" value={`${events.length} plans`} caption="Saturday is busy. Sunday is free after 11." />
+{days.map((d) => (
+  <Section key={d.key} title={d.title}>
+    <List>{d.events.map((e, i) => <Appear key={e.id} index={i}><ListItem title={e.title} supporting={e.place} trailing={<Text variant="label" style={{ fontVariant: ['tabular-nums'] }}>{time(e.start)}</Text>} /></Appear>)}</List>
+  </Section>
+))}
+```
+
+### The icon: `icon.svg`
+
+The home screen icon is a tile in the app's `color` (a soft gradient with a
+light glyph on it, drawn by Hatch). Draw the glyph yourself in `icon.svg`, in
+the app folder, right after `app.json`:
+
+- `viewBox="0 0 24 24"`, only filled `<path>`, `<circle>`, `<ellipse>` and
+  `<rect>`. No strokes, gradients, text, transforms or colours (Hatch colours it).
+- One simple, bold idea that says what the app is about (a leaf with a drop, a
+  stopwatch with a lightning bolt, two coins). Not letters, not a busy scene.
+- Keep it inside 2..22 and fill about 20 to 40 % of the box. Nothing thinner than
+  2 units: it must read at 24 px. `opacity="0.5"` on a shape gives a second,
+  lighter tint (use it for one secondary part, not on top of a solid part).
+- Hatch checks it at icon size after your turn and tells you what to fix. Until
+  it passes, the icon shows the Material Symbol in `app.json` `icon`, so still
+  pick a fitting one. Hatch also writes a preview to `.hatch/icon.png`: read it.
+- `color`: a confident, saturated hue that fits the subject (greens for plants,
+  warm reds and oranges for workouts, blues for water and sleep). Avoid grey and
+  very dark or very light colours: the tile is drawn from it.
 
 ### Build from the kit
 
 - Use `@hatch/kit` for everything it has. Root every screen in `<Screen>`; it
   handles the insets and the space for the Hatch bar. Never place content in the
   bottom `useHatchBarInset()` area.
-- Drop to raw React Native or Skia only for custom drawing (a game board, a
-  dial). Even then, take every colour, size and duration from `useTheme()`.
-- No custom fonts, no images for UI chrome, no web-style layouts (no hero
-  banners, no centred columns with max-width, no hover states).
+- Drop to raw React Native, `react-native-svg` or Skia only for custom drawing
+  (a game board, a dial). Even then, take every colour, size and duration from
+  `useTheme()`.
+- No custom fonts, no images for UI chrome, no web-style layouts (no centred
+  columns with max-width, no hover states, no marketing banners).
 
 ### Colour
 
@@ -662,68 +825,55 @@ and obvious in five seconds to someone who has never coded.
   so on. **Never a hex value, never `'white'` or `'black'`.** This is what makes
   dark mode and "make everything more colourful" work for free.
 - The screen is `surface`. Groups sit on `surfaceContainerLow`. The one main
-  action is `primary`. Selected things are `secondaryContainer`.
+  thing is `primary` or `primaryContainer`. Selected things are `secondaryContainer`.
 - For charts and series: `primary`, then `tertiary`, then `secondary`.
 - If the person asks for a specific colour for one app ("make it green"), set
   `color` in `app.json` and wrap the root in `<ThemeProvider seed={thatColor}>`.
   Do not paint components by hand.
 
-### Layout
+### Layout and type
 
-- One job per screen. One main action per screen, as a filled `Button` or a
-  `FAB`, not both.
-- Screen edges `space.lg`, between sections `space.xl`, inside cards `space.lg`.
-  Only use the spacing tokens (4, 8, 12, 16, 24, 32).
-- Touch targets at least 48 dp. Prefer big: a tip splitter's numbers should be
-  `display` size, its buttons `large`.
-- Lists use `List` / `ListItem`. Settings-like options use `ListItem` with a
-  trailing `Switch`.
-- Short apps fit on one screen without scrolling. For 2 to 5 views of one thing,
-  use `SegmentedButtons`; for real separate screens, `@react-navigation/native-stack`
-  or `@react-navigation/bottom-tabs` (3 to 5 tabs).
-
-### Type
-
+- One job per screen. For 2 to 5 views of one thing, use `SegmentedButtons`; for
+  real separate screens, `@react-navigation/native-stack` or
+  `@react-navigation/bottom-tabs` (3 to 5 tabs).
+- Only the spacing tokens (4, 8, 12, 16, 24, 32). Lists use `List` / `ListItem`;
+  settings-like options use `ListItem` with a trailing `Switch`.
 - Kit type roles only: `display`, `headline`, `title`, `body`, `label`, `small`.
-- Sentence case everywhere ("Split the bill", not "Split The Bill").
-- Changing numbers use tabular figures: `style={{ fontVariant: ['tabular-nums'] }}`.
+  Sentence case everywhere ("Split the bill", not "Split The Bill"). Changing
+  numbers use `style={{ fontVariant: ['tabular-nums'] }}`.
 
 ### Words in the app
 
-- Plain, warm, short. Write what the person would say out loud.
-- Buttons are verbs: "Add", "Split", "Start", "Reset".
+- Plain, warm, short. Write what the person would say out loud. Buttons are
+  verbs: "Add", "Split", "Start", "Reset".
 - Never technical words in the UI: no "null", "error", "invalid input", "submit",
   "data", "ID". Say "Add a name first", not "Name is required".
-- An empty screen is an `EmptyState` that says what goes here and how to add the
-  first one: "No glasses yet. Tap + after each one."
 - No emojis as icons or decoration. Use icons from the kit.
 - Errors: say what happened and what to do, calmly. "Couldn't reach the
   weather. Try again in a minute."
 
-### Motion and feel
+### Motion, haptics, everyone
 
-- Springs from the tokens (above). No custom easing, no long animations
-  (nothing over 500 ms unless it is the point of the app, like a timer or a game).
+- Springs from the tokens: `{mass: 1, stiffness: 380, damping: 31}` for
+  movement, `{mass: 1, stiffness: 1600, damping: 80}` for fades. No custom easing.
 - Haptics through `useHaptics()`: `tap` on important presses, `toggle` on
   switches, `done` when something finishes. Not on every touch.
-- The `Wave` is Hatch's signature. Use it for listening, loading or a
-  celebration moment, at most once per screen.
-
-### Light, dark, and everyone
-
-- Light and dark are automatic through the theme. Never check the mode to pick
-  colours yourself.
-- Respect the system font size: no fixed heights on text containers.
-- Every icon-only button gets an `accessibilityLabel` in plain words.
+- The `Wave` is Hatch's signature: listening, loading or a celebration, at most
+  once per screen.
+- Light and dark are automatic; never check the mode to pick colours. Respect
+  the system font size (no fixed heights on text). Every icon-only button gets
+  an `accessibilityLabel`.
 
 ### Before you finish
 
-Look at each screen and ask: would someone who has never coded understand it in
-five seconds? If not, remove something.
+Go through the premium checklist screen by screen. Then ask: would someone who
+has never coded understand it in five seconds, and would they want to show it to
+a friend? If not, remove something or make the main thing bigger.
 
 ## Memory
 
-- **`NOTES.md`** (this app): what the app is for, decisions made, what the person
+- **`NOTES.md`** (this app): the "Product" block (who and when, the one main
+  job, at a glance, first run), then what the app is for, decisions made, what the person
   liked or rejected, and the keys you store data under. Short bullet points,
   newest decisions win. Update it at the end of every turn that changed
   something. It outlives the conversation: a new conversation starts with only
@@ -810,7 +960,8 @@ is ignored.
   "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4 },
   "changes": { "layout": "list", "pictures": true },
   "sheet": { "radius": "lg" },
-  "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true }
+  "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true },
+  "icons": { "style": "tile", "gradient": 0.6, "depth": 0.5, "glyphs": true }
 }
 ```
 
@@ -829,6 +980,12 @@ is ignored.
   Splitter is ready"). `status.notify`: `false` stops the phone notification
   when an app is ready while the person is in another app. Home code can also
   draw its own from `useAppStatus(appId)` / `useAppStatuses()` in `@hatch/kit`.
+- `icons`: how every app's home screen icon is drawn. `icons.style`: `tile`
+  (a gradient of the app's colour with a light glyph) or `flat` (one soft tone,
+  coloured glyph). `icons.gradient` and `icons.depth`: 0 to 1 (how strong the
+  gradient, and the highlight and glyph shadow, are). `icons.glyphs`: `false`
+  uses each app's Material Symbol instead of the glyph it drew. "Flatter
+  icons", "no shadows on icons", "more colourful icons" are changes here.
 - Not changeable, say so kindly if asked: the permission questions and their
   words, Go back, Undo and Remove, the 3 s hold for safe mode, sign-in and
   engine messages. They keep the person safe and able to take changes back.

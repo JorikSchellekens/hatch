@@ -5,13 +5,17 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.cbrt
 import kotlin.math.pow
 
@@ -27,9 +31,97 @@ import kotlin.math.pow
  * the classic Material Symbols names ("calculate", "waving_hand").
  * Tone is CIELAB L*, the same lightness axis as HCT tone; chroma is capped at
  * 48 like the kit's toneOf.
+ *
+ * House tile (DESIGN 8, owner 2026-12-06 "premium by default"): with
+ * home/ui.json `icons.style` "tile" (the default) the background is a vertical
+ * gradient of the app colour (tone 62 +- 12 x gradient, chroma up to 60) with a
+ * soft highlight on its top half, and the glyph is near-white with a soft shadow
+ * (both scaled by `icons.depth`). The glyph is the app's own drawing when
+ * hatchd checked its icon.svg (.hatch/glyph.json, hatchd/src/glyph.mjs, same
+ * recipe for the preview), else the Material Symbol, else the letter.
+ * `icons.style` "flat" is the earlier look above.
  */
 object AppIcon {
-  data class Spec(val name: String, val icon: String?, val color: String?)
+  data class GlyphPath(val path: Path, val opacity: Float)
+  data class Style(val tile: Boolean, val gradient: Float, val depth: Float, val glyphs: Boolean) {
+    val key get() = "$tile|$gradient|$depth|$glyphs"
+  }
+  data class Spec(val name: String, val icon: String?, val color: String?, val glyph: List<GlyphPath>? = null, val glyphSrc: String? = null, val style: Style = DEFAULT_STYLE) {
+    /** Everything that changes the picture, for caches. */
+    val stamp get() = "$name|$icon|$color|${glyphSrc ?: ""}|${style.key}"
+  }
+
+  val DEFAULT_STYLE = Style(tile = true, gradient = 0.6f, depth = 0.5f, glyphs = true)
+  private var styleCache: Pair<Long, Style>? = null
+
+  /** home/ui.json `icons` (SPEC 3.4), clamped; re-read when the file changes. */
+  @Synchronized
+  fun style(): Style {
+    val f = File(HatchPaths.appDir("home"), "ui.json")
+    val stamp = if (f.isFile) f.lastModified() xor f.length() else -1L
+    styleCache?.let { if (it.first == stamp) return it.second }
+    val st = try {
+      val o = JSONObject(f.readText()).optJSONObject("icons") ?: JSONObject()
+      fun c(k: String, d: Float) = if (o.has(k)) o.optDouble(k, d.toDouble()).toFloat().let { if (it.isNaN()) d else it.coerceIn(0f, 1f) } else d
+      Style(
+        tile = o.optString("style", "tile") != "flat",
+        gradient = c("gradient", DEFAULT_STYLE.gradient),
+        depth = c("depth", DEFAULT_STYLE.depth),
+        glyphs = if (o.has("glyphs")) o.optBoolean("glyphs", true) else true,
+      )
+    } catch (_: Exception) {
+      DEFAULT_STYLE
+    }
+    styleCache = stamp to st
+    return st
+  }
+
+  /**
+   * The app's own glyph: .hatch/glyph.json written by hatchd after it checked
+   * icon.svg. Only while it passed and still describes the icon.svg on disk.
+   */
+  fun glyph(id: String): Pair<String, List<GlyphPath>>? {
+    val dir = HatchPaths.appDir(id)
+    val svg = File(dir, "icon.svg")
+    val json = File(dir, ".hatch/glyph.json")
+    if (!svg.isFile || !json.isFile) return null
+    return try {
+      val j = JSONObject(json.readText())
+      if (!j.optBoolean("ok")) return null
+      val sha = MessageDigest.getInstance("SHA-1").digest(svg.readBytes()).joinToString("") { "%02x".format(it) }
+      if (j.optString("src") != sha) return null
+      val arr = j.getJSONArray("paths")
+      val out = (0 until arr.length()).map { i ->
+        val p = arr.getJSONObject(i)
+        val path = parsePath(p.getString("d"))
+        if (p.optBoolean("evenOdd")) path.fillType = Path.FillType.EVEN_ODD
+        GlyphPath(path, p.optDouble("opacity", 1.0).toFloat().coerceIn(0.25f, 1f))
+      }
+      if (out.isEmpty()) null else sha to out
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /** Absolute M, L, C, Z only (hatchd normalizes icon.svg to this), in 24-unit space. */
+  private fun parsePath(d: String): Path {
+    val p = Path()
+    val toks = Regex("[MLCZ]|-?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?").findAll(d).map { it.value }.toList()
+    var i = 0
+    var cmd = 'M'
+    fun n() = toks[i++].toFloat()
+    while (i < toks.size) {
+      val t = toks[i]
+      if (t.length == 1 && t[0] in "MLCZ") { cmd = t[0]; i++ }
+      when (cmd) {
+        'M' -> { p.moveTo(n(), n()); cmd = 'L' }
+        'L' -> p.lineTo(n(), n())
+        'C' -> p.cubicTo(n(), n(), n(), n(), n(), n())
+        'Z' -> p.close()
+      }
+    }
+    return p
+  }
 
   private var glyphs: Map<String, Int>? = null
   private var font: Typeface? = null
@@ -38,13 +130,18 @@ object AppIcon {
     val f = File(HatchPaths.appDir(id), "app.json")
     return try {
       val j = JSONObject(f.readText())
+      val st = style()
+      val g = if (st.glyphs) glyph(id) else null
       Spec(
         j.optString("name").ifBlank { fallbackName ?: id },
         j.optString("icon").ifBlank { null },
         j.optString("color").ifBlank { fallbackColor },
+        g?.second,
+        g?.first,
+        st,
       )
     } catch (_: Exception) {
-      Spec(fallbackName ?: id, null, fallbackColor)
+      Spec(fallbackName ?: id, null, fallbackColor, style = style())
     }
   }
 
@@ -57,13 +154,61 @@ object AppIcon {
     return if (dark) Pair(tone(base, 30.0), tone(base, 90.0)) else Pair(tone(base, 90.0), tone(base, 30.0))
   }
 
-  fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap {
-    val (bg, fg) = colors(spec, dark)
-    // Foreground layer: 108 units, of which the middle 72 are the visible icon.
+  /** The house tile's colours: gradient top, bottom, glyph, glyph shadow (same numbers as hatchd/src/glyph.mjs). */
+  fun tileColors(spec: Spec, dark: Boolean): IntArray {
+    val base = MiniAppActivity.parseColor(spec.color)
+    val mid = if (dark) 48.0 else 62.0
+    val g = 12.0 * spec.style.gradient
+    return intArrayOf(tone(base, mid + g, 60.0), tone(base, mid - g, 60.0), tone(base, 99.0, 8.0), tone(base, 22.0, 40.0))
+  }
+
+  fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap =
+    if (spec.style.tile) renderTile(ctx, spec, size, dark) else renderFlat(ctx, spec, size, dark)
+
+  private fun renderTile(ctx: Context, spec: Spec, size: Int, dark: Boolean): Bitmap {
+    val (top, bottom, glyphColor, shadowColor) = tileColors(spec, dark).let { listOf(it[0], it[1], it[2], it[3]) }
+    val depth = spec.style.depth
     val layer = (size * 108f / 72f).toInt()
+    val inset = (layer - size) / 2f
+    // Background layer: the gradient across the visible 72 units, then the highlight.
+    val bgBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
+    val bc = Canvas(bgBmp)
+    bc.drawRect(0f, 0f, layer.toFloat(), layer.toFloat(), Paint().apply { shader = LinearGradient(0f, inset, 0f, inset + size, top, bottom, Shader.TileMode.CLAMP) })
+    if (depth > 0f) {
+      val hi = Color.argb((0.22f * depth * 255).toInt(), 255, 255, 255)
+      bc.drawRect(0f, 0f, layer.toFloat(), inset + size * 0.55f, Paint().apply { shader = LinearGradient(0f, inset, 0f, inset + size * 0.55f, hi, Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+    }
+    // Foreground layer: the glyph, with a soft shadow under it.
     val fgBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
     val c = Canvas(fgBmp)
-    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg; textAlign = Paint.Align.CENTER }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = glyphColor; textAlign = Paint.Align.CENTER }
+    if (depth > 0f) p.setShadowLayer(size * 0.03f, 0f, size * 0.016f, Color.argb((0.35f * depth * 255).toInt(), Color.red(shadowColor), Color.green(shadowColor), Color.blue(shadowColor)))
+    drawGlyph(ctx, c, p, spec, size, layer, glyphScale = 0.52f)
+    val adaptive = AdaptiveIconDrawable(BitmapDrawable(ctx.resources, bgBmp), BitmapDrawable(ctx.resources, fgBmp))
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    adaptive.setBounds(0, 0, size, size)
+    adaptive.draw(Canvas(out))
+    return out
+  }
+
+  /** The glyph centred in a `layer`-sized canvas: own drawing, Material Symbol, or letter. */
+  private fun drawGlyph(ctx: Context, c: Canvas, p: Paint, spec: Spec, size: Int, layer: Int, glyphScale: Float) {
+    val own = spec.glyph
+    if (own != null) {
+      val box = size * glyphScale
+      c.save()
+      c.translate((layer - box) / 2f, (layer - box) / 2f)
+      c.scale(box / 24f, box / 24f)
+      p.style = Paint.Style.FILL
+      val alpha = p.alpha
+      for (g in own) {
+        p.alpha = (alpha * g.opacity).toInt()
+        c.drawPath(g.path, p)
+      }
+      p.alpha = alpha
+      c.restore()
+      return
+    }
     val glyph = spec.icon?.let { glyphFor(ctx, it) }
     if (glyph != null) {
       p.typeface = font
@@ -72,13 +217,23 @@ object AppIcon {
       c.drawText(String(Character.toChars(glyph)), layer / 2f, y, p)
     } else {
       p.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
-      // Cap height 44 % of the icon: Roboto's cap height is about 0.711 em.
       p.textSize = size * 0.44f / 0.711f
       val letter = spec.name.trim().take(1).uppercase().ifEmpty { "?" }
       val bounds = android.graphics.Rect()
       p.getTextBounds(letter, 0, letter.length, bounds)
       c.drawText(letter, layer / 2f, layer / 2f + bounds.height() / 2f, p)
     }
+  }
+
+  private fun renderFlat(ctx: Context, spec: Spec, size: Int, dark: Boolean): Bitmap {
+    val (bg, fg) = colors(spec, dark)
+    // Foreground layer: 108 units, of which the middle 72 are the visible icon.
+    val layer = (size * 108f / 72f).toInt()
+    val fgBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
+    val c = Canvas(fgBmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg; textAlign = Paint.Align.CENTER }
+    // Cap height 44 % of the icon for the letter: Roboto's cap height is about 0.711 em.
+    drawGlyph(ctx, c, p, spec, size, layer, glyphScale = 0.5f)
     val adaptive = AdaptiveIconDrawable(ColorDrawable(bg), BitmapDrawable(ctx.resources, fgBmp))
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     adaptive.setBounds(0, 0, size, size)
@@ -89,7 +244,7 @@ object AppIcon {
   /** PNG of the icon in the cache, for the grid (keyed by everything that changes it). */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
-    val key = "${spec.name}|${spec.icon}|${spec.color}|$size|$dark".hashCode().toUInt().toString(16)
+    val key = "${spec.stamp}|$size|$dark".hashCode().toUInt().toString(16)
     val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
     val f = File(dir, "$id-$key.png")
     if (!f.exists()) {
@@ -125,14 +280,14 @@ object AppIcon {
 
   // ---- tone (CIELAB L*) -----------------------------------------------------
 
-  fun tone(argb: Int, tone: Double): Int {
+  fun tone(argb: Int, tone: Double, maxChroma: Double = 48.0): Int {
     val lab = toLab(argb)
     var a = lab[1]
     var b = lab[2]
     val chroma = kotlin.math.sqrt(a * a + b * b)
-    if (chroma > 48) {
-      a *= 48 / chroma
-      b *= 48 / chroma
+    if (chroma > maxChroma) {
+      a *= maxChroma / chroma
+      b *= maxChroma / chroma
     }
     // Shrink chroma until the colour fits in sRGB.
     repeat(40) {

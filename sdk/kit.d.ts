@@ -96,7 +96,8 @@ declare module '@hatch/kit' {
   export function List(props: { children?: React.ReactNode } & Layout): React.JSX.Element;
   export function ListItem(props: { title: string; supporting?: string; icon?: string; trailing?: React.ReactNode; onPress?: () => void }): React.JSX.Element;
   export function Section(props: { title?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
-  export function EmptyState(props: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void } }): React.JSX.Element;
+  /** With an icon: drawn as a small illustration (tinted disc, accent dots); `plain` for the bare icon. */
+  export function EmptyState(props: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean }): React.JSX.Element;
   export function Avatar(props: { label?: string; icon?: string; size?: number }): React.JSX.Element;
   export function Badge(props: { value?: number | string; visible?: boolean }): React.JSX.Element;
   export function Divider(props: Layout): React.JSX.Element;
@@ -168,6 +169,27 @@ declare module '@hatch/kit' {
     | 'pointEnter' | 'pointTarget' | 'undo' | 'safeMode' | 'born';
   export function useHaptics(): Record<HapticName, () => void>;
   export function playHaptic(name: HapticName): void;
+
+  // ---- premium building blocks (miniapp-CLAUDE.md "Premium building blocks") --
+
+  /** Container colours: primary, secondary, tertiary, or neutral (surface greys). */
+  export type Tone = 'primary' | 'secondary' | 'tertiary' | 'neutral';
+  /** Top of a screen with one thing that matters most: tinted panel, small label, big value, caption, children below (a Ring, a chart, a button). */
+  export function Hero(props: { label?: string; value?: string | number; unit?: string; caption?: string; icon?: string; tone?: Tone; children?: React.ReactNode } & Layout): React.JSX.Element;
+  /** One number with its label ("12 days, Streak"); 2 or 3 side by side in a Grid. tone defaults to neutral. */
+  export function StatCard(props: { label: string; value: string | number; unit?: string; icon?: string; caption?: string; tone?: Tone; onPress?: () => void } & Layout): React.JSX.Element;
+  /** Children in equal columns (default 2), with the theme gap. */
+  export function Grid(props: { columns?: number; gap?: number; children?: React.ReactNode } & Layout): React.JSX.Element;
+  /** A gallery or picker tile: a picture (`image` uri) or a tinted panel with an icon, title under it. aspect = width / height, default 1. */
+  export function Tile(props: { title?: string; subtitle?: string; image?: string; icon?: string; tone?: Tone; selected?: boolean; aspect?: number; onPress?: () => void; onLongPress?: () => void } & Layout): React.JSX.Element;
+  /** Rounded bars over time; `highlight` (default the last) in primary with its value above, optional dashed `goal` line. */
+  export function BarChart(props: { data: { label: string; value: number }[]; height?: number; highlight?: number; goal?: number; format?: (v: number) => string } & Layout): React.JSX.Element;
+  /** A small trend line with a soft fill. */
+  export function Sparkline(props: { data: number[]; height?: number; color?: 'primary' | 'tertiary' | 'secondary' } & Layout): React.JSX.Element;
+  /** Progress ring for 0..1 with anything in the middle (a count, time left). */
+  export function Ring(props: { value: number; size?: number; thickness?: number; color?: 'primary' | 'tertiary' | 'secondary'; children?: React.ReactNode } & Layout): React.JSX.Element;
+  /** Fades and lifts children in on first show; pass `index` in lists (only the first 3 stagger). */
+  export function Appear(props: { index?: number; children?: React.ReactNode } & Layout): React.JSX.Element;
 
   // ---- motion -------------------------------------------------------------
 
@@ -320,7 +342,7 @@ declare module '@hatch/kit' {
   /** Anything that sits in a grid cell, the dock, a folder or the drawer. */
   export type LauncherItem =
     | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
-    | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean }
+    | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
     | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
   export type IconLook = {

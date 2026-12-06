@@ -65,7 +65,7 @@ export type { Rect };
 /** Anything that can sit in a grid cell, the dock, a folder or the drawer. */
 export type LauncherItem =
   | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
-  | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean }
+  | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
   | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
 export type IconLook = {
@@ -127,7 +127,7 @@ function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> 
     case 'app':
       return `app|${item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
     case 'mini':
-      return `mini|${item.id}|${look.size}|${item.label}|${item.color ?? ''}`;
+      return `mini|${item.id}|${look.size}|${item.label}|${item.color ?? ''}|${item.iconStamp ?? ''}`;
     case 'shortcut':
       return `sc|${item.package}|${item.shortcutId}|${item.icon ?? ''}`;
   }

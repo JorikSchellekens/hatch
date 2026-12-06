@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-export type AppEntry = { id: string; manifest: string | null; hasBundle: boolean };
+export type AppEntry = { id: string; manifest: string | null; hasBundle: boolean; /** Changes when the generated icon would. */ iconStamp?: string };
 type Events = {
   onBundleChanged(e: { appId: string }): void;
   onReloadRequest(e: { appId: string }): void;

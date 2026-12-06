@@ -252,6 +252,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.waking` | Waking the Hatch engine… |
 | `bar.status.checking` | Checking it over… |
 | `bar.status.tryingOut` | Trying your app out… |
+| `bar.status.polishing` | Polishing the details… |
 
 `{part}` is a plain name: "the main screen", "the buttons", "the colours",
 "the list", "the settings screen". Never a file name.
@@ -408,6 +409,7 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `sheet.step.changedCount` | Changed {part} · {count} edits |
 | `sheet.step.triedIt` | Tried it out |
 | `sheet.step.fixed` | Fixed a small problem |
+| `sheet.step.polished` | Polished the details |
 | `sheet.synced` | Synced ✓ |
 | `sheet.syncing` | Syncing… |
 | `sheet.home.recent` | Recently made |

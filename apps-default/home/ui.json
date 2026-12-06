@@ -18,5 +18,11 @@
     "ready": "dot",
     "bar": true,
     "notify": true
+  },
+  "icons": {
+    "style": "tile",
+    "gradient": 0.6,
+    "depth": 0.5,
+    "glyphs": true
   }
 }

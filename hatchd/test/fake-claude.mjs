@@ -173,6 +173,22 @@ rl.on('line', async (line) => {
   if (isFix) fixPrompts.push(text);
   fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
   const overnight = /overnight improvement pass/.test(text);
+  if (/^Look over the app you just made/.test(text)) {
+    // The look-over (engine.mjs #review). How it behaves was set by the request that made the app.
+    let mode = '';
+    try {
+      mode = fs.readFileSync('.hatch/fake-review-mode', 'utf8');
+    } catch {}
+    fs.writeFileSync('.hatch/last-review-prompt.txt', text);
+    if (mode === 'REVIEW_SLOW') {
+      write('index.tsx', good('half polished'));
+      await new Promise((r) => setTimeout(r, 4000));
+    } else if (mode === 'REVIEW_BREAK') write('index.tsx', bundleBreak);
+    else if (mode !== 'REVIEW_NOTHING') write('index.tsx', good('polished'));
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Tightened the spacing.' }] } });
+    out({ type: 'result', is_error: false, result: 'Tightened the spacing.', session_id: sid });
+    return;
+  }
   if (overnight) {
     fs.writeFileSync('.hatch/last-overnight-prompt.txt', text);
     write('index.tsx', good(/TAP_CRASH boom/.test(text) ? 'Bigger add button TAP_CRASH boom' : 'Bigger add button'));
@@ -186,6 +202,7 @@ rl.on('line', async (line) => {
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
     bundleAgain = /NEVER_BUILDS/.test(text);
     write('index.tsx', bundleAgain ? bundleBreak : good('v1'));
+    fs.writeFileSync('.hatch/fake-review-mode', /REVIEW_(SLOW|BREAK|NOTHING)/.exec(text)?.[0] ?? '');
   } else if (isFix) {
     if (bundleAgain) write('index.tsx', bundleBreak);
     else if (typesAgain) write('index.tsx', typeBreak);

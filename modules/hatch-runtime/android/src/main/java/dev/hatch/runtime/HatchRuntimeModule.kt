@@ -146,7 +146,9 @@ class HatchRuntimeModule : Module() {
         mapOf(
           "id" to dir.name,
           "manifest" to (if (manifest.isFile) manifest.readText() else null),
-          "hasBundle" to File(dir, "dist/app.js").isFile
+          "hasBundle" to File(dir, "dist/app.js").isFile,
+          // Changes whenever the generated icon would (app.json, icon.svg, home/ui.json icons), so the grid reloads it.
+          "iconStamp" to AppIcon.spec(dir.name).stamp.hashCode().toUInt().toString(16)
         )
       }
     }

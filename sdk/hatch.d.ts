@@ -349,6 +349,8 @@ declare module 'hatch' {
     ready: boolean;
     origin: 'local' | 'received';
     from: string | null;
+    /** Changes whenever the generated icon would (app.json, icon.svg, home/ui.json icons). */
+    iconStamp: string | null;
   };
 
   export type WallpaperColors = {

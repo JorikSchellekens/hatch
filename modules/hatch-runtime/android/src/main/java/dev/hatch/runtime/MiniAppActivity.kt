@@ -94,7 +94,7 @@ class MiniAppActivity : ReactActivity() {
    */
   private fun applyTaskDescription() {
     val spec = AppIcon.spec(appId, intent?.getStringExtra(EXTRA_NAME), intent?.getStringExtra(EXTRA_COLOR))
-    val key = "${spec.name}|${spec.icon}|${spec.color}|${AppIcon.isDark(this)}"
+    val key = "${spec.stamp}|${AppIcon.isDark(this)}"
     if (key == appliedKey) return
     appliedKey = key
     title = spec.name
