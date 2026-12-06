@@ -24,7 +24,9 @@ import dev.hatch.runtime.Engine
 import dev.hatch.runtime.HatchPaths
 import dev.hatch.runtime.SelfTest
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -120,7 +122,14 @@ object Nightly {
 
   /** One pass: start the engine, ask hatchd, answer its test-run requests, notify. */
   suspend fun pass(context: Context, force: Boolean): JSONObject? {
-    EngineV2.start(context)
+    // hatchd belongs to the ":engine" process (EngineService). This worker runs in
+    // the app process, so it asks the engine process to start it, never EngineV2 here.
+    try {
+      withContext(Dispatchers.IO) { EngineClient.call(context, "start") }
+    } catch (e: Exception) {
+      Log.w(TAG, "could not reach the engine process", e)
+      return JSONObject().put("skipped", "engine not reachable: ${e.message}")
+    }
     val up = withTimeoutOrNull(5 * 60 * 1000L) {
       while (!portOpen()) delay(2000)
       true

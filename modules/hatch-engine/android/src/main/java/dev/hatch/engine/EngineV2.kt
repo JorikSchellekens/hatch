@@ -153,8 +153,22 @@ object EngineV2 {
   // ---- public entry points (any thread) ----
   @Volatile private var running = false
 
-  /** Sets up (if needed) and starts the engine. Idempotent. */
+  /**
+   * hatchd has exactly one owner: the ":engine" process. Two processes each
+   * starting it kill each other's hatchd over port 7457 (seen with the overnight
+   * worker, which runs in the app process). Anything outside ":engine" goes
+   * through EngineClient.
+   */
+  private fun ownsHatchd(what: String): Boolean {
+    val name = try { android.app.Application.getProcessName() } catch (_: Exception) { "" }
+    if (name.endsWith(":engine")) return true
+    Log.e(TAG, "EngineV2.$what refused in process \"$name\": only the :engine process runs hatchd; use EngineClient", Throwable("caller"))
+    return false
+  }
+
+  /** Sets up (if needed) and starts the engine. Idempotent. Engine process only. */
   fun start(context: Context) {
+    if (!ownsHatchd("start")) return
     init(context)
     // Started, the engine process outlives "remove task" (see EngineService).
     EngineService.keep(app)
@@ -178,6 +192,7 @@ object EngineV2 {
 
   /** Stops hatchd and starts again (bar "restart the engine", or after an update). */
   fun restart(context: Context) {
+    if (!ownsHatchd("restart")) return
     init(context)
     worker.execute { stopHatchd() }
     restarts.clear()
