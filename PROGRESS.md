@@ -1,6 +1,30 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: The site deploys itself from GitHub main (pull-based; GitHub holds no server credentials).
+  - apps-box runs `hatch-site-deploy.timer` every 2 minutes as user op. It starts
+    `hatch-site-deploy.service`, which runs `/usr/local/bin/deploy-hatch-site deploy`.
+  - Each run reads main with `git ls-remote`. When main moved, it does a shallow, blob-less fetch
+    into `/home/op/hatch-site/repo.git` and compares the tree of `site/`. Commits that do not touch
+    `site/` deploy nothing. When `site/` changed, it extracts only `site/` into
+    `/home/op/hatch-site/releases/<sha>/`, writes `version.txt` (the main sha), and rsyncs the
+    release into `/var/www/hatch` (`--delete --delay-updates`). Caddy is unchanged. The last 5
+    releases are kept.
+  - Safety: a tree without `site/index.html` or `site/.well-known/assetlinks.json` is refused. A
+    tree without `site/blog/` keeps the served blog. Only `site/` is ever deployed.
+  - Live version: https://hatch.mempoolsurfer.com/version.txt
+  - Status: `deploy-hatch-site status`, `systemctl status hatch-site-deploy.timer`,
+    `sudo journalctl -u hatch-site-deploy.service -n 50` (each deploy logs its sha).
+  - Preview: `deploy-hatch-site deploy --dry-run` lists what would change; nothing served changes.
+  - Roll back: `deploy-hatch-site rollback` serves the previous kept release, or
+    `deploy-hatch-site rollback <sha>` a given one. A rollback puts auto-deploy on hold so the
+    timer does not redeploy main over it. `deploy-hatch-site resume` lifts the hold; the next run
+    deploys main. `deploy-hatch-site deploy --force` redeploys main now.
+  - Repo access: while the repo is private, the fetch uses a read-only deploy key that lives only
+    on apps-box (`~/.ssh/hatch-site-deploy`, ssh host alias `github.com-hatch-site`, GitHub title
+    apps-box-site-deploy). Once the repo is public, set
+    `Environment=HATCH_SITE_REMOTE=https://github.com/JorikSchellekens/hatch.git` in the service
+    (or change REMOTE in the script) and remove the deploy key.
 - 2026-12-06: The resting line never crosses app text (branch rest-line). Owner's S22 Ultra,
   build 108: in Deep Focus a thin wavy line ran through the empty state's title and body at the
   bottom of the screen. Cause, from the source pulled off the phone: the app uses `<Screen>`
