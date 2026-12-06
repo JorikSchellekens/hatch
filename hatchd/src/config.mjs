@@ -8,7 +8,17 @@ import path from 'node:path';
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
 export const VERSION = '0.5.0';
 
-const root = process.env.HATCH_ROOT || '/sdcard/Hatch';
+// esbuild walks every parent folder of a file, and Android does not let apps
+// list /storage, so for any path under /storage/emulated/0 it reports "Could not
+// resolve" for files that exist. The same folder spelled /sdcard works (both
+// measured with esbuild 0.28.2 on the owner's phone, 2026-12-06). Every app
+// failed to build until this.
+export function bundlerSafe(p) {
+  const m = /^\/storage\/emulated\/0(\/.*)?$/.exec(p);
+  return m && fs.existsSync('/sdcard') ? '/sdcard' + (m[1] || '') : p;
+}
+
+const root = bundlerSafe(process.env.HATCH_ROOT || '/sdcard/Hatch');
 
 /**
  * The claude command prefix. On the Mac it is just ["claude"]. On the phone

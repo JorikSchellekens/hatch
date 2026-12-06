@@ -152,6 +152,15 @@ export class Engine {
       );
     }
     if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`;
+    if (!apps.hasEntry(turn.appId)) {
+      // An app whose first making never finished (e.g. the engine stopped):
+      // there is no code yet, so "fix it" alone gives Claude nothing to fix.
+      const name = apps.readManifest(turn.appId)?.name ?? turn.appId;
+      return (
+        `This Hatch mini-app (app id "${turn.appId}", name "${name}") has no code yet: an earlier attempt to make it did not finish. ` +
+        `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
+      );
+    }
     return turn.text + (turn.pointed ?? '');
   }
 
