@@ -71,6 +71,12 @@ test('routing rules: automation words yes, ordinary changes no', () => {
   }
 });
 
+test('strong words: an automation even inside "make me a ..."', () => {
+  expect(A.strongAutomation('make me a reminder that nudges me')).toBe(false);
+  expect(A.strongAutomation('every evening remind me to stretch')).toBe(true);
+  expect(A.strongAutomation('make me a timer that beeps at 5')).toBe(false);
+});
+
 test('revisions: save, Undo by "<rev>^", the first change undoes to nothing', () => {
   const v = A.validate(nudge).automation;
   const r1 = A.save([v], 'first');
