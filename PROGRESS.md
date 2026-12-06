@@ -66,7 +66,27 @@ defaults). DESIGN.md, tokens.ts (design and kit copy) and COPY.md carry INTERACT
   at <apps>/<id>/.hatch/snaps/<commit>.jpg), Now marker, live steps with a tiny wave, Stop, steps
   checklist, Go back to here without a confirm (dims later turns, closes the sheet, the bar runs
   Going back).
-- Voice, Change it, onboarding and launcher polish: see the entries below from the same step.
+- Voice, Change it, onboarding and launcher polish (written by the manager from the A5 reports):
+  - **Voice and native** (4f3afe0, 663480e; CI green in run 47584357155): hatch-voice uses
+    SpeechRecognizer with prefer-offline, live partial words and a mic level of about 30 updates
+    a second. An empty final result falls back to the last partial words. performHaptic(name)
+    uses Android haptic constants with an expo-haptics fallback; a plain tap is VIRTUAL_KEY.
+    Change it: a native launch extra opens the bar in Typing, dropped after 10 s so Recents
+    does not reopen it. Mini-apps from home open with a clip reveal. Spoken replies are off by
+    default. The "Claude is back" notification is in app/src/bar/notify.ts.
+    Gap: sdk/hatch.d.ts types changeIt(id) without the optional rect (only the host uses it).
+  - **Onboarding and launcher polish** (28d834c, d626b65, cb7a539; CI green in run 47584357155):
+    packages/kit/src/making.ts draws the turning dotted ring while an app is being made and
+    closes it when the app is ready. Spring press, lift and folder press. Haptics on page snap
+    and icon drop. The home menu pops out of the icon, home scales back under the drawer, and
+    a dark fade sits behind the status bar. app/src/onboarding/ has 7 screens with one hero wave:
+    Hello, Getting Hatch ready (engine status), sign in, batched permissions (including
+    "Allow restricted settings" and the Samsung "Never sleeping apps" link), backup, set as
+    home, and the first-app finale. Grid.tsx and EngineSetup.tsx read the engine status.
+    Gaps: Android cannot report whether install-unknown-apps is on, so there is no tick for it.
+    Home-app changes reach an existing install only after "Reset home". The v2 error reasons
+    show only after commit 9fdc57d (branch a5) lands, which waits for v2.
+  - Nothing from A5 has run on a device yet. 60 fps is unmeasured; the fallbacks are listed above.
 
 ### A5 decisions
 - hatchd 0.4.0: `prompt` takes `target` (point-at), `hello` returns `turns` (running turns for a
