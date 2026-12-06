@@ -465,6 +465,38 @@ Every mini-app gets **state that's the same on all of the owner's phones**, by d
 - A "Synced ✓" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
 - **Later (P2):** `hatch.shared.room(name)`, a doc shared live with *other people's* phones nearby (e.g. a group shopping list or a game). It uses the same machinery with a per-room key.
 
+### 6.7 Personal data shared across apps (owner decision 2026-12-06)
+
+One store on the phone, in typed **collections** named `<topic>.<thing>` (`water.glasses`, `vaping.puffs`). It lets the owner ask "how did my water and vaping go this week?" and get an app that reads both, and lets a new app start with the owner's history.
+
+**Decisions**
+- **API:** `hatch.data.collection<T>(name)` with `add`, `update`, `remove`, `query({since, until, where, limit, newestFirst})`, `count`, `subscribe`; `hatch.data.list()`; the kit hook `useCollection(name, query)`. Records are `{id, at, app, ...fields}`; `at` is when it happened (defaults to now).
+- **Storage:** one append-only JSON-lines file per collection in Hatch's private storage (`files/hatch/data/<name>.jsonl`), the same pattern as the `useShared` logs. A line is a record version `{id, at, app, v}` or a delete `{id, del}`; the newest line for an id wins. A native module (`HatchData`) appends, loads, compacts (natively, under one lock) and sends each new line to the other trusted React instances, so home and the shared instance see the same data at once. Phone-to-phone sync later is a union by record id, so no CRDT library is needed.
+- **Ownership and grants:** the app that first writes a collection owns it. Another app that reads or writes it asks once: "{name} wants to use your {owner} data. Allow?" (Always / Allow once / No), stored natively in Hatch's private storage. Received apps get **no** data access, checked natively per React instance, until the owner allows the `data` capability; then the same per-collection asks apply.
+- **Claude's view:** the host sends hatchd each collection's name, owner and field types (never values or counts). hatchd adds them to every turn's prompt, so Claude reuses existing collections instead of inventing parallel ones. Data never leaves the phone.
+- **Existing apps:** no migration. `useShared` and `useStore` stay as they are (app-private state); Claude moves an app's history into a collection when the owner next changes that app, if it fits.
+
+**Rejected**
+- expo-sqlite: a second storage system with its own migrations, no change events between the two React instances, and harder to merge for sync.
+- One Yjs doc per collection: compacting safely while two React instances append needs Yjs in native code; records do not need a text CRDT.
+- Files on /sdcard: hatchd could read them, but so could received apps and every other app with storage access.
+
+### 6.8 Actions: use an app from the bar without opening it (owner decision 2026-12-06)
+
+The owner says "add a glass" in the bar anywhere; Hatch runs the water app's action without opening it and shows the drawn check with "6 glasses today", and Undo.
+
+**Decisions**
+- **Declared** in `app.json` `actions: [{id, title, phrases, params?}]` (phrases may hold `{param}` slots: "add {count} glasses"), **implemented** as `export const actions = { addGlass: async (params) => '6 glasses today' }` in `index.tsx`. A result is a string or `{text, undo}`. hatchd checks after every turn that each declared action is exported, so changes keep them working.
+- **Routing in hatchd:** phrase rules first, everywhere (microseconds). On home, when the rules decide nothing, the existing Haiku classification also gets the list of actions and may answer "action" with parameters. Inside an app only the rules run, so changes to the app do not wait for an extra Claude call.
+- **Running:** hatchd sends `action` to the window that asked. Its host evaluates the app's bundle without mounting it (cached per build), calls the function with a 5 s limit, and the bar shows a short Working, then Done with the result line and Undo for 10 s when the action returns one. Nothing is committed to git: actions change data, not the app.
+- **Without the UI:** hatchd's `runAction(appId, action, params)` (also the `runAction` message) asks one connected Hatch window, home first, to run it and resolves with the result. Automations build on this.
+- Received apps' actions are not offered: they would run in the trusted instance.
+
+**Rejected**
+- Running actions inside hatchd: it has no React Native and cannot reach the data (Hatch's private storage).
+- A Claude call for every request inside an app: it would add seconds to every change.
+- Mounting the app off screen to run an action: slower, and it runs the app's effects.
+
 ---
 
 ## 7. `hatch` JS API
