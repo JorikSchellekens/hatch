@@ -680,7 +680,7 @@ export default function HatchBar({
       <View style={[styles.row, styles.fill]}>
         <GestureDetector gesture={pan}>
           <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
-            <Wave width={28} height={20} amplitude={2.5} breathe={false} />
+            <Wave width={28} height={20} amplitude={2.5} still />
             {appId === null && !undoFor ? <Text variant="label">{S.barIdleHome}</Text> : null}
             {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
           </View>

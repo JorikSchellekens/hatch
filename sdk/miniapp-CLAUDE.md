@@ -257,7 +257,7 @@ import {
 - `<Toast message onDismiss action? duration?>`: show by setting `message`, clear it in `onDismiss`.
 
 **Motion**
-- `<Wave width height amplitude? kick? breathe? alpha?>`: the Hatch wave. For a
+- `<Wave width height amplitude? kick? breathe? alpha? still?>`: the Hatch wave. For a
   listening, loading or celebration moment; at most one per screen.
 - Animate with `react-native-reanimated` (`useSharedValue`, `withSpring`,
   `withTiming`, `Animated.View`), using `theme.motion` durations and these springs:

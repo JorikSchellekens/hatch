@@ -301,6 +301,23 @@
   "Overnight".
 
 ## Done
+### Bar: the idle mark draws again, "Ask Hatch" no longer sits off centre (2026-12-06)
+- Owner (S22 Ultra, build 92): "Ask Hatch" had a lot of empty space to its left. The text centre
+  was 18 dp right of the pill centre. Cause: the idle pill holds the Hatch mark, a 28 dp `Wave`,
+  then an 8 dp gap, then the label, centred as a group (DESIGN 5.2, mark at left). `Wave` insets
+  its path 16 dp from each end (tokens.wave.insetX), so a 28 dp wave had max(1, 28 - 32) = 1 dp to
+  draw in and drew nothing: an empty 36 dp slot, half of which (18 dp) pushed the label right. The
+  in-app idle pill (mark only) was an empty pill for the same reason, and so were the sheet's
+  28 dp and 16 dp marks.
+- Fix in the kit: packages/kit/src/waveGeom.ts shrinks the inset to width / 8 for small waves
+  (full size waves keep 16 dp) and uses a finer sample step, so a small mark keeps 3/4 of its
+  width. `Wave` has a new `still` prop; the idle mark uses it (DESIGN 5.2: "Still"). Test:
+  packages/kit/test/waveGeom.test.ts (drawable width at the sizes the bar uses, and the home pill
+  fits mark + gap + label with even sides).
+- Malleability: the bar's look (idle pill layout, mark size, widths) is decided in APK-only code
+  (app/src/bar/HatchBar.tsx and the kit tokens). It should move into editable code later, like
+  home; not done in this fix.
+
 ### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)
 - The reply is the text after the last tool use. hatchd joined every text block of the turn, so
   working talk ("Good. Now the notes.") led the chat answer and the Done line. #claudeTurn now
