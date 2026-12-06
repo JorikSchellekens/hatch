@@ -115,7 +115,7 @@ jobs:
 
       - name: ccache stats
         if: always()
-        run: ccache --show-stats || true
+        run: ccache --show-stats --verbose || true
 
       - name: Save ccache
         if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/speed')
