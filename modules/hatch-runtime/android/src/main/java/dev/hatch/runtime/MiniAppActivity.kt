@@ -76,10 +76,12 @@ class MiniAppActivity : ReactActivity() {
     applyTaskDescription()
     // A usage session starts (SPEC 4.4). AppState cannot tell: all local apps and home
     // share one process, so it stays "active" when the person goes home.
+    inFront.add(appId)
     if (!received) HatchRuntimeModule.emitAppVisible(appId, true)
   }
 
   override fun onPause() {
+    inFront.remove(appId)
     if (!received) HatchRuntimeModule.emitAppVisible(appId, false)
     super.onPause()
   }
@@ -118,6 +120,8 @@ class MiniAppActivity : ReactActivity() {
   }
 
   companion object {
+    /** Apps whose window is in front now (resumed). A window left in the background is not. */
+    val inFront: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     const val EXTRA_NAME = "dev.hatch.extra.NAME"
     const val EXTRA_COLOR = "dev.hatch.extra.COLOR"
     /** "typing": open the app's Hatch bar for typing ("Change it" from the home menu). */

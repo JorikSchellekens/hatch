@@ -70,7 +70,7 @@ export type ChatItem =
  * `lines`: the lines it touched per file (newest changes only), for zooming the
  * history picture to the changed part.
  */
-export type HistoryItem = { commit: string; time: number; message: string; auto?: boolean; why?: string | null; lines?: Record<string, [number, number][]> | null };
+export type HistoryItem = { commit: string; time: number; message: string; auto?: boolean; why?: string | null; /** Claude's one-line summary of the change (cards show it). */ summary?: string | null; lines?: Record<string, [number, number][]> | null };
 export type RecentItem = { appId: string; name: string; icon: string | null; color: string | null; time: number; message: string | null };
 
 export type EngineState = {

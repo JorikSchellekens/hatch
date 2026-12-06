@@ -9,7 +9,9 @@ import { config, claudeArgv, claudeEnv } from './config.mjs';
 
 const SYSTEM_APPEND = (appId) =>
   `You are building and changing the Hatch mini-app "${appId}". Your working directory is its folder. ` +
-  `Follow ../CLAUDE.md exactly. Never write outside this folder except ../PREFERENCES.md and ../../theme.json.`;
+  `Follow ../CLAUDE.md exactly. Never write outside this folder except ../PREFERENCES.md and ../../theme.json. ` +
+  // The visual history shows this line on the change's card (SPEC 4.4).
+  `When you changed the app, end your reply with one last line "SUMMARY: <what changed, in under 8 plain words>", e.g. "SUMMARY: Weekly chart of your glasses".`;
 
 /** Classifies a stream-json event into what hatchd cares about. */
 export function interpret(m) {

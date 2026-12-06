@@ -172,7 +172,11 @@ rl.on('line', async (line) => {
   }
   if (talky) say('Good. Now the notes.');
   write('NOTES.md', `notes ${Date.now()}\n`);
-  const said = isFix ? 'It works again.' : overnight ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week' : 'Done it.';
+  const said = isFix
+    ? 'It works again.'
+    : overnight
+      ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week'
+      : `Done it.\nSUMMARY: Changed to ${text.replace(/[^a-z ]/gi, '').trim().slice(0, 24)}`;
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
   out({ type: 'result', is_error: false, result: 'Done it.', session_id: sid });
 });

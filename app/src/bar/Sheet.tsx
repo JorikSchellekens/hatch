@@ -137,7 +137,7 @@ export default function Sheet({
   const remove = (it: engine.HistoryItem) => {
     if (!appId) return;
     h.tap();
-    engine.askFor(appId, S.historyRemoveAsk(it.message, it.commit), from === undefined ? appId : from);
+    engine.askFor(appId, S.historyRemoveAsk(it.summary || it.message, it.commit), from === undefined ? appId : from);
     setTimeout(close, 250);
   };
 
@@ -469,7 +469,8 @@ function ChangeCard({
     const aspect = info && info.w ? info.h / info.w : 2.1;
     return { after, before: focus ? before : null, focus, aspect };
   }, [appId, item.commit, item.lines, prev]);
-  const line = item.auto && item.why ? S.historyLineOvernight(item.message, item.why) : item.message;
+  // Claude's own short summary of the change; the request only when there is none (older changes).
+  const line = item.auto && item.why ? S.historyLineOvernight(item.message, item.why) : item.summary || item.message;
   const inner = width - 2 * t.space.lg - 2 * t.space.lg; // sheet padding and card padding
   const half = (inner - t.space.sm) / 2;
   return (

@@ -5,11 +5,9 @@
 // idle, 02:00 to 06:00) with {type:"nightly"}; hatchd answers {type:"nightlyDone"}
 // with one result line per app for the morning notification.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
-import { describeReport } from './selftest.mjs';
+import { describeReport, keepPictures } from './selftest.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** An app improved more recently than this is left alone. */
@@ -59,29 +57,6 @@ export function improvePrompt({ name, digest, before }) {
     'SUMMARY: <what changed, under 6 words>: <why, from how they use it, under 10 words>',
     'For example: SUMMARY: Bigger add button: you tap it 40 times a week',
   ].join('\n');
-}
-
-/**
- * Pictures for the visual history: the after-test's opening picture as the
- * commit's snap, the before-test's as its "before", and the after-test's
- * element rectangles so the card can zoom to the changed part.
- */
-function keepPictures(appId, commit, before, after) {
-  const snaps = path.join(apps.appDir(appId), '.hatch', 'snaps');
-  const first = (r) => r?.shots?.find((s) => s.file && fs.existsSync(s.file))?.file ?? null;
-  try {
-    fs.mkdirSync(snaps, { recursive: true });
-    const a = first(after);
-    const b = first(before);
-    if (a) fs.copyFileSync(a, path.join(snaps, `${commit}.jpg`));
-    if (b) fs.copyFileSync(b, path.join(snaps, `${commit}.before.jpg`));
-    if (after?.tags && after.width && after.density) {
-      const d = after.density;
-      fs.writeFileSync(path.join(snaps, `${commit}.json`), JSON.stringify({ w: after.width / d, h: after.height / d, tags: after.tags }));
-    }
-  } catch {
-    // Pictures are a nicety; the change itself has landed.
-  }
 }
 
 /**

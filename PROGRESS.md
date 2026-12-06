@@ -173,6 +173,17 @@
   logged once per app as "HatchUsage" / "HatchSnaps" (console and the app log; native logcat
   tag HatchFiles) and the counts wait for the next flush. Tests: flush with a failing write,
   and a guard that usage.ts and snaps.ts do not import expo-file-system.
+- 2026-12-06: history pictures and card text after the device test (build 75). Pictures:
+  (1) the phone's writes failed as above (fixed in 7e4ea21); (2) a change made while the app
+  was not on screen had no picture at all; hatchd now keeps the test run's opening picture
+  and element rects as that change's history picture; (3) SelfTest.kt skipped every app whose
+  window was still alive in the background ("the app is open"), so test runs produced nothing
+  after any visit; it now skips only an app in front (MiniAppActivity.inFront). Every test run
+  outcome goes to the app log (/sdcard/Hatch/logs/<id>.log, "[hatchd] test run (check): ...")
+  and logcat (HatchSelfTest), including missing frames and failed writes. Card text: every
+  turn now ends with Claude's "SUMMARY: <under 8 words>" line (claude.mjs system prompt),
+  kept as a Hatch-Summary trailer and shown on the card; the request stays the commit subject.
+  Changes made before this have no summary and still show the request.
 
 ## Done
 ### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)

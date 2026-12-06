@@ -272,6 +272,12 @@ async function fakeRun() {
   ok(clTests.length >= 2 && clTests.every((t) => t.appId === id && t.taps === 0 && t.dir.includes(path.join('.hatch', 'selftest'))), `closed app: render checked off screen (${clTests.length} test runs)`);
   ok(cl.end.type === 'done' && msgs.some((m) => m.type === 'fixing' && m.requestId === cl.requestId && m.stage === 'render'), 'off-screen render error went back to Claude and was fixed');
   ok(msgs.some((m) => m.type === 'tool' && m.requestId === cl.requestId && m.summary === 'Trying your app out…'), 'bar says "Trying your app out…"');
+  ok(fs.existsSync(path.join(root, 'apps', id, '.hatch', 'snaps', `${cl.end.commit}.jpg`)), 'a change made while the app was closed keeps the test picture for the history');
+  const clLog = fs.readFileSync(path.join(root, 'logs', `${id}.log`), 'utf8');
+  ok(/test run \(check\): 1 pictures, 0 taps/.test(clLog), 'test runs are logged in the app log');
+  send({ type: 'history', appId: id });
+  const clH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === cl.end.commit);
+  ok(clH.items[0].summary === 'Changed to BREAKRENDER while closed' && clH.items[0].message === 'BREAK_RENDER while closed' && !/SUMMARY/.test(cl.end.answer), `history card line is Claude's summary: ${JSON.stringify(clH.items[0].summary)}`);
   open.add(id);
   send({ type: 'open', appId: id });
 

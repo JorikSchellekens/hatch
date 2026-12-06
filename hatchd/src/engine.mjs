@@ -12,7 +12,7 @@ import * as git from './git.mjs';
 import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
-import { SelfTester, realErrors } from './selftest.mjs';
+import { SelfTester, keepPictures, realErrors } from './selftest.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext } from './data.mjs';
@@ -20,6 +20,13 @@ import { listActions, matchAction, readDeclared, workingLine } from './actions.m
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
+
+/** Claude's "SUMMARY: ..." line (asked for in claude.mjs), or null. */
+export function summaryLine(answer) {
+  const m = String(answer || '').match(/^\s*SUMMARY:\s*(.+?)\s*$/im);
+  return m ? m[1].replace(/\s+/g, ' ').slice(0, 100) : null;
+}
+const stripSummary = (answer) => String(answer || '').replace(/^\s*SUMMARY:.*$/gim, '').trim();
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
@@ -257,11 +264,19 @@ export class Engine {
         const landed = this.#landImprovement(turn, answer);
         message = landed.message;
         answer = landed.answer;
+      } else {
+        // Claude's own one-line summary goes on the history card (Hatch-Summary
+        // trailer); the request stays the subject, and the SUMMARY line is not shown.
+        const sum = summaryLine(answer);
+        if (sum) message = `${turn.text}\n\nHatch-Summary: ${sum}`;
+        answer = stripSummary(answer);
       }
       const commit = await git.commitPaths([`${appId}/`, 'PREFERENCES.md'], message);
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
+      // The app was not on screen: the test run's opening picture is this change's history picture.
+      if (commit && !turn.auto && turn.lastTest) keepPictures(appId, commit, null, turn.lastTest);
       turn.result = { commit, answer };
       this.emit({
         type: 'done',

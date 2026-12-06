@@ -73,7 +73,7 @@ export async function history(appId, limit = 100) {
     .map((rec) => {
       const [commit, ts, message, body = ''] = rec.split('\x1f');
       const trailer = (k) => body.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim() ?? null;
-      return { commit: commit.trim(), time: Number(ts) * 1000, message, auto: trailer('Hatch-Auto') === 'overnight', why: trailer('Hatch-Why') };
+      return { commit: commit.trim(), time: Number(ts) * 1000, message, auto: trailer('Hatch-Auto') === 'overnight', why: trailer('Hatch-Why'), summary: trailer('Hatch-Summary') };
     });
   const lines = await changedLines(appId, Math.min(limit, LINES_FOR));
   for (const it of items) it.lines = lines.get(it.commit) ?? null;

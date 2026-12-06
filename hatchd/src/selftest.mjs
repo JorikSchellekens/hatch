@@ -7,8 +7,10 @@
 // report: {ok, shots:[{file, what}], taps:[{label, kind, source}],
 //          errors:[{error, afterTap, blocked?, opening?}], error?, skipped?}
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import * as apps from './apps.mjs';
+import { config } from './config.mjs';
 
 export class SelfTester {
   /** `pick()` returns a send function for a client that can run tests, or null. */
@@ -24,18 +26,30 @@ export class SelfTester {
   /** Resolves the report, or null when no client can test or it timed out. Never rejects. */
   run(appId, { taps = 6, tag = 'check', timeoutMs = 60000 } = {}) {
     const send = this.pick();
-    if (!send) return Promise.resolve(null);
+    if (!send) {
+      appLog(appId, `test run (${tag}): no Hatch window can run it`);
+      return Promise.resolve(null);
+    }
     const testId = crypto.randomUUID();
     const dir = path.join(apps.appDir(appId), '.hatch', 'selftest', tag);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.waits.delete(testId);
+        appLog(appId, `test run (${tag}): no answer from the phone in ${Math.round((timeoutMs + 10000) / 1000)} s`);
         resolve(null);
       }, timeoutMs + 10000);
       this.waits.set(testId, (report) => {
         clearTimeout(timer);
         this.waits.delete(testId);
-        resolve(report && typeof report === 'object' ? report : null);
+        const r = report && typeof report === 'object' ? report : null;
+        const shots = (r?.shots || []).filter((x) => x.file).length;
+        appLog(
+          appId,
+          `test run (${tag}): ${!r ? 'empty report' : r.skipped ? `skipped (${r.skipped})` : `${shots} pictures, ${(r.taps || []).length} taps, ${realErrors(r).length} errors`}` +
+            `${r?.error ? `; ${String(r.error).slice(0, 200)}` : ''}` +
+            `${(r?.shots || []).filter((x) => !x.file).length ? `; missing pictures: ${(r.shots || []).filter((x) => !x.file).map((x) => x.error || 'no frame').join(', ')}` : ''}`
+        );
+        resolve(r);
       });
       try {
         send({ type: 'selfTest', testId, appId, dir, taps, timeoutMs });
@@ -50,6 +64,39 @@ export class SelfTester {
   result({ testId, report }) {
     this.waits.get(testId)?.(report);
   }
+}
+
+/**
+ * Pictures for the visual history: the after-test's opening picture as the
+ * commit's snap, the before-test's as its "before", and the after-test's
+ * element rectangles so the card can zoom to the changed part.
+ */
+export function keepPictures(appId, commit, before, after) {
+  const snaps = path.join(apps.appDir(appId), '.hatch', 'snaps');
+  const first = (r) => r?.shots?.find((s) => s.file && fs.existsSync(s.file))?.file ?? null;
+  try {
+    fs.mkdirSync(snaps, { recursive: true });
+    const a = first(after);
+    const b = first(before);
+    if (a) fs.copyFileSync(a, path.join(snaps, `${commit}.jpg`));
+    else appLog(appId, `history picture for ${commit}: the test run took no picture`);
+    if (b) fs.copyFileSync(b, path.join(snaps, `${commit}.before.jpg`));
+    if (after?.tags && after.width && after.density) {
+      const d = after.density;
+      fs.writeFileSync(path.join(snaps, `${commit}.json`), JSON.stringify({ w: after.width / d, h: after.height / d, tags: after.tags }));
+    }
+  } catch (e) {
+    // Pictures are a nicety; the change itself has landed.
+    appLog(appId, `history picture for ${commit} not kept: ${e?.message || e}`);
+  }
+}
+
+/** One line in the app's log (/sdcard/Hatch/logs/<id>.log), next to the phone's own lines. */
+export function appLog(appId, line) {
+  try {
+    fs.mkdirSync(config.logs, { recursive: true });
+    fs.appendFileSync(path.join(config.logs, `${appId}.log`), `${new Date().toISOString()} [hatchd] ${line}\n`);
+  } catch {}
 }
 
 /** Errors that are the app's own (not calls a test run blocks on purpose). */

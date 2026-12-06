@@ -117,9 +117,12 @@ object SelfTest {
   private fun start(app: Application, appId: String, dir: File, maxTaps: Int, timeoutMs: Long, done: (String) -> Unit) {
     if (running != null) return done(JSONObject().put("ok", false).put("error", "another test is running").toString())
     if (!HatchPaths.isValidId(appId)) return done(JSONObject().put("ok", false).put("error", "bad app id").toString())
-    if (MiniAppActivity.running[appId]?.get() != null) {
-      // Same scratch-free state as the window on screen would be confusing; the phone's own render report covers it.
-      return done(JSONObject().put("ok", false).put("skipped", "the app is open").toString())
+    if (appId in MiniAppActivity.inFront) {
+      // On screen: the window's own render report covers it. A window left in the
+      // background does not count (it stayed alive after going home, and every test
+      // was skipped, device test build 75): the test renders its own scratch copy.
+      Log.i(TAG, "test run $appId skipped: the app is on screen")
+      return done(JSONObject().put("ok", false).put("skipped", "the app is on screen").toString())
     }
     val r = Run(appId, "$appId.selftest", dir, maxTaps, SystemClock.uptimeMillis() + timeoutMs, done)
     running = r
@@ -230,7 +233,8 @@ object SelfTest {
     val file = File(r.dir, "shot-$n.jpg")
     val bmp = synchronized(r) { r.latest?.let { toBitmap(it, r.width, r.height) } }
     if (bmp == null) {
-      r.shots.put(JSONObject().put("file", JSONObject.NULL).put("what", what).put("missing", true))
+      Log.w(TAG, "no frame for picture $n ($what)")
+      r.shots.put(JSONObject().put("file", JSONObject.NULL).put("what", what).put("missing", true).put("error", "no frame from the hidden screen"))
       return
     }
     try {
@@ -239,6 +243,7 @@ object SelfTest {
       if (small !== bmp) small.recycle()
       r.shots.put(JSONObject().put("file", file.absolutePath).put("what", what).put("bytes", file.length()))
     } catch (e: Exception) {
+      Log.w(TAG, "picture $n not written to ${file.path}", e)
       r.shots.put(JSONObject().put("file", JSONObject.NULL).put("what", what).put("error", e.message))
     } finally {
       bmp.recycle()
@@ -273,9 +278,12 @@ object SelfTest {
       .put("density", r.density.toDouble())
     if (error != null) report.put("error", error)
     try {
+      r.dir.mkdirs()
       File(r.dir, "report.json").writeText(report.toString(2))
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      Log.w(TAG, "report.json not written in ${r.dir}", e)
     }
+    Log.i(TAG, "test run ${r.appId}: ${r.shots.length()} pictures, ${r.taps.length()} taps, ${r.events.length()} errors${if (error != null) "; $error" else ""}")
     try { r.surface?.stop() } catch (_: Throwable) {}
     try { r.surface?.clear() } catch (_: Throwable) {}
     try { r.presentation?.dismiss() } catch (_: Throwable) {}
