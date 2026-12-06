@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hatch logo directions</title>
+<script src="directions.js"></script>
+<script>window.TOP = ["01-crack", "02-three-waves"];</script>
+<style>
+  :root {
+    --surface: #f5fbf7; --ink: #171d1b; --muted: #3f4946; --line: #bec9c5;
+    --dsurface: #0e1513; --dink: #dee4e0; --primary: #056b5b;
+    --sans: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e7ece9; color: var(--ink); font-family: var(--sans); width: 1720px; padding: 32px 40px 48px; }
+  h1 { font-size: 30px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 15px; margin: 0 0 24px; max-width: 1200px; line-height: 1.45; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .row { display: flex; gap: 20px; align-items: stretch; }
+  .panel { background: #fff; border-radius: 18px; padding: 16px 18px; }
+  .card { background: #fff; border-radius: 22px; padding: 22px 24px; margin-top: 22px; display: grid;
+          grid-template-columns: 330px 1fr; gap: 24px; }
+  .card.top { outline: 3px solid var(--primary); }
+  .num { font-size: 13px; color: var(--muted); letter-spacing: .06em; }
+  .name { font-size: 24px; font-weight: 600; margin: 2px 0 10px; }
+  .idea { font-size: 14.5px; line-height: 1.45; margin: 0 0 12px; }
+  .verdict { font-size: 13.5px; line-height: 1.45; color: var(--muted); margin: 0; }
+  .verdict b { color: var(--ink); }
+  .pick { display: inline-block; background: var(--primary); color: #fff; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; margin-left: 8px; vertical-align: 4px; }
+  .grid { display: grid; grid-template-columns: auto auto auto; gap: 14px; align-items: start; }
+  .lock { border-radius: 14px; padding: 14px 18px; height: 112px; display: flex; align-items: center; }
+  .lock img { height: 80px; }
+  .lock.l { background: var(--surface); } .lock.d { background: var(--dsurface); }
+  .label { font-size: 11.5px; color: var(--muted); margin: 6px 2px 0; }
+  .adaptive { position: relative; width: 216px; height: 216px; border-radius: 10px; overflow: hidden;
+              background-image: linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%);
+              background-size: 12px 12px; background-position: 0 0,0 6px,6px -6px,-6px 0; }
+  .adaptive img { position: absolute; inset: 0; width: 216px; height: 216px; }
+  .adaptive svg { position: absolute; inset: 0; }
+  .masks { display: flex; gap: 10px; margin-top: 8px; }
+  .m { width: 64px; height: 64px; overflow: hidden; position: relative; }
+  .m img { position: absolute; width: 96px; height: 96px; left: -16px; top: -16px; }
+  .m.circle { border-radius: 50%; } .m.rsq { border-radius: 22%; }
+  .m.squircle { clip-path: path('M32 0C56 0 64 8 64 32S56 64 32 64 0 56 0 32 8 0 32 0Z'); }
+  .m.tear { border-radius: 50% 50% 50% 18%; }
+  /* phone home screen mocks: CSS px = dp */
+  .home { width: 292px; border-radius: 22px; padding: 18px 14px 14px; position: relative; overflow: hidden; }
+  .home.l { background: radial-gradient(120% 90% at 20% 0%, #cfe9df 0%, #e8efe6 45%, #f0e6d8 100%); }
+  .home.d { background: radial-gradient(120% 90% at 20% 0%, #1d3a33 0%, #121a18 55%, #1e1a14 100%); }
+  .home.rose { background: radial-gradient(120% 90% at 20% 0%, #f4d6dc 0%, #f5ece9 55%, #efe2d3 100%); }
+  .home .clock { font-size: 34px; font-weight: 400; margin: 0 0 2px 6px; }
+  .home .date { font-size: 12px; margin: 0 0 18px 7px; opacity: .8; }
+  .home.l .clock, .home.l .date, .home.rose .clock, .home.rose .date { color: #1c2420; }
+  .home.d .clock, .home.d .date { color: #e6ece9; }
+  .apps { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 14px; }
+  .app { display: flex; flex-direction: column; align-items: center; }
+  .app .i { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; position: relative; }
+  .app .i img { position: absolute; width: 72px; height: 72px; left: -12px; top: -12px; }
+  .app .i.flat img { width: 48px; height: 48px; left: 0; top: 0; }
+  .app .n { font-size: 12px; margin-top: 4px; white-space: nowrap; }
+  .home.l .n, .home.rose .n { color: #1c2420; } .home.d .n { color: #e6ece9; }
+  .app.me .n { font-weight: 600; }
+  .barmock { margin: 18px auto 0; width: 168px; height: 40px; border-radius: 20px; background: rgba(227,234,230,.55); display: flex; align-items: center; justify-content: center; font-size: 14px; color: #1c2420; }
+  .home.d .barmock { background: rgba(37,43,41,.6); color: #e6ece9; }
+  /* favicons */
+  .tabs { display: flex; flex-direction: column; gap: 8px; }
+  .tab { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px 10px 0 0; width: 210px; font-size: 13px; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .tab.l { background: #fff; border: 1px solid #ddd; color: #222; } .tab.d { background: #35363a; color: #e8eaed; }
+  .tab canvas { width: 16px; height: 16px; image-rendering: pixelated; }
+  .zoom { display: flex; gap: 10px; align-items: flex-end; }
+  .zoom canvas { image-rendering: pixelated; border-radius: 3px; }
+  .zoom .c16 { width: 64px; height: 64px; } .zoom .c32 { width: 64px; height: 64px; }
+  .real { display: flex; gap: 8px; align-items: center; padding: 8px; border-radius: 8px; }
+  .real canvas.a16 { width: 16px; height: 16px; image-rendering: pixelated; } .real canvas.a32 { width: 32px; height: 32px; image-rendering: pixelated; }
+  .current { display: flex; gap: 18px; align-items: center; }
+  .current img { border-radius: 50%; }
+  .note { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// Generic neighbour icons: plain shapes, no real brands.
+const N = (bg, glyph) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${bg}"/>${glyph}</svg>`);
+const G = {
+  clock: c => `<circle cx="24" cy="24" r="12" fill="none" stroke="${c}" stroke-width="3"/><path d="M24 17v8l5 3" stroke="${c}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+  cam: c => `<rect x="12" y="16" width="24" height="18" rx="4" fill="none" stroke="${c}" stroke-width="3"/><circle cx="24" cy="25" r="4.5" fill="${c}"/>`,
+  mail: c => `<rect x="12" y="15" width="24" height="18" rx="3" fill="none" stroke="${c}" stroke-width="3"/><path d="M13 17l11 8 11-8" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`,
+  pin: c => `<path d="M24 36s-9-9-9-15a9 9 0 0 1 18 0c0 6-9 15-9 15z" fill="${c}"/><circle cx="24" cy="21" r="3.2" fill="#fff" fill-opacity=".9"/>`,
+  note: c => `<path d="M16 13h12l6 6v16H16z" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><path d="M20 25h9M20 30h7" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`,
+  chat: c => `<path d="M14 16h20v13H22l-6 5v-5h-2z" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`,
+  music: c => `<path d="M20 31V16l12-3v15" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><circle cx="17.5" cy="31" r="3.5" fill="${c}"/><circle cx="29.5" cy="28" r="3.5" fill="${c}"/>`,
+};
+const NB = [
+  ['Clock', '#3d6fd8', 'clock'], ['Camera', '#f0f0f0', 'cam', '#444'], ['Mail', '#d9503f', 'mail'], ['Maps', '#2f9d63', 'pin'],
+  ['Notes', '#f4c84a', 'note', '#5a4300'], ['Chat', '#7a59d6', 'chat'], ['Music', '#ef6b3a', 'music'],
+];
+const neighbour = (k, themed, scheme) => {
+  const [name, bg, g, fg] = NB[k];
+  if (themed) return [name, N(scheme.bg, G[g](scheme.fg))];
+  return [name, N(bg, G[g](fg || '#fff'))];
+};
+const TL = { bg: '#a0f2de', fg: '#005144' }, TD = { bg: '#005144', fg: '#a0f2de' };
+const ROSE = { bg: '#ffd9df', fg: '#713343' };
+
+const el = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+const iconCell = (name, src, me, flat) => `<div class="app${me ? ' me' : ''}"><div class="i${flat ? ' flat' : ''}"><img src="${src}"></div><div class="n">${name}</div></div>`;
+
+function homeRow(cls, hatchSrc, themed, scheme, offset) {
+  const cells = [];
+  for (let i = 0; i < 8; i++) {
+    if (i === 5) { cells.push(iconCell('Hatch', hatchSrc, true)); continue; }
+    const [n, s] = neighbour((i + offset) % NB.length, themed, scheme);
+    cells.push(iconCell(n, s, false, true));
+  }
+  return `<div class="home ${cls}"><div class="clock">9:41</div><div class="date">Sunday 6 December</div><div class="apps">${cells.join('')}</div><div class="barmock">Ask Hatch</div></div>`;
+}
+
+const safe = `<svg width="216" height="216" viewBox="0 0 108 108"><rect x="18" y="18" width="72" height="72" fill="none" stroke="#e5484d" stroke-width=".5" stroke-dasharray="2 1.5"/><circle cx="54" cy="54" r="36" fill="none" stroke="#e5484d" stroke-width=".5" stroke-opacity=".7"/><circle cx="54" cy="54" r="33" fill="none" stroke="#1d6fe0" stroke-width=".7" stroke-dasharray="1.5 1.2"/></svg>`;
+
+const favicons = [];
+function card(d, i) {
+  const k = d.key;
+  const top = (window.TOP || []).includes(k);
+  const fav = (cls) => { favicons.push([`${k}/icon.svg`, cls]); return `<canvas class="${cls}" width="${cls.includes('32') ? 32 : 16}" height="${cls.includes('32') ? 32 : 16}" data-src="${k}/icon.svg"></canvas>`; };
+  return `<section class="card${top ? ' top' : ''}" id="${k}">
+    <div>
+      <div class="num">DIRECTION ${i + 1}</div>
+      <div class="name">${d.name}${top ? '<span class="pick">Top 2</span>' : ''}</div>
+      <p class="idea">${d.idea}</p>
+      <p class="verdict">${d.verdict || ''}</p>
+    </div>
+    <div>
+      <div class="row" style="gap:18px; align-items:flex-start">
+        <div>
+          <div class="lock l"><img src="${k}/lockup-light.svg"></div><div class="label">Lockup, light</div>
+          <div class="lock d" style="margin-top:10px"><img src="${k}/lockup-dark.svg"></div><div class="label">Lockup, dark</div>
+        </div>
+        <div>
+          <div class="adaptive"><img src="${k}/icon-layer.svg">${safe}</div>
+          <div class="label">108 dp layer. Blue: 66 dp safe zone. Red: 72 dp visible</div>
+        </div>
+        <div>
+          <div class="masks" style="margin-top:0">${['circle','squircle','rsq','tear'].map(m => `<div class="m ${m}"><img src="${k}/icon-layer.svg"></div>`).join('')}</div>
+          <div class="label">Launcher masks at 64 dp</div>
+          <div class="tabs" style="margin-top:14px"><div class="tab l">${fav('t16')}Hatch</div><div class="tab d">${fav('t16')}Hatch</div></div>
+          <div class="row" style="gap:10px; margin-top:10px; align-items:center">
+            <div class="real" style="background:#fff;border:1px solid #ddd">${fav('a16')}${fav('a32')}</div>
+            <div class="real" style="background:#202124">${fav('a16')}${fav('a32')}</div>
+            <div class="zoom">${fav('c16')}<span class="note">16 px<br>x4</span>${fav('c32')}<span class="note">32 px<br>x2</span></div>
+          </div>
+          <div class="label">Favicon: real 16 and 32 px bitmaps, then enlarged</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:16px; gap:14px">
+        <div>${homeRow('l', `${k}/icon-layer.svg`, false, null, i)}<div class="label">48 dp, light wallpaper</div></div>
+        <div>${homeRow('d', `${k}/icon-layer.svg`, false, null, i + 3)}<div class="label">48 dp, dark wallpaper</div></div>
+        <div>${homeRow('l', `${k}/themed-light.svg`, true, TL, i)}<div class="label">Themed icons (Android 13), light</div></div>
+        <div>${homeRow('d', `${k}/themed-dark.svg`, true, TD, i + 3)}<div class="label">Themed icons, dark</div></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function overview() {
+  const cells = (src, themed) => DIRS.map((d, i) => iconCell(`${i + 1} ${d.short}`, `${d.key}/${src}`, false)).join('');
+  const home = (cls, src) => `<div class="home ${cls}" style="width:330px"><div class="clock">9:41</div><div class="date">All eight at 48 dp</div><div class="apps">${cells(src)}</div><div class="barmock">Ask Hatch</div></div>`;
+  return `<div class="row" style="gap:18px">
+    ${home('l', 'icon-layer.svg')}${home('d', 'icon-layer.svg')}${home('l', 'themed-light.svg')}${home('d', 'themed-dark.svg')}
+    <div class="panel" style="flex:1">
+      <h2>Shipped today, for reference</h2>
+      <div class="current">
+        <div style="text-align:center"><img src="current/app-icon.png" width="48" height="48"><div class="label">App icon (48 dp)</div></div>
+        <div style="text-align:center"><img src="current/site-favicon.svg" width="32" height="32" style="border-radius:6px"><div class="label">Site favicon</div></div>
+      </div>
+      <p class="note" style="margin-top:12px">The shipped app icon is the Expo template placeholder (the blue chevron), not a Hatch mark. The site favicon is a single wave on a jade tile and the wordmark is plain "Hatch" set in the system serif. In the app, the mark is three short static waves in the idle pill and the mini-app badge.</p>
+    </div>
+  </div>`;
+}
+
+const only = location.hash.slice(1);
+const root = document.getElementById('root');
+if (!only || only === 'overview') {
+  root.append(el(`<div><h1>Hatch logo directions</h1><p class="sub">Eight directions, each a separate idea built on the Hatch wave. Every icon is drawn on the Android adaptive grid (108 dp layer, 66 dp safe zone) in the fallback jade-teal palette, shown at real size: 48 dp on a home screen, 16 and 32 px favicons, and as an Android 13 themed (monochrome) icon. Wordmarks are outlined glyphs from Figtree or Fraunces (both SIL OFL).</p></div>`));
+  root.append(el(overview()));
+}
+DIRS.forEach((d, i) => { if (only === 'overview') return; if (!only || only === d.key) root.append(el(card(d, i))); });
+if (only && only !== 'overview') document.body.style.paddingTop = '24px';
+
+document.body.setAttribute("data-height", Math.ceil(document.getElementById("root").getBoundingClientRect().bottom + 40));
+// Draw each favicon into a real 16 or 32 pixel bitmap, then show it pixelated.
+const cache = {};
+document.querySelectorAll('canvas[data-src]').forEach((c) => {
+  const src = c.dataset.src;
+  const img = cache[src] || (cache[src] = new Image());
+  const draw = () => { const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); };
+  if (img.complete && img.naturalWidth) draw(); else img.addEventListener('load', draw);
+  if (!img.src) img.src = src;
+});
+</script>
+</body>
+</html>

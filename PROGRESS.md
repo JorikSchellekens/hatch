@@ -1285,6 +1285,8 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   nearby-chat keeps receiving for 10 minutes with the screen off (SPEC 12 item 15).
 
 ## Next
+
+- Logo (branch `logo`, 2026-12-06): 8 logo directions in design/logo/ (SVGs from gen.py, sheet in design/logo/png/). Suggested top 2: Crack and Three waves. Owner picks; the shipped icon (still the Expo placeholder) is unchanged until then.
 - Finish A1: get the staged fixes committed and pushed (blocked on GPG/SSH agent), then green CI and
   hatch.apk on the `latest` release.
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
