@@ -4,6 +4,8 @@
 // runtime and the hatchd protocol (history, restore, make). sdk/hatch.d.ts
 // declares the same shape.
 import HatchLauncher, { type Rect } from '../../../modules/hatch-launcher';
+import { hatchEngine } from '../onboarding/engineStatus';
+import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
@@ -112,6 +114,13 @@ export function createLauncher() {
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     make: (text: string) => engine.ask(text, null, 'new'),
+    engine: {
+      info: () => {
+        const st = hatchEngine.status();
+        return { engine: st.engine, phase: st.phase, fellBack: st.fellBack, claudeVersion: st.claudeVersion };
+      },
+      licences: () => ({ notice: ENGINE_NOTICE, components: ENGINE_COMPONENTS.map((c) => ({ ...c })) }),
+    },
     widgets: {
       providers: () => native().widgetProviders(),
       preview: (provider: string, user?: number, maxSizePx = 512) => native().widgetPreview(provider, user ?? null, maxSizePx),

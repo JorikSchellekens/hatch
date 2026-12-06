@@ -1,22 +1,37 @@
 // The engine status for onboarding, Grid and EngineSetup (types in
-// ../engine/types.ts). The v2 engine's own `hatchEngine` (../engine/hatchEngine.ts)
-// is not on main yet. Until it lands, this adapter derives an EngineStatus from
-// the Termux engine (v1): Termux not set up -> engine "termux", phase "failed",
-// reason "needsTermux"; setup.sh running -> "preparing"; hatchd connected -> "ready".
-// When hatchEngine.ts lands, replace the body of this file with:
-//   export { hatchEngine } from '../engine/hatchEngine';
-// and keep useEngineStatus() below.
+// ../engine/types.ts). When the v2 engine runs (inside Hatch, no Termux), this
+// is the v2 agent's hatchEngine (../engine/hatchEngine.ts). When the engine is
+// Termux (the fallback, or mode 'termux'), the status is derived from Termux
+// here, which says more than the native side can: Termux not set up ->
+// phase "failed", reason "needsTermux"; setup.sh running -> "preparing";
+// hatchd connected -> "ready".
 import React from 'react';
 import { AppState } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
-import type { EngineMode, EngineStatus, HatchEngineApi } from '../engine/types';
+import type { EngineStatus, HatchEngineApi } from '../engine/types';
+import { hatchEngine as v2 } from '../engine/hatchEngine';
 
-function legacyStatus(): EngineStatus {
+function v2Status(): EngineStatus | null {
+  try {
+    return v2.status();
+  } catch {
+    return null;
+  }
+}
+
+/** v2's status while it is the engine; otherwise the Termux status below. */
+function combined(): EngineStatus {
+  const v = v2Status();
+  if (v && v.engine === 'v2') return v;
+  return legacyStatus(v?.fellBack ?? false);
+}
+
+function legacyStatus(fellBack = false): EngineStatus {
   const base: EngineStatus = {
     phase: 'idle',
     engine: 'termux',
-    fellBack: false,
+    fellBack,
     progress: null,
     reason: null,
     detail: null,
@@ -44,17 +59,18 @@ function legacyStatus(): EngineStatus {
   return { ...base, phase: 'starting' };
 }
 
-let current = legacyStatus();
+let current = combined();
 const listeners = new Set<(s: EngineStatus) => void>();
 let polling: ReturnType<typeof setInterval> | null = null;
-let mode: EngineMode = 'auto';
 
 function refresh() {
-  const next = legacyStatus();
+  const next = combined();
   const same =
     next.phase === current.phase &&
     next.reason === current.reason &&
     next.engine === current.engine &&
+    next.fellBack === current.fellBack &&
+    next.claudeVersion === current.claudeVersion &&
     (next.progress?.fraction ?? null) === (current.progress?.fraction ?? null);
   if (same) return;
   current = next;
@@ -63,8 +79,12 @@ function refresh() {
 
 function ensurePolling() {
   if (polling) return;
-  polling = setInterval(refresh, 1000);
+  // Termux has no events, so it is polled; v2 pushes its own.
+  polling = setInterval(() => current.engine === 'termux' && refresh(), 1000);
   engine.subscribe(refresh);
+  try {
+    v2.onStatus(refresh);
+  } catch {}
   AppState.addEventListener('change', (a) => a === 'active' && refresh());
 }
 
@@ -83,17 +103,20 @@ export const hatchEngine: HatchEngineApi = {
   },
   start: async () => {
     ensurePolling();
-    // v1: the engine files go to /sdcard first; hatchd is started through Termux.
-    await HatchRuntime.installEngineFiles().catch(() => 0);
+    // v2 decides (mode auto may fall back to Termux).
+    await v2.start().catch(() => {});
+    if (combined().engine === 'termux') {
+      // Termux: the engine files go to /sdcard first; hatchd is started through Termux.
+      await HatchRuntime.installEngineFiles().catch(() => 0);
+    }
     engine.connect();
   },
   retry: async () => {
-    engine.restartEngine();
+    if (combined().engine === 'v2') await v2.retry();
+    else engine.restartEngine();
   },
-  setMode: async (m) => {
-    mode = m;
-  },
-  mode: () => mode,
+  setMode: (m) => v2.setMode(m),
+  mode: () => v2.mode(),
 };
 
 /** The engine status, re-rendering on every change. */

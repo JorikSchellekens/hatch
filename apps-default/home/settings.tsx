@@ -31,6 +31,15 @@ const T = {
   lock: 'Double tap to lock', // PLACEHOLDER
   lockBody: 'Turn on Hatch in Accessibility. Hatch only uses it to lock the screen.', // PLACEHOLDER
   show: 'Show', // PLACEHOLDER
+  developer: 'Developer', // settings.developer
+  engine: 'Engine', // settings.developer.engine
+  engineV2: 'Inside Hatch (v2)', // settings.developer.engine.v2
+  engineTermux: 'Termux', // settings.developer.engine.termux
+  engineFellBack: 'Termux (v2 did not start on this phone)', // settings.developer.engine.fellBack
+  claude: (v: string) => `Claude Code ${v}`, // settings.developer.claude
+  licences: 'Open source licences', // settings.licences
+  licencesBody: 'The open source parts of the Hatch engine', // settings.licences.body
+  source: (s: string) => `Source: ${s}`, // settings.licences.source
 };
 
 const SHAPES: { key: string; label: string }[] = [
@@ -49,6 +58,8 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [lock, setLock] = React.useState(() => L.system.hasAccessibility());
   const [packs, setPacks] = React.useState<{ package: string; label: string }[]>([]);
   const [askedDots, setAskedDots] = React.useState(false);
+  const [engine, setEngine] = React.useState(() => L.engine.info());
+  const [licences, setLicences] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -59,7 +70,9 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
       setIsHome(L.system.isDefaultHome());
       setDots(L.notifications.hasAccess());
       setLock(L.system.hasAccessibility());
+      setEngine(L.engine.info());
     });
+    setEngine(L.engine.info());
     return () => sub.remove();
   }, [open]);
 
@@ -151,6 +164,43 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               />
             ))}
           </Section>
+
+          <Section title={T.developer}>
+            <ListItem
+              title={T.engine}
+              supporting={[engine.engine === 'v2' ? T.engineV2 : engine.fellBack ? T.engineFellBack : T.engineTermux, engine.claudeVersion ? T.claude(engine.claudeVersion) : null].filter(Boolean).join(' · ')}
+            />
+            <ListItem title={T.licences} supporting={T.licencesBody} onPress={() => setLicences(true)} />
+          </Section>
+        </ScrollView>
+      </View>
+      <Licences open={licences} onClose={() => setLicences(false)} />
+    </Modal>
+  );
+}
+
+/** Open source licences of the engine's bundled binaries (GPL source offer for Git and Bash). */
+function Licences({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const data = React.useMemo(() => (open ? L.engine.licences() : null), [open]);
+  return (
+    <Modal visible={open} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: insets.top }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.sm, paddingVertical: t.space.sm }}>
+          <IconButton icon="arrow-left" onPress={onClose} accessibilityLabel={T.close} />
+          <Text variant="title">{T.licences}</Text>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.lg, paddingBottom: insets.bottom + t.space.xxl, gap: t.space.lg }}>
+          {data ? <Text color="onSurfaceVariant">{data.notice}</Text> : null}
+          {(data?.components ?? []).map((c) => (
+            <View key={c.name} style={{ gap: 2 }}>
+              <Text variant="label">{`${c.name} ${c.version}`}</Text>
+              <Text variant="small" color="onSurfaceVariant">{c.licence}</Text>
+              <Text variant="small" color="onSurfaceVariant" selectable>{T.source(c.source)}</Text>
+              <Text variant="small" color="onSurfaceVariant">{c.binary}</Text>
+            </View>
+          ))}
         </ScrollView>
       </View>
     </Modal>

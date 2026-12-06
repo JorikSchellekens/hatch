@@ -506,6 +506,15 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `settings.about` | About |
 | `settings.about.version` | Version {version} |
 | `settings.about.check` | Check for update |
+| `settings.developer` | Developer |
+| `settings.developer.engine` | Engine |
+| `settings.developer.engine.v2` | Inside Hatch (v2) |
+| `settings.developer.engine.termux` | Termux |
+| `settings.developer.engine.fellBack` | Termux (v2 did not start on this phone) |
+| `settings.developer.claude` | Claude Code {version} |
+| `settings.licences` | Open source licences |
+| `settings.licences.body` | The open source parts of the Hatch engine |
+| `settings.licences.source` | Source: {link} |
 | `settings.about.upToDate` | Up to date ✓ |
 | `settings.about.available` | A new Hatch is ready |
 | `settings.about.install` | Download and install |
