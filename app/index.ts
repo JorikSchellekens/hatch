@@ -1,4 +1,3 @@
-// speed test: JS-only change for the warm CI measurement (revert after)
 import { AppRegistry } from 'react-native';
 import { registerRootComponent } from 'expo';
 import React from 'react';
