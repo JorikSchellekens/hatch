@@ -353,6 +353,18 @@
   width. `Wave` has a new `still` prop; the idle mark uses it (DESIGN 5.2: "Still"). Test:
   packages/kit/test/waveGeom.test.ts (drawable width at the sizes the bar uses, and the home pill
   fits mark + gap + label with even sides).
+- Build 94 follow-up (same day): the mark drew right after install, then was gone again at
+  rest. Cause: `still` kept the path in a Skia `usePathValue` shared value that changed only
+  once. Skia records a canvas with each shared value's JS-side value (the empty initial path)
+  and pushes new values only when they change, so every re-record of the canvas (resume, home
+  reload, the bar's ui.json load re-rendering it) left it blank. A moving wave changes every
+  frame, so it never showed this. Fix: `WaveMark` (packages/kit/src/waveMark.tsx), plain SkPaths
+  built once per size, no shared values or clock. It is also redrawn to read at 28 dp: three
+  short parallel waves stacked so they never cross (tokens.wave.mark), instead of three
+  overlapping layers that looked knotted. The `still` prop on `Wave` is removed again. Tests in
+  waveGeom.test.ts: the strokes stay inside the box and apart, every render and remount gives
+  the same mark, and a source guard keeps shared values and the clock out of the mark and the
+  idle pill on `WaveMark`. Not verified on the phone by this agent.
 - Malleability: the bar's look (idle pill layout, mark size, widths) is decided in APK-only code
   (app/src/bar/HatchBar.tsx and the kit tokens). It should move into editable code later, like
   home; not done in this fix.

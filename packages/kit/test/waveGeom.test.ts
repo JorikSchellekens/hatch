@@ -33,3 +33,43 @@ test('the home idle pill fits its mark and label with even sides', () => {
   expect(side).toBeGreaterThanOrEqual(tokens.space.lg);
   expect(mark + B.idleHeight / 2).toBeLessThanOrEqual(B.idleWidthApp);
 });
+
+// The idle mark (build 94): drawn on install, blank by the next look at home.
+// A still path in a shared value only reached the canvas once; any re-record
+// (resume, home reload, ui.json load) showed the empty JS-side value.
+import fs from 'node:fs';
+import path from 'node:path';
+import { waveMarkStrokes } from '../src/waveGeom';
+
+test('the mark is three strokes inside its box that never touch', () => {
+  for (const [w, h] of [[28, 20], [24, 16]]) {
+    const s = waveMarkStrokes(w, h);
+    expect(s.length).toBe(3);
+    for (const k of s) {
+      expect(k.d.split(' L').length).toBeGreaterThanOrEqual(9);
+      expect(k.top).toBeGreaterThanOrEqual(0);
+      expect(k.bottom).toBeLessThanOrEqual(h);
+      for (const m of k.d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) {
+        expect(Number(m[1])).toBeGreaterThanOrEqual(0);
+        expect(Number(m[1])).toBeLessThanOrEqual(w);
+      }
+    }
+    expect(s[0].bottom).toBeLessThan(s[1].top);
+    expect(s[1].bottom).toBeLessThan(s[2].top);
+  }
+});
+
+test('every render and remount draws the same mark', () => {
+  const a = waveMarkStrokes(28, 20);
+  for (let i = 0; i < 5; i++) expect(waveMarkStrokes(28, 20)).toEqual(a);
+});
+
+test('the mark draws from plain props, never a shared value or the clock', () => {
+  const root = path.join(import.meta.dir, '..', '..', '..');
+  const mark = fs.readFileSync(path.join(root, 'packages/kit/src/waveMark.tsx'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  expect(mark).not.toMatch(/react-native-reanimated|useSharedValue|usePathValue|useDerivedValue|useClock/);
+  const bar = fs.readFileSync(path.join(root, 'app/src/bar/HatchBar.tsx'), 'utf8');
+  const idle = bar.slice(bar.indexOf("if (view.kind === 'idle')"), bar.indexOf("view.kind === 'typing'"));
+  expect(idle).toContain('<WaveMark');
+  expect(idle).not.toMatch(/<Wave\b/);
+});

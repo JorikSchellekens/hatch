@@ -133,6 +133,10 @@ export const tokens = {
     },
     // Spark: one bright dot rides the front layer left to right per step (INTERACTION 3.3).
     spark: { dur: 900, radius: 3, glow: 8, max: 4 },
+    // The Hatch mark (idle pill, sheet): three short parallel waves, one period each, stacked
+    // so they never cross. Static: plain paths, no clock (a still shared-value path went blank
+    // after the canvas re-recorded, 2026-12-06).
+    mark: { periods: 1, amp: 0.09, gap: 0.3, stroke: 0.1, alpha: [1.0, 0.8, 0.6] }, // amp, gap, stroke as fractions of height
     // Done: settle, sweep (left to right; Undo right to left), check, hold, collapse (INTERACTION 4.9).
     done: { settle: 280, sweep: 420, check: 260, hold: 1100, sweepAlpha: 0.22, sweepEdge: 60 },
     // Claude needs a break: the wave lies down as a row of dots that fills with time passed.

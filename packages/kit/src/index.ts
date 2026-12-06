@@ -46,6 +46,7 @@ export {
 } from './extra';
 export type { HapticName } from './extra';
 export { Wave } from './wave';
+export { WaveMark } from './waveMark';
 export type { WaveProps } from './wave';
 export {
   HatchAppProvider,

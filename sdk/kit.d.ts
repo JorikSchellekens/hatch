@@ -182,12 +182,12 @@ declare module '@hatch/kit' {
     breathe?: boolean;
     /** Multiplies the layers' opacity (0.45 when text sits on it). */
     alpha?: number;
-    /** Hold the wave still (no travel, no breathing). */
-    still?: boolean;
     style?: StyleProp<ViewStyle>;
   };
   /** The Hatch wave: three layered sine strokes in the theme colours. */
   export function Wave(props: WaveProps): React.JSX.Element;
+  /** The Hatch mark: three short still waves (the idle bar's mark). Static, cheap. */
+  export function WaveMark(props: { width: number; height: number; style?: StyleProp<ViewStyle> }): React.JSX.Element;
 
   // ---- saved state (SPEC 6.6) ---------------------------------------------
 

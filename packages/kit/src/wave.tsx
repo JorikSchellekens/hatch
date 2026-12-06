@@ -47,13 +47,11 @@ export type WaveProps = {
   breathe?: boolean;
   /** Multiplies every layer's alpha; 0.45 when text sits on the wave. */
   alpha?: number;
-  /** Hold the wave at t = 0 (the idle pill's mark is still). */
-  still?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
 /** The Hatch wave. Colours come from the theme (primary, tertiary, secondary). */
-export function Wave({ width, height, amplitude = W.working.A, kick = 0, breathe = true, alpha = 1, still = false, style }: WaveProps) {
+export function Wave({ width, height, amplitude = W.working.A, kick = 0, breathe = true, alpha = 1, style }: WaveProps) {
   const t = useTheme();
   const clock = useClock();
   const A = useSharedValue(amplitude);
@@ -79,7 +77,7 @@ export function Wave({ width, height, amplitude = W.working.A, kick = 0, breathe
   const step = waveSampleStep(width);
   const amp = (ms: number) => {
     'worklet';
-    const breath = breathe && !still ? 1 + W.working.breathe.depth * Math.sin((2 * Math.PI * ms) / W.working.breathe.period) : 1;
+    const breath = breathe ? 1 + W.working.breathe.depth * Math.sin((2 * Math.PI * ms) / W.working.breathe.period) : 1;
     return A.value * breath;
   };
   const currentBoost = (ms: number) => {
@@ -88,17 +86,17 @@ export function Wave({ width, height, amplitude = W.working.A, kick = 0, breathe
   };
   const p0 = usePathValue((b) => {
     'worklet';
-    const ms = still ? 0 : clock.value;
+    const ms = clock.value;
     buildLayer(b, ms / 1000, width, height, amp(ms), W.layers[0], currentBoost(ms), inset, step);
   });
   const p1 = usePathValue((b) => {
     'worklet';
-    const ms = still ? 0 : clock.value;
+    const ms = clock.value;
     buildLayer(b, ms / 1000, width, height, amp(ms), W.layers[1], currentBoost(ms), inset, step);
   });
   const p2 = usePathValue((b) => {
     'worklet';
-    const ms = still ? 0 : clock.value;
+    const ms = clock.value;
     buildLayer(b, ms / 1000, width, height, amp(ms), W.layers[2], currentBoost(ms), inset, step);
   });
   const paths: SharedValue<any>[] = [p0, p1, p2];

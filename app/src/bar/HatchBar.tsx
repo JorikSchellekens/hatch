@@ -28,7 +28,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTim
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
-import { Chip, Dialog, Icon, IconButton, Text, Wave, setMaking, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { Chip, Dialog, Icon, IconButton, Text, WaveMark, setMaking, tokens, useHaptics, useTheme } from '@hatch/kit';
 import { S } from '../strings';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
@@ -688,7 +688,7 @@ export default function HatchBar({
       <View style={[styles.row, styles.fill]}>
         <GestureDetector gesture={pan}>
           <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
-            <Wave width={28} height={20} amplitude={2.5} still />
+            <WaveMark width={28} height={20} />
             {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
             {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
           </View>
