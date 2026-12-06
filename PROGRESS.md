@@ -1,6 +1,11 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: site/ made true for today (SPEC 14): launcher, Changes with go back/remove one, home
+  reshaped by asking, actions from the bar, automations, overnight improvements, per-kind phone
+  data asks, sending to a nearby phone; "coming" labels, step A2 line, two-phone game chips,
+  engine size and plan list removed; download button replaced by "Early, invite only" (APK
+  is private). Owner deploys.
 - 2026-12-06: Hold to talk listens until release (owner: "the audio input stops listening shortly
   into the statement"). The recognizer ran one plain session, which ends at the first pause, so the
   bar sent the first sentence while the owner still held. Now (modules/hatch-voice) a hold lasts

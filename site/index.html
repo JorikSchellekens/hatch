@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hatch</title>
-<meta name="description" content="An Android home screen that makes any app you ask for. It runs on your own Claude subscription. Early.">
+<meta name="description" content="An Android home screen that makes the small apps you ask for, and changes them when you ask again. It runs on your own Claude subscription. Early, invite only.">
 <meta property="og:title" content="Hatch">
-<meta property="og:description" content="An Android home screen that makes any app you ask for.">
+<meta property="og:description" content="An Android home screen that makes the small apps you ask for.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23056b5b'/%3E%3Cpath d='M5 16c2.5-5 5.5-5 8 0s5.5 5 8 0 4-4 6-2' stroke='%23a0f2de' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -156,18 +156,6 @@
   ol, ul { margin: 0 0 1.2rem; padding-left: 1.3rem; }
   li { margin-bottom: 0.5rem; }
   p { margin: 0 0 1rem; }
-  .soon {
-    font-family: var(--mono);
-    font-size: 0.68rem;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 0.05rem 0.5rem;
-    margin-left: 0.35rem;
-    white-space: nowrap;
-    vertical-align: 0.1em;
-  }
   .chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .chips li {
     margin: 0;
@@ -178,24 +166,21 @@
     border: 1px solid var(--line);
   }
   .chips li.live { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
-  .chips li.later { color: var(--muted); border-style: dashed; }
   .facts { list-style: none; padding: 0; }
   .facts li { padding-left: 1.3rem; text-indent: -1.3rem; }
   .facts li b { font-family: var(--mono); font-weight: normal; color: var(--primary); margin-right: 0.5rem; }
 
   .get { padding: 1.8rem 0 1.4rem; }
-  .button {
+  .pill {
     display: inline-block;
     font-family: var(--sans);
     font-size: 1rem;
     font-weight: 500;
     padding: 0.8rem 1.5rem;
     border-radius: 999px;
-    background: var(--primary);
-    color: var(--on-primary);
-    text-decoration: none;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
   }
-  .button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
   .note { font-size: 0.88rem; color: var(--muted); margin: 0.8rem 0 0; }
 
   /* footer: same wording and shape as mempoolsurfer.com */
@@ -225,7 +210,7 @@
   <header>
     <a class="back" href="https://mempoolsurfer.com"><b>&#8866;</b> mempool surfer</a>
     <h1>Hatch</h1>
-    <p class="pitch">An Android home screen that makes any app you ask for.</p>
+    <p class="pitch">An Android home screen that makes the small apps you ask for.</p>
     <p class="promise"><b>&#8866;</b> every app you make can be undone, one change at a time</p>
   </header>
 
@@ -246,10 +231,10 @@
     <section>
       <h2>How it works</h2>
       <ol>
-        <li>Type what you need into the bar at the bottom: a water counter, a tip splitter, a small game.</li>
-        <li>Claude makes it. When it's ready, it's on your Hatch screen and opens, working.</li>
-        <li>Say what to change. It changes while you watch, and any change can be undone.</li>
-        <li>Reshape the home screen itself the same way. <span class="soon">coming</span></li>
+        <li>Hatch is your phone's launcher: the home screen and the app drawer.</li>
+        <li>Ask in the bar at the bottom, typed or held to talk. A typical app takes 25 to 90 seconds to make, then it's on your home screen and runs.</li>
+        <li>Ask again to change it. Every change is a card in Changes, with a picture and a short line. Go back to any earlier version, or remove one change.</li>
+        <li>The home screen is an app too. Reshape it the same way.</li>
       </ol>
     </section>
 
@@ -258,30 +243,44 @@
       <ul class="chips">
         <li class="live">Count my glasses of water today</li>
         <li class="live">A magic 8-ball I can shake</li>
-        <li class="later">Rock paper scissors with the phone next to me</li>
-        <li class="later">Pong across two phones, side by side</li>
+        <li class="live">Every day at 9, tell me how many glasses I've had</li>
       </ul>
-      <p>The two on the right need two phones. They work once sharing does.</p>
+      <p>Apps answer from the bar without opening: say "add a glass" and it's added, with Undo. Automations are asked for the same way. There is no settings screen for them.</p>
     </section>
 
     <section>
-      <h2>The phone next to you <span class="soon">coming</span></h2>
-      <p>Send an app you made to a friend's phone, nearby, and play games across both. Not built yet.</p>
+      <h2>Almost everything changes</h2>
+      <p>Hatch's own home screen, drawer and bar ship as defaults. Change them by asking, and share what you made. What stays fixed: permissions, security, the engine, and undo.</p>
+    </section>
+
+    <section>
+      <h2>Overnight</h2>
+      <p>While your phone charges, Hatch may make one small improvement to an app you use. It shows up in Changes and can be undone. Turn it off for any app.</p>
+      <p>What Hatch learns from how you use an app stays on the phone. Only a short summary goes to Claude, and only when that app is being improved.</p>
+    </section>
+
+    <section>
+      <h2>Your phone's data</h2>
+      <p>An app can read steps, calendar, contacts, photos or notifications only if you allow it, per app and per kind. Hatch asks once: Allow once, Always, or No.</p>
+    </section>
+
+    <section>
+      <h2>The phone next to you</h2>
+      <p>Send an app you made to a phone next to you.</p>
     </section>
 
     <section>
       <h2>Plain facts</h2>
       <ul class="facts">
-        <li><b>&#8866;</b>Android only: 64-bit phones on Android 10 or newer.</li>
-        <li><b>&#8866;</b>It runs on your own Claude subscription (Pro, Max, Team or Enterprise). You sign in to Claude on the phone. Hatch has no servers of its own.</li>
-        <li><b>&#8866;</b>Setup installs the Hatch engine on your phone, a download of about 575 MB.</li>
-        <li><b>&#8866;</b>It's early. Step A2 of the plan works: ask for an app, change it, undo it. Becoming your phone's real home screen comes next. Expect rough edges.</li>
+        <li><b>&#8866;</b>Android only.</li>
+        <li><b>&#8866;</b>It runs on your own Claude subscription. Claude Code signs in on the phone.</li>
+        <li><b>&#8866;</b>It's early. As of 6 December 2026, all of the above works on one Samsung S22 Ultra. Expect rough edges.</li>
       </ul>
     </section>
 
     <div class="get">
-      <a class="button" href="https://github.com/JorikSchellekens/hatch/releases/tag/latest">Download for Android</a>
-      <p class="note">Downloads are invite-only for now. The link works if you've been added on GitHub.</p>
+      <span class="pill">Early, invite only</span>
+      <p class="note">Not in any app store.</p>
     </div>
   </main>
 
