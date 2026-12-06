@@ -419,6 +419,9 @@ declare module '@hatch/kit' {
   export function Drawer<T extends LauncherItem>(props: DrawerProps<T>): React.JSX.Element;
   /** Name contains, initials, or letters in order. */
   export function matchesQuery(label: string, query: string): boolean;
+  /** The row under home search results: "Ask: <query>" for questions and automations, else "Make: <query>". */
+  export type SearchSuggestion = { kind: 'ask' | 'make'; label: string };
+  export function searchSuggestion(query: string): SearchSuggestion;
 
   /** A live Android widget (by id) with resize handles while editing. */
   export function WidgetSlot(props: {

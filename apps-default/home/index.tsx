@@ -25,6 +25,7 @@ import {
   dotKey,
   launchItem,
   matchesQuery,
+  searchSuggestion,
   useHatchBarInset,
   bootCache,
   iconsPending,
@@ -81,9 +82,8 @@ const T = {
   remove: 'Remove', // PLACEHOLDER (drop target while dragging)
 };
 
-/** A question or an automation is asked, not made: "what automations do I have", "remind me at 9". */
-const ASK_RE = /\?\s*$|^(what|which|who|how|when|why|do|does|did|is|are|can|have)\b|\b(automations?|reminders?|nudges?|remind me|nudge me|notify me|ping me|every ?(day|morning|evening|night|week|weekday|hour)|whenever)\b/i;
-const isAsk = (q: string) => ASK_RE.test(q);
+/** A question or an automation is asked, not made (the kit decides, so the host can update it). */
+const isAsk = (q: string) => searchSuggestion(q).kind === 'ask';
 
 /** The grid's cell for page items, the dock and folders, resolved to something AppIcon can draw. */
 type Resolved = LauncherItem;

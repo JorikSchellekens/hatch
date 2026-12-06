@@ -11,6 +11,7 @@ import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
+import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
 
 export type MiniApp = {
   id: string;
@@ -122,7 +123,8 @@ export function createLauncher() {
       permissions: (id: string) => HatchGrants.manage(id),
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
-    make: (text: string) => engine.ask(text, null, 'new'),
+    // Homes from before the Ask row call make() for questions too: route those like ask().
+    make: (text: string) => (searchSuggestion(text).kind === 'ask' ? engine.ask(text, null) : engine.ask(text, null, 'new')),
     /** "Ask: <text>": questions and automations from home, routed by hatchd (no forced new app). */
     ask: (text: string) => engine.ask(text, null),
     engine: {

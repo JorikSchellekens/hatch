@@ -87,3 +87,5 @@ export { bootCache } from './bootCache';
 export { setMaking, getMaking, useMaking, markBorn, useBorn, registerIconRect, iconRect, onIconRect, requestRemeasure } from './making';
 export type { MakingState, IconRect } from './making';
 export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';
+export { searchSuggestion } from './searchSuggestion';
+export type { SearchSuggestion } from './searchSuggestion';

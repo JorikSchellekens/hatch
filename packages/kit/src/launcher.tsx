@@ -7,6 +7,7 @@
 // long-press can open a menu and then turn into a drag without a second
 // gesture. The screen that uses them decides what a drop means.
 import React from 'react';
+import { relabelLegacyMake } from './searchSuggestion';
 import {
   Animated,
   Image,
@@ -1187,7 +1188,7 @@ export function Drawer<T extends LauncherItem>({ items, query = '', columns = to
           </View>
         )}
         ListEmptyComponent={emptyText ? <Text color="onSurfaceVariant" style={{ padding: t.space.lg, textAlign: 'center' }}>{emptyText}</Text> : undefined}
-        ListFooterComponent={<View style={{ paddingBottom: bottomInset }}>{footer}</View>}
+        ListFooterComponent={<View style={{ paddingBottom: bottomInset }}>{relabelLegacyMake(footer, query)}</View>}
         onScrollToIndexFailed={() => {}}
       />
       {!query.trim() && letters.length > 6 ? (
