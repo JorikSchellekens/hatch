@@ -81,7 +81,7 @@ if (args.includes('--json-schema')) {
     } else if (/turn on wifi/i.test(said)) structured = { op: 'cant' };
     else structured = { op: 'none' };
   } else if (/app maker/.test(prompt)) {
-    structured = { summary: 'Fake summary of the change.' };
+    structured = { summary: /OLD_REQUEST/.test(prompt) ? 'Line for an old change.' : 'Fake summary of the change.' };
   } else if (/overrides/.test(prompt)) {
     const current = JSON.parse(/\n(\{.*\})\n/.exec(prompt)?.[1] || '{}');
     structured = { ...current };

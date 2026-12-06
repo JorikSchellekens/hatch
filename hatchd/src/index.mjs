@@ -7,6 +7,8 @@
 //   {type:"cancel", requestId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}]}
 //                                         (appId "theme": changes to theme.json)
+//                                         then {type:"summary", appId, commit, summary} (broadcast) for each
+//                                         older change that had no card line yet (summary.mjs backfill)
 //   {type:"restore", appId, commit, requestId?} -> {type:"restored", ...}
 //                                         (appId "theme", commit "<id>^": the look before that change)
 //   {type:"chat", appId}               -> {type:"chat", appId, items, turns}
@@ -53,6 +55,7 @@ import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
 import { runNightly } from './nightly.mjs';
 import * as git from './git.mjs';
+import * as summary from './summary.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
 import * as actions from './actions.mjs';
@@ -182,7 +185,17 @@ async function handle(ws, msg) {
       return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
     case 'history':
       if (msg.appId === 'theme') return send(ws, { type: 'history', appId: 'theme', items: theme.history() });
-      return send(ws, { type: 'history', appId: msg.appId, items: apps.ID_RE.test(msg.appId) ? await git.history(msg.appId) : [] });
+    {
+      const items = apps.ID_RE.test(msg.appId) ? await git.history(msg.appId) : [];
+      send(ws, { type: 'history', appId: msg.appId, items });
+      // Older changes have no card line yet: write them now, the sheet refreshes on each.
+      summary
+        .backfill(msg.appId, items, (commit, line) => broadcast({ type: 'summary', appId: msg.appId, commit, summary: line }), {
+          blocked: () => Date.now() < engine.limitedUntil || state.loggedIn === false,
+        })
+        .catch(() => {});
+      return;
+    }
     case 'recent': {
       const changes = await git.lastChanges();
       const items = apps

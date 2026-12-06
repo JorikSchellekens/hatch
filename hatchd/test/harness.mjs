@@ -6,7 +6,7 @@
 //
 //   node hatchd/test/harness.mjs            fake claude, about 20 s
 //   HATCH_REAL=1 node hatchd/test/harness.mjs   real claude: theme turn only (one small call)
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,6 @@ fs.writeFileSync(tokenFile, 'test-token');
 // The type pack for the typecheck (SPEC 4.4), built from this checkout's node_modules.
 const typesPack = process.env.HATCH_TYPES || path.join(root, 'types.json');
 if (!process.env.HATCH_TYPES) {
-  const { execFileSync } = await import('node:child_process');
   execFileSync(process.execPath, [path.join(here, '..', 'types', 'build-pack.mjs'), typesPack], { stdio: 'ignore' });
 }
 
@@ -359,6 +358,31 @@ async function fakeRun() {
   ok(sm.summary === 'Fake summary of the change' && nsH.items[0].summary === 'Fake summary of the change', `fallback card line: ${JSON.stringify(nsH.items[0].summary)}`);
   const turnPrompt = fs.readFileSync(path.join(root, "apps", id, ".hatch", "last-turn-prompt.txt"), "utf8");
   ok(/end your reply with one line "SUMMARY:/.test(turnPrompt), 'each turn asks for the SUMMARY line');
+
+  // 8k. A change from before card lines existed (only the request in git): opening the
+  // history writes its line once, and the next history carries it. Overnight and
+  // Go back entries are left alone.
+  fs.appendFileSync(path.join(root, 'apps', id, 'NOTES.md'), '\n- old change\n');
+  const gitIn = (...a) => execFileSync('git', ['-c', 'safe.directory=*', ...a], { cwd: path.join(root, 'apps') }).toString().trim();
+  gitIn('add', '-A', '--', `${id}/`);
+  gitIn('-c', 'user.name=Hatch', '-c', 'user.email=hatch@localhost', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'OLD_REQUEST make it blue');
+  const oldCommit = gitIn('rev-parse', '--short', 'HEAD');
+  const s0 = msgs.length;
+  send({ type: 'history', appId: id });
+  const oh = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === oldCommit);
+  const osm = await wait((m) => m.type === 'summary' && m.commit === oldCommit, 30000);
+  ok(oh.items[0].summary == null && osm.summary === 'Line for an old change', `old change gets a card line after the history is sent: ${JSON.stringify(osm)}`);
+  send({ type: 'history', appId: id });
+  const oh2 = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.summary === 'Line for an old change');
+  await new Promise((r) => setTimeout(r, 1500));
+  const later = msgs.slice(s0).filter((m) => m.type === 'summary');
+  const byCommit = new Map(oh2.items.map((it) => [it.commit, it]));
+  ok(
+    oh2.items[0].message === 'OLD_REQUEST make it blue' &&
+      later.filter((m) => m.commit === oldCommit).length === 1 &&
+      later.every((m) => !byCommit.get(m.commit)?.auto && !/^Go back to /.test(byCommit.get(m.commit)?.message ?? '')),
+    `each old change is written once; overnight and Go back entries never (${later.length} lines)`
+  );
 
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();

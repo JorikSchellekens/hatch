@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
 import { beforeUri, hasBefore, hasSnap, snapInfo, snapUri } from './snaps';
-import { focusFor, placeCrop, type Focus } from './historyFocus';
+import { cardText, focusFor, placeCrop, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
@@ -294,7 +294,10 @@ export default function Sheet({
             ) : null}
           </View>
         </View>
+        {/* One scroll view per mode: History opens at the newest change, never at the
+            conversation's scroll position. */}
         <ScrollView
+          key={mode}
           ref={scroll}
           contentContainerStyle={{ paddingHorizontal: t.space.lg, paddingBottom: t.space.lg }}
           onContentSizeChange={() => mode === 'chat' && scroll.current?.scrollToEnd({ animated: false })}
@@ -469,8 +472,8 @@ function ChangeCard({
     const aspect = info && info.w ? info.h / info.w : 2.1;
     return { after, before: focus ? before : null, focus, aspect };
   }, [appId, item.commit, item.lines, prev]);
-  // Claude's own short summary of the change; the request only when there is none (older changes).
-  const line = item.auto && item.why ? S.historyLineOvernight(item.message, item.why) : item.summary || item.message;
+  // What changed (Claude's line, or hatchd's for older changes); the request under it.
+  const { line, asked } = cardText(item, S.historyLineOvernight);
   const inner = width - 2 * t.space.lg - 2 * t.space.lg; // sheet padding and card padding
   const half = (inner - t.space.sm) / 2;
   return (
@@ -500,7 +503,14 @@ function ChangeCard({
           </View>
         )
       ) : null}
-      <Text numberOfLines={3}>{line}</Text>
+      <View style={{ gap: t.space.xs }}>
+        <Text numberOfLines={3}>{line}</Text>
+        {asked ? (
+          <Text variant="small" color="onSurfaceVariant" numberOfLines={2}>
+            {S.historyAsked(asked)}
+          </Text>
+        ) : null}
+      </View>
       <View style={[styles.row, { gap: t.space.sm, flexWrap: 'wrap' }]}>
         {item.auto ? (
           <View style={[styles.row, { gap: t.space.xs, paddingHorizontal: t.space.sm, paddingVertical: 2, borderRadius: t.radius.sm, backgroundColor: t.colors.tertiaryContainer }]}>

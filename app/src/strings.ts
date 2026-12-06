@@ -20,9 +20,10 @@ export const S = {
   sheetRecent: 'Recently made', // sheet.home.recent
   sheetRecentEmpty: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
   history: 'History', // home.menu.history
-  historyTitle: 'What you asked for', // history.title
-  historyEmpty: 'No changes yet. Everything you ask for shows up here, and you can go back to any of it.', // history.empty
-  historyOvernight: 'Overnight', // history.overnight
+  historyTitle: 'Changes', // history.title
+  historyEmpty: 'No changes yet. Every change shows up here, and you can go back to any of it.', // history.empty
+  historyOvernight: 'Hatch made this overnight', // history.overnight
+  historyAsked: (request: string) => `You asked: ${request}`, // history.asked
   historyBefore: 'Before', // history.before
   historyAfter: 'After', // history.after
   historyLastNight: 'Last night', // history.lastNight

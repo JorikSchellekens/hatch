@@ -51,3 +51,37 @@ export async function summarizeChange(appId, commit, request) {
     return null;
   }
 }
+
+/**
+ * Card lines for changes made before there were any (older builds kept only
+ * the request): when the history is opened, the newest changes with no line
+ * get one, one small call at a time, after the history has been sent. Each
+ * commit is tried once per hatchd run, so a failing call never loops.
+ * Overnight changes carry their own line (Hatch-Auto, Hatch-Why); "Go back"
+ * and "Remove" commits are Hatch's own and need none.
+ */
+export const BACKFILL_MAX = 10;
+const tried = new Set();
+const running = new Set();
+
+export function needsLine(item) {
+  return !!item && !item.summary && !item.auto && !!item.commit && !!String(item.message || '').trim() && !/^(Go back to [0-9a-f]+|Remove [a-z0-9-]+)$/.test(item.message);
+}
+
+/** Resolves when done; `onLine(commit, line)` for each line written. Never rejects. */
+export async function backfill(appId, items, onLine, { blocked = () => false, summarize = summarizeChange } = {}) {
+  if (running.has(appId)) return;
+  const todo = items.filter((it) => needsLine(it) && !tried.has(`${appId}:${it.commit}`)).slice(0, BACKFILL_MAX);
+  if (!todo.length) return;
+  running.add(appId);
+  try {
+    for (const it of todo) {
+      if (blocked()) break;
+      tried.add(`${appId}:${it.commit}`);
+      const line = await summarize(appId, it.commit, it.message);
+      if (line) onLine(it.commit, line);
+    }
+  } finally {
+    running.delete(appId);
+  }
+}

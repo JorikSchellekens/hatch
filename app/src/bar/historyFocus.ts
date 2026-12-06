@@ -64,3 +64,19 @@ export function placeCrop(focus: Focus | null, aspect: number, boxW: number, box
   const top = Math.min(0, Math.max(boxH - imgH, boxH / 2 - cy));
   return { width: imgW, height: imgH, left, top };
 }
+
+/** The fields of a history entry the card's words come from (engine HistoryItem). */
+export type CardSource = { message: string; auto?: boolean; why?: string | null; summary?: string | null };
+
+/**
+ * A card's words: `line` says what changed; `asked` is the owner's request
+ * under it, only when the line is not the request itself. Overnight: Hatch's
+ * line and its reason (nobody asked). Older changes with no line yet show the
+ * request until hatchd has written one.
+ */
+export function cardText(item: CardSource, overnight: (what: string, why: string) => string): { line: string; asked: string | null } {
+  if (item.auto) return { line: item.why ? overnight(item.message, item.why) : item.summary || item.message, asked: null };
+  const summary = item.summary?.trim();
+  if (!summary || summary === item.message.trim()) return { line: item.message, asked: null };
+  return { line: summary, asked: item.message };
+}

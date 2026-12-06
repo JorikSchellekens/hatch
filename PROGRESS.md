@@ -212,6 +212,25 @@
   history reads that file, and the open sheet refreshes. The client also drops the SUMMARY line
   from the live reply. Harness 8j covers a turn without the line. The usage digest now uses
   singular and plural ("1 session", "1 time") and plainer lines (COPY.md section 3, usage digest).
+- History sheet after the owner's coin-flip-2 report (build 87, 2026-12-06). (1) Old changes
+  had no card line: coin-flip-2's three changes (03:14 to 04:39) were made by a build from before
+  1f4891a/0e4ff3e (build 87 was installed at 05:58), so they have neither a Hatch-Summary trailer
+  nor a summaries.json entry. Opening an app's history now writes the missing lines (summary.mjs
+  backfill: newest 10 without one, one small call at a time, after the history is sent; each
+  commit tried once per hatchd run; skipped at the usage limit or signed out; never for overnight
+  or "Go back"/"Remove <id>" commits). Each line is a "summary" broadcast, so the open sheet
+  refreshes. Harness 8k. (2) The overnight change fbb8394 was missing from the sheet. A copy of
+  the phone's apps repo (adb pull of .git, read only) shows fbb8394 as HEAD touching
+  coin-flip-2/, and the bundled hatchd's history() run on that copy returns it first with
+  auto:true and its Hatch-Why: the data path is right. The sheet kept one ScrollView across
+  chat and History, so History could open at the conversation's scroll position (bottom, oldest
+  cards) with the newest change above the fold; the ScrollView is now keyed by mode. Not
+  reproduced on a device; if a fresh History still lacks it, capture what the sheet receives.
+  Card words (historyFocus.ts cardText, unit tested): the line says what changed, the request is
+  under it, small ("You asked: ..."); overnight cards show "{what}: {why}" with the label "Hatch
+  made this overnight". Title "What you asked for" is now "Changes" (COPY.md section 3).
+  Known: the overnight turn appears in the conversation sheet as a turn with the prompt
+  "Overnight".
 
 ## Done
 ### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)

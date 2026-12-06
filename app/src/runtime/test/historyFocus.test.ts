@@ -1,6 +1,6 @@
 // The visual history zooms to the elements written on the changed lines.
 import { expect, test } from 'bun:test';
-import { focusFor, placeCrop } from '../../bar/historyFocus';
+import { cardText, focusFor, placeCrop } from '../../bar/historyFocus';
 
 const info = {
   w: 360,
@@ -34,4 +34,15 @@ test('placing a crop fills the box and stays inside the picture', () => {
   expect(p.left + p.width).toBeGreaterThanOrEqual(160 - 0.001);
   const whole = placeCrop(null, 2, 100, 200);
   expect(whole).toEqual({ width: 100, height: 200, left: 0, top: 0 });
+});
+
+// The card says what changed; the request goes under it. Overnight: Hatch's line and reason.
+test('card words', () => {
+  const night = (what: string, why: string) => `${what}: ${why}`;
+  expect(cardText({ message: 'make the coin gold', summary: 'Gold coin with a shine' }, night)).toEqual({ line: 'Gold coin with a shine', asked: 'make the coin gold' });
+  // No line yet (made before there were any): the request, once.
+  expect(cardText({ message: 'make the coin gold', summary: null }, night)).toEqual({ line: 'make the coin gold', asked: null });
+  expect(cardText({ message: 'Fix it', summary: 'Fix it' }, night)).toEqual({ line: 'Fix it', asked: null });
+  expect(cardText({ message: 'Tap the coin to flip', auto: true, why: "you've used it once" }, night)).toEqual({ line: "Tap the coin to flip: you've used it once", asked: null });
+  expect(cardText({ message: 'Tap the coin to flip', auto: true, why: null }, night)).toEqual({ line: 'Tap the coin to flip', asked: null });
 });

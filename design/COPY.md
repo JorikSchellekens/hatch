@@ -370,9 +370,9 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `sheet.syncing` | Syncing… |
 | `sheet.home.recent` | Recently made |
 | `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
-| `history.title` | What you asked for |
-| `history.empty` | No changes yet. Everything you ask for shows up here, and you can go back to any of it. |
-| `history.overnight` | Overnight |
+| `history.title` | Changes |
+| `history.empty` | No changes yet. Every change shows up here, and you can go back to any of it. |
+| `history.overnight` | Hatch made this overnight |
 | `sheet.step.checked` | Checked it over |
 | `sheet.step.typeProblems` | Small type problems left: {count} |
 
@@ -391,8 +391,11 @@ Fallback lines, used when there is no paraphrase or for each step:
 ### Visual history (an app's History)
 
 Every change is a card: a picture zoomed to the part that changed, Before and
-After when there is an earlier picture, and one short line. Overnight changes
-carry the reason, from how the app is used.
+After when there is an earlier picture, and one short line saying what changed.
+Under it, small and muted, what the person asked for (`history.asked`). The
+sheet's title is "Changes" (not "What you asked for"): it also holds changes
+nobody asked for. Overnight changes carry the reason, from how the app is used,
+and the label `history.overnight` instead of a request.
 
 | Key | String |
 |---|---|
@@ -402,6 +405,7 @@ carry the reason, from how the app is used.
 | `history.remove` | Remove |
 | `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
 | `history.line.overnight` | {what}: {why} |
+| `history.asked` | You asked: {request} |
 
 ---|---|
 | `overnight.title` | Changed overnight |
