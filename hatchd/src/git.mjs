@@ -142,9 +142,19 @@ export async function restoreTo(appId, commit) {
   const tree = await git(['ls-tree', '-r', '--name-only', rev, '--', `${appId}/`]);
   const then = new Set(tree.stdout.split('\n').filter(Boolean));
   const now = (await git(['ls-files', '--', `${appId}/`])).stdout.split('\n').filter(Boolean);
+  // home/layout.json is the owner's arrangement, saved by the home app as they
+  // move things and not committed on its own. Going back keeps it unless a
+  // change in between touched it (a Hatch update never does).
+  const layout = path.join(config.apps, 'home', 'layout.json');
+  let keepLayout = null;
+  if (appId === 'home' && then.size && fs.existsSync(layout)) {
+    const same = await git(['diff', '--quiet', rev, 'HEAD', '--', 'home/layout.json'], { allowFail: true });
+    if (same.ok) keepLayout = fs.readFileSync(layout);
+  }
   for (const f of now) if (!then.has(f)) fs.rmSync(path.join(config.apps, f), { force: true });
   if (then.size) await git(['checkout', '-q', rev, '--', `${appId}/`]);
   else fs.rmSync(path.join(config.apps, appId), { recursive: true, force: true });
+  if (keepLayout !== null) fs.writeFileSync(layout, keepLayout);
   return { existed: then.size > 0 };
 }
 

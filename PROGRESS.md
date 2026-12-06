@@ -18,7 +18,9 @@
   NOTES.md is kept, a changed app.json name/icon/color is kept, neither blocks. A never-tracked
   app gets a "before" commit first so Go back cannot delete it. Tests hatchd/test/defaults.test.mjs
   (10). Dry run on a pulled folder: scripts/default-update-dryrun.mjs; on the 4d9bf77 home it
-  writes drawerMotion.ts, index.tsx, menus.tsx, settings.tsx. Reset home now clears the stamp.
+  writes drawerMotion.ts, index.tsx, menus.tsx, settings.tsx, NOTES.md. Reset home now clears
+  the stamp. Go back on home keeps the owner's layout.json unless a change in between touched it
+  (git.restoreTo), so going back over the update does not undo their arrangement.
   (2) One landing page: after onboarding the Hatch icon (MainActivity) hands over to HomeActivity
   (HatchLauncher.showHome) and closes, default launcher or not; the A1 grid stays only as a
   fallback (no showHome, OPEN/RELOAD intents, a failed hand-over). Termux engine setup still shows

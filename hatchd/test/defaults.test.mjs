@@ -51,7 +51,7 @@ const sh = (...args) => execFileSync('git', ['-c', 'safe.directory=*', ...args],
 /** Fresh phone: the old home installed and committed, layout.json moved since; this APK staged. */
 async function phone() {
   fs.rmSync(root, { recursive: true, force: true });
-  writeTree(home, { ...OLD, 'dist/app.js': '// old bundle\n' });
+  writeTree(home, { ...OLD, 'layout.json': '{ "first": "layout" }\n', 'dist/app.js': '// old bundle\n' });
   await git.ensureRepo();
   fs.writeFileSync(path.join(home, 'layout.json'), LAYOUT); // the owner arranged things after the first commit
   fs.mkdirSync(path.join(home, '.hatch'), { recursive: true });
@@ -85,10 +85,21 @@ test('no stamp: home is updated, layout.json and .hatch/ untouched, one change i
   const [top] = await git.history('home');
   expect(top.message).toBe('Hatch updated your home screen');
   expect(top.summary).toBe('Hatch updated your home screen');
-  // Go back works: the parent has the old code.
+  // Go back works: the parent has the old code, and the owner's layout stays.
   await git.restoreTo('home', `${top.commit}^`);
   expect(read('index.tsx')).toBe(OLD['index.tsx']);
   expect(fs.existsSync(path.join(home, 'drawerMotion.ts'))).toBe(false);
+  expect(read('layout.json')).toBe(LAYOUT);
+});
+
+test('Go back over a change that moved things on home does bring the old layout back', async () => {
+  fs.writeFileSync(path.join(home, 'layout.json'), '{ "asked": "before" }\n');
+  await git.commitPaths(['home/'], 'before');
+  const before = sh('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(home, 'layout.json'), '{ "asked": "put Maps in the dock" }\n');
+  await git.commitPaths(['home/'], 'put Maps in the dock');
+  await git.restoreTo('home', before);
+  expect(read('layout.json')).toBe('{ "asked": "before" }\n');
 });
 
 test('same version: nothing changes', async () => {
