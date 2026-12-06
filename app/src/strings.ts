@@ -23,6 +23,12 @@ export const S = {
   historyTitle: 'What you asked for', // history.title
   historyEmpty: 'No changes yet. Everything you ask for shows up here, and you can go back to any of it.', // history.empty
   historyOvernight: 'Overnight', // history.overnight
+  historyBefore: 'Before', // history.before
+  historyAfter: 'After', // history.after
+  historyLastNight: 'Last night', // history.lastNight
+  historyRemove: 'Remove', // history.remove
+  historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
+  historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
 
   // What Hatch learns (COPY.md "What Hatch learns (in an app's History)")
   learnsImprove: 'Let Hatch improve this app', // learns.improve

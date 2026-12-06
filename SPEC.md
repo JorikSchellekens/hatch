@@ -386,8 +386,11 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
   `improveSettings` (see hatchd/src/index.mjs).
 
 **Overnight improvements**
-- Android WorkManager (`NightlyWorker.kt`): charging, unmetered network, device idle; it runs
-  only between 02:00 and 06:00 (a one-time request delayed to 02:00, re-enqueued each night).
+- Android WorkManager (`modules/hatch-engine/.../Nightly.kt`): an hourly periodic job with the
+  constraints charging, unmetered network and device idle; it acts only between 02:00 and 06:00
+  and once per night. It runs as a foreground worker (a pass is longer than WorkManager's
+  10 minutes), starts the engine, connects to hatchd with `caps.selfTest` (it runs the test runs
+  itself through SelfTest.kt) and sends `{type:"nightly"}`.
 - Each night hatchd picks **one app**: the most used in the last 7 days (sessions, then time)
   that the owner did not switch off, that was not improved in the last 3 days, and that is not
   `home` or from someone else. Apps with no use in 7 days are skipped.
@@ -399,11 +402,30 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
 - It lands as a normal history entry with Undo, marked "Overnight" (git trailer
   `Hatch-Auto: overnight`). Claude's last line, `SUMMARY: <what>: <why from usage>`, becomes the
   history message and the card line, e.g. "Bigger add button: you tap it 40 times a week".
-- Morning: one quiet notification, one line per app. Tapping it opens the app with a small card:
-  before and after pictures side by side (self-test pictures), the line, and Undo. Keeping the
-  change needs no action. No chat, no explanation flow.
-- Settings: "Improve my apps overnight" (Home settings) and "Let Hatch improve this app" (the
-  app's History sheet), both on by default. Off for an app also stops recording its usage.
+- Morning: one quiet notification ("Better this morning", one line per app). Tapping it opens
+  Hatch on that app's **visual history**, scrolled to last night's changes. Keeping the change
+  needs no action.
+
+**Visual history** (the History sheet; the same history for the owner's requests and overnight
+changes, built on the A5 timeline pictures)
+- Each change is a card: a picture **zoomed to the part that changed**, a Before picture next to
+  it when there is an earlier one, and one short line. Overnight cards carry a small "Overnight"
+  label and the reason: "Bigger add button: you tap it 41 times a week".
+- The zoom: the picture after a change comes with every element's rectangle and source location
+  (`<commit>.json` next to `<commit>.jpg` in `.hatch/snaps/`; the host writes it after Done, the
+  overnight pass from its test run). hatchd's history gives the lines each change touched
+  (`git log -p -U0`). The elements written on changed lines, padded, at least 45 % of the width,
+  are the changed part (`app/src/bar/historyFocus.ts`). No match: the whole screen, small.
+- Before: an overnight change keeps the test run's picture from before it
+  (`<commit>.before.jpg`); otherwise the picture after the previous change.
+- Pictures are half size (they were a quarter in A5; zooming needs more pixels). Bytes per
+  picture go to the app log; storage per change needs measuring on the S23.
+- **Remove** on a card is not a revert: it runs a normal turn, "Remove this feature: <line>,
+  introduced in <commit>. Keep everything else as it is.", with Undo like any change. Go back to
+  here stays as it was.
+- Settings: "Improve my apps overnight" (Home settings, launcher API
+  `miniApps.improveOvernight`) and "Let Hatch improve this app" (the app's History sheet), both on
+  by default. Off for an app also stops recording its usage.
 - Claude reports its usage limit: stop for the night.
 - `autoApply` (in `/sdcard/Hatch/improve.json`, default true) decides whether a change lands at
   once. False ("propose, then approve in the morning") is not built yet: the code keeps the

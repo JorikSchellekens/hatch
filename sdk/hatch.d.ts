@@ -419,6 +419,9 @@ declare module 'hatch' {
       changeIt(id: string): void;
       /** Opens the Hatch bar's sheet on the app's History (home screen only). */
       showHistory(id: string, name?: string): void;
+      /** "Improve my apps overnight" (default on). Resolves the current value. */
+      improveOvernight(): Promise<boolean>;
+      setImproveOvernight(on: boolean): Promise<boolean>;
     };
     /** Starts making a new app from the home screen ("Make: <text>"). */
     make(text: string): string;

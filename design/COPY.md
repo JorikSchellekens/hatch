@@ -349,10 +349,22 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `learns.clear` | Clear |
 | `learns.cleared` | Cleared. |
 
-### Overnight card
+### Visual history (an app's History)
+
+Every change is a card: a picture zoomed to the part that changed, Before and
+After when there is an earlier picture, and one short line. Overnight changes
+carry the reason, from how the app is used.
 
 | Key | String |
 |---|---|
+| `history.before` | Before |
+| `history.after` | After |
+| `history.lastNight` | Last night |
+| `history.remove` | Remove |
+| `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
+| `history.line.overnight` | {what}: {why} |
+
+---|---|
 | `overnight.title` | Changed overnight |
 | `overnight.before` | Before |
 | `overnight.after` | After |

@@ -111,6 +111,9 @@ export function createLauncher() {
       },
       /** Opens the home Hatch bar's sheet on an app's History ("Go back to here"). */
       showHistory: (id: string, name?: string) => emit('bar:sheet', { appId: null, mode: 'history', target: id, targetName: name ?? id }),
+      /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
+      improveOvernight: async () => (await engine.improveSettings())?.nightly ?? true,
+      setImproveOvernight: async (on: boolean) => (await engine.improveSettings({ nightly: on }))?.nightly ?? on,
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     make: (text: string) => engine.ask(text, null, 'new'),

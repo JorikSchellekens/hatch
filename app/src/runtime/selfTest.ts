@@ -6,6 +6,8 @@
 //   - event: any error after that (a tap that throws).
 // Native taps an element, waits, takes a picture and asks for a reset
 // (onSelfTest {action:"reset"}), which remounts the app from fresh data.
+import { compactTags } from '../bar/snaps';
+import type { SnapTag } from '../bar/historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
 import { BLOCKED_FOR_RECEIVED, GATED_MODULES } from './gates';
@@ -76,8 +78,13 @@ export function isBlockedInTest(e: unknown) {
 
 export async function reportReady(testId: string, ok: boolean, error?: unknown) {
   const targets = ok ? await tapTargets(testId) : [];
+  // Every element with its source, for the visual history's zoom (SPEC 4.4).
+  let tags: SnapTag[] = [];
   try {
-    HatchRuntime.selfTestReady(testId, JSON.stringify({ ok, error: error ? errorText(error) : undefined, targets }));
+    if (ok) tags = compactTags(await measureTags(testId));
+  } catch {}
+  try {
+    HatchRuntime.selfTestReady(testId, JSON.stringify({ ok, error: error ? errorText(error) : undefined, targets, tags }));
   } catch {}
 }
 

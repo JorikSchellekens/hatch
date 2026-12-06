@@ -82,6 +82,7 @@ object SelfTest {
     var height = 0
     var density = 1f
     var targets = JSONArray()
+    var tags = JSONArray()
     var finished = false
   }
 
@@ -181,6 +182,7 @@ object SelfTest {
       return
     }
     r.targets = ready.optJSONArray("targets") ?: JSONArray()
+    r.tags = ready.optJSONArray("tags") ?: JSONArray()
     main.postDelayed({
       shoot(r, "start")
       tapNext(r, 0)
@@ -267,6 +269,8 @@ object SelfTest {
       .put("taps", r.taps)
       .put("errors", r.events)
       .put("targets", r.targets.length())
+      .put("tags", r.tags)
+      .put("density", r.density.toDouble())
     if (error != null) report.put("error", error)
     try {
       File(r.dir, "report.json").writeText(report.toString(2))

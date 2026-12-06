@@ -29,6 +29,7 @@ import { emit, on } from '../runtime/bus';
 import { installGlobalErrorHandler, registerSurface } from '../runtime/errors';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
+import HatchEngine from '../../../modules/hatch-engine';
 import SafeHome, { SafeMenu, type SafeReason } from './SafeHome';
 
 const HOME = 'home';
@@ -66,6 +67,33 @@ class HomeErrorBoundary extends React.Component<{ onError: (e: Error) => void; c
   }
 }
 
+/**
+ * The morning notification (SPEC 4.4 overnight) opens Hatch with the improved
+ * app: show its history, scrolled to last night's entries.
+ */
+function useMorning() {
+  React.useEffect(() => {
+    const show = (json: string | null | undefined) => {
+      if (!json) return;
+      try {
+        const m = JSON.parse(json) as { appId: string; name?: string; since?: number };
+        setTimeout(() => emit('bar:sheet', { appId: null, mode: 'history', target: m.appId, targetName: m.name ?? m.appId, since: m.since }), 400);
+      } catch {}
+    };
+    const take = () => {
+      try {
+        show(HatchEngine.takeMorning());
+      } catch {}
+    };
+    take();
+    const subs = [AppState.addEventListener('change', (a) => a === 'active' && take())];
+    try {
+      subs.push(HatchEngine.addListener('onMorning', (e) => show(e.json)));
+    } catch {}
+    return () => subs.forEach((x) => x.remove());
+  }, []);
+}
+
 /** The kit theme, following live wallpaper colour changes (no activity recreate). */
 function LiveTheme({ children }: { children: React.ReactNode }) {
   const o = useThemeOverrides();
@@ -86,6 +114,7 @@ export default function HomeHost() {
     return crash?.safe ? { kind: 'safe', reason: 'crashes', error: crash.lastError } : { kind: 'loading' };
   });
   const [menu, setMenu] = React.useState(false);
+  useMorning();
   const generation = React.useRef(0);
   const current = React.useRef<State>(state);
   current.current = state;

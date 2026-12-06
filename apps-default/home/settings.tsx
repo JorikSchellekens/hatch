@@ -40,6 +40,8 @@ const T = {
   licences: 'Open source licences', // settings.licences
   licencesBody: 'The open source parts of the Hatch engine', // settings.licences.body
   source: (s: string) => `Source: ${s}`, // settings.licences.source
+  improve: 'Improve my apps overnight', // settings.improve
+  improveBody: 'While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning.', // settings.improve.body
 };
 
 const SHAPES: { key: string; label: string }[] = [
@@ -60,10 +62,12 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [askedDots, setAskedDots] = React.useState(false);
   const [engine, setEngine] = React.useState(() => L.engine.info());
   const [licences, setLicences] = React.useState(false);
+  const [overnight, setOvernight] = React.useState<boolean | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     L.iconPacks.list().then(setPacks, () => {});
+    L.miniApps.improveOvernight().then(setOvernight, () => {});
     // Back from a Settings screen: read the switches again.
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
@@ -92,6 +96,24 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               <Text variant="title">{T.makeDefault}</Text>
               <Text color="onSurfaceVariant">{T.makeDefaultBody}</Text>
               <Button title={T.makeDefault} onPress={() => L.system.openHomePicker()} style={{ alignSelf: 'flex-start', marginTop: t.space.sm }} />
+            </Section>
+          ) : null}
+
+          {overnight !== null ? (
+            <Section>
+              <ListItem
+                title={T.improve}
+                supporting={T.improveBody}
+                trailing={
+                  <Switch
+                    value={overnight}
+                    onValueChange={(v) => {
+                      setOvernight(v);
+                      L.miniApps.setImproveOvernight(v).then(setOvernight, () => {});
+                    }}
+                  />
+                }
+              />
             </Section>
           ) : null}
 

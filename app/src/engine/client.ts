@@ -63,7 +63,12 @@ export type ChatItem =
   | { kind: 'restore'; t: number; commit: string | null; to: string }
   | { kind: 'newConversation'; t: number };
 
-export type HistoryItem = { commit: string; time: number; message: string };
+/**
+ * One change. `auto`: an overnight change (SPEC 4.4), `why` its reason from usage.
+ * `lines`: the lines it touched per file (newest changes only), for zooming the
+ * history picture to the changed part.
+ */
+export type HistoryItem = { commit: string; time: number; message: string; auto?: boolean; why?: string | null; lines?: Record<string, [number, number][]> | null };
 export type RecentItem = { appId: string; name: string; icon: string | null; color: string | null; time: number; message: string | null };
 
 export type EngineState = {
@@ -447,6 +452,14 @@ function addTurn(turn: Turn) {
 }
 
 /** Sends a request from the bar. `from` is the app on screen, or null on home. */
+/** A change to `appId` started from another window's bar (`from`), e.g. Remove in the history. */
+export function askFor(appId: string, text: string, from: string | null): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, text, from), appId });
+  send({ type: 'prompt', appId, text, requestId });
+  return requestId;
+}
+
 export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string, target?: PointTarget | null): string {
   const requestId = reuseId ?? newRequestId();
   addTurn(localTurn(requestId, text, from));

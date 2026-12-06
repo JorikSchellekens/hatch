@@ -1,5 +1,5 @@
 // The timeline's pictures (owner decision 6, INTERACTION 4.11): after each
-// change, a small local picture of the app as it now looks, at
+// change, a local picture of the app as it now looks (half size), at
 // <apps>/<id>/.hatch/snaps/<commit>.jpg. The sheet shows it on the timeline
 // rail (34 x 70 dp). It never leaves the phone.
 //
@@ -11,7 +11,10 @@
 import type React from 'react';
 import { Directory, File } from 'expo-file-system';
 import { ImageFormat, Skia, makeImageFromView } from '@shopify/react-native-skia';
+import { Dimensions } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
+import type { SnapInfo, SnapTag } from './historyFocus';
 
 const views = new Map<string, React.RefObject<unknown>>();
 
@@ -21,7 +24,9 @@ export function registerSnapView(appId: string, ref: React.RefObject<unknown> | 
   else views.delete(appId);
 }
 
-const SCALE = 0.25;
+// Half size: the visual history zooms into the changed part (SPEC 4.4), which a
+// quarter-size picture cannot carry. Bytes per picture go to the app log.
+const SCALE = 0.5;
 const QUALITY = 80;
 
 function dir(appId: string) {
@@ -30,6 +35,45 @@ function dir(appId: string) {
 
 export function snapUri(appId: string, commit: string) {
   return `${dir(appId)}/${commit}.jpg`;
+}
+
+/** An overnight change's picture from before it (hatchd nightly.mjs copies it from the test run). */
+export function beforeUri(appId: string, commit: string) {
+  return `${dir(appId)}/${commit}.before.jpg`;
+}
+
+const infoUri = (appId: string, commit: string) => `${dir(appId)}/${commit}.json`;
+
+/** Element rectangles with source locations, as "file:line:col" (the visual history zooms with them). */
+export function compactTags(rects: TagRect[]): SnapTag[] {
+  return rects
+    .filter((r) => r.source?.fileName && r.width > 0 && r.height > 0)
+    .slice(0, 120)
+    .map((r) => ({
+      s: `${String(r.source!.fileName).split('/').pop()}:${r.source!.lineNumber ?? 0}:${r.source!.columnNumber ?? 0}`,
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+    }));
+}
+
+/** The sidecar for a picture, or null. */
+export function snapInfo(appId: string, commit: string): SnapInfo | null {
+  try {
+    const f = new File(infoUri(appId, commit));
+    return f.exists ? (JSON.parse(f.textSync()) as SnapInfo) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function exists(uri: string): boolean {
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
 }
 
 /** Takes the picture for `commit`. Never throws; a failed picture only means no picture on the rail. */
@@ -54,6 +98,15 @@ export async function takeSnap(appId: string, commit: string): Promise<void> {
     if (f.exists) f.delete();
     f.create();
     f.write(bytes);
+    // Where each element is, for zooming to the changed part in the history (SPEC 4.4).
+    try {
+      const { width, height } = Dimensions.get('window');
+      const info: SnapInfo = { w: width, h: height, tags: compactTags(await measureTags(appId)) };
+      const fi = new File(infoUri(appId, commit));
+      if (fi.exists) fi.delete();
+      fi.create();
+      fi.write(JSON.stringify(info));
+    } catch {}
     HatchRuntime.appendLog(appId, `snap ${commit} ${bytes.length} B ${Date.now() - t0} ms (${w}x${h})`);
   } catch (e) {
     HatchRuntime.appendLog(appId, `snap ${commit} failed: ${e instanceof Error ? e.message : String(e)}`);

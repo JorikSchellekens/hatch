@@ -24,7 +24,18 @@ class HatchEngineModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("HatchEngine")
-    Events("onStatus")
+    Events("onStatus", "onMorning")
+
+    // Overnight improvements (SPEC 4.4): the hourly job checks the window itself.
+    OnCreate { appContext.reactContext?.applicationContext?.let { Nightly.schedule(it) } }
+    // The morning notification opens Hatch with the app whose history to show.
+    OnNewIntent { intent -> intent.getStringExtra(Nightly.EXTRA_MORNING)?.let { intent.removeExtra(Nightly.EXTRA_MORNING); sendEvent("onMorning", mapOf("json" to it)) } }
+    Function("takeMorning") {
+      val intent = appContext.currentActivity?.intent
+      val json = intent?.getStringExtra(Nightly.EXTRA_MORNING)
+      if (json != null) intent.removeExtra(Nightly.EXTRA_MORNING)
+      json
+    }
 
     OnStartObserving { EngineV2.addListener(listener) }
     OnStopObserving { EngineV2.removeListener(listener) }

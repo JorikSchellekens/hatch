@@ -100,7 +100,7 @@ export default function HatchBar({
   const h = useHaptics();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string } | null>(null);
+  const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number } | null>(null);
   const [resting, setResting] = React.useState(false);
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
@@ -193,11 +193,11 @@ export default function HatchBar({
   );
 
   const openSheet = React.useCallback(
-    (mode?: SheetMode, target?: string, targetName?: string) => {
+    (mode?: SheetMode, target?: string, targetName?: string, since?: number) => {
       Keyboard.dismiss();
       setTyping(false);
       setResting(false);
-      setSheet({ mode: mode ?? (appId === null && !target ? 'recent' : 'chat'), target, targetName });
+      setSheet({ mode: mode ?? (appId === null && !target ? 'recent' : 'chat'), target, targetName, since });
     },
     [appId]
   );
@@ -206,8 +206,8 @@ export default function HatchBar({
   React.useEffect(() => {
     const offs = [
       on('bar:open', (id: string | null) => id === appId && openTyping()),
-      on('bar:sheet', (e: { appId: string | null; mode?: SheetMode; target?: string; targetName?: string }) => {
-        if (e?.appId === appId) openSheet(e.mode, e.target, e.targetName);
+      on('bar:sheet', (e: { appId: string | null; mode?: SheetMode; target?: string; targetName?: string; since?: number }) => {
+        if (e?.appId === appId) openSheet(e.mode, e.target, e.targetName, e.since);
       }),
       on('bar:touch', (e: { appId: string; x: number; y: number }) => {
         if (e?.appId !== appId) return;
@@ -804,7 +804,7 @@ export default function HatchBar({
         ) : null}
       </View>
       {sheet ? (
-        <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} onClose={() => setSheet(null)} from={appId} />
+        <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} since={sheet.since} onClose={() => setSheet(null)} from={appId} />
       ) : null}
       {limitTurn?.needs ? (
         <Dialog

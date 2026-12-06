@@ -107,6 +107,27 @@
   Clear). Cost measured on the Mac with bun (app/src/runtime/test/usage.test.ts): props
   transform 0.5 to 0.6 us per element that has a handler, 1.0 to 1.4 us per tap. Hermes on the
   S23 runs this without a JIT, so the phone number needs measuring on the S23.
+- 2026-12-06: SPEC 4.4 step 3, overnight improvements and the visual history.
+  hatchd (nightly.mjs): picks the most used app of the last 7 days that is switched on and was
+  not improved in the last 3 days, takes a before test run, sends Claude the usage digest, the
+  pictures and errors with the rule "never delete data or change how stored data is shaped",
+  runs the normal checks plus a tap-through test run (fix rounds included), and commits with
+  "Hatch-Auto: overnight" and "Hatch-Why: <reason>" (seam: Engine #landImprovement; autoApply
+  false is not built, the pass then does not start). Overnight turns never show in a bar.
+  Phone: Nightly.kt (hourly WorkManager job, charging + unmetered + idle, 02:00 to 06:00, once a
+  night, foreground worker, runs the test runs itself), a quiet "Better this morning"
+  notification that opens the app's history at last night's changes, the adb trigger
+  (receiver guarded by DUMP), the "Improve my apps overnight" switch in home Settings.
+  Visual history: every change as a card, picture zoomed to the elements written on the
+  changed lines (historyFocus.ts, unit-tested), Before and After, one line, Overnight label,
+  Remove (a normal turn with Undo) and Go back. Snaps are now half size for the zoom.
+  Harness: overnight picks the app, the prompt carries digest, before run and the data rule, a
+  crash after a tap goes back to Claude, the commit is marked Overnight with its reason and
+  changed lines, pictures kept, no bar shows it, the app then rests 3 days.
+  Not verified without a device: the worker running at night (constraints, foreground start
+  from the background on One UI, Doze), SelfTest from a process woken by WorkManager, the
+  notification tap reaching the home JS (OnNewIntent / takeMorning), the zoomed pictures'
+  sharpness, the card look, snap size per change.
 
 ## Done
 ### A5: "Make it feel unbelievably good" (2026-12-05)
