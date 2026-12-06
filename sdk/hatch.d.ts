@@ -422,6 +422,13 @@ declare module 'hatch' {
       /** "Improve my apps overnight" (default on). Resolves the current value. */
       improveOvernight(): Promise<boolean>;
       setImproveOvernight(on: boolean): Promise<boolean>;
+      /**
+       * The owner's automations (read only: they are made and changed by asking in the
+       * Hatch bar). `when` is a plain line like "every day at 21:00". Home screen only.
+       */
+      automations(): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string }[]>;
+      /** Settings' switch for one automation. Resolves the new list. */
+      setAutomationOn(id: string, on: boolean): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string }[]>;
       /** Shows what the app may use (health, calendar, ...); untick to take back. Home screen only. */
       permissions(id: string): Promise<boolean>;
     };

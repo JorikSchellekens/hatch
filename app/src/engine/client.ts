@@ -283,7 +283,8 @@ function handle(m: any) {
         } catch {}
       }
       if (m.stopped) return updateTurn(id, { phase: 'done', status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
-      return updateTurn(id, (t) => ({ phase: 'done', commit: m.commit ?? null, name: m.name ?? t.name, answer: m.answer || '', doneText: t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText }));
+      // `line`: hatchd's own Done line (an automation set up, SPEC 6.9), shown as is.
+      return updateTurn(id, (t) => ({ phase: 'done', commit: m.commit ?? null, name: m.name ?? t.name, answer: m.answer || '', doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText) }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.
       if (m.removed && m.appId) {
@@ -610,6 +611,19 @@ export type ImproveSettings = { nightly: boolean; autoApply: boolean };
 /** "Improve my apps overnight" (global). With no patch, reads it. */
 export async function improveSettings(patch?: Partial<ImproveSettings>): Promise<ImproveSettings | null> {
   return request<ImproveSettings>({ type: 'improveSettings', patch }, (m) => m.type === 'improveSettings');
+}
+
+/** An automation as Settings lists it (SPEC 6.9): changed by asking, only switched here. */
+export type AutomationItem = { id: string; name: string; on: boolean; when: string; trigger: string };
+
+export async function automations(): Promise<AutomationItem[] | null> {
+  const r = await request<{ items: AutomationItem[] }>({ type: 'automations' }, (m) => m.type === 'automations');
+  return r ? r.items : null;
+}
+
+export async function setAutomationOn(id: string, on: boolean): Promise<AutomationItem[] | null> {
+  const r = await request<{ items: AutomationItem[] }>({ type: 'automationSet', id, on }, (m) => m.type === 'automations' || (m.type === 'error' && /automation/.test(m.message)));
+  return r?.items ?? null;
 }
 
 export async function newConversation(appId: string): Promise<boolean> {

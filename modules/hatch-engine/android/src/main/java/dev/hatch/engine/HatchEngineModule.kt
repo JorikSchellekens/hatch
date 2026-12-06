@@ -54,5 +54,7 @@ class HatchEngineModule : Module() {
     Function("mode") { hatchOnly(); engine { EngineClient.call(context, "mode") } }
     Function("setMode") { mode: String -> hatchOnly(); engine { EngineClient.call(context, "setMode", mode) }; Unit }
     Function("claudeVersion") { EngineV2.CLAUDE_VERSION }
+    /** The headless task "HatchAutomation" ran an action for an automation (Automations.runAction). */
+    Function("automationResult") { callId: String, json: String -> hatchOnly(); Automations.result(callId, json) }
   }
 }

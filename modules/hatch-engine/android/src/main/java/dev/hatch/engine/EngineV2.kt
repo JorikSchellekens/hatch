@@ -297,6 +297,8 @@ object EngineV2 {
     // Hatch's private storage (Engine.token), never /sdcard (SPEC 4.3).
     "HATCH_TOKEN_FILE" to File(files, "hatchd-token").path,
     "HATCH_ROOT" to HatchPaths.root.path,
+    // Hatch's private storage for hatchd's own files Android reads too (automations.json, SPEC 6.9).
+    "HATCH_PRIVATE" to File(files, "hatch").path,
   )
 
   /**
@@ -625,6 +627,8 @@ object EngineV2 {
               line == "@@hatch:ready" -> { gotReady.set(true); ready.countDown() }
               line == "@@hatch:wake:1" -> busy(true)
               line == "@@hatch:wake:0" -> busy(false)
+              // hatchd changed the automations (SPEC 6.9): the app process re-arms.
+              line == "@@hatch:automations" -> try { Automations.changed(app) } catch (e: Exception) { Log.w(TAG, "automations", e) }
               else -> {
                 if (line.contains("is in use: another hatchd")) portBusy = true
                 w.write(line); w.write("\n"); w.flush()

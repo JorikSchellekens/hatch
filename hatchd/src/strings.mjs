@@ -20,6 +20,7 @@ export const S = {
   fixingIt: 'Fixing it…', // bar.error.fixing
   fixIt: 'Fix it', // crash.fix (the request shown in the chat and History)
   theLook: 'Changing the look…', // bar.status.changingPart with {part} = "the look"
+  automation: 'Setting that up…', // bar.status.automation
   stepLooked: 'Looked at your app', // sheet.step.looked
   stepChanged: (part) => `Changed ${part}`, // sheet.step.changed
   stepChangedCount: (part, n) => `Changed ${part} · ${n} edits`, // sheet.step.changedCount

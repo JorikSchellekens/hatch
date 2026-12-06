@@ -115,6 +115,9 @@ export function createLauncher() {
       /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
       improveOvernight: async () => (await engine.improveSettings())?.nightly ?? true,
       setImproveOvernight: async (on: boolean) => (await engine.improveSettings({ nightly: on }))?.nightly ?? on,
+      /** Automations (SPEC 6.9), read only: changed by asking in the bar; Settings can only switch one off or on. */
+      automations: async () => (await engine.automations()) ?? [],
+      setAutomationOn: async (id: string, on: boolean) => (await engine.setAutomationOn(id, on)) ?? (await engine.automations()) ?? [],
       /** "Permissions": what the app may use (health, calendar, ...); untick to take back. Hatch's own screens only. */
       permissions: (id: string) => HatchGrants.manage(id),
     },

@@ -261,6 +261,32 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.action.timeout` | {name} took too long. |
 | `bar.action.missing` | {name} can't do that any more. |
 
+### Automations (SPEC 6.9: made, changed and listed by asking)
+
+| Key | String |
+|---|---|
+| `bar.status.automation` | Setting that up… |
+| `bar.auto.created` | {name}: {when} |
+| `bar.auto.changed` | {name}: now {when} |
+| `bar.auto.paused` | {name} is off |
+| `bar.auto.resumed` | {name} is on again |
+| `bar.auto.deleted` | Removed {name} |
+| `bar.auto.list` | {names} ("Water nudge, Morning agenda and Home log"; "(off)" after one that is off) |
+| `bar.auto.listMany` | {count} automations, see Settings |
+| `bar.auto.listNone` | No automations yet |
+| `bar.auto.cant` | Hatch can't do that on its own yet |
+| `bar.auto.which` | Which automation? Say its name. |
+| `auto.when.time` | {days} at {time} ({days}: every day, weekdays, weekends, or "Mon, Wed") |
+| `auto.when.today` | today at {time} |
+| `auto.when.once` | {date} at {time} |
+| `auto.when.interval` | every {count} minutes / every hour / every {count} hours |
+| `auto.when.charging` | when charging starts |
+| `auto.when.unplug` | when you unplug |
+| `auto.when.battery` | when battery is under {count}% |
+| `auto.when.wifi` | when you join {network} |
+| `auto.when.notification` | when {app} notifies you |
+| `auto.when.data` | when you add to {collection} |
+
 ### Needs you (amber)
 
 | Key | String | Tap does |
@@ -598,6 +624,9 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.home.reset` | Reset home screen |
 | `settings.improve` | Improve my apps overnight |
 | `settings.improve.body` | While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning. |
+| `settings.automations` | Automations |
+| `settings.automations.body` | To add or change one, ask in the Hatch bar. |
+| `settings.automations.empty` | None yet. Try "every evening at 9, remind me to stretch". |
 | `settings.phones` | My phones |
 | `settings.phones.add` | Add a phone |
 | `settings.phones.tap` | Hold the phones together |
@@ -661,4 +690,8 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.overnight.title` | Better this morning |
 | `notify.overnight.line` | {name}: {change} |
 | `notify.overnight.channel` | Overnight changes |
+| `notify.auto.channel` | Automations |
+| `notify.auto.title` | {name} (always the automation's name, so the owner knows where a nudge came from) |
+| `notify.auto.open` | Tap to open {name} |
+| `notify.auto.running` | Running an automation |
 | `toast.copied` | Copied |

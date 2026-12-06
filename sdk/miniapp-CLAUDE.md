@@ -148,6 +148,36 @@ export const actions: Actions = {
   action is exported, and sends you the error if not. Remove an action from
   app.json only when the person asks.
 
+## Automations: things that happen on their own
+
+Hatch runs automations for the person in the background, with no screen: "at
+9pm if I've had fewer than 6 glasses, nudge me", "every morning at 8 tell me
+today's agenda", "when I get home, log it". Hatch makes and changes them itself
+from what the person says in the bar. You never write them, and an app never
+schedules its own timers, alarms or background work for this.
+
+An automation can only do things through **actions** (above), so:
+
+- Give the app an action for anything the person may want done on its own, and
+  one that answers a question when they may want to be told something ("today's
+  agenda", "glasses so far today"). Its result line is what the notification
+  shows, so make it a complete short sentence.
+- Actions run with no screen and nobody watching: no prompts, no dialogs, no
+  `app.ask`, nothing that needs a tap. Finish within 5 seconds.
+- Keep data an automation may check in a `hatch.data` collection: automations
+  can count or add up a collection's records ("fewer than 6 glasses today").
+
+When the person asks **inside this app** for something to happen on its own,
+later or again and again: add or keep the action it needs, then end your reply
+with one line, exactly:
+
+```
+AUTOMATION: <what they asked, in their words>
+```
+
+Hatch sets the automation up after your turn and shows it in the bar. Do not
+build reminders, schedules or timers into the app for this.
+
 ## Only build from what is there
 
 The app runs inside Hatch, which already contains its libraries. You cannot

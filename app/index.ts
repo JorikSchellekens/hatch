@@ -8,8 +8,11 @@ import Grid from './src/Grid';
 import MiniAppHost from './src/runtime/MiniAppHost';
 import HomeHost from './src/home/HomeHost';
 import { installGlobalErrorHandler } from './src/runtime/errors';
+import { registerAutomationTask } from './src/runtime/automationTask';
 
 installGlobalErrorHandler();
+// Automations run apps' actions here with no screen (SPEC 6.9, native Automations.kt).
+registerAutomationTask();
 
 function Main() {
   return React.createElement(

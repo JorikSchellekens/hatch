@@ -20,6 +20,8 @@ android {
 dependencies {
   // Reuses the engine token, the grants check and the Termux RUN_COMMAND helper (v1 fallback).
   implementation project(':hatch-runtime')
+  // Automations with a notification trigger use the listener Hatch has for dots.
+  implementation project(':hatch-launcher')
   implementation 'com.facebook.react:react-android'
   // Overnight improvements (Nightly.kt). Same version expo-background-task uses.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
