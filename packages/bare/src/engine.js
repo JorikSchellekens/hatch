@@ -344,7 +344,7 @@ export class GroupEngine {
     const bytes = from ? fs.readFileSync(from) : b4a.from(base64, 'base64');
     const sha256 = hex(sha256Of(bytes));
     const cur = await e.group.get('app');
-    if (cur?.sha256 === sha256) return cur;
+    if (cur?.sha256 === sha256 || (version != null && cur?.version === String(version))) return cur;
     const blob = await e.group.blobs.put(bytes);
     await e.group.append({ t: 'app', version: String(version ?? sha256.slice(0, 12)), name, core: hex(e.group.blobs.core.key), blob, sha256, size: bytes.length, at: Date.now() });
     await e.group.update();

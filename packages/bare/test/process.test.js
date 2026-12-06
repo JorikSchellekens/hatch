@@ -73,3 +73,21 @@ test(`a crashing worker exits on its own (${runtime})`, async (t) => {
   assert.match(ev.message, /boom/);
   assert.notEqual(await w.exited, 0);
 });
+
+test(`groups process (${runtime}): an app reaches only its own groups`, async (t) => {
+  const testnet = await createTestnet(3);
+  const bootstrap = testnet.bootstrap.map((b) => `${b.host}:${b.port}`).join(',');
+  const d = tmp();
+  const p = spawnProcess(runtime, ['groups', '--dir', d, '--bootstrap', bootstrap]);
+  t.after(async () => { p.kill(); await testnet.destroy(); fs.rmSync(d, { recursive: true, force: true }); });
+  await p.waitEvent((e) => e.type === 'ready');
+  const mine = await p.call('create', { appId: 'chat', name: 'Friends' });
+  const other = await p.call('create', { appId: 'trip', name: 'Lisbon' });
+  assert.ok(mine && other);
+  await assert.rejects(p.callAs('chat', 'query', other.id, 'trip.expenses'), /another app/);
+  assert.deepEqual((await p.callAs('chat', 'list')).map((g) => g.id), [mine.id]);
+  const made = await p.callAs('chat', 'create', { appId: 'trip', name: 'Sneaky' });
+  assert.equal(made.appId, 'chat');
+  await assert.rejects(p.callAs('chat', 'setApp', mine.id, {}), /cannot call setApp/);
+  await assert.rejects(p.callAs('chat', 'filePut', mine.id, { path: '/etc/hosts' }), /as bytes/);
+});

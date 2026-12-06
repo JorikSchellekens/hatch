@@ -36,10 +36,28 @@ async function groups() {
     return { host, port: Number(port) };
   });
   const engine = new GroupEngine({ dir: args.dir, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
-  const METHODS = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'getApp', 'setMe', 'suspend', 'resume']);
+  // Hatch itself calls without `as` (join, the app package, sync control).
+  // An app's call carries `as: <appId>`, set natively from its React instance
+  // for apps from other people: it reaches only its own groups.
+  const HATCH = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'getApp', 'setMe', 'suspend', 'resume']);
+  const APP = new Set(['info', 'list', 'create', 'invite', 'leave', 'remove', 'rename', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet']);
   const ready = engine.ready();
+  const call = async (msg) => {
+    const a = msg.a ?? [];
+    if (msg.as == null) {
+      if (!HATCH.has(msg.m)) throw Object.assign(new Error(`Unknown call ${msg.m}`), { code: 'BAD_CALL' });
+      return engine[msg.m](...a);
+    }
+    if (!APP.has(msg.m)) throw Object.assign(new Error(`Apps cannot call ${msg.m}`), { code: 'NOT_ALLOWED' });
+    if (msg.m === 'create') return engine.create({ ...(a[0] ?? {}), appId: msg.as });
+    if (msg.m === 'list') return engine.list({ appId: msg.as });
+    const info = await engine.info(a[0]);
+    if (info.appId !== msg.as) throw Object.assign(new Error('That group belongs to another app'), { code: 'NOT_ALLOWED' });
+    if (msg.m === 'filePut' && a[1]?.path) throw Object.assign(new Error('Apps add files as bytes'), { code: 'NOT_ALLOWED' });
+    return engine[msg.m](...a);
+  };
   const decoder = new Decoder(async (msg) => {
-    if (msg.m === 'close') {
+    if (msg.m === 'close' && msg.as == null) {
       await engine.close().catch(() => {});
       send({ id: msg.id, r: true });
       return setTimeout(() => exit(0), 20);
@@ -47,8 +65,7 @@ async function groups() {
     try {
       await ready;
       if (msg.m === 'hello') return send({ id: msg.id, r: { device: engine.device, me: engine.me } });
-      if (!METHODS.has(msg.m)) throw Object.assign(new Error(`Unknown call ${msg.m}`), { code: 'BAD_CALL' });
-      const r = await engine[msg.m](...(msg.a ?? []));
+      const r = await call(msg);
       send({ id: msg.id, r: r ?? null });
     } catch (err) {
       send({ id: msg.id, e: { code: err?.code ?? 'ERROR', message: String(err?.message ?? err) } });

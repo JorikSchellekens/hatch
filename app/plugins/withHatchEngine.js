@@ -12,6 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { copyBare } = require('./withHatchBare');
 const { withAndroidManifest, withGradleProperties, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -33,6 +34,8 @@ function withEngineBins(config) {
         fs.mkdirSync(dest, { recursive: true });
         for (const f of fs.readdirSync(BINS)) fs.copyFileSync(path.join(BINS, f), path.join(dest, f));
       }
+      // Bare runtime, its addons and the bundle (groups, app workers).
+      copyBare(cfg.modRequest.platformProjectRoot);
 
       const assets = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/assets/engine-v2');
       fs.rmSync(assets, { recursive: true, force: true });
