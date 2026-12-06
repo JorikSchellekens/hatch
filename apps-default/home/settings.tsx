@@ -42,7 +42,12 @@ const T = {
   source: (s: string) => `Source: ${s}`, // settings.licences.source
   improve: 'Improve my apps overnight', // settings.improve
   improveBody: 'While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning.', // settings.improve.body
+  automations: 'Automations', // settings.automations
+  automationsBody: 'To add or change one, ask in the Hatch bar.', // settings.automations.body
+  automationsEmpty: 'None yet. Try "every evening at 9, remind me to stretch".', // settings.automations.empty
 };
+
+type Automation = { id: string; name: string; on: boolean; when: string };
 
 const SHAPES: { key: string; label: string }[] = [
   { key: 'system', label: 'Phone default' }, // PLACEHOLDER
@@ -63,11 +68,13 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [engine, setEngine] = React.useState(() => L.engine.info());
   const [licences, setLicences] = React.useState(false);
   const [overnight, setOvernight] = React.useState<boolean | null>(null);
+  const [autos, setAutos] = React.useState<Automation[] | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     L.iconPacks.list().then(setPacks, () => {});
     L.miniApps.improveOvernight().then(setOvernight, () => {});
+    L.miniApps.automations().then(setAutos, () => {});
     // Back from a Settings screen: read the switches again.
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
@@ -114,6 +121,28 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                   />
                 }
               />
+            </Section>
+          ) : null}
+
+          {autos !== null ? (
+            <Section title={T.automations}>
+              <Text color="onSurfaceVariant">{autos.length ? T.automationsBody : T.automationsEmpty}</Text>
+              {autos.map((a) => (
+                <ListItem
+                  key={a.id}
+                  title={a.name}
+                  supporting={a.when}
+                  trailing={
+                    <Switch
+                      value={a.on}
+                      onValueChange={(v) => {
+                        setAutos((list) => list && list.map((x) => (x.id === a.id ? { ...x, on: v } : x)));
+                        L.miniApps.setAutomationOn(a.id, v).then(setAutos, () => {});
+                      }}
+                    />
+                  }
+                />
+              ))}
             </Section>
           ) : null}
 

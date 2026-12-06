@@ -30,6 +30,9 @@
 //   {type:"learns", appId} -> {type:"learns", appId, lines, enabled} (What Hatch learns, SPEC 4.4)
 //   {type:"learnsClear", appId}; {type:"improveSet", appId, enabled} -> learns
 //   {type:"improveSettings", patch?:{nightly?, autoApply?}} -> {type:"improveSettings", nightly, autoApply}
+//   {type:"automations"} -> {type:"automations", items:[{id, name, on, when, trigger}]} (SPEC 6.9, Settings' list)
+//   {type:"automationSet", id, on} -> automations (Settings' switch)
+//   restore with appId "automations", commit "<rev>^": the bar's Undo of an automation change
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
@@ -53,6 +56,7 @@ import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
 import * as actions from './actions.mjs';
+import * as automations from './automations.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -194,6 +198,12 @@ async function handle(ws, msg) {
       engine.fix(msg).catch((e) => log('fix failed', e));
       return;
     case 'restore':
+      if (msg.appId === 'automations') {
+        // Undo of an automation change (SPEC 6.9): the revision before it, as a new revision.
+        const made = automations.restore(msg.commit);
+        if (!made) return send(ws, { type: 'error', requestId: msg.requestId, appId: 'automations', message: 'bad restore request' });
+        return broadcast({ type: 'restored', requestId: msg.requestId, appId: 'automations', commit: made, to: msg.commit, removed: false });
+      }
       if (!apps.ID_RE.test(msg.appId) || !/^[0-9a-f]{4,40}(\^|~\d+)?$/.test(String(msg.commit))) {
         return send(ws, { type: 'error', requestId: msg.requestId, message: 'bad restore request' });
       }
@@ -248,6 +258,12 @@ async function handle(ws, msg) {
       log('nightly', JSON.stringify(r));
       return send(ws, { type: 'nightlyDone', requestId: msg.requestId, ...r });
     }
+    case 'automations':
+      return send(ws, { type: 'automations', items: automations.list() });
+    case 'automationSet': {
+      const items = await automations.setOn(msg.id, msg.on !== false);
+      return send(ws, items ? { type: 'automations', items } : { type: 'error', message: 'no such automation' });
+    }
     case 'improveSettings':
       return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
     case 'actionResult':
@@ -263,6 +279,10 @@ async function handle(ws, msg) {
       return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
   }
 }
+
+// After every automation change: the v2 engine (EngineV2.kt) reads this line and
+// tells Hatch's app process to re-arm its alarm and receivers (SPEC 6.9).
+automations.onChanged(() => console.log('@@hatch:automations'));
 
 async function main() {
   fs.mkdirSync(config.apps, { recursive: true });

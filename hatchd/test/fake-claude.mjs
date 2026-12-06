@@ -18,6 +18,8 @@
 // attempt still crashes (so a fix round runs).
 //   WITH_ACTIONS  a new app that declares the action addGlass in app.json (SPEC 6.8)
 //   DROP_ACTION   writes index.tsx without its actions export (the turn check must catch it)
+//   ASK_AUTOMATION ends the answer with an AUTOMATION: line (SPEC 6.9)
+// Automation prompts ("You manage Hatch automations") answer by the owner's words, see below.
 // Every other write keeps `export const actions` for the actions app.json declares.
 // A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
 import fs from 'node:fs';
@@ -36,7 +38,46 @@ if (args[0] === 'auth' && args[1] === 'status') {
 if (args.includes('--json-schema')) {
   const prompt = args[args.length - 1];
   let structured;
-  if (/overrides/.test(prompt)) {
+  if (/You manage Hatch automations/.test(prompt)) {
+    // Automations (SPEC 6.9): answers keyed on the owner's words.
+    const said = /The owner said[^:]*:\n\n"([\s\S]*?)"\n\nNow:/.exec(prompt)?.[1] || '';
+    const items = JSON.parse(/Their automations \(JSON\):\n(.*)\n/.exec(prompt)?.[1] || '[]');
+    const recent = /The one they changed last \(what "it" means\): (\w+)/.exec(prompt)?.[1];
+    const firstAction = /\n- ([a-z0-9._-]+)\/([A-Za-z0-9_]+):/.exec(prompt);
+    const byName = (w) => items.find((a) => a.name.toLowerCase().includes(w));
+    const fixing = /Your last answer to this was not valid/.test(prompt);
+    if (/what automations/i.test(said)) structured = { op: 'list' };
+    else if (/stop the water nudge/i.test(said)) structured = { op: 'pause', id: byName('water')?.id };
+    else if (/turn the water nudge back on/i.test(said)) structured = { op: 'resume', id: byName('water')?.id };
+    else if (/delete the water nudge/i.test(said)) structured = { op: 'delete', id: byName('water')?.id };
+    else if (/change it to 10pm/i.test(said)) {
+      const a = items.find((x) => x.id === recent);
+      structured = a ? { op: 'update', id: a.id, automation: { ...a, trigger: { ...a.trigger, at: '22:00' } } } : { op: 'which' };
+    } else if (/fewer than 6 glasses/i.test(said)) {
+      structured = {
+        op: 'create',
+        automation: {
+          name: 'Water nudge',
+          trigger: { type: 'time', at: '21:00' },
+          condition: { collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: 6 },
+          steps: [{ type: 'notify', body: 'Time for a glass of water', buttons: firstAction ? [{ label: 'Add a glass', appId: firstAction[1], action: firstAction[2] }] : [] }],
+        },
+      };
+    } else if (/BOGUS_AUTOMATION/.test(said)) {
+      structured = fixing
+        ? { op: 'create', automation: { name: 'Fixed one', trigger: { type: 'interval', minutes: 30 }, steps: [{ type: 'notify', body: 'ok' }] } }
+        : { op: 'create', automation: { name: 'Bad one', trigger: { type: 'interval', minutes: 2 }, steps: [{ type: 'action', appId: 'gift', action: 'zap' }] } };
+    } else if (/uses the gift app/.test(said)) {
+      structured = { op: 'create', automation: { name: 'Gift run', trigger: { type: 'time', at: '08:00' }, steps: [{ type: 'action', appId: 'gift', action: 'zap' }] } };
+    } else if (/agenda/i.test(said)) {
+      // No app can read the agenda yet: make one first (its turn ends with AUTOMATION:).
+      const agenda = /\n- ([a-z0-9._-]+)\/(readAgenda):/.exec(prompt);
+      structured = agenda
+        ? { op: 'create', automation: { name: 'Morning agenda', trigger: { type: 'time', at: '08:00' }, steps: [{ type: 'action', appId: agenda[1], action: 'readAgenda' }, { type: 'notify', body: '{result}' }] } }
+        : { op: 'needsApp', appRequest: 'An agenda app that reads out today', appName: 'Agenda' };
+    } else if (/turn on wifi/i.test(said)) structured = { op: 'cant' };
+    else structured = { op: 'none' };
+  } else if (/overrides/.test(prompt)) {
     const current = JSON.parse(/\n(\{.*\})\n/.exec(prompt)?.[1] || '{}');
     structured = { ...current };
     const said = /The person said: "(.*)"/.exec(prompt)?.[1] || '';
@@ -126,7 +167,9 @@ rl.on('line', async (line) => {
     const m = JSON.parse(fs.readFileSync('app.json', 'utf8'));
     const actions = /WITH_ACTIONS/.test(text)
       ? [{ id: 'addGlass', title: 'Add a glass', phrases: ['add a glass', 'add {count} glasses'], params: { count: { type: 'number', default: 1 } } }]
-      : undefined;
+      : /agenda app/.test(text)
+        ? [{ id: 'readAgenda', title: 'Read the agenda', phrases: ['read my agenda'] }]
+        : undefined;
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
     write('index.tsx', good('v1'));
   } else if (isFix) {
@@ -159,6 +202,12 @@ rl.on('line', async (line) => {
     result(id);
   }
   write('NOTES.md', `notes ${Date.now()}\n`);
+  // ASK_AUTOMATION: the owner asked inside the app for something on a schedule (sdk/miniapp-CLAUDE.md).
+  if (/ASK_AUTOMATION/.test(text)) {
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Added a reminder button.\nAUTOMATION: at 9pm if I have had fewer than 6 glasses, nudge me' }] } });
+    out({ type: 'result', is_error: false, result: 'Done it.', session_id: sid });
+    return;
+  }
   const said = isFix ? 'It works again.' : overnight ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week' : 'Done it.';
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
   out({ type: 'result', is_error: false, result: 'Done it.', session_id: sid });

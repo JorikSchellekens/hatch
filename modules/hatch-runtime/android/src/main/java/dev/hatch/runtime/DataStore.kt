@@ -21,6 +21,9 @@ object DataStore {
 
   fun isValidName(name: String) = NAME.matches(name)
 
+  /** Called after every append (automations with a data trigger, SPEC 6.9). Must return fast. */
+  @Volatile var onAppended: ((Context, String) -> Unit)? = null
+
   private fun dir(context: Context) = File(context.filesDir, "hatch/data").apply { mkdirs() }
   private fun file(context: Context, name: String) = File(dir(context), "$name.jsonl")
   private fun grantsFile(context: Context) = File(dir(context), "_grants.json")
@@ -50,6 +53,7 @@ object DataStore {
       f.writeText(meta.toString() + "\n")
     }
     f.appendText(line.replace('\n', ' ').trim() + "\n")
+    try { onAppended?.invoke(context.applicationContext, name) } catch (_: Exception) {}
     return ownerOf(f) ?: appId
   }
 

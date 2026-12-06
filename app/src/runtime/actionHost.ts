@@ -8,11 +8,22 @@ import { createActionRunner } from './actions';
 import { evaluateHeadless, makeAppConsole } from './loader';
 
 let installed = false;
+let shared: ReturnType<typeof createActionRunner> | null = null;
+
+/** One runner per React instance: the bar's actions and the automations' headless task share its cache. */
+export function actionRunner() {
+  if (!shared) shared = makeRunner();
+  return shared;
+}
 
 export function installActions() {
   if (installed) return;
   installed = true;
-  const runner = createActionRunner({
+  setActionRunner(actionRunner().run);
+}
+
+function makeRunner() {
+  return createActionRunner({
     readBundle: (id) => HatchRuntime.readBundle(id),
     evaluate: (id, code) => evaluateHeadless(id, code),
     isReceived: (id) => {
@@ -24,5 +35,4 @@ export function installActions() {
     },
     log: (id, line) => makeAppConsole(id).write('warn', [line]),
   });
-  setActionRunner(runner.run);
 }

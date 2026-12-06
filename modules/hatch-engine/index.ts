@@ -12,6 +12,8 @@ declare class HatchEngineNative extends NativeModule<Events> {
   claudeVersion(): string;
   /** The morning notification's payload ({appId, name, since} JSON) if Hatch was opened from it; once. */
   takeMorning(): string | null;
+  /** The headless task "HatchAutomation" finished (app/src/runtime/automationTask.ts, SPEC 6.9). */
+  automationResult(callId: string, json: string): void;
 }
 
 /** The v2 engine (dev.hatch.engine.EngineV2). Use app/src/engine/hatchEngine.ts, not this. */

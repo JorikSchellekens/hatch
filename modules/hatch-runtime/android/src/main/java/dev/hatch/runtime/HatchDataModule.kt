@@ -177,6 +177,17 @@ class HatchDataModule : Module() {
   companion object {
     private const val TAG = "HatchData"
     private val live = ArrayList<WeakReference<HatchDataModule>>()
+
+    /** A line Hatch itself appended (an automation's write step): every open instance sees it. */
+    fun appendedOutside(name: String, line: String, owner: String) {
+      val all = synchronized(live) { live.mapNotNull { it.get() } }
+      for (m in all) {
+        try {
+          if (m.mayUse(name)) m.sendEvent("onDataAppended", mapOf("name" to name, "line" to line, "owner" to owner))
+        } catch (_: Exception) {
+        }
+      }
+    }
     /** "Allow once" and "No" answers for this run of Hatch: "<instance>|<app>|<collection>". */
     private val session = HashMap<String, Boolean>()
     private val pending = HashMap<String, CompletableDeferred<Boolean>>()

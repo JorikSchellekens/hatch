@@ -36,6 +36,7 @@ const env = {
   HATCH_PORT: String(port),
   HATCH_RENDER_WAIT_MS: '1500',
   HATCH_DATA_FILE: path.join(root, 'private-collections.json'),
+  HATCH_PRIVATE: path.join(root, 'private'),
   FAKE_PROMPTS: path.join(root, 'prompts.jsonl'),
   HATCH_TYPES: typesPack,
 };
@@ -471,6 +472,67 @@ async function fakeRun() {
   const r6 = await route('zap', null);
   ok(r6.m.type !== 'action', 'and its phrases do not route');
   if (r6.m.type === 'started') await settle(r6.requestId).catch(() => {});
+
+  await automationsRun(water);
+}
+
+// 16. Automations (SPEC 6.9): made, listed, changed, undone, switched off by asking.
+async function automationsRun(water) {
+  const autoFile = path.join(root, 'private', 'automations.json');
+  const items = () => JSON.parse(fs.readFileSync(autoFile, 'utf8')).items;
+  const t0 = Date.now();
+  const a1 = await ask("at 9pm if I've had fewer than 6 glasses, nudge me", null);
+  const st1 = msgs.find((m) => m.type === 'started' && m.requestId === a1.requestId);
+  ok(st1?.appId === 'automations' && st1.summary === 'Setting that up…', 'automation words route to automations, Working "Setting that up…"');
+  ok(a1.end.type === 'done' && a1.end.appId === 'automations' && /^[0-9a-f]{8}$/.test(a1.end.commit) && a1.end.line === 'Water nudge: every day at 21:00', `created, Done line "${a1.end.line}" with an Undo id (${Date.now() - t0} ms)`);
+  const n = items()[0];
+  ok(n.trigger.type === 'time' && n.trigger.at === '21:00' && n.condition.op === '<' && n.condition.value === 6 && n.steps[0].buttons[0].appId === water, 'stored with the condition and an "Add a glass" button');
+  ok(/@@hatch:automations/.test(daemonLog), 'Android is told (@@hatch:automations on stdout)');
+  ok(!fs.existsSync(path.join(root, 'automations.json')) && !fs.readdirSync(path.join(root, 'apps')).includes('automations'), 'nothing on the shared folder');
+
+  const a2 = await ask('what automations do I have?', null);
+  ok(a2.end.line === 'Water nudge' && a2.end.commit === null, `list answer "${a2.end.line}", nothing to undo`);
+  const a3 = await ask('change it to 10pm', null);
+  ok(a3.end.line === 'Water nudge: now every day at 22:00' && items()[0].trigger.at === '22:00' && items()[0].id === n.id, '"change it to 10pm" changes the one just made, same id');
+  send({ type: 'restore', appId: 'automations', commit: `${a3.end.commit}^`, requestId: 'au1' });
+  const undone = await wait((m) => m.type === 'restored' && m.requestId === 'au1');
+  ok(undone.commit && items()[0].trigger.at === '21:00', 'Undo puts 21:00 back');
+  const a4 = await ask('stop the water nudge', water);
+  ok(a4.end.line === 'Water nudge is off' && items()[0].on === false, 'stop it from inside an app: switched off, kept');
+  send({ type: 'automations' });
+  const listed = await wait((m) => m.type === 'automations' && !m.__seen);
+  listed.__seen = true;
+  ok(listed.items.length === 1 && listed.items[0].on === false && listed.items[0].when === 'every day at 21:00', `Settings list: ${JSON.stringify(listed.items[0])}`);
+  send({ type: 'automationSet', id: n.id, on: true });
+  const set = await wait((m) => m.type === 'automations' && !m.__seen);
+  set.__seen = true;
+  ok(set.items[0].on === true && items()[0].on === true, 'Settings switch turns it back on (through hatchd)');
+
+  const a5 = await ask('BOGUS_AUTOMATION every day', null);
+  ok(a5.end.line === 'Fixed one: every 30 minutes', 'an invalid answer is sent back once with the problems, then fixed');
+  const a6 = await ask('every morning at 8 run something that uses the gift app', null);
+  ok(a6.end.line === "Hatch can't do that on its own yet" && !items().some((a) => a.name === 'Gift run'), 'steps that use an app from someone else are refused');
+  const r7 = await route('remind me at 9pm to stretch', 'gift');
+  ok(!(r7.m.type === 'started' && r7.m.appId === 'automations'), 'inside an app from someone else nothing goes to automations');
+  if (r7.m.type === 'started') await settle(r7.requestId).catch(() => {});
+  const a7 = await ask('turn on wifi when battery is low', null);
+  ok(a7.end.line === "Hatch can't do that on its own yet" && a7.end.commit === null, 'what Android does not allow: a calm "can\'t"');
+  const a8 = await ask('make the title bigger at 16 points', water);
+  ok(a8.end.type === 'done' && a8.end.appId === water && a8.end.commit, 'not about automations ("none"): goes on as a normal change');
+
+  // No app can do it yet: one is made with an action, and the automation is set up after its turn.
+  const before = items().length;
+  const a9 = await ask('every morning at 8 tell me my agenda', null);
+  const agendaApp = msgs.find((m) => m.type === 'appCreated' && m.requestId === a9.requestId)?.appId;
+  ok(a9.end.type === 'done' && a9.end.isNew && agendaApp === 'agenda' && a9.end.line === 'Morning agenda: every day at 08:00' && items().length === before + 1, `needsApp: made "${agendaApp}", then "${a9.end.line}"`);
+  ok(items().at(-1).steps[0].appId === agendaApp && items().at(-1).steps[1].body === '{result}', 'it runs the new app\'s action, then notifies with its answer');
+  // Inside an app, Claude ends with AUTOMATION: <request>; hatchd sets it up before Done.
+  const a10 = await ask('ASK_AUTOMATION add a reminder', water);
+  ok(a10.end.type === 'done' && a10.end.commit && a10.end.line === 'Water nudge: every day at 21:00' && !/AUTOMATION:/.test(a10.end.answer), 'an AUTOMATION: line in an app turn sets one up');
+  const chat10 = fs.readFileSync(path.join(root, 'apps', water, '.hatch', 'chat.jsonl'), 'utf8');
+  ok(!/AUTOMATION:/.test(chat10), 'the line is not kept in the chat');
+  const a11 = await ask('delete the water nudge', null);
+  ok(/^Removed Water nudge$/.test(a11.end.line) && items().length === before + 1, `delete: "${a11.end.line}"`);
 }
 
 async function realRun() {

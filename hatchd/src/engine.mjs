@@ -15,8 +15,9 @@ import { staticChecks } from './checks.mjs';
 import { SelfTester, realErrors } from './selftest.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
-import { dataContext } from './data.mjs';
+import { dataContext, getCatalog } from './data.mjs';
 import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
+import * as automations from './automations.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -127,6 +128,21 @@ export class Engine {
     if (Date.now() < this.limitedUntil) {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
+    // Automations (SPEC 6.9): rules first; one Haiku call; "none" goes on as before.
+    // Never from inside an app from someone else, never for point-at or a picked target.
+    let automationAfter = null;
+    let newName = null;
+    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text)) {
+      const r = await this.#automationTurn({ text, requestId, from: appId ?? null });
+      if (r === true) return;
+      if (r?.needsApp) {
+        automationAfter = text;
+        text = needsAppText(r.needsApp, text);
+        appId = null;
+        pick = 'new';
+        newName = r.appName;
+      }
+    }
     // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
     // pick 'app': this app, never the theme (History's Remove quotes old requests).
     if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
@@ -138,8 +154,18 @@ export class Engine {
     let classifyMs = 0;
     if (!target) {
       // On home: new app, home screen, or ask (SPEC 4.0).
-      const c = pick === 'new' || pick === 'home' ? { target: pick, name: null } : await classify(text, listActions());
+      let c = pick === 'new' || pick === 'home' ? { target: pick, name: newName } : await classify(text, listActions());
       classifyMs = c.ms || 0;
+      if (c.target === 'automation') {
+        // The classify step heard an automation the rules missed (SPEC 6.9).
+        const r = await this.#automationTurn({ text, requestId, from: null });
+        if (r === true) return;
+        if (r?.needsApp) {
+          automationAfter = text;
+          text = needsAppText(r.needsApp, text);
+        }
+        c = { target: 'new', name: r?.appName || apps.guessName(text) };
+      }
       if (c.target === 'action') return this.#sendAction({ ...c, appName: null }, requestId, reply, { via: 'classify', classifyMs });
       if (c.target === 'error') {
         if (c.login) return this.emit({ type: 'needs', requestId, kind: 'login' });
@@ -168,7 +194,7 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
+    const turn = { requestId, appId: target, text, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -251,8 +277,21 @@ export class Engine {
         return;
       }
 
+      // An automation the turn asked for (SPEC 6.9): `AUTOMATION: <request>` lines, or the
+      // request that made this app. Set up before Done, so the bar's line can say so.
+      let line;
+      if (!turn.auto) {
+        const wanted = [...(turn.automationAfter ? [turn.automationAfter] : []), ...automations.requestsIn(answer)].slice(0, 2);
+        answer = automations.withoutRequests(answer);
+        for (const req of wanted) {
+          this.emit({ type: 'tool', requestId, appId, summary: S.automation });
+          const r = await this.#setUpAutomation(req, appId).catch(() => null);
+          if (r?.line) line = r.line;
+        }
+      }
+
       // 3. commit, with the prompt as the message; 4. Done.
-      let message = turn.text;
+      let message = turn.automationAfter ?? turn.text;
       if (turn.auto) {
         const landed = this.#landImprovement(turn, answer);
         message = landed.message;
@@ -271,6 +310,7 @@ export class Engine {
         isNew: turn.isNew,
         name: apps.readManifest(appId)?.name ?? appId,
         answer: firstLine(answer),
+        ...(line ? { line } : {}),
         ms: Date.now() - t0,
         rounds: turn.rounds,
         typeProblems: turn.typeProblems || 0,
@@ -342,6 +382,39 @@ export class Engine {
       answer: why ? `${what}: ${why}` : what,
       shown,
     };
+  }
+
+  /**
+   * Words about automations (SPEC 6.9): one Haiku call, then the change, shown
+   * in the bar like the theme (Done with the line, Undo by revision). Resolves
+   * true when handled, {needsApp} when an app must be made first, or false
+   * ("none": the words were not about automations; route them as before).
+   */
+  async #automationTurn({ text, requestId, from }) {
+    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: S.automation });
+    const r = await this.#setUpAutomation(text, from);
+    if (r.kind === 'error') {
+      if (r.login) this.emit({ type: 'needs', requestId, kind: 'login' });
+      else this.emit({ type: 'error', requestId, appId: 'automations', message: S.couldntReach });
+      return true;
+    }
+    if (r.kind === 'none') return false;
+    if (r.kind === 'needsApp') return { needsApp: r.appRequest, appName: r.appName };
+    this.emit({ type: 'done', requestId, appId: 'automations', commit: r.rev ?? null, name: null, answer: r.line, line: r.line, kind: r.kind, automation: r.automation ? automations.summary(r.automation) : undefined, items: r.items });
+    return true;
+  }
+
+  /** Ask Claude and apply; one more try when its answer does not validate. */
+  async #setUpAutomation(text, from) {
+    const ctx = { actions: listActions(), collections: getCatalog(), appId: from && apps.ID_RE.test(from) ? from : null };
+    let a = await automations.ask(text, ctx);
+    if (a.op === 'error') return { kind: 'error', login: !!a.login };
+    let r = await automations.apply(a, text);
+    if (r.kind === 'invalid') {
+      a = await automations.ask(text, { ...ctx, note: r.errors.join('; ') });
+      if (a.op !== 'error') r = await automations.apply(a, text);
+    }
+    return r;
   }
 
   /** "Make everything rounder": a validated patch to theme.json, with its own Undo history. */
@@ -741,4 +814,18 @@ export function pointedAt(target) {
     : '';
   const comp = clip(target.component || 'element', 60);
   return `\n\n(While saying this, the person pointed at "${clip(target.label || 'this part', 40)}" on screen: <${comp}${props ? ' ' + props : ''}>${src}. "This" means that element.)`;
+}
+
+/** Automations come only from the owner's own bar: home, or one of their own apps (SPEC 6.9). */
+function automationsAllowed(appId) {
+  if (appId == null) return true;
+  if (!apps.ID_RE.test(String(appId))) return false;
+  if (appId === 'home') return true;
+  const m = apps.readManifest(appId);
+  return !!m && m.origin !== 'received';
+}
+
+/** A new app for an automation no app can do yet; its turn ends by setting the automation up. */
+function needsAppText(appRequest, original) {
+  return `${appRequest}\n\nThe owner wants this to happen on its own: "${original}". Give the app an action that does it (see Automations in CLAUDE.md); Hatch sets up the automation after this turn.`;
 }

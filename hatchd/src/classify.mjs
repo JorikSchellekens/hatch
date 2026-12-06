@@ -3,6 +3,7 @@
 //   home - change the home screen (layout, dock, icons, widgets, theme)
 //   ask  - unsure: the bar asks with two choices
 //   action - run one of the apps' actions (SPEC 6.8): {appId, action, params}
+//   automation - something to happen on its own (SPEC 6.9): automations.mjs takes it
 // Clear cases are decided by rules in microseconds; the rest get one small,
 // tool-less claude call. Inside a mini-app there is nothing to classify.
 import { config } from './config.mjs';
@@ -24,7 +25,7 @@ export function classifyByRules(text) {
 const SCHEMA = {
   type: 'object',
   properties: {
-    target: { type: 'string', enum: ['new', 'home', 'unsure'] },
+    target: { type: 'string', enum: ['new', 'home', 'automation', 'unsure'] },
     name: { type: 'string', description: 'For new: a short title-case app name, 1 to 3 words' },
   },
   required: ['target'],
@@ -34,7 +35,7 @@ const SCHEMA = {
 const ACTION_SCHEMA = {
   type: 'object',
   properties: {
-    target: { type: 'string', enum: ['new', 'home', 'action', 'unsure'] },
+    target: { type: 'string', enum: ['new', 'home', 'action', 'automation', 'unsure'] },
     name: { type: 'string', description: 'For new: a short title-case app name, 1 to 3 words' },
     action: { type: 'string', description: 'For action: "<appId>/<actionId>" from the list' },
     params: { type: 'object', description: 'For action: parameter values from the words, by name', additionalProperties: { type: ['string', 'number', 'boolean'] } },
@@ -45,7 +46,9 @@ const ACTION_SCHEMA = {
 const PROMPT = (text) =>
   `A person typed this into the search bar of their phone's home screen, which can make new mini-apps or change itself:\n\n"${text}"\n\n` +
   `Decide: "new" if they want a new app or tool, "home" if they want to change the home screen itself (layout, dock, icons, widgets, ` +
-  `colours, how everything looks), "unsure" if it could reasonably be either. For "new", also give a short app name.`;
+  `colours, how everything looks), ` +
+  `"automation" if they want something to happen on its own, later or again and again (a reminder, a nudge, something at a time or when something happens), or ask about or change their automations, ` +
+  `"unsure" if it could reasonably be either. For "new", also give a short app name.`;
 
 const actionLine = (a) =>
   `- ${a.appId}/${a.id}: "${a.title}" in ${a.appName}` +
@@ -57,6 +60,7 @@ const ACTION_PROMPT = (text, actions) =>
   `Decide: "action" if the words ask to do one of these actions now (give "action" as appId/actionId and any params), ` +
   `"new" if they want a new app or tool (also give a short app name; questions about their data, like "how did my water go this week", are "new"), ` +
   `"home" if they want to change the home screen itself (layout, dock, icons, widgets, colours, how everything looks), ` +
+  `"automation" if they want something to happen on its own, later or again and again (a reminder, a nudge, something at a time or when something happens), or ask about or change their automations, ` +
   `"unsure" if it could reasonably be more than one.`;
 
 export async function classifyWithClaude(text, actions = []) {
@@ -85,6 +89,7 @@ export async function classifyWithClaude(text, actions = []) {
     if (!a) return { target: 'ask', ms: Date.now() - t0 };
     return { target: 'action', appId, action: id, title: a.title, params: fillParams(a, out.params || {}), ms: Date.now() - t0 };
   }
+  if (out?.target === 'automation') return { target: 'automation', ms: Date.now() - t0 };
   if (!out || !['new', 'home', 'unsure'].includes(out.target)) return { target: 'ask', ms: Date.now() - t0 };
   return {
     target: out.target === 'unsure' ? 'ask' : out.target,
