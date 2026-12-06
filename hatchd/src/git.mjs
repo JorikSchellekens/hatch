@@ -56,16 +56,57 @@ export async function commitPaths(paths, message) {
   return (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
 }
 
+/**
+ * An app's changes, newest first: {commit, time, message, auto, why, lines}.
+ * `auto` marks an overnight change (trailer "Hatch-Auto: overnight", SPEC 4.4);
+ * `why` is its "Hatch-Why" trailer. `lines` (newest LINES_FOR commits only) is
+ * {file: [[first, last], ...]}: the lines the change touched in the new
+ * version, so the visual history can zoom to the changed part.
+ */
+const LINES_FOR = 40;
 export async function history(appId, limit = 100) {
-  const r = await git(['log', `-n${limit}`, '--format=%h%x1f%ct%x1f%s', '--', `${appId}/`], { allowFail: true });
+  const r = await git(['log', `-n${limit}`, '--format=%x1e%h%x1f%ct%x1f%s%x1f%b%x1f', '--', `${appId}/`], { allowFail: true });
   if (!r.ok) return [];
-  return r.stdout
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => {
-      const [commit, ts, message] = l.split('\x1f');
-      return { commit, time: Number(ts) * 1000, message };
+  const items = r.stdout
+    .split('\x1e')
+    .filter((x) => x.trim())
+    .map((rec) => {
+      const [commit, ts, message, body = ''] = rec.split('\x1f');
+      const trailer = (k) => body.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim() ?? null;
+      return { commit: commit.trim(), time: Number(ts) * 1000, message, auto: trailer('Hatch-Auto') === 'overnight', why: trailer('Hatch-Why') };
     });
+  const lines = await changedLines(appId, Math.min(limit, LINES_FOR));
+  for (const it of items) it.lines = lines.get(it.commit) ?? null;
+  return items;
+}
+
+/** One `git log -p -U0`: commit -> {file: [[first, last], ...]} in the new version. */
+async function changedLines(appId, n) {
+  const out = new Map();
+  const r = await git(['log', `-n${n}`, '-p', '-U0', '--no-color', '--format=%x1e%h', '--', `${appId}/`], { allowFail: true });
+  if (!r.ok) return out;
+  for (const rec of r.stdout.split('\x1e')) {
+    const nl = rec.indexOf('\n');
+    const commit = (nl < 0 ? rec : rec.slice(0, nl)).trim();
+    if (!commit) continue;
+    const files = {};
+    let file = null;
+    for (const l of rec.slice(nl + 1).split('\n')) {
+      if (l.startsWith('+++ ')) {
+        const f = l.slice(4).trim();
+        file = f === '/dev/null' ? null : f.replace(/^b\//, '').replace(`${appId}/`, '');
+        continue;
+      }
+      const m = file && l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+      if (!m) continue;
+      const start = Number(m[1]);
+      const count = m[2] == null ? 1 : Number(m[2]);
+      // A pure deletion touches the line where it was.
+      (files[file] ??= []).push([Math.max(1, start), Math.max(start, start + count - 1)]);
+    }
+    out.set(commit, files);
+  }
+  return out;
 }
 
 export async function hasCommits(appId) {

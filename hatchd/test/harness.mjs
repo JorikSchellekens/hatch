@@ -115,7 +115,7 @@ function fakeSelfTest(m) {
     fs.writeFileSync(file, `fake jpeg ${n}`);
     return { file, what };
   };
-  const report = { ok: true, shots: [shot(0, 'start')], taps: [], errors: [] };
+  const report = { ok: true, width: 1080, height: 2340, density: 3, shots: [shot(0, 'start')], taps: [], errors: [], tags: [{ s: 'index.tsx:3:18', x: 16, y: 120, w: 200, h: 48 }] };
   if (code.includes('BREAK_RENDER boom')) report.errors.push({ error: 'Error: BREAK_RENDER boom', afterTap: 0, opening: true });
   else
     for (let i = 0; i < Math.min(m.taps, 2); i++) {
@@ -285,12 +285,44 @@ async function fakeRun() {
   send({ type: 'improveSettings', patch: { nightly: true } });
   await wait((m) => m.type === 'improveSettings' && m.nightly === true);
 
+  // 8h. Overnight (SPEC 4.4): picks the used app, one change, marked Overnight, pictures kept.
+  await ask('TAP_CRASH please', id);
+  send({ type: 'close', appId: id });
+  open.delete(id);
+  fs.writeFileSync(
+    path.join(root, 'apps', id, '.hatch', 'usage.json'),
+    JSON.stringify({ v: 1, days: { [dk]: { s: 5, ms: 300000, lens: [], quick: 0, taps: { 'index.tsx:12:5': 41 }, dead: {}, screens: {}, scroll: {}, input: {}, err: {}, slow: {}, open: [] } }, labels: { 'index.tsx:12:5': 'Add' }, raw: [] })
+  );
+  const nt0 = selfTests.length;
+  send({ type: 'nightly', requestId: 'n1' });
+  const nd = await wait((m) => m.type === 'nightlyDone' && m.requestId === 'n1', 120000);
+  const res = nd.results?.[0];
+  ok(res?.appId === id && res.commit && res.line === 'Bigger add button: you tap it 41 times a week', `overnight result: ${JSON.stringify(nd)}`);
+  const op = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-overnight-prompt.txt'), 'utf8');
+  ok(/"Add" \(index\.tsx:12\) 41/.test(op) && /TAP_CRASH boom/.test(op) && /shot-0\.jpg/.test(op) && /Never delete or reset/.test(op), 'overnight prompt carries the digest, the before test run and the data rule');
+  const nTests = selfTests.slice(nt0);
+  ok(nTests[0]?.dir.endsWith(path.join('selftest', 'before')) && nTests.some((t) => t.dir.endsWith(path.join('selftest', 'after')) && t.taps === 6), `before and after test runs (${nTests.map((t) => path.basename(t.dir) + ':' + t.taps).join(', ')})`);
+  ok(msgs.some((m) => m.type === 'fixing' && m.requestId?.startsWith('night-') && m.stage === 'test'), 'a crash after a tap in the after-run went back to Claude');
+  ok(!src(id).includes('TAP_CRASH'), 'overnight change landed without the crash');
+  send({ type: 'history', appId: id });
+  const nh = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === res?.commit);
+  ok(nh.items[0].auto && nh.items[0].message === 'Bigger add button' && nh.items[0].why === 'you tap it 41 times a week' && !nh.items[1].auto, `history marks it Overnight: ${JSON.stringify(nh.items[0])}`);
+  ok(nh.items[0].lines?.['index.tsx']?.length > 0, `history knows the changed lines: ${JSON.stringify(nh.items[0].lines)}`);
+  const snapsDir = path.join(root, 'apps', id, '.hatch', 'snaps');
+  ok(fs.existsSync(path.join(snapsDir, `${res?.commit}.jpg`)) && fs.existsSync(path.join(snapsDir, `${res?.commit}.before.jpg`)) && JSON.parse(fs.readFileSync(path.join(snapsDir, `${res?.commit}.json`), 'utf8')).w === 360, 'before and after pictures and element rects kept for the history card');
+  ok(!msgs.some((m) => m.type === 'started' && m.requestId?.startsWith('night-')), 'no bar shows the overnight turn');
+  send({ type: 'nightly', requestId: 'n2' });
+  const nd2 = await wait((m) => m.type === 'nightlyDone' && m.requestId === 'n2', 60000);
+  ok(nd2.results.length === 0 && /3 days/.test(nd2.skipped), `rests an app for 3 days: ${nd2.skipped}`);
+  open.add(id);
+  send({ type: 'open', appId: id });
+
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();
   send({ type: 'fix', appId: id, error: 'TypeError: x is undefined\n at onPress', requestId: f });
   const fEnd = await settle(f);
   send({ type: 'history', appId: id });
-  const h2 = await wait((m) => m.type === 'history' && m.appId === id && m !== h);
+  const h2 = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === fEnd.commit);
   ok(fEnd.type === 'done' && h2.items[0].message === 'Fix it', `Fix it turn committed as "${h2.items[0].message}"`);
 
   // 10. New conversation: fresh session id, NOTES.md kept.

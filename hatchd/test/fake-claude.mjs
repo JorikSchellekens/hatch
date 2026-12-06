@@ -10,6 +10,12 @@
 //   TYPES_ALWAYS  like BREAK_TYPES, and every fix round leaves the type error
 //   BREAK_WORKLET writes an index.tsx whose worklet calls a plain function
 //   SLOW          waits 3 s before answering (for cancel tests)
+//   TAP_CRASH     writes an index.tsx that builds and renders; the harness's fake
+//                 test run reports an error after its first tap
+// An overnight prompt ("overnight improvement pass") is saved to
+// .hatch/last-overnight-prompt.txt and makes a "Bigger add button" change that
+// ends with a SUMMARY line; if the test run in the prompt crashed, the first
+// attempt still crashes (so a fix round runs).
 // A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -93,7 +99,11 @@ rl.on('line', async (line) => {
     breaksLeft = 0;
   }
   if (isFix) fixPrompts.push(text);
-  if (/Make a new Hatch mini-app/.test(text)) {
+  const overnight = /overnight improvement pass/.test(text);
+  if (overnight) {
+    fs.writeFileSync('.hatch/last-overnight-prompt.txt', text);
+    write('index.tsx', good(/TAP_CRASH boom/.test(text) ? 'Bigger add button TAP_CRASH boom' : 'Bigger add button'));
+  } else if (/Make a new Hatch mini-app/.test(text)) {
     const m = JSON.parse(fs.readFileSync('app.json', 'utf8'));
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8' }, null, 2));
     write('index.tsx', good('v1'));
@@ -113,6 +123,8 @@ rl.on('line', async (line) => {
     write('index.tsx', renderBreak);
   } else if (/BREAK_BUNDLE/.test(text)) {
     write('index.tsx', bundleBreak);
+  } else if (/TAP_CRASH/.test(text)) {
+    write('index.tsx', good('TAP_CRASH boom'));
   } else if (/BREAK_RENDER|BREAK_ALWAYS/.test(text)) {
     breakAgain = /BREAK_ALWAYS/.test(text);
     write('index.tsx', renderBreak);
@@ -123,7 +135,8 @@ rl.on('line', async (line) => {
     result(id);
   }
   write('NOTES.md', `notes ${Date.now()}\n`);
-  out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: isFix ? 'It works again.' : 'Done it.' }] } });
+  const said = isFix ? 'It works again.' : overnight ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week' : 'Done it.';
+  out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
   out({ type: 'result', is_error: false, result: 'Done it.', session_id: sid });
 });
 rl.on('close', () => process.exit(0));

@@ -214,15 +214,23 @@ export class Engine {
         await git.discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         apps.appendChat(appId, { role: 'error', text: check.error, requestId });
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed: !fs.existsSync(apps.appDir(appId)) });
+        turn.result = { error: check.error };
+        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed: !fs.existsSync(apps.appDir(appId)), auto: turn.auto || undefined });
         return;
       }
 
       // 3. commit, with the prompt as the message; 4. Done.
-      const commit = await git.commitPaths([`${appId}/`, 'PREFERENCES.md'], turn.text);
+      let message = turn.text;
+      if (turn.auto) {
+        const landed = this.#landImprovement(turn, answer);
+        message = landed.message;
+        answer = landed.answer;
+      }
+      const commit = await git.commitPaths([`${appId}/`, 'PREFERENCES.md'], message);
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
+      turn.result = { commit, answer };
       this.emit({
         type: 'done',
         requestId,
@@ -234,9 +242,11 @@ export class Engine {
         ms: Date.now() - t0,
         rounds: turn.rounds,
         typeProblems: turn.typeProblems || 0,
+        auto: turn.auto || undefined,
       });
     } catch (e) {
       if (turn.cancelled) return this.#stopped(turn);
+      turn.result = { error: String(e?.message || e), needs: e?.needs };
       apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId });
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
       this.emit({ type: 'error', requestId, appId, message: S.couldntReach, detail: String(e?.message || e) });
@@ -264,6 +274,42 @@ export class Engine {
     this.turns.set(requestId, turn);
     this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt });
     return this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+  }
+
+  /**
+   * An overnight improvement turn (SPEC 4.4): like any turn in the app's
+   * session, but nobody watches it. Not announced with 'started' (no bar
+   * shows it); 'done' and 'error' carry auto:true. The checks include a
+   * self-test that taps through the app (`taps`, pictures under
+   * .hatch/selftest/after). Resolves {commit, answer, summary} or {error, needs}.
+   */
+  async improve({ appId, text, claudeText, requestId, taps = 6 }) {
+    if (!apps.isApp(appId)) return { error: 'no such app' };
+    if (Date.now() < this.limitedUntil) return { error: 'usage limit', needs: 'limit' };
+    const turn = { requestId, appId, text, claudeText, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: taps, selfTestTag: 'after' };
+    this.turns.set(requestId, turn);
+    await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    return { ...(turn.result || { error: 'stopped' }), summary: turn.summary ?? null, afterTest: turn.lastTest ?? null };
+  }
+
+  /**
+   * Where a finished overnight change lands (SPEC 4.4). Today: at once, as a
+   * normal history entry marked "Hatch-Auto: overnight" (autoApply true;
+   * nightly.mjs does not start a pass when it is false). "Propose, then
+   * approve in the morning" hooks in here: keep the diff in a proposal store
+   * and git.discard instead of committing.
+   */
+  #landImprovement(turn, answer) {
+    const m = String(answer).match(/^\s*SUMMARY:\s*(.+?)\s*:\s*(.+?)\s*$/im);
+    const what = (m?.[1] || firstLine(answer) || 'A small improvement').slice(0, 80);
+    const why = (m?.[2] || '').slice(0, 120);
+    turn.summary = { what, why };
+    const shown = String(answer).replace(/^\s*SUMMARY:.*$/im, '').trim();
+    return {
+      message: `${what}\n\nHatch-Auto: overnight${why ? `\nHatch-Why: ${why}` : ''}`,
+      answer: why ? `${what}: ${why}` : what,
+      shown,
+    };
   }
 
   /** "Make everything rounder": a validated patch to theme.json, with its own Undo history. */
@@ -398,7 +444,8 @@ export class Engine {
     }
     const report = await waitRender.promise;
     if (report && !report.ok) return { ok: false, stage: 'render', error: report.error || 'render failed' };
-    if (!report && (turn.selfTestTaps != null || (!this.open.has(appId) && !turn.isNew))) {
+    // Overnight turns always tap through the app, even if a window has it open.
+    if ((!report || turn.auto) && (turn.selfTestTaps != null || (!this.open.has(appId) && !turn.isNew))) {
       // Not on screen: render it off screen (and, for overnight turns, tap
       // through it) on the phone (SPEC 4.4 check c).
       if (this.tester.available()) {
@@ -590,7 +637,7 @@ export class Engine {
 
   /** Turns running now, for a client that connects late (a new app's window opens mid-turn). */
   liveTurns() {
-    return [...this.turns.values()].map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, steps: collapseSteps(t.steps || []) }));
+    return [...this.turns.values()].filter((t) => !t.auto).map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, steps: collapseSteps(t.steps || []) }));
   }
 
   shutdown() {

@@ -26,6 +26,7 @@
 //   {type:"learns", appId} -> {type:"learns", appId, lines, enabled} (What Hatch learns, SPEC 4.4)
 //   {type:"learnsClear", appId}; {type:"improveSet", appId, enabled} -> learns
 //   {type:"improveSettings", patch?:{nightly?, autoApply?}} -> {type:"improveSettings", nightly, autoApply}
+//   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
@@ -41,6 +42,7 @@ import { authStatus } from './claude.mjs';
 import { Engine } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
+import { runNightly } from './nightly.mjs';
 import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
@@ -205,6 +207,16 @@ async function handle(ws, msg) {
       if (!apps.isApp(msg.appId) || typeof msg.enabled !== 'boolean') return send(ws, { type: 'error', message: 'bad improveSet' });
       usage.setAppSettings(msg.appId, { enabled: msg.enabled });
       return send(ws, { type: 'learns', appId: msg.appId, lines: usage.digest(msg.appId), enabled: msg.enabled });
+    case 'nightly': {
+      // The overnight pass (SPEC 4.4), from NightlyWorker.kt or the adb trigger. One at a time.
+      if (state.nightly) return send(ws, { type: 'nightlyDone', requestId: msg.requestId, results: [], skipped: 'already running' });
+      state.nightly = runNightly(engine, { force: !!msg.force, appId: msg.appId && apps.isApp(msg.appId) ? msg.appId : null })
+        .catch((e) => ({ results: [], skipped: `failed: ${String(e?.message || e).slice(0, 200)}` }))
+        .finally(() => (state.nightly = null));
+      const r = await state.nightly;
+      log('nightly', JSON.stringify(r));
+      return send(ws, { type: 'nightlyDone', requestId: msg.requestId, ...r });
+    }
     case 'improveSettings':
       return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
     default:
