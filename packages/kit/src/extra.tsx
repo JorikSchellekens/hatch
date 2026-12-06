@@ -25,6 +25,7 @@ import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { Text, Button, useHatchBarInset } from './components';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
+import { EMPTY_ART } from './emptyArt';
 
 type Src = { hatchSource?: HatchSource };
 
@@ -127,29 +128,38 @@ export function Section({ title, children, style }: { title?: string; children?:
 export function EmptyState({ icon, title, body, action, plain }: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean }) {
   const t = useTheme();
   const art = icon && !plain;
+  const A = EMPTY_ART;
+  // Two stacked blocks, never overlapping: the illustration in its own clipped
+  // box (every shape placed by explicit insets inside it), then the words in
+  // normal flow under it with a clear gap. Nothing is drawn behind the text
+  // (owner report 2026-12-06: a line looked like strikethrough).
   return (
-    <View style={{ alignItems: 'center', justifyContent: 'center', padding: t.space.xl, paddingTop: art ? t.space.xxl : t.space.xl, gap: t.space.sm }}>
+    <View style={{ alignItems: 'center', justifyContent: 'center', padding: t.space.xl, paddingTop: art ? t.space.xxl : t.space.xl }}>
       {art ? (
-        <View style={{ width: 132, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: t.space.md }}>
-          <View style={{ position: 'absolute', width: 112, height: 112, borderRadius: 56, backgroundColor: t.colors.primaryContainer, opacity: 0.55 }} />
-          <View style={{ width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primaryContainer }}>
-            <PaperIcon source={icon} size={40} color={t.colors.onPrimaryContainer} />
+        <View testID="hatch-empty-art" pointerEvents="none" style={{ width: A.box.w, height: A.box.h, overflow: 'hidden', marginBottom: t.space.lg }}>
+          <View style={{ position: 'absolute', left: A.halo.x, top: A.halo.y, width: A.halo.d, height: A.halo.d, borderRadius: A.halo.d / 2, backgroundColor: t.colors.primaryContainer, opacity: 0.55 }} />
+          <View style={{ position: 'absolute', left: A.disc.x, top: A.disc.y, width: A.disc.d, height: A.disc.d, borderRadius: A.disc.d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primaryContainer }}>
+            <PaperIcon source={icon} size={A.icon} color={t.colors.onPrimaryContainer} />
           </View>
-          <View style={{ position: 'absolute', right: 4, top: 10, width: 18, height: 18, borderRadius: 9, backgroundColor: t.colors.tertiaryContainer }} />
-          <View style={{ position: 'absolute', left: 10, bottom: 12, width: 11, height: 11, borderRadius: 6, backgroundColor: t.colors.secondary, opacity: 0.5 }} />
+          <View style={{ position: 'absolute', left: A.dot1.x, top: A.dot1.y, width: A.dot1.d, height: A.dot1.d, borderRadius: A.dot1.d / 2, backgroundColor: t.colors.tertiaryContainer }} />
+          <View style={{ position: 'absolute', left: A.dot2.x, top: A.dot2.y, width: A.dot2.d, height: A.dot2.d, borderRadius: A.dot2.d / 2, backgroundColor: t.colors.secondary, opacity: 0.5 }} />
         </View>
       ) : icon ? (
-        <PaperIcon source={icon} size={48} color={t.colors.onSurfaceVariant} />
+        <View style={{ marginBottom: t.space.sm }}>
+          <PaperIcon source={icon} size={48} color={t.colors.onSurfaceVariant} />
+        </View>
       ) : null}
-      <Text variant="title" style={{ textAlign: 'center' }}>
-        {title}
-      </Text>
-      {body ? (
-        <Text color="onSurfaceVariant" style={{ textAlign: 'center' }}>
-          {body}
+      <View testID="hatch-empty-text" style={{ alignSelf: 'stretch', alignItems: 'center', gap: t.space.sm }}>
+        <Text variant="title" style={{ textAlign: 'center' }}>
+          {title}
         </Text>
-      ) : null}
-      {action ? <Button title={action.label} onPress={action.onPress} variant="tonal" style={{ marginTop: t.space.sm }} /> : null}
+        {body ? (
+          <Text color="onSurfaceVariant" style={{ textAlign: 'center' }}>
+            {body}
+          </Text>
+        ) : null}
+        {action ? <Button title={action.label} onPress={action.onPress} variant="tonal" style={{ marginTop: t.space.sm }} /> : null}
+      </View>
     </View>
   );
 }
