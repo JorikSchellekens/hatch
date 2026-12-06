@@ -27,6 +27,7 @@
 //   needs, started, appCreated, appReady, choose, restored.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { runCheckAppCli } from './checks.mjs';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
@@ -36,6 +37,10 @@ import * as apps from './apps.mjs';
 import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
+
+// `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
+// process, so the TypeScript program's memory is freed when it ends.
+if (process.argv[2] === '--check-app') await runCheckAppCli(process.argv[3]);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Which engine runs this hatchd: "v2" (inside Hatch, set by EngineV2.kt) or "termux".

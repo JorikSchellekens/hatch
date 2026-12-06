@@ -335,7 +335,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `history.empty` | No changes yet. Everything you ask for shows up here, and you can go back to any of it. |
 | `history.overnight` | Overnight |
 | `sheet.step.checked` | Checked it over |
-| `sheet.step.typeProblems` | {count} small type problems left |
+| `sheet.step.typeProblems` | Small type problems left: {count} |
 
 ### What Hatch learns (in an app's History)
 

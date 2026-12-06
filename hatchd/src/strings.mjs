@@ -8,6 +8,8 @@ export const S = {
   icon: 'Drawing the icon…', // bar.status.icon
   tryingIt: 'Trying it out…', // bar.status.tryingIt
   fixing: 'Fixing a small problem…', // bar.status.fixing
+  checking: 'Checking it over…', // bar.status.checking
+  tryingOut: 'Trying your app out…', // bar.status.tryingOut
   queued: 'Next in line…', // bar.status.queued
   queuedBusy: 'Two apps are being made. Yours is next.', // bar.status.queuedBusy
   chooseQuestion: 'New app, or change your home screen?', // bar.choose.question
@@ -23,6 +25,7 @@ export const S = {
   stepChangedCount: (part, n) => `Changed ${part} · ${n} edits`, // sheet.step.changedCount
   stepTried: 'Tried it out', // sheet.step.triedIt
   stepFixed: 'Fixed a small problem', // sheet.step.fixed
+  stepTypeProblems: (n) => `Small type problems left: ${n}`, // sheet.step.typeProblems
 };
 
 /** A sheet step for a tool call: {kind, part?} or null (SPEC 4.2: steps collapsed into plain lines). */
@@ -69,13 +72,14 @@ export function collapseSteps(steps) {
     const key = st.kind === 'changed' ? `changed:${st.part}` : st.kind === 'text' ? `text:${st.text}` : st.kind;
     const last = runs[runs.length - 1];
     if (last && last.key === key) last.count++;
-    else runs.push({ key, kind: st.kind, part: st.part, text: st.text, count: 1 });
+    else runs.push({ key, kind: st.kind, part: st.part, text: st.text, count: st.kind === 'typeProblems' ? st.count : 1 });
   }
   return runs.map((r) => {
     if (r.kind === 'looked') return S.stepLooked;
     if (r.kind === 'changed') return r.count > 1 ? S.stepChangedCount(r.part, r.count) : S.stepChanged(r.part);
     if (r.kind === 'tried') return S.stepTried;
     if (r.kind === 'fixed') return S.stepFixed;
+    if (r.kind === 'typeProblems') return S.stepTypeProblems(r.count);
     return r.text;
   });
 }

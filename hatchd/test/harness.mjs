@@ -21,6 +21,13 @@ const tokenFile = path.join(root, 'private-token');
 fs.writeFileSync(tokenFile, 'test-token');
 // The kit types the fake app imports are not needed: esbuild leaves @hatch/kit external.
 
+// The type pack for the typecheck (SPEC 4.4), built from this checkout's node_modules.
+const typesPack = process.env.HATCH_TYPES || path.join(root, 'types.json');
+if (!process.env.HATCH_TYPES) {
+  const { execFileSync } = await import('node:child_process');
+  execFileSync(process.execPath, [path.join(here, '..', 'types', 'build-pack.mjs'), typesPack], { stdio: 'ignore' });
+}
+
 const env = {
   ...process.env,
   HATCH_ROOT: root,
@@ -29,6 +36,7 @@ const env = {
   HATCH_RENDER_WAIT_MS: '1500',
   HATCH_DATA_FILE: path.join(root, 'private-collections.json'),
   FAKE_PROMPTS: path.join(root, 'prompts.jsonl'),
+  HATCH_TYPES: typesPack,
 };
 if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.join(here, 'fake-claude.mjs')]);
 // HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's
@@ -160,11 +168,12 @@ async function fakeRun() {
   const chat2 = await wait((m) => m.type === 'chat' && m.appId === id && m !== chat);
   ok(chat2.turns.filter((t) => t.kind === 'turn').at(-1).steps.includes('Fixed a small problem'), 'chat shows "Fixed a small problem"');
 
-  // 7. Auto-fix runs once only; a fix that fails too leaves the working app.
+  // 7. At most 2 fix rounds; when both fail the working app stays.
   const working = distOf(id);
   const d = await ask('BREAK_ALWAYS please', id);
   const fixes = msgs.filter((m) => m.type === 'fixing' && m.requestId === d.requestId);
-  ok(fixes.length === 1, 'auto-fix ran exactly once');
+  ok(fixes.length === 2 && fixes[1].round === 2, `fix rounds stop at 2 (${fixes.length})`);
+  ok(!msgs.some((m) => m.requestId === d.requestId && m.type === 'error' && m !== d.end), 'no red before the last round');
   ok(d.end.type === 'error' && /as it was/.test(d.end.message), `gave up calmly: "${d.end.message}"`);
   ok(distOf(id) === working && src(id).includes('fixed'), 'the working bundle and source are back');
   void goodDist;
@@ -173,6 +182,34 @@ async function fakeRun() {
   const e = await ask('BREAK_BUNDLE please', id);
   ok(msgs.some((m) => m.type === 'fixing' && m.requestId === e.requestId && m.stage === 'bundle'), 'bundle error sends fixing');
   ok(e.end.type === 'done', `bundle error auto-fixed (${JSON.stringify(e.end)})`);
+
+  // 8b. Checks (SPEC 4.4): a render that fails twice is fixed in the second round.
+  const tw = await ask('BREAK_TWICE please', id);
+  const twFixes = msgs.filter((m) => m.type === 'fixing' && m.requestId === tw.requestId);
+  ok(tw.end.type === 'done' && twFixes.length === 2 && tw.end.rounds === 2, `second fix round fixes it (${twFixes.length} rounds, ${tw.end.type})`);
+  ok(msgs.some((m) => m.type === 'tool' && m.requestId === tw.requestId && m.summary === 'Checking it over…'), 'bar says "Checking it over…"');
+
+  // 8c. A type error goes back to Claude as "The checks failed", with the TS line.
+  const ty = await ask('BREAK_TYPES please', id);
+  const tyFix = msgs.find((m) => m.type === 'fixing' && m.requestId === ty.requestId);
+  const tyPrompt = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-fix-prompt.txt'), 'utf8');
+  ok(tyFix && tyFix.stage === 'types' && /^The checks failed:/.test(tyPrompt) && /index\.tsx:\d+:\d+ TS2322/.test(tyPrompt), `type error fed back: ${tyPrompt.split('\n').slice(0, 3).join(' | ')}`);
+  ok(ty.end.type === 'done' && ty.end.rounds === 1 && ty.end.typeProblems === 0, 'type error fixed in one round');
+
+  // 8d. The UI-thread rule: a worklet calling a plain function goes back to Claude.
+  const wk = await ask('BREAK_WORKLET please', id);
+  const wkFix = msgs.find((m) => m.type === 'fixing' && m.requestId === wk.requestId);
+  const wkPrompt = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-fix-prompt.txt'), 'utf8');
+  ok(wkFix && wkFix.stage === 'worklets' && /calls ease\(\)/.test(wkPrompt), `worklet rule fed back (${wkFix?.stage})`);
+  ok(wk.end.type === 'done' && !src(id).includes('ease('), 'worklet problem fixed');
+
+  // 8e. Type errors that survive 2 rounds: the change is kept and the chat says so.
+  const ta = await ask('TYPES_ALWAYS please', id);
+  ok(ta.end.type === 'done' && ta.end.rounds === 2 && ta.end.typeProblems === 1 && src(id).includes('not a number'), `type-only problems keep the change (${JSON.stringify({ t: ta.end.type, r: ta.end.rounds, p: ta.end.typeProblems })})`);
+  send({ type: 'chat', appId: id });
+  const chatTa = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.at(-1)?.requestId === ta.requestId);
+  ok(chatTa.turns.at(-1).steps.includes('Small type problems left: 1'), `chat records the type problems: ${JSON.stringify(chatTa.turns.at(-1).steps)}`);
+  await ask('back to normal', id);
 
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();

@@ -94,7 +94,7 @@ export function readTurns(id, limit = 2000) {
     }
     const turn = byId.get(e.requestId);
     if (!turn) continue;
-    if (e.role === 'step') turn.rawSteps.push(e.kind ? { kind: e.kind, part: e.part } : { kind: 'text', text: e.text });
+    if (e.role === 'step') turn.rawSteps.push(e.kind ? { kind: e.kind, part: e.part, count: e.count } : { kind: 'text', text: e.text });
     else if (e.role === 'assistant') Object.assign(turn, { answer: e.text || '', commit: e.commit ?? null, status: 'done' });
     else if (e.role === 'error') Object.assign(turn, { status: 'error', error: e.text });
     else if (e.role === 'stopped') turn.status = 'stopped';

@@ -63,6 +63,22 @@
   worklet, a useCallback/useMemo function or a useState setter. It does not see member calls
   (obj.fn()) or calls to parameters and callback props.
 
+- 2026-12-06: SPEC 4.4 step 1, checks before a change goes live (branch `improve`, on v2).
+  After Claude's turn hatchd runs the bundle and smoke check, then in a child process
+  (`hatchd --check-app <dir>`) one TypeScript program over the app: a strict typecheck against
+  kit.d.ts, hatch.d.ts and the host libraries, and the UI-thread rule (shared with
+  scripts/check-worklets.mjs as hatchd/src/worklets.mjs). The render report from the phone runs
+  at the same time. Failures go back to the same session ("The checks failed: ..."), at most 2
+  fix rounds; the bar says "Checking it over..." and stays calm. Type errors alone keep a change
+  that builds and renders ("Small type problems left: N" in the sheet). The phone reads types
+  from a type pack (hatchd/types/build-pack.mjs, built into the APK as engine-v2/hatchd/types.json):
+  measured on the Mac 1823 files, 9.5 MB, 1.6 MB gzipped. hatchd.js grows to 11.9 MB (TypeScript).
+  Check time on the Mac: 0.6 to 3.3 s per app warm, 5.2 s cold under Bun, 300 to 600 MB RSS in
+  the child. Needs measuring on the S23: check time, child memory, APK size change.
+  Harness: fake-claude scenarios BREAK_TWICE, BREAK_TYPES, TYPES_ALWAYS, BREAK_WORKLET; the
+  harness now takes about 2 minutes (was about 20 s) because every turn runs the checks.
+  The Termux (v1) engine has no type pack, so its typecheck is skipped.
+
 ## Done
 ### A5: "Make it feel unbelievably good" (2026-12-05)
 Built to design/interaction/INTERACTION.md with the owner decisions in its section 10 (manager

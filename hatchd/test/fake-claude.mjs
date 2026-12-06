@@ -4,9 +4,13 @@
 // files in its working directory. Markers in the prompt pick the behaviour:
 //   BREAK_BUNDLE  writes index.tsx with a syntax error
 //   BREAK_RENDER  writes an index.tsx that builds (the harness reports a render error)
-//   BREAK_ALWAYS  like BREAK_RENDER, and the fix turn breaks it again
+//   BREAK_ALWAYS  like BREAK_RENDER, and every fix round breaks it again
+//   BREAK_TWICE   like BREAK_RENDER, the first fix round breaks it again, the second fixes it
+//   BREAK_TYPES   writes an index.tsx with a type error (it builds and renders)
+//   TYPES_ALWAYS  like BREAK_TYPES, and every fix round leaves the type error
+//   BREAK_WORKLET writes an index.tsx whose worklet calls a plain function
 //   SLOW          waits 3 s before answering (for cancel tests)
-// A fix prompt ("did not work" / "crashed") writes a working index.tsx.
+// A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -41,11 +45,16 @@ if (args.includes('--json-schema')) {
 const sid = args[args.indexOf('--session-id') + 1] || args[args.indexOf('--resume') + 1];
 let n = 0;
 let breakAgain = false;
+let breaksLeft = 0;
+let typesAgain = false;
 let fixes = 0;
+const fixPrompts = [];
 
 const good = (label) =>
   `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`;
 const renderBreak = `export default function App() {\n  throw new Error('BREAK_RENDER boom');\n}\n`;
+const typeBreak = `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  const n: number = 'not a number';\n  return <Screen><Text>{n}</Text></Screen>;\n}\n`;
+const workletBreak = `import { Screen } from '@hatch/kit';\nimport Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';\nfunction ease(t: number) {\n  return t * t;\n}\nexport default function App() {\n  const v = useSharedValue(0);\n  const st = useAnimatedStyle(() => ({ opacity: ease(v.value) }));\n  return <Screen><Animated.View style={st} /></Screen>;\n}\n`;
 const bundleBreak = `export default function App() {\n  return (<View>;\n}\n`;
 
 function tool(name, input) {
@@ -77,14 +86,31 @@ rl.on('line', async (line) => {
   if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text }) + '\n');
   if (/SLOW/.test(text)) await new Promise((r) => setTimeout(r, 3000));
   result(tool('Read', { file_path: path.join(process.cwd(), 'NOTES.md') }));
-  const isFix = /did not work|crashed/.test(text);
-  if (!isFix) breakAgain = false;
+  const isFix = /checks failed|crashed/.test(text);
+  if (!isFix) {
+    breakAgain = false;
+    typesAgain = false;
+    breaksLeft = 0;
+  }
+  if (isFix) fixPrompts.push(text);
   if (/Make a new Hatch mini-app/.test(text)) {
     const m = JSON.parse(fs.readFileSync('app.json', 'utf8'));
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8' }, null, 2));
     write('index.tsx', good('v1'));
   } else if (isFix) {
-    write('index.tsx', breakAgain ? renderBreak : good(`fixed ${++fixes}`));
+    if (typesAgain) write('index.tsx', typeBreak);
+    else if (breakAgain || breaksLeft-- > 0) write('index.tsx', renderBreak);
+    else write('index.tsx', good(`fixed ${++fixes}`));
+    // What the fix prompt said, for the harness to check.
+    fs.writeFileSync('.hatch/last-fix-prompt.txt', text);
+  } else if (/TYPES_ALWAYS|BREAK_TYPES/.test(text)) {
+    typesAgain = /TYPES_ALWAYS/.test(text);
+    write('index.tsx', typeBreak);
+  } else if (/BREAK_WORKLET/.test(text)) {
+    write('index.tsx', workletBreak);
+  } else if (/BREAK_TWICE/.test(text)) {
+    breaksLeft = 1;
+    write('index.tsx', renderBreak);
   } else if (/BREAK_BUNDLE/.test(text)) {
     write('index.tsx', bundleBreak);
   } else if (/BREAK_RENDER|BREAK_ALWAYS/.test(text)) {

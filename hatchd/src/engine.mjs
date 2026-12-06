@@ -10,9 +10,13 @@ import * as apps from './apps.mjs';
 import * as git from './git.mjs';
 import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
+import { staticChecks } from './checks.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext } from './data.mjs';
+
+/** Fix rounds after failed checks, per turn (SPEC 4.4). */
+export const MAX_FIX_ROUNDS = 2;
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
@@ -125,7 +129,7 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
+    const turn = { requestId, appId: target, text, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -177,19 +181,26 @@ export class Engine {
       answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
       if (turn.cancelled) return this.#stopped(turn);
 
-      // 1. bundle; 2. auto-fix once on a bundle or first-render error (SPEC 4.2).
-      let check = await this.#bundleAndCheck(turn);
-      if (!check.ok && !turn.fixed && !turn.cancelled) {
-        // Auto-fix, at most once per turn (SPEC 4.1). The bar shows Error for
-        // a moment, then "Fixing it…" (DESIGN 5.3).
+      // 1. the checks; 2. up to MAX_FIX_ROUNDS fix rounds in the same session (SPEC 4.2, 4.4).
+      let check = await this.#checks(turn);
+      while (!check.ok && turn.rounds < MAX_FIX_ROUNDS && !turn.cancelled) {
+        // The bar stays calm Working: "Fixing a small problem…" (INTERACTION 4.12).
+        turn.rounds++;
         turn.fixed = true;
-        this.emit({ type: 'fixing', requestId, appId, stage: check.stage, detail: check.error.slice(0, 500) });
+        this.emit({ type: 'fixing', requestId, appId, stage: check.stage, round: turn.rounds, detail: check.error.slice(0, 500) });
         this.#step(turn, { kind: 'fixed' });
-        await this.#claudeTurn(turn, this.#fixPrompt(appId, check));
+        await this.#claudeTurn(turn, this.#checksFailedPrompt(appId, check));
         if (turn.cancelled) return this.#stopped(turn);
-        check = await this.#bundleAndCheck(turn);
+        check = await this.#checks(turn);
       }
-      if (!check.ok) {
+      if (turn.cancelled) return this.#stopped(turn);
+      if (!check.ok && check.soft) {
+        // Only type errors are left, and the app builds and renders: keep the
+        // change rather than let a wrong line in a .d.ts block it (SPEC 4.4).
+        turn.typeProblems = check.typeErrors;
+        apps.appendChat(appId, { role: 'checks', soft: true, text: check.error, requestId });
+        this.#step(turn, { kind: 'typeProblems', count: check.typeErrors });
+      } else if (!check.ok) {
         // Back to the last committed version (a new app that never worked is
         // removed), and rebuild it: a bundle that built but failed to render
         // may already be on disk, and it must not stay there (SPEC 6.2).
@@ -214,6 +225,8 @@ export class Engine {
         name: apps.readManifest(appId)?.name ?? appId,
         answer: firstLine(answer),
         ms: Date.now() - t0,
+        rounds: turn.rounds,
+        typeProblems: turn.typeProblems || 0,
       });
     } catch (e) {
       if (turn.cancelled) return this.#stopped(turn);
@@ -239,7 +252,7 @@ export class Engine {
     if (Date.now() < this.limitedUntil) {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
-    const turn = { requestId, appId, text: S.fixIt, isNew: false, name: null, cancelled: false, fixed: false, firstBundle: false, steps: [] };
+    const turn = { requestId, appId, text: S.fixIt, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [] };
     turn.claudeText = this.#fixPrompt(appId, { stage: 'crash', error: String(error || 'the app stopped with an error').slice(0, 4000) });
     this.turns.set(requestId, turn);
     this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt });
@@ -284,6 +297,18 @@ export class Engine {
     );
   }
 
+
+  /** The follow-up after failed checks (SPEC 4.4): same session, every failure at once. */
+  #checksFailedPrompt(appId, check) {
+    const log = check.stage === 'render' ? apps.logTail(appId, 40) : '';
+    return (
+      `The checks failed:\n\n${check.error}\n\n` +
+      (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
+      `Fix them with the smallest change that keeps what the person asked for. ` +
+      `UI-thread code (worklets, useAnimatedStyle, gesture callbacks) may only call functions marked 'worklet'; use scheduleOnRN for anything else. ` +
+      `Do not reply about the errors; say what the app does now.`
+    );
+  }
 
   /** One claude turn on the app's warm process; streams text and steps to the client. */
   async #claudeTurn(turn, text) {
@@ -367,6 +392,47 @@ export class Engine {
     const report = await waitRender.promise;
     if (report && !report.ok) return { ok: false, stage: 'render', error: report.error || 'render failed' };
     return { ok: true };
+  }
+
+  /**
+   * Every check before a change goes live (SPEC 4.4): bundle and smoke check,
+   * then the typecheck and the UI-thread rule (child process) while the phone
+   * renders the new build. Resolves {ok:true} or
+   * {ok:false, stage, error, soft, typeErrors}: `error` is what Claude is told,
+   * `soft` means only type errors are left.
+   */
+  async #checks(turn) {
+    const { appId, requestId } = turn;
+    this.emit({ type: 'tool', requestId, appId, summary: S.checking });
+    turn.status = S.checking;
+    const t0 = Date.now();
+    const [render, stat] = await Promise.all([this.#bundleAndCheck(turn), this.#staticChecks(appId)]);
+    const fails = [];
+    let stage = null;
+    if (!render.ok) {
+      stage = render.stage;
+      fails.push(render.stage === 'render' ? `The app threw an error when it opened:\n${render.error}` : `The app could not be built:\n${render.error}`);
+    }
+    if (stat.worklets && stat.worklets.ok === false) {
+      stage = stage || 'worklets';
+      fails.push(`UI-thread rule (this crashes all of Hatch on the phone):\n${stat.worklets.text}`);
+    }
+    const typeErrors = stat.typecheck && stat.typecheck.ok === false ? stat.typecheck.errors : 0;
+    if (typeErrors) {
+      stage = stage || 'types';
+      fails.push(`TypeScript (checked against ../../sdk/kit.d.ts and ../../sdk/hatch.d.ts):\n${stat.typecheck.text}`);
+    }
+    turn.timing = { ...(turn.timing || {}), [`checks${turn.rounds}Ms`]: Date.now() - t0, [`static${turn.rounds}Ms`]: stat.wallMs ?? null };
+    const skipped = [stat.error, stat.typecheck?.skipped, stat.worklets?.skipped].filter(Boolean);
+    if (skipped.length) apps.appendChat(appId, { role: 'checks', skipped: skipped.join('; '), requestId });
+    if (!fails.length) return { ok: true };
+    return { ok: false, stage, error: fails.join('\n\n').slice(0, 6000), soft: stage === 'types', typeErrors };
+  }
+
+  /** Checks (a) and (b) in a child process; an app that does not bundle is not checked. */
+  async #staticChecks(appId) {
+    if (!apps.hasEntry(appId) || process.env.HATCH_STATIC_CHECKS === 'off') return {};
+    return staticChecks(apps.appDir(appId));
   }
 
   /**

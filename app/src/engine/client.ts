@@ -88,7 +88,7 @@ const STATUS_GOING_BACK = 'Going back…'; // bar.status.goingBack
 const STOPPED_KEPT = 'Stopped. Your app is as it was.'; // bar.stopped.kept
 const DONE_FIXED = 'Fixed'; // bar.done.fixed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.5.0';
+export const HATCHD_VERSION = '0.6.0';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;

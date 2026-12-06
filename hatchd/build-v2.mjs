@@ -29,8 +29,10 @@ const out = await Bun.file(outfile).text();
 const root = path.resolve(import.meta.dir, '..');
 // Known inert references: esbuild's own __dirname (the engine sets
 // ESBUILD_BINARY_PATH), and worklets' package.json lookups used only for
-// dedicated worklet files, which hatchd never writes.
-const inert = [/esbuild[\/]lib/, /react-native-worklets[\/]package\.json/];
+// dedicated worklet files, which hatchd never writes. TypeScript's own lib
+// folder (its default lib location): hatchd's typecheck reads its lib files
+// from the type pack instead (hatchd/src/typecheck.mjs getDefaultLibLocation).
+const inert = [/esbuild[\/]lib/, /react-native-worklets[\/]package\.json/, /typescript[\/]lib/];
 const leaks = [];
 for (const base of [root, '/home/runner/']) {
   let i = out.indexOf(base);
