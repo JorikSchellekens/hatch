@@ -156,6 +156,8 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   openWallpaperPicker(): boolean;
   isDefaultHome(): boolean;
   openHomePicker(): boolean;
+  /** MainActivity (the Hatch icon) hands over to the home screen and closes. Missing on builds before 2026-12-06. */
+  showHome?(): Promise<boolean>;
   expandNotifications(): boolean;
   expandQuickSettings(): boolean;
   lockScreen(): boolean;

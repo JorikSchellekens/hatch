@@ -222,6 +222,9 @@ export default function HomeHost() {
       HatchRuntime.installDefaults().then(
         (installed) => {
           if (installed.includes(HOME)) load('reload');
+          // Built-in apps already here follow this APK (hatchd/src/defaults.mjs); a new
+          // home bundle reloads through the bundle watcher.
+          engine.send({ type: 'updateDefaults' });
         },
         () => {}
       );

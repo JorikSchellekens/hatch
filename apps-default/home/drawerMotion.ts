@@ -17,8 +17,13 @@ export const DRAWER_CURVE = 2;
  * whatever the distance: up opens, down closes. Needs tuning on the S23.
  */
 export const DRAWER_FLICK = 500;
-/** Without a flick, the drawer ends open when it is more than this far up on release. */
-export const DRAWER_SNAP = 0.5;
+/**
+ * Without a flick, the drawer ends open when it is more than this far up on
+ * release. 0.4 is a drag of 22.5 % of DRAWER_FULL_DRAG (about 74 dp, 209 px on
+ * the owner's S22 Ultra), so a slow 250 px drag that stops still opens
+ * (test: app/src/runtime/test/drawerMotion.test.ts).
+ */
+export const DRAWER_SNAP = 0.4;
 
 /** Progress for a finger that has moved `dist` dp toward the open (up) or closed (down) end. */
 export function dragProgress(dist: number, screenH: number): number {
@@ -44,6 +49,18 @@ export function settleOpen(p: number, vy: number): boolean {
   if (vy <= -DRAWER_FLICK) return true;
   if (vy >= DRAWER_FLICK) return false;
   return p > DRAWER_SNAP;
+}
+
+/**
+ * Where to settle after a drag. `dragP` is dragProgress of the distance the
+ * finger moved toward the other end (up when opening, down when closing), so
+ * opening and closing need the same short drag. A flick decides first.
+ */
+export function settleAfterDrag(opening: boolean, dragP: number, vy: number): boolean {
+  'worklet';
+  if (vy <= -DRAWER_FLICK) return true;
+  if (vy >= DRAWER_FLICK) return false;
+  return opening ? dragP > DRAWER_SNAP : dragP <= DRAWER_SNAP;
 }
 
 /**

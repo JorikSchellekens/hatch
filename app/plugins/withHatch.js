@@ -11,6 +11,8 @@ const {
   AndroidConfig,
 } = require('expo/config-plugins');
 
+const { appVersion } = require('./shippedVersions');
+
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const PERMISSIONS = [
@@ -167,17 +169,22 @@ function withDefaultApps(config) {
       // reference code only, not shipped.
       const script = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).scripts['bundle:defaults'];
       const shipped = script.split(/\s+/).filter((a) => /^(apps-default|examples)\//.test(a));
-      for (const appDir of shipped.map((rel) => path.join(REPO_ROOT, rel))) {
+      // Versions for updating apps already on a phone (DefaultApps.kt, hatchd/src/defaults.mjs).
+      const versions = {};
+      for (const rel of shipped) {
+        const appDir = path.join(REPO_ROOT, rel);
         const id = path.basename(appDir);
         if (!fs.statSync(appDir).isDirectory()) continue;
         if (!fs.existsSync(path.join(appDir, 'dist/app.js'))) {
-          throw new Error(`withHatch: ${path.relative(REPO_ROOT, appDir)}/dist/app.js missing. Run "bun run bundle:defaults" first.`);
+          throw new Error(`withHatch: ${rel}/dist/app.js missing. Run "bun run bundle:defaults" first.`);
         }
         fs.cpSync(appDir, path.join(dest, id), {
           recursive: true,
           filter: (p) => !p.includes(`${path.sep}node_modules`) && !p.includes(`${path.sep}.hatch`),
         });
+        versions[id] = appVersion(path.join(dest, id), REPO_ROOT, rel);
       }
+      fs.writeFileSync(path.join(path.dirname(dest), 'apps-default-versions.json'), JSON.stringify(versions));
       return cfg;
     },
   ]);

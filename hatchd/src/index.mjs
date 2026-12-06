@@ -23,6 +23,8 @@
 //   {type:"open"|"close", appId}       (watch mode while an app is on screen)
 //   {type:"rendered", appId, ok, error?} (first render after a bundle)
 //   {type:"ping"}                      -> {type:"pong"}
+//   {type:"updateDefaults"}            -> {type:"defaultsUpdated", results} (broadcast; built-in apps follow
+//                                         the APK, defaults.mjs; also run at start)
 //   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
 //                                         field types, never values; the window can then run actions)
 //   {type:"actionResult", requestId, ok, text?, error?, ms?} (the host ran an action)
@@ -60,6 +62,8 @@ import * as theme from './theme.mjs';
 import * as data from './data.mjs';
 import * as actions from './actions.mjs';
 import * as automations from './automations.mjs';
+import * as defaults from './defaults.mjs';
+import { appLog } from './selftest.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -168,6 +172,8 @@ async function handle(ws, msg) {
   switch (msg.type) {
     case 'ping':
       return send(ws, { type: 'pong', t: Date.now() });
+    case 'updateDefaults':
+      return void updateDefaults();
     case 'status':
       return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
     case 'prompt':
@@ -297,10 +303,48 @@ async function handle(ws, msg) {
 // tells Hatch's app process to re-arm its alarm and receivers (SPEC 6.9).
 automations.onChanged(() => console.log('@@hatch:automations'));
 
+/**
+ * Built-in apps (home first) follow the APK they came from (defaults.mjs): at
+ * start and when Hatch has put a new APK's copies in place (updateDefaults).
+ */
+let defaultsRun = null;
+let defaultsAgain = false;
+function updateDefaults() {
+  // Asked while a run is going (it may have read an older list): once more after it.
+  if (defaultsRun) {
+    defaultsAgain = true;
+    return defaultsRun;
+  }
+  defaultsRun = defaults
+    .updateAll({
+      log: (id, line) => {
+        log(`built-in app ${id}: ${line}`);
+        appLog(id, line);
+      },
+      run: (id, job) => engine.queued(id, job),
+    })
+    .then((results) => {
+      const updated = results.filter((r) => r.result === 'updated');
+      if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });
+      for (const r of updated) broadcast({ type: 'restored', appId: r.appId, commit: r.commit, to: null, removed: false, update: true });
+      return results;
+    })
+    .catch((e) => log('built-in app update failed', e))
+    .finally(() => {
+      defaultsRun = null;
+      if (defaultsAgain) {
+        defaultsAgain = false;
+        updateDefaults();
+      }
+    });
+  return defaultsRun;
+}
+
 async function main() {
   fs.mkdirSync(config.apps, { recursive: true });
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
+  await updateDefaults();
   const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
   wss.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {

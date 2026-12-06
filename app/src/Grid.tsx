@@ -1,10 +1,14 @@
-// A1 launcher-in-an-app: a simple grid of mini-apps, with the Hatch bar
-// (A2). Replaced by the `home` mini-app in A4.
+// MainActivity (the Hatch icon). First run: onboarding. Engine setup on the
+// Termux path. Otherwise it hands over to the home screen (HomeActivity), so
+// there is one landing page, whether or not Hatch is the default home app
+// (owner, 2026-12-06: "why are there two?"). The A1 grid below is only a
+// fallback for builds without showHome or when the hand-over fails.
 import React from 'react';
 import { Alert, AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Text, tokens, toneOf, useHatchBarInset, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../modules/hatch-runtime';
+import HatchLauncher from '../../modules/hatch-launcher';
 import { S } from './strings';
 import HatchBar from './bar/HatchBar';
 import EngineSetup, { useEngineStage } from './engine/EngineSetup';
@@ -122,6 +126,21 @@ export default function Grid() {
 
   // Engine not set up yet: show setup first (once per launch; the bar offers it again).
   const needsSetup = access && stage !== 'ready' && stage !== 'starting' && !setupSkipped;
+  const setupShown = access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn' || stage === 'v2failed')));
+  // One landing page: the home screen. 'trying' draws a plain surface, never a second app list.
+  const [handOver, setHandOver] = React.useState<'trying' | 'failed'>(() => (HatchLauncher?.showHome ? 'trying' : 'failed'));
+  const wantHome = onboarded && access && !setupShown && handOver === 'trying';
+  React.useEffect(() => {
+    if (!wantHome) return;
+    let live = true;
+    (HatchLauncher?.showHome?.() ?? Promise.resolve(false)).then(
+      (ok) => live && !ok && setHandOver('failed'),
+      () => live && setHandOver('failed')
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantHome]);
   // First run: onboarding (SPEC 5). It asks for files access itself.
   if (!onboarded) {
     return (
@@ -135,7 +154,7 @@ export default function Grid() {
     );
   }
   // v2 downloading or preparing (v2working) is not shown here: the bar says the engine is waking.
-  if (access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn' || stage === 'v2failed')))) {
+  if (setupShown) {
     return (
       <EngineSetup
         onDone={() => {
@@ -149,6 +168,8 @@ export default function Grid() {
       />
     );
   }
+
+  if (wantHome) return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface, paddingTop: insets.top + t.space.xl }]}>

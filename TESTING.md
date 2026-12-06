@@ -8,6 +8,15 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Home follows the APK, one landing page, drawer from anywhere (APK after the "Home follows the APK" commit, 2026-12-06)
+1. [ ] Install over the old one and open Hatch. Within a few seconds home redraws once. Swipe up
+       from the gap above the dock, from an icon, from the date at the top: the drawer opens each
+       time, also with a short slow drag that stops before you lift.
+2. [ ] Your home layout (pages, dock, folders, widgets) is as it was.
+3. [ ] Open the Changes for home: the newest card says "Hatch updated your home screen".
+       Go back on it brings the old home back.
+4. [ ] Tap the Hatch icon in the drawer or on another launcher: you land on the home screen, not
+       on a "Your apps" page.
 ## Phone data fixes: health per kind, calendar duplicates (APK after the "phone data: health grants per kind" commit, 2026-12-06)
 
 1. [ ] Ask on home: "make me an app that shows my next 5 calendar events and today's steps"

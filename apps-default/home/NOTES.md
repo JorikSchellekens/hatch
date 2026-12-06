@@ -8,3 +8,6 @@
   widgets.tsx (widget picker), settings.tsx (Home settings).
 - Never remove the drawer (swipe up, or typing in the Hatch bar) or the ability
   to open apps.
+- The drawer opens from anywhere on home: `useSwipeArea(onSwipeUp)` is spread on
+  the home surface, and drawerMotion.ts holds the curve, flick speed and snap
+  point. Keep both when changing the layout of the screen.

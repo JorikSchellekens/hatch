@@ -1,11 +1,27 @@
 package dev.hatch.runtime
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 
-/** The APK carries assets/apps-default/<id>/... (hello, tip-splitter). */
+/**
+ * The APK carries assets/apps-default/<id>/... (home, hello, tip-splitter, ...)
+ * and assets/apps-default-versions.json (app/plugins/withHatch.js).
+ *
+ * - A missing app is copied into /sdcard/Hatch/apps/<id>.
+ * - Every app's copy is also put in /sdcard/Hatch/.shipped/<id>, with the
+ *   versions list last, whenever this APK's list differs from the staged one.
+ *   hatchd (hatchd/src/defaults.mjs) then updates apps that are already
+ *   installed, keeps layout.json and the owner's changes, and records the
+ *   update as one change in the app's history. It needs git, so Kotlin does
+ *   not do it.
+ */
 object DefaultApps {
+  private const val TAG = "HatchDefaults"
   private const val ASSET_ROOT = "apps-default"
+  private const val VERSIONS = "apps-default-versions.json"
+
+  val shipped: File get() = File(HatchPaths.root, ".shipped")
 
   fun install(context: Context): List<String> {
     val am = context.assets
@@ -21,7 +37,45 @@ object DefaultApps {
       copyAssetDir(context, "$ASSET_ROOT/$id", tmp)
       if (tmp.renameTo(dest)) installed.add(id) else tmp.deleteRecursively()
     }
+    try {
+      stage(context, ids)
+    } catch (e: Exception) {
+      Log.w(TAG, "could not stage the shipped apps", e)
+    }
     return installed
+  }
+
+  /** Puts this APK's copies in .shipped/ for hatchd. Returns true when it wrote a new set. */
+  private fun stage(context: Context, ids: List<String>): Boolean {
+    val versions = try {
+      context.assets.open(VERSIONS).use { it.readBytes() }
+    } catch (_: Exception) {
+      return false // an APK built before versions existed
+    }
+    val list = File(shipped, "versions.json")
+    if (list.isFile && list.readBytes().contentEquals(versions)) return false
+    shipped.mkdirs()
+    list.delete() // hatchd reads nothing while the copies change
+    for (id in ids) {
+      if (!HatchPaths.isValidId(id)) continue
+      val tmp = File(shipped, ".$id.staging")
+      tmp.deleteRecursively()
+      copyAssetDir(context, "$ASSET_ROOT/$id", tmp)
+      val dest = File(shipped, id)
+      dest.deleteRecursively()
+      if (!tmp.renameTo(dest)) {
+        tmp.deleteRecursively()
+        return false
+      }
+    }
+    val t = File(shipped, ".versions.json.tmp")
+    t.writeBytes(versions)
+    if (!t.renameTo(list)) {
+      list.writeBytes(versions)
+      t.delete()
+    }
+    Log.i(TAG, "staged ${ids.size} shipped apps")
+    return true
   }
 
   private fun copyAssetDir(context: Context, assetPath: String, dest: File) {

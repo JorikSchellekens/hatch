@@ -38,6 +38,10 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history: the shipped-apps versions list carries every version of
+          # each built-in app's files (app/plugins/shippedVersions.js).
+          fetch-depth: 0
 
       # Private-repo runners have about 7.7 GB RAM; the native builds need more,
       # so add swap (the first attempt was OOM-killed with exit 143).

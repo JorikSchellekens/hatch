@@ -50,6 +50,7 @@ import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
 import { velocityTracker } from './velocity';
+import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 
@@ -608,7 +609,7 @@ export function ItemCell<T>({
   const ref = React.useRef<ViewRef>(null);
   const [pressed, setPressed] = React.useState(false);
   const [lifted, setLifted] = React.useState(false);
-  const s = React.useRef({ x0: 0, y0: 0, t0: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
+  const s = React.useRef({ x0: 0, y0: 0, t0: 0, dy: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
   const hRef = React.useRef(handlers);
   hRef.current = handlers;
   const vel = React.useRef(velocityTracker()).current;
@@ -628,13 +629,14 @@ export function ItemCell<T>({
       collapsable={false}
       style={style}
       onStartShouldSetResponder={() => true}
-      onResponderTerminationRequest={() => !s.current.long}
+      onResponderTerminationRequest={() => !s.current.long && !s.current.swipe}
       onResponderGrant={(e: GestureResponderEvent) => {
         const st = s.current;
         st.x0 = e.nativeEvent.pageX;
         st.y0 = e.nativeEvent.pageY;
         st.t0 = Date.now();
         st.long = st.drag = st.swipe = st.moved = false;
+        st.dy = 0;
         vel.reset(e);
         setPressed(true);
         measure(ref.current, (r) => (st.rect = r));
@@ -667,7 +669,10 @@ export function ItemCell<T>({
           setPressed(false);
           if (Math.abs(dy) > Math.abs(dx) && hRef.current.onSwipe) st.swipe = true;
         }
-        if (st.swipe) hRef.current.onSwipe?.('move', dy, vel.velocity());
+        if (st.swipe) {
+          st.dy = dy;
+          hRef.current.onSwipe?.('move', dy, vel.velocity());
+        }
       }}
       onResponderRelease={(e: GestureResponderEvent) => {
         const st = s.current;
@@ -694,7 +699,7 @@ export function ItemCell<T>({
         if (st.drag) {
           lift(false);
           hRef.current.onDragCancel?.(item);
-        } else if (st.swipe) hRef.current.onSwipe?.('end', 0, 0);
+        } else if (st.swipe) hRef.current.onSwipe?.('end', st.dy, vel.velocity());
         st.long = st.drag = st.swipe = false;
       }}
     >
@@ -743,7 +748,7 @@ export type AppGridProps<T extends GridEntry> = {
 function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?: () => void; onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void }) {
   const p = React.useRef(props);
   p.current = props;
-  const st = React.useRef({ x0: 0, y0: 0, t0: 0, swipe: false, moved: false, lastTap: 0, timer: null as ReturnType<typeof setTimeout> | null });
+  const st = React.useRef({ x0: 0, y0: 0, t0: 0, dy: 0, swipe: false, moved: false, lastTap: 0, timer: null as ReturnType<typeof setTimeout> | null });
   const vel = React.useRef(velocityTracker()).current;
   const clear = () => {
     if (st.current.timer) clearTimeout(st.current.timer);
@@ -758,6 +763,7 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
       s.y0 = e.nativeEvent.pageY;
       s.t0 = Date.now();
       s.swipe = s.moved = false;
+      s.dy = 0;
       vel.reset(e);
       clear();
       const at = { x: s.x0, y: s.y0 };
@@ -776,7 +782,10 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
         clear();
         if (Math.abs(dy) > Math.abs(dx)) s.swipe = true;
       }
-      if (s.swipe) p.current.onSwipe?.('move', dy, vel.velocity());
+      if (s.swipe) {
+        s.dy = dy;
+        p.current.onSwipe?.('move', dy, vel.velocity());
+      }
     },
     onResponderRelease: (e: GestureResponderEvent) => {
       const s = st.current;
@@ -797,10 +806,24 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
     onResponderTerminate: () => {
       const s = st.current;
       clear();
-      if (s.swipe) p.current.onSwipe?.('end', 0, 0);
+      if (s.swipe) p.current.onSwipe?.('end', s.dy, vel.velocity());
       s.swipe = false;
     },
   };
+}
+
+/**
+ * Vertical swipes from anywhere inside a View (spread the result on it): gaps,
+ * page dots, the dock, buttons and icons that are not being long-pressed
+ * (swipeArea.ts). Home puts it on its whole surface for the drawer.
+ */
+export function useSwipeArea(onSwipe?: SwipeHandler) {
+  const ref = React.useRef(onSwipe);
+  ref.current = onSwipe;
+  return React.useMemo(() => {
+    const { swiping: _swiping, ...props } = swipeArea(() => ref.current);
+    return props;
+  }, []);
 }
 
 function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Ref<AppGridHandle>) {

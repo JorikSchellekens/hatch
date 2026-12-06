@@ -34,6 +34,7 @@ import {
   useInstalledApps,
   whenIconsSettled,
   useNotificationCounts,
+  useSwipeArea,
   tokens,
   useTheme,
   type AppGridHandle,
@@ -60,7 +61,7 @@ import {
   type WidgetItem,
 } from './layout';
 import { Glance } from './glance';
-import { dragProgress, progressVelocity, settleOpen } from './drawerMotion';
+import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
 import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
@@ -315,14 +316,22 @@ export default function Home() {
   const release = React.useCallback(
     (dist: number, vy: number, opening: boolean) => {
       const p = dragProgress(Math.max(0, dist), height);
-      const open = settleOpen(opening ? p : 1 - p, vy);
+      const open = settleAfterDrag(opening, p, vy);
       animateDrawer(open, progressVelocity(Math.max(0, dist), vy, height));
     },
     [animateDrawer, height]
   );
 
+  // While a vertical swipe is under way the pages do not scroll sideways: a
+  // thumb's arc would otherwise hand the touch to the page scroll halfway up.
+  const [swiping, setSwiping] = React.useState(false);
+  const swipingRef = React.useRef(false);
   const onSwipeUp = React.useCallback(
     (phase: 'move' | 'end', dy: number, vy: number) => {
+      if (swipingRef.current !== (phase === 'move')) {
+        swipingRef.current = phase === 'move';
+        setSwiping(phase === 'move');
+      }
       if (phase === 'move') {
         track(-dy, true);
         return;
@@ -337,6 +346,8 @@ export default function Home() {
     },
     [track, release, drawerP]
   );
+
+  const swipeArea = useSwipeArea(onSwipeUp);
 
   const onPullDown = React.useCallback(
     (phase: 'move' | 'end', dy: number, vy: number) => {
@@ -808,7 +819,8 @@ export default function Home() {
         colors={['rgba(0,0,0,0.28)', 'rgba(0,0,0,0)']}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 48 }}
       />
-      <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]}>
+      {/* The drawer opens from anywhere on home: gaps, the dock, page dots, At a Glance, icons. */}
+      <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]} {...swipeArea}>
         {layout.glance ? <Glance /> : <View style={{ height: t.space.xl }} />}
         <View style={styles.fill} onLayout={(e) => setGridBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           <AppGrid
@@ -818,7 +830,7 @@ export default function Home() {
             rows={layout.grid.rows}
             renderItem={renderCell}
             handlers={gridHandlers}
-            scrollEnabled={!drag && resizing === null}
+            scrollEnabled={!drag && resizing === null && !swiping}
             draggingKey={drag?.key ?? null}
             onScrollProgress={(x, n) => L.wallpaper.setOffsets(x, n > 1 ? 1 / (n - 1) : 0)}
             onEmptyLongPress={(at) => setEditAt(at)}

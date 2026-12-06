@@ -276,6 +276,30 @@ class HatchLauncherModule : Module() {
 
     // ---- system ---------------------------------------------------------
     Function("isDefaultHome") { isDefaultHome() }
+    /**
+     * The Hatch icon (MainActivity) shows the home screen itself, never a second
+     * app list (owner, 2026-12-06: "why are there two?"). Opens HomeActivity and
+     * closes MainActivity. HomeActivity treats it as Home pressed (first page,
+     * drawer closed). False when the screen in front is not MainActivity, or was
+     * started for something else (dev.hatch.OPEN/RELOAD carry an id).
+     */
+    AsyncFunction("showHome") {
+      val act = appContext.currentActivity ?: return@AsyncFunction false
+      if (act.javaClass.simpleName != "MainActivity") return@AsyncFunction false
+      if (act.intent?.getStringExtra("id") != null) return@AsyncFunction false
+      val home = Intent(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_HOME)
+        .setClassName(context, HomeActivity::class.java.name)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        act.startActivity(home)
+      } catch (e: Exception) {
+        Log.w(TAG, "could not show home", e)
+        return@AsyncFunction false
+      }
+      act.finish()
+      true
+    }.runOnQueue(Queues.MAIN)
     Function("openHomePicker") {
       val act = appContext.currentActivity
       val rm = context.getSystemService(RoleManager::class.java)
@@ -353,6 +377,8 @@ class HatchLauncherModule : Module() {
     val dest = File(appsDir(), "home")
     dest.mkdirs()
     dest.listFiles()?.forEach { if (it.name != ".hatch") it.deleteRecursively() }
+    // The built-in app update (hatchd defaults.mjs) re-reads what is here now.
+    File(dest, ".hatch/default.json").delete()
     copyAssets("apps-default/home", dest)
     SafeState.clear(context)
     return File(dest, "dist/app.js").isFile

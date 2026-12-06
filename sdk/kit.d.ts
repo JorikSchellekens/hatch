@@ -5,7 +5,7 @@
 
 declare module '@hatch/kit' {
   import type * as React from 'react';
-  import type { StyleProp, TextProps as RNTextProps, TextStyle, ViewStyle } from 'react-native';
+  import type { StyleProp, TextProps as RNTextProps, TextStyle, ViewProps, ViewStyle } from 'react-native';
   import type * as Y from 'yjs';
 
   // ---- theme ------------------------------------------------------------
@@ -419,6 +419,12 @@ declare module '@hatch/kit' {
   export function Drawer<T extends LauncherItem>(props: DrawerProps<T>): React.JSX.Element;
   /** Name contains, initials, or letters in order. */
   export function matchesQuery(label: string, query: string): boolean;
+  /**
+   * Vertical swipes from anywhere inside a View: spread the result on it. Gaps,
+   * the dock, buttons and icons not in a long-press all count. dy is dp from
+   * the start (negative = up), vy dp/s over the last 80 ms.
+   */
+  export function useSwipeArea(onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void): ViewProps;
   /** The row under home search results: "Ask: <query>" for questions and automations, else "Make: <query>". */
   export type SearchSuggestion = { kind: 'ask' | 'make'; label: string };
   export function searchSuggestion(query: string): SearchSuggestion;

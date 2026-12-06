@@ -82,6 +82,7 @@ export {
   whenIconsSettled,
   iconsPending,
   sinceProcessStartMs,
+  useSwipeArea,
 } from './launcher';
 export { bootCache } from './bootCache';
 export { setMaking, getMaking, useMaking, markBorn, useBorn, registerIconRect, iconRect, onIconRect, requestRemeasure } from './making';

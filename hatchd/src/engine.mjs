@@ -80,6 +80,18 @@ export class Engine {
   }
 
   /** Runs `job` after earlier turns for the same app; at most maxWorking at once. */
+  /** Runs job after any turn on appId, without a working slot or a bar message (built-in app updates). */
+  queued(appId, job) {
+    const prev = this.appQueues.get(appId) || Promise.resolve();
+    const run = prev.catch(() => {}).then(job);
+    const tail = run.catch(() => {});
+    this.appQueues.set(appId, tail);
+    tail.then(() => {
+      if (this.appQueues.get(appId) === tail) this.appQueues.delete(appId);
+    });
+    return run;
+  }
+
   #enqueue(appId, requestId, job) {
     const prev = this.appQueues.get(appId) || Promise.resolve();
     const busy = this.appQueues.has(appId);

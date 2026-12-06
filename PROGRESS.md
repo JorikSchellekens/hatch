@@ -1,6 +1,36 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: the drawer was "still impossible" on the owner's S22 Ultra (build 89) because the
+  phone ran the home copied at first install (4d9bf77, 828 lines, no drawerMotion): DefaultApps
+  skipped existing folders, so no home fix since install reached it. Three fixes:
+  (1) Built-in apps follow the APK. The build writes apps-default-versions.json (per app: blob
+  hashes of this build's files, a version id, and every version of each file the repo ever
+  shipped; app/plugins/shippedVersions.js, CI checkout now fetch-depth 0). DefaultApps.kt stages
+  the APK's copies in /sdcard/Hatch/.shipped/. hatchd (defaults.mjs) at start and on
+  `updateDefaults` (sent by HomeHost after installDefaults): no stamp (<app>/.hatch/default.json)
+  counts as old; files that match a shipped version are replaced, dropped ones removed, dist/
+  copied from the APK, one commit "Hatch updated your home screen" (Hatch-Summary trailer, so no
+  summary call), code paths only. Never touched: layout.json, .hatch/, node_modules/, owner-added
+  non-code files. Owner-changed code (a file matching no shipped version, or an added .ts/.tsx/
+  .js/package.json): nothing replaced, stamp records the skipped version, one line in the app log;
+  chosen over a three-way merge because a merged home could break the launcher. A changed
+  NOTES.md is kept, a changed app.json name/icon/color is kept, neither blocks. A never-tracked
+  app gets a "before" commit first so Go back cannot delete it. Tests hatchd/test/defaults.test.mjs
+  (10). Dry run on a pulled folder: scripts/default-update-dryrun.mjs; on the 4d9bf77 home it
+  writes drawerMotion.ts, index.tsx, menus.tsx, settings.tsx. Reset home now clears the stamp.
+  (2) One landing page: after onboarding the Hatch icon (MainActivity) hands over to HomeActivity
+  (HatchLauncher.showHome) and closes, default launcher or not; the A1 grid stays only as a
+  fallback (no showHome, OPEN/RELOAD intents, a failed hand-over). Termux engine setup still shows
+  on MainActivity.
+  (3) Drawer gesture: kit swipeArea/useSwipeArea on home's whole surface (gaps, page dots, the gap
+  above the dock, dock, At a Glance buttons, icons not long-pressed); pages stop scrolling sideways
+  during a vertical swipe (a thumb's arc let the page scroll take the touch); a swipe taken away
+  settles by position instead of closing; DRAWER_SNAP 0.5 -> 0.4 (opens past about 74 dp, 209 px)
+  and closing uses the same distance. Thumb cases in packages/kit/test/drawerGesture.test.ts
+  (flicks 250-400 px 80-300 ms straight and slowing, slow 300-600 px drags that stop, very slow
+  400 px, arcs, 60 Hz). With the old 0.5 the slower 250 px flicks stay closed. Not run on a
+  device: Kotlin (showHome, staging) is compiled by CI only.
 - 2026-12-06: Phone data fixes from the owner's S22 Ultra (build 89, 46a40c6, "Up Next": next 5
   events and today's steps). (1) Health grants are per kind now: `health:steps`, `health:sleep`,
   `health:heartRate`, `health:exercise` (Grants.kt). One ask covers the kinds the app reads:
@@ -880,7 +910,8 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
     id comes from their instance). The owner's own apps are trusted (SPEC 1).
   - Health Connect: reads work only while Hatch is in front (no READ_HEALTH_DATA_IN_BACKGROUND)
     and reach back 30 days before Hatch was first allowed (no READ_HEALTH_DATA_HISTORY).
-  - Home menu changes reach an existing install only after "Reset home".
+  - Home menu changes reached an existing install only after "Reset home" (fixed 2026-12-06:
+    built-in apps follow the APK unless the owner changed them).
   - Revocation takes back Hatch's grant only; Hatch keeps its Android permissions (contacts,
     calendar, Health Connect) for other apps.
 - Background mode is the minimum for nearby-chat. Still to do from SPEC 8: keep the service up

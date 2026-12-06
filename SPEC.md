@@ -794,6 +794,8 @@ am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
 - **Signing:** **commit a fixed signing keystore** (`keystore/hatch.jks`) and never change it. That way every build installs over the last one, keeping all data, and Google backup restore keeps working.
 - **GitHub Actions:** on every push to `main`, build, then upload `hatch.apk` to a rolling `latest` release. `versionCode` is the run number. Cache Gradle and node_modules. A shell build takes several minutes, which is fine because shell builds are rare.
 - **Self-update:** Settings → Check for update downloads the `latest` release and opens the package installer.
+- **Built-in apps follow the APK** (owner request 2026-12-06): home and the other shipped apps already on the phone are brought to the new APK's version at the next start (hatchd/src/defaults.mjs). layout.json, `.hatch/` and data are kept. An app the owner changed (code that matches no shipped version) is kept as it is and the update is skipped. The update is one change in the app's history ("Hatch updated your home screen"), so Go back works.
+- **The Hatch icon opens the home screen** (owner 2026-12-06): one landing page. After onboarding, MainActivity hands over to HomeActivity, default launcher or not.
 - **Installing on the S23:** download `hatch.apk` in Chrome, allow "Install unknown apps" for Chrome once, then install.
 - **Distribution:** direct download only. The Play Store bans apps that download and run new code, which is the core of Hatch. F-Droid is an option later. Don't depend on Play-only features.
 
