@@ -33,6 +33,15 @@
   status line: early, step A2) and site/card.html (card for the mempoolsurfer.com landing page).
   Not deployed: Caddy config, copying the files and adding the card are the owner's job.
 
+- 2026-12-06: worklet audit after the ease() crash ("Tried to synchronously call a Remote
+  Function", fixed in 1ea6545). Every UI-thread body in app/src, packages/kit/src, apps-default and
+  examples was read and traced: no other synchronous call to a plain JS function, setState,
+  callback prop, kit/registry, haptics or native module. New guard scripts/check-worklets.mjs runs
+  in `bun run check`: it flags UI-thread code (worklets, animated hooks, Skia usePathValue,
+  animation callbacks, gesture callbacks without runOnJS) calling a repo function that is not a
+  worklet, a useCallback/useMemo function or a useState setter. It does not see member calls
+  (obj.fn()) or calls to parameters and callback props.
+
 ## Done
 ### A5: "Make it feel unbelievably good" (2026-12-05)
 Built to design/interaction/INTERACTION.md with the owner decisions in its section 10 (manager
