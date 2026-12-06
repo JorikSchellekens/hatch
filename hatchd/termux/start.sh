@@ -52,8 +52,17 @@ if [ -d "$ENGINE/hatchd" ] && ! diff -rq -x node_modules "$ENGINE/hatchd" "$H" >
   find "$H" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
   cp -r "$ENGINE/hatchd/." "$H/"
   rm -rf "$H/node_modules.tmp"
-  if [ "$deps_changed" = 1 ]; then
-    (cd "$H" && npm ci --omit=dev --no-audit --no-fund >> "$LOG" 2>&1) || echo "npm ci failed" >> "$LOG"
+  [ "$deps_changed" = 1 ] && rm -f "$H/node_modules/.hatch-deps-ok"
+fi
+# Install dependencies until one install succeeds. The marker is written only on
+# success, so a failed install (e.g. node broken by a partial Termux upgrade,
+# seen on the S23 2026-12-06) is retried on the next start instead of leaving
+# hatchd without node_modules forever.
+if [ ! -f "$H/node_modules/.hatch-deps-ok" ] || [ ! -d "$H/node_modules" ]; then
+  if (cd "$H" && npm ci --omit=dev --no-audit --no-fund >> "$LOG" 2>&1); then
+    touch "$H/node_modules/.hatch-deps-ok"
+  else
+    echo "npm ci failed; will retry on next start" >> "$LOG"
   fi
 fi
 
