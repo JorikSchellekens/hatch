@@ -6,7 +6,9 @@
 // Rules (miniapp-CLAUDE.md): never remove the drawer or the ability to open
 // apps; after any change, make sure it still renders.
 import React from 'react';
-import { Animated, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import hatch, { type InstalledApp, type MiniApp } from 'hatch';
@@ -27,6 +29,7 @@ import {
   useHaptics,
   useInstalledApps,
   useNotificationCounts,
+  tokens,
   useTheme,
   type AppGridHandle,
   type IconLook,
@@ -52,11 +55,14 @@ import {
   type WidgetItem,
 } from './layout';
 import { Glance } from './glance';
+import { dragProgress, progressVelocity, settleOpen } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
 import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
 
 const L = hatch.launcher;
+/** The drawer's spring (`spatial`). */
+const DRAWER_SPRING = tokens.motion.spring.spatial;
 type Rect = { x: number; y: number; width: number; height: number };
 
 const T = {
@@ -179,7 +185,9 @@ export default function Home() {
 
   const [query, setQuery] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
-  const drawerP = React.useRef(new Animated.Value(0)).current;
+  // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
+  // read it on the UI thread.
+  const drawerP = useSharedValue(0);
   const openedByQuery = React.useRef(false);
   const [folder, setFolder] = React.useState<{ id: string; from: Rect } | null>(null);
   const [menu, setMenu] = React.useState<MenuTarget | null>(null);
@@ -235,41 +243,84 @@ export default function Home() {
 
   // ---- drawer -----------------------------------------------------------
 
-  const animateDrawer = React.useCallback(
-    (open: boolean) => {
-      setDrawerOpen(open);
-      if (!open) openedByQuery.current = false;
-      Animated.spring(drawerP, { toValue: open ? 1 : 0, useNativeDriver: true, damping: 26, stiffness: 260, mass: 1 }).start();
+  // Every spring for the drawer: `spatial`, with the finger's speed carried in
+  // and no overshoot past fully open or closed.
+  const springDrawer = React.useCallback(
+    (open: boolean, velocity = 0) => {
+      scheduleOnUI(
+        (to: number, v: number) => {
+          'worklet';
+          drawerP.value = withSpring(to, { ...DRAWER_SPRING, velocity: v, overshootClamping: true });
+        },
+        open ? 1 : 0,
+        velocity
+      );
     },
     [drawerP]
+  );
+
+  const animateDrawer = React.useCallback(
+    (open: boolean, velocity = 0) => {
+      setDrawerOpen(open);
+      if (!open) openedByQuery.current = false;
+      springDrawer(open, velocity);
+    },
+    [springDrawer]
+  );
+
+  /** The finger moved `dist` dp toward open (up) or closed (down): follow it on the curve. */
+  const track = React.useCallback(
+    (dist: number, opening: boolean) => {
+      scheduleOnUI(
+        (d: number, o: boolean, h: number) => {
+          'worklet';
+          const p = dragProgress(Math.max(0, d), h);
+          drawerP.value = o ? p : 1 - p;
+        },
+        dist,
+        opening,
+        height
+      );
+    },
+    [drawerP, height]
+  );
+
+  /** Release: snap by flick speed first, then by position, and spring from the finger's speed. */
+  const release = React.useCallback(
+    (dist: number, vy: number, opening: boolean) => {
+      const p = dragProgress(Math.max(0, dist), height);
+      const open = settleOpen(opening ? p : 1 - p, vy);
+      animateDrawer(open, progressVelocity(Math.max(0, dist), vy, height));
+    },
+    [animateDrawer, height]
   );
 
   const onSwipeUp = React.useCallback(
     (phase: 'move' | 'end', dy: number, vy: number) => {
       if (phase === 'move') {
-        if (dy < 0) drawerP.setValue(Math.min(1, -dy / (height * 0.6)));
+        track(-dy, true);
         return;
       }
       // Swipe down on home: the notification shade (Pixel).
-      if (dy > 80 || vy > 800) {
-        drawerP.setValue(0);
+      if (dy > 0 && (dy > 80 || vy > 800)) {
+        drawerP.value = 0;
         if (!L.system.expandNotifications()) setToast(null);
         return;
       }
-      animateDrawer(-dy > height * 0.18 || vy < -600);
+      release(-dy, vy, true);
     },
-    [animateDrawer, drawerP, height]
+    [track, release, drawerP]
   );
 
   const onPullDown = React.useCallback(
     (phase: 'move' | 'end', dy: number, vy: number) => {
       if (phase === 'move') {
-        if (dy > 0) drawerP.setValue(Math.max(0, 1 - dy / (height * 0.6)));
+        track(dy, false);
         return;
       }
-      animateDrawer(!(dy > height * 0.15 || vy > 600));
+      release(dy, vy, false);
     },
-    [animateDrawer, drawerP, height]
+    [track, release]
   );
 
   // The Hatch bar is the search box: typing filters the drawer live.
@@ -649,6 +700,16 @@ export default function Home() {
 
   // ---- render -----------------------------------------------------------
 
+  // Home fades and scales back a little as the drawer comes up (LAUNCHER_FEATURES 7),
+  // from the same progress value as the drawer.
+  const homeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(drawerP.value, [0, 1], [1, 0], Extrapolation.CLAMP),
+    transform: [{ scale: interpolate(drawerP.value, [0, 1], [1, 0.94], Extrapolation.CLAMP) }],
+  }));
+  const drawerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(drawerP.value, [0, 1], [height, 0], Extrapolation.CLAMP) }],
+  }));
+
   if (!layout) return <View style={styles.fill} />;
 
   const renderIcon = (i: Resolved, state: { pressed: boolean; lifted: boolean }, label = layout.grid.labels) => (
@@ -677,10 +738,6 @@ export default function Home() {
     return r ? renderIcon(r, state) : null;
   };
 
-  const drawerY = drawerP.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
-  const homeFade = drawerP.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  // Home scales back a little as the drawer comes up (LAUNCHER_FEATURES 7).
-  const homeScale = drawerP.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] });
   const menuOpen = !!menu;
 
   return (
@@ -691,7 +748,7 @@ export default function Home() {
         colors={['rgba(0,0,0,0.28)', 'rgba(0,0,0,0)']}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 48 }}
       />
-      <Animated.View style={[styles.fill, { opacity: homeFade, paddingTop: insets.top, transform: [{ scale: homeScale }] }]}>
+      <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]}>
         {layout.glance ? <Glance /> : <View style={{ height: t.space.xl }} />}
         <View style={styles.fill} onLayout={(e) => setGridBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           <AppGrid
@@ -725,7 +782,7 @@ export default function Home() {
       {/* The drawer: full-screen surface at 96 %, over the wallpaper. */}
       <Animated.View
         pointerEvents={drawerOpen ? 'auto' : 'none'}
-        style={[StyleSheet.absoluteFill, { transform: [{ translateY: drawerY }], backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }, drawerStyle]}
       >
         <Drawer
           items={drawerItems}

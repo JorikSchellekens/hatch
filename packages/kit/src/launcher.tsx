@@ -48,6 +48,7 @@ import { tokens } from './tokens';
 import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
+import { velocityTracker } from './velocity';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 
 type Runtime = { appIcon(id: string, size: number): string | null };
@@ -83,12 +84,17 @@ export type ItemHandlers<T> = {
   onDragMove?: (item: T, at: Point) => void;
   onDragEnd?: (item: T, at: Point) => void;
   onDragCancel?: (item: T) => void;
-  /** A vertical swipe that started on an item (swipe up for the drawer works everywhere). */
+  /**
+   * A vertical swipe that started on an item (swipe up for the drawer works
+   * everywhere). dy in dp from the start; vy in dp/s over the last
+   * VELOCITY_WINDOW ms, so a flick at the end of a slow drag still reads fast.
+   */
   onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
 };
 
 const LONG_PRESS_MS = 400;
 const SLOP = 8;
+
 
 // ---- icons --------------------------------------------------------------
 
@@ -486,6 +492,7 @@ export function ItemCell<T>({
   const s = React.useRef({ x0: 0, y0: 0, t0: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
   const hRef = React.useRef(handlers);
   hRef.current = handlers;
+  const vel = React.useRef(velocityTracker()).current;
 
   const clear = () => {
     if (s.current.timer) clearTimeout(s.current.timer);
@@ -509,6 +516,7 @@ export function ItemCell<T>({
         st.y0 = e.nativeEvent.pageY;
         st.t0 = Date.now();
         st.long = st.drag = st.swipe = st.moved = false;
+        vel.reset(e);
         setPressed(true);
         measure(ref.current, (r) => (st.rect = r));
         clear();
@@ -526,6 +534,7 @@ export function ItemCell<T>({
         const dx = x - st.x0;
         const dy = y - st.y0;
         const far = Math.abs(dx) > SLOP || Math.abs(dy) > SLOP;
+        vel.add(e);
         if (st.drag) return hRef.current.onDragMove?.(item, { x, y });
         if (st.long && far && hRef.current.onDragStart) {
           st.drag = true;
@@ -539,7 +548,7 @@ export function ItemCell<T>({
           setPressed(false);
           if (Math.abs(dy) > Math.abs(dx) && hRef.current.onSwipe) st.swipe = true;
         }
-        if (st.swipe) hRef.current.onSwipe?.('move', dy, 0);
+        if (st.swipe) hRef.current.onSwipe?.('move', dy, vel.velocity());
       }}
       onResponderRelease={(e: GestureResponderEvent) => {
         const st = s.current;
@@ -552,8 +561,8 @@ export function ItemCell<T>({
           h.tap(); // drop
           hRef.current.onDragEnd?.(item, { x, y });
         } else if (st.swipe) {
-          const dt = Math.max(1, Date.now() - st.t0);
-          hRef.current.onSwipe?.('end', y - st.y0, ((y - st.y0) / dt) * 1000);
+          vel.add(e);
+          hRef.current.onSwipe?.('end', y - st.y0, vel.velocity());
         } else if (!st.long && !st.moved) {
           hRef.current.onPress?.(item, st.rect ?? { x, y, width: 0, height: 0 });
         }
@@ -616,6 +625,7 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
   const p = React.useRef(props);
   p.current = props;
   const st = React.useRef({ x0: 0, y0: 0, t0: 0, swipe: false, moved: false, lastTap: 0, timer: null as ReturnType<typeof setTimeout> | null });
+  const vel = React.useRef(velocityTracker()).current;
   const clear = () => {
     if (st.current.timer) clearTimeout(st.current.timer);
     st.current.timer = null;
@@ -629,6 +639,7 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
       s.y0 = e.nativeEvent.pageY;
       s.t0 = Date.now();
       s.swipe = s.moved = false;
+      vel.reset(e);
       clear();
       const at = { x: s.x0, y: s.y0 };
       s.timer = setTimeout(() => {
@@ -640,19 +651,21 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
       const s = st.current;
       const dx = e.nativeEvent.pageX - s.x0;
       const dy = e.nativeEvent.pageY - s.y0;
+      vel.add(e);
       if (!s.moved && (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP)) {
         s.moved = true;
         clear();
         if (Math.abs(dy) > Math.abs(dx)) s.swipe = true;
       }
-      if (s.swipe) p.current.onSwipe?.('move', dy, 0);
+      if (s.swipe) p.current.onSwipe?.('move', dy, vel.velocity());
     },
     onResponderRelease: (e: GestureResponderEvent) => {
       const s = st.current;
       clear();
       if (s.swipe) {
         const dy = e.nativeEvent.pageY - s.y0;
-        p.current.onSwipe?.('end', dy, (dy / Math.max(1, Date.now() - s.t0)) * 1000);
+        vel.add(e);
+        p.current.onSwipe?.('end', dy, vel.velocity());
       } else if (!s.moved) {
         const now = Date.now();
         if (now - s.lastTap < 300) {
