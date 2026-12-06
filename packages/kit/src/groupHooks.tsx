@@ -1,6 +1,11 @@
 // React side of groups (SPEC 6.10): useGroup, useGroupList, InviteQr, groupStatus.
 import React from 'react';
+import { Share, View } from 'react-native';
+import { Dialog as PaperDialog, Portal, TextInput } from 'react-native-paper';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { Button, Text } from './components';
+import { EmptyState } from './extra';
+import { useTheme } from './theme';
 import { useAppId } from './shared';
 import { appGroups, groupStatus, type Group, type GroupInfo, type GroupRecord, type HatchGroups } from './groups';
 export { groupStatus };
@@ -143,5 +148,82 @@ export function InviteQr({ qr, size = 220, color = '#000', background = '#fff' }
       <Rect x={0} y={0} width={qr.size} height={qr.size} fill={background} />
       <Path d={qr.path} fill={color} />
     </Svg>
+  );
+}
+
+/**
+ * "Add someone": a button that makes an invite link and shows it as a QR code,
+ * with Send the link (share sheet). Strings: design/COPY.md group.invite.*.
+ */
+export function InviteButton({ group, variant = 'tonal', title = 'Add someone' }: { group: Group | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }) {
+  const t = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const [inv, setInv] = React.useState<{ link: string; qr: { path: string; size: number }; name: string } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const start = async () => {
+    if (!group) return;
+    setOpen(true);
+    setInv(null);
+    setError(null);
+    try {
+      const [i, info] = await Promise.all([group.invite(), group.info()]);
+      setInv({ link: i.link, qr: i.qr, name: info.name });
+    } catch {
+      setError("That didn't work. Try again in a moment.");
+    }
+  };
+  return (
+    <>
+      <Button title={title} icon="account-plus" variant={variant} onPress={start} disabled={!group} />
+      <Portal>
+        <PaperDialog visible={open} onDismiss={() => setOpen(false)} style={{ borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }}>
+          <PaperDialog.Title>{inv ? `Add someone to ${inv.name}` : 'Add someone'}</PaperDialog.Title>
+          <PaperDialog.Content style={{ alignItems: 'center', gap: t.space.md }}>
+            {inv ? (
+              <>
+                <Text color="onSurfaceVariant">Send them this link. They need Hatch. The link works for 7 days.</Text>
+                <View style={{ padding: t.space.sm, backgroundColor: '#fff', borderRadius: t.radius.md }}>
+                  <InviteQr qr={inv.qr} size={200} />
+                </View>
+              </>
+            ) : (
+              <Text color="onSurfaceVariant">{error ?? 'Getting a link ready…'}</Text>
+            )}
+          </PaperDialog.Content>
+          <PaperDialog.Actions>
+            <Button title="Close" variant="text" onPress={() => setOpen(false)} />
+            {inv ? <Button title="Send the link" onPress={() => void Share.share({ message: `Join ${inv.name} on Hatch: ${inv.link}` }).catch(() => {})} /> : null}
+          </PaperDialog.Actions>
+        </PaperDialog>
+      </Portal>
+    </>
+  );
+}
+
+/**
+ * The first screen of a group app before there is a group: a name field and
+ * Start. `onStart` gets the name; useGroup().create does the rest.
+ */
+export function GroupStart({ title, body, placeholder, onStart }: { title: string; body?: string; placeholder?: string; onStart: (name: string) => void | Promise<unknown> }) {
+  const t = useTheme();
+  const [name, setName] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  return (
+    <View style={{ padding: t.space.lg, gap: t.space.md }}>
+      <EmptyState icon="account-group" title={title} body={body} />
+      <TextInput mode="outlined" label="Name" placeholder={placeholder} value={name} onChangeText={setName} />
+      <Button
+        title="Start"
+        disabled={!name.trim() || busy}
+        onPress={async () => {
+          setBusy(true);
+          try {
+            await onStart(name.trim());
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </View>
   );
 }

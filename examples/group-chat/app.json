@@ -1,0 +1,11 @@
+{
+  "id": "group-chat",
+  "name": "Group Chat",
+  "icon": "forum",
+  "color": "#3A7CA5",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

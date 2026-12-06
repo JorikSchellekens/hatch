@@ -1,0 +1,11 @@
+{
+  "id": "photo-feed",
+  "name": "Photo Feed",
+  "icon": "photo_library",
+  "color": "#B5527A",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

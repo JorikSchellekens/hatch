@@ -288,6 +288,10 @@ declare module '@hatch/kit' {
   export function groupStatus(info: GroupInfo | null, now?: number): string;
   /** An invite link as a QR code (from group.invite()). */
   export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;
+  /** "Add someone": makes an invite link and shows it as a QR code, with Send the link. */
+  export function InviteButton(props: { group: Group | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }): React.JSX.Element;
+  /** First screen of a group app before there is a group: a name field and Start. */
+  export function GroupStart(props: { title: string; body?: string; placeholder?: string; onStart: (name: string) => void | Promise<unknown> }): React.JSX.Element;
   /** The link as a QR code path (InviteQr draws it). */
   export function qrPath(text: string): { path: string; size: number };
 

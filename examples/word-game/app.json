@@ -1,0 +1,11 @@
+{
+  "id": "word-game",
+  "name": "Word Game",
+  "icon": "sort_by_alpha",
+  "color": "#C2453A",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

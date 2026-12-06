@@ -1,0 +1,11 @@
+{
+  "id": "chores",
+  "name": "Chores",
+  "icon": "cleaning_services",
+  "color": "#B07A2E",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

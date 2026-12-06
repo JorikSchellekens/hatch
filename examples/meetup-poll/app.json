@@ -1,0 +1,11 @@
+{
+  "id": "meetup-poll",
+  "name": "Meetup Poll",
+  "icon": "event_available",
+  "color": "#8A5CB8",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

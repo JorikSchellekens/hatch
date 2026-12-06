@@ -95,6 +95,11 @@ jobs:
             ccache-${{ runner.os }}-${{ github.ref_name }}-
             ccache-${{ runner.os }}-main-
 
+      # Node 24: packages/bare tests run on Node, and import the examples' .ts logic (type stripping).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 

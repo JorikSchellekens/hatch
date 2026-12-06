@@ -1,0 +1,11 @@
+{
+  "id": "shopping-list",
+  "name": "Shopping List",
+  "icon": "shopping_cart",
+  "color": "#5E8C31",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

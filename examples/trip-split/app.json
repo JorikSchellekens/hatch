@@ -1,0 +1,11 @@
+{
+  "id": "trip-split",
+  "name": "Trip Split",
+  "icon": "receipt_long",
+  "color": "#2E7D5B",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}

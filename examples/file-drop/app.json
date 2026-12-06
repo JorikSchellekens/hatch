@@ -1,0 +1,11 @@
+{
+  "id": "file-drop",
+  "name": "File Drop",
+  "icon": "folder_shared",
+  "color": "#4F6BB0",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "groups": true,
+  "origin": "local"
+}
