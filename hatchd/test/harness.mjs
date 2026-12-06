@@ -96,6 +96,8 @@ function onPhone(m) {
     setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
   }
   if (m.type === 'selfTest') fakeSelfTest(m);
+  // hatchd's runAction (automations) asks a window to run an action: answer like the host does.
+  if (m.type === 'runAction') send({ type: 'actionResult', requestId: m.requestId, ok: true, text: `ran ${m.action} ${JSON.stringify(m.params)}` });
   if (m.type === 'appReady') {
     open.add(m.appId);
     send({ type: 'open', appId: m.appId });
@@ -145,6 +147,15 @@ async function ask(text, appId, extra = {}) {
   const requestId = rid();
   send({ type: 'prompt', appId, text, requestId, ...extra });
   return { requestId, end: await settle(requestId) };
+}
+
+/** The first answer to a prompt: action (run it here), started (a turn), or choose. */
+async function route(text, appId) {
+  const requestId = rid();
+  const t0 = Date.now();
+  send({ type: 'prompt', appId, text, requestId });
+  const m = await wait((x) => x.requestId === requestId && ['action', 'started', 'choose', 'error', 'needs'].includes(x.type));
+  return { requestId, m, ms: Date.now() - t0 };
 }
 
 async function fakeRun() {
@@ -410,6 +421,44 @@ async function fakeRun() {
   ok(/water\.glasses \(owned by app "/.test(lastPrompt().text), 'a new app is told about existing collections too');
   const chat14 = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8');
   ok(!chat14.includes('Hatch note'), 'the chat keeps only the person\'s words');
+
+  // 15. Actions (SPEC 6.8): declared in app.json, exported by index.tsx, matched by phrase rules.
+  const w = await ask('make me a water counter WITH_ACTIONS', null);
+  const water = msgs.find((m) => m.type === 'started' && m.requestId === w.requestId).appId;
+  ok(w.end.type === 'done' && /export const actions/.test(src(water)), `app "${water}" made with an action`);
+  const r1 = await route('Add a glass', null);
+  ok(r1.m.type === 'action' && r1.m.appId === water && r1.m.action === 'addGlass' && r1.m.params.count === 1 && r1.m.via === 'rules', `"Add a glass" on home calls ${water}/addGlass by rules (route ${r1.m.routeUs} us, round trip ${r1.ms} ms)`);
+  ok(r1.m.status === 'Adding a glass…' && r1.m.name, `Working line "${r1.m.status}"`);
+  await new Promise((r) => setTimeout(r, 200));
+  ok(!msgs.some((m) => m.requestId === r1.requestId && m.type === 'started'), 'no turn starts and nothing is broadcast');
+  const r2 = await route('hatch, add 3 glasses please', id);
+  ok(r2.m.type === 'action' && r2.m.params.count === 3, 'from inside another app, with a number param ("add 3 glasses")');
+  const r3 = await ask('add a reset button', water);
+  ok(r3.end.type === 'done' && r3.end.commit && /export const actions/.test(src(water)), 'a change to the app is still a change, and keeps the action');
+  const r4 = await route('I drank two glasses of water', null);
+  ok(r4.m.type === 'action' && r4.m.via === 'classify' && r4.m.params.count === 2, `words the rules miss go to the classify step with the actions list (${JSON.stringify(r4.m.params)})`);
+  send({ type: 'actionResult', requestId: r1.requestId, appId: water, action: 'addGlass', ok: true, text: '6 glasses today', ms: 4 });
+
+  // The turn check keeps actions working: a change that drops the export is fixed once.
+  const r5 = await ask('simplify everything DROP_ACTION', water);
+  const fixing5 = msgs.find((m) => m.type === 'fixing' && m.requestId === r5.requestId);
+  ok(fixing5 && /does not export it/.test(fixing5.detail) && r5.end.type === 'done' && /addGlass/.test(src(water)), 'dropping a declared action is caught and auto-fixed');
+
+  // runAction: hatchd runs an action with no bar (automations), through a connected window.
+  send({ type: 'runAction', appId: water, action: 'addGlass', params: { count: 2 }, requestId: 'ra1' });
+  const ran = await wait((m) => m.type === 'actionRan' && m.requestId === 'ra1');
+  ok(ran.ok && ran.text === 'ran addGlass {"count":2}', `runAction through the window: ${ran.text}`);
+  send({ type: 'runAction', appId: water, action: 'nope', requestId: 'ra2' });
+  ok((await wait((m) => m.type === 'actionRan' && m.requestId === 'ra2')).error === 'unknown', 'unknown action refused');
+  // An app from someone else: its actions are never offered or run.
+  fs.mkdirSync(path.join(root, 'apps', 'gift'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'apps', 'gift', 'app.json'), JSON.stringify({ id: 'gift', name: 'Gift', entry: 'index.tsx', origin: 'received', actions: [{ id: 'zap', title: 'Zap it', phrases: ['zap'] }] }));
+  fs.writeFileSync(path.join(root, 'apps', 'gift', 'index.tsx'), 'export const actions = { zap: () => "z" }; export default () => null;');
+  send({ type: 'runAction', appId: 'gift', action: 'zap', requestId: 'ra3' });
+  ok((await wait((m) => m.type === 'actionRan' && m.requestId === 'ra3')).error === 'received', 'a received app\'s action is refused');
+  const r6 = await route('zap', null);
+  ok(r6.m.type !== 'action', 'and its phrases do not route');
+  if (r6.m.type === 'started') await settle(r6.requestId).catch(() => {});
 }
 
 async function realRun() {

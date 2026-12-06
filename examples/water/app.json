@@ -1,0 +1,18 @@
+{
+  "id": "water",
+  "name": "Water",
+  "icon": "water_drop",
+  "color": "#2B8CB5",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "actions": [
+    {
+      "id": "addGlass",
+      "title": "Add a glass",
+      "phrases": ["add a glass", "add {count} glasses", "drank a glass of water", "log {count} glasses of water"],
+      "params": { "count": { "type": "number", "default": 1 } }
+    }
+  ]
+}

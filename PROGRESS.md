@@ -1,6 +1,27 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Actions from the bar (SPEC 6.8) built. app.json `actions` (id, title, phrases with
+  {param} slots, params) + `export const actions` in index.tsx; result string or {text, undo}.
+  hatchd: phrase rules on every prompt before anything else (also through usage limits and
+  sign-in, since no Claude call is needed); on home the Haiku classify gets the action list
+  when the rules miss. `action` goes to the asking window only. The host (runtime/actions.ts,
+  actionHost.ts) evaluates the bundle without mounting (loader.evaluateHeadless, cached per
+  bundle text), runs it with a 5 s limit, refuses received apps (native received list), and
+  the bar shows Working ("Adding a glass…"), Done with the result line, and Undo for 10 s when
+  the action returned one. Turn check: every declared action must be exported (smoke check),
+  else auto-fix. hatchd entry point for automations: `runAction(appId, action, params)` in
+  hatchd/src/actions.mjs (also the `runAction` message), run by a connected window, home first.
+  sdk/miniapp-CLAUDE.md teaches adding and keeping actions (and adding them to older apps on
+  their next change). examples/water is the reference (typechecked, not shipped).
+  Measured on the Mac: rules route 2.8 ms inside hatchd, 5 ms ws round trip (harness, n=1).
+  Haiku classify with actions through the claude CLI: 13 to 45 s wall time (n=6; two hit the
+  45 s timeout and fell back to "ask"), with API time 1.2 to 3.3 s (n=2): the Mac's load
+  average was 37 to 50 from other agents, so CLI start-up dominated. The classify path cannot
+  feel instant; the phrase rules are the instant path. All of it needs measuring on the S23.
+  Found and fixed: hatchd's smoke check rejected any app that used the default `hatch` import
+  at module top level (udp-ping's `hatch.device.info()`), which would have sent a working
+  change to auto-fix.
 - 2026-12-06: Personal data store (SPEC 6.7) built: `hatch.data.collection(name)` (add, update,
   remove, get, query, count, subscribe), `hatch.data.list/today/daysAgo`, kit `useCollection`.
   Native HatchData module (DataStore.kt, HatchDataModule.kt): JSON-lines file per collection in
@@ -761,6 +782,12 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- Data and actions (2026-12-06): collection names are 2 to 4 lowercase dot-joined words. The
+  catalog sent to Claude has names, owners and field types only (no values, no counts). One
+  grant covers reading and writing another app's collection. "Allow once" lasts until Hatch
+  restarts. Received apps' actions are never offered or run. Actions inside an app use the
+  phrase rules only (no Haiku call per change). Action runs are not committed or added to the
+  chat. Undo of an action is the action's own closure, kept in memory for the bar's 10 s.
 - Then 1: hatch.ble.advertise takes `includeName` (the phone's own Bluetooth name) instead of
   `name`. Android has no API for a custom advertised name without renaming the phone.
 - Then 1: handles are numbers for net and the device id for ble. tcpListen and udpBind resolve

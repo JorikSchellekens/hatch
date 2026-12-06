@@ -59,7 +59,7 @@ export function evaluateBundle(appId: string, code: string, denied?: Set<string>
   // Sockets and BLE connections of the version on screen close only if this one loads.
   const previous = detachApp(appId);
   try {
-    const loaded = evaluateInto(appId, code, denied, opts);
+    const { exports: _exports, ...loaded } = evaluateInto(appId, code, denied, opts);
     previous.release();
     return { ...loaded, evalMs: Date.now() - t0 };
   } catch (e) {
@@ -68,7 +68,17 @@ export function evaluateBundle(appId: string, code: string, denied?: Set<string>
   }
 }
 
-function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): Omit<LoadedApp, 'evalMs'> {
+/**
+ * Evaluates a bundle for its exports only, without mounting it and without
+ * touching the version on screen (its sockets stay open): the Hatch bar's
+ * actions (SPEC 6.8). Same module scope rules as an app load.
+ */
+export function evaluateHeadless(appId: string, code: string): { exports: any; seq: number | null } {
+  const r = evaluateInto(appId, code);
+  return { exports: r.exports, seq: r.seq };
+}
+
+function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): Omit<LoadedApp, 'evalMs'> & { exports: any } {
   const { console: appConsole, write } = makeAppConsole(appId);
   const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
   const guards = makeGuards(appId, write);
@@ -106,7 +116,7 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: 
     throw new Error('index.tsx must default-export a React component');
   }
   const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
-  return { Component, seq: Number.isFinite(seq) ? seq : null };
+  return { Component, seq: Number.isFinite(seq) ? seq : null, exports: exp };
 }
 
 /** App id named in an error's stack via the sourceURL marker, if any. */

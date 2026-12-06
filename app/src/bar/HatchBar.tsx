@@ -37,6 +37,7 @@ import RestingLine from './RestingLine';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
 import { installDataReport } from '../runtime/dataReport';
+import { installActions } from '../runtime/actionHost';
 import BarWave, { useWaveCtl, useWaveLoop } from './BarWave';
 import { DrawnCheck, Heard, StatusRoll, VoiceGlow, useHeldLine } from './pieces';
 import { PointAtLayer, usePointAt } from './PointAt';
@@ -148,7 +149,8 @@ export default function HatchBar({
   }, []);
 
   React.useEffect(() => {
-    installDataReport();
+    installDataReport(appId === null ? 'home' : 'app');
+    installActions();
     engine.connect();
   }, []);
 
@@ -238,7 +240,8 @@ export default function HatchBar({
       }, DN.settle);
       const b = setTimeout(() => {
         setFinish(null);
-        if (turn.commit) setUndoFor({ turn, until: Date.now() + B.undoChipFor });
+        // A change (commit) or an action that can be undone ("add a glass", SPEC 6.8).
+        if (turn.commit || turn.undoable) setUndoFor({ turn, until: Date.now() + B.undoChipFor });
         engine.dismiss(turn.requestId);
       }, DN.settle + DN.sweep + DN.hold);
       return () => {
@@ -680,7 +683,7 @@ export default function HatchBar({
             accessibilityLabel={S.undoA11y(Math.max(1, Math.round((undoFor.until - Date.now()) / 1000)))}
             onPress={() => {
               h.undo();
-              engine.undo(undoFor.turn, undoFor.turn.name ? S.undone(undoFor.turn.name) : undefined);
+              engine.undo(undoFor.turn, undoFor.turn.kind === 'action' ? S.actionUndone : undoFor.turn.name ? S.undone(undoFor.turn.name) : undefined);
               setUndoFor(null);
             }}
             style={[styles.undo, { backgroundColor: t.colors.secondaryContainer }]}
@@ -737,7 +740,7 @@ export default function HatchBar({
         <Pressable style={[styles.fill, { alignSelf: 'stretch' }]} onPress={() => openSheet(appId === null ? 'recent' : 'chat')} accessibilityRole="button">
           <StatusRoll line={clip(line)} color={ink} />
         </Pressable>
-        {view.turn.kind === 'undo' || view.turn.kind === 'goBack' ? <View style={{ width: t.space.lg }} /> : <IconButton icon="stop" onPress={() => engine.cancel(view.requestId)} accessibilityLabel={S.stop} />}
+        {view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action' ? <View style={{ width: t.space.lg }} /> : <IconButton icon="stop" onPress={() => engine.cancel(view.requestId)} accessibilityLabel={S.stop} />}
       </View>
     );
   } else if (view.kind === 'done') {

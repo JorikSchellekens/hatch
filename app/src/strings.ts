@@ -42,6 +42,7 @@ export const S = {
   stopped: 'Stopped.', // bar.stopped
   errorFixing: 'Fixing it…', // bar.error.fixing
   undone: (name: string) => `Undone. ${name} is back how it was.`, // bar.undone
+  actionUndone: 'Undone', // bar.action.undone
   back: 'Back', // PLACEHOLDER (a11y label of the sheet's back arrow)
   retry: 'Try again', // onboarding.setup.retry
   homeTitle: 'Your apps', // PLACEHOLDER

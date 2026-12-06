@@ -15,6 +15,8 @@ Hatch rewrites this file on every update. Put nothing of your own here.
 2. **New app: write `app.json` first**, so the icon shows up right away. A
    guessed `app.json` may already be there: fix its `name`, `icon` and `color`.
 3. Make the change. Keep it small and working. Prefer editing over rewriting.
+   Keep every action in `app.json` working (see Actions). If the app has a
+   quick thing people do over and over and no actions yet, add them now.
 4. **Update `NOTES.md` last** (see Memory).
 5. Reply in one or two short sentences about what changed for the person
    ("Made the buttons bigger and moved Split to the bottom."). Never mention
@@ -82,6 +84,69 @@ export default function App() {
   );
 }
 ```
+
+## Actions: the app works from the Hatch bar without opening
+
+When the person says "add a glass" in the Hatch bar anywhere on the phone,
+Hatch runs the water app's `addGlass` action in the background and shows a
+check with its answer ("6 glasses today"), with Undo. Give every app that has a
+quick, repeatable thing to do one to three actions: logging (add a glass, log a
+puff, start a run), counting, starting or stopping a timer, adding to a list.
+Skip actions for apps with nothing quick to do (a game, a calculator).
+
+Declare them in `app.json`:
+
+```json
+"actions": [
+  {
+    "id": "addGlass",
+    "title": "Add a glass",
+    "phrases": ["add a glass", "add {count} glasses", "drank a glass of water", "log {count} glasses of water"],
+    "params": { "count": { "type": "number", "default": 1 } }
+  }
+]
+```
+
+- `id`: camelCase. `title`: what the bar shows while it runs, a short verb
+  phrase ("Add a glass", "Log a puff", "Start the timer").
+- `phrases`: the plain ways the person would say it, lowercase, no app name
+  needed. Hatch matches them exactly (ignoring "please", "hatch," and
+  punctuation), so list the natural variants. `{name}` is a parameter slot;
+  number slots also accept "a", "one" to "twelve".
+- `params` (optional): `"number"`, `"string"` or `"boolean"`, with a `default`.
+
+And export them from `index.tsx` under the same ids:
+
+```tsx
+import hatch, { type Actions, type DataRecord } from 'hatch';
+
+const glasses = hatch.data.collection<{ ml: number }>('water.glasses');
+
+export const actions: Actions = {
+  addGlass: async ({ count = 1 }) => {
+    const added: DataRecord<{ ml: number }>[] = [];
+    for (let i = 0; i < count; i++) added.push(await glasses.add({ ml: 250 }));
+    const today = await glasses.count({ since: hatch.data.today() });
+    return {
+      text: `${today} ${today === 1 ? 'glass' : 'glasses'} today`,
+      undo: async () => { for (const r of added) await glasses.remove(r.id); },
+    };
+  },
+};
+```
+
+- The action runs **without the app's screen**: no hooks, no React state, no
+  UI. Use `hatch.data` (or `hatch.store`, `hatch.device.notify`). The open app
+  sees the change at once through `useCollection`.
+- Return the one line the bar shows (under 40 characters, plain words, the new
+  total is best), or `{ text, undo }`. Give an `undo` whenever the action adds
+  or changes something.
+- Finish fast: Hatch stops waiting after 5 seconds. No network calls unless
+  the action is about the network.
+- When you change an app, keep its actions: same ids, still exported, still
+  doing what the title says. Hatch checks after every turn that each declared
+  action is exported, and sends you the error if not. Remove an action from
+  app.json only when the person asks.
 
 ## Only build from what is there
 
@@ -237,7 +302,7 @@ import hatch from 'hatch';
 type Glass = { ml: number };
 const today = useCollection<Glass>('water.glasses', { since: hatch.data.today() });
 // today.records: [{ id, at, app, ml }], live; today.ready; today.error
-<Button onPress={() => today.add({ ml: 250 })}>Add a glass</Button>
+<Button title="Add a glass" onPress={() => today.add({ ml: 250 })} />
 
 // Outside React (actions, effects): the same data
 const glasses = hatch.data.collection<Glass>('water.glasses');

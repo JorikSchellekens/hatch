@@ -250,6 +250,17 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.undone` | Undone. {name} is back how it was. |
 | `bar.stopped` | Stopped. |
 
+### Actions (an app's action run from the bar, SPEC 6.8)
+
+| Key | String |
+|---|---|
+| `bar.action.working` | The action's title as "-ing" ("Add a glass" becomes "Adding a glass…"); the title plus "…" when the verb is not known |
+| `bar.action.done` | (the action's own result line, for example "6 glasses today"; "Done" when it gives none) |
+| `bar.action.undone` | Undone |
+| `bar.action.failed` | {name} couldn't do that. |
+| `bar.action.timeout` | {name} took too long. |
+| `bar.action.missing` | {name} can't do that any more. |
+
 ### Needs you (amber)
 
 | Key | String | Tap does |

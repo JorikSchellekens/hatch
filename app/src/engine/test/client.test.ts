@@ -96,3 +96,44 @@ test('coming to the foreground or the engine turning ready connects at once and 
   expect(sockets.length).toBe(before + 2);
   expect(client.getState().down).toBe(false);
 });
+
+test('an action from hatchd runs here: Working, then Done with the result line, Undo, and the result back (SPEC 6.8)', async () => {
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  let undone = 0;
+  const ran: string[] = [];
+  client.setActionRunner(async (appId, action, params) => {
+    ran.push(`${appId}/${action}/${JSON.stringify(params)}`);
+    return { ok: true, text: '6 glasses today', undo: () => void undone++, ms: 3 };
+  });
+  const id = client.ask('add a glass', null);
+  expect(client.getState().turns.find((t) => t.requestId === id)?.phase).toBe('working');
+  s.onmessage?.({ data: JSON.stringify({ type: 'action', requestId: id, appId: 'water', name: 'Water', action: 'addGlass', params: { count: 1 }, status: 'Adding a glass…' }) });
+  await new Promise((r) => setTimeout(r, 0));
+  const t = client.getState().turns.find((x) => x.requestId === id)!;
+  expect(ran).toEqual(['water/addGlass/{"count":1}']);
+  expect([t.phase, t.kind, t.doneText, t.undoable, t.commit, t.appId]).toEqual(['done', 'action', '6 glasses today', true, null, 'water']);
+  const result = s.sent.map((x) => JSON.parse(x)).find((m) => m.type === 'actionResult' && m.requestId === id);
+  expect(result).toMatchObject({ ok: true, text: '6 glasses today', appId: 'water', action: 'addGlass' });
+  // Undo runs the action's own undo as a reverse turn.
+  const u = client.undo(t)!;
+  await new Promise((r) => setTimeout(r, 0));
+  expect(undone).toBe(1);
+  const ut = client.getState().turns.find((x) => x.requestId === u)!;
+  expect([ut.phase, ut.reverse, ut.doneText]).toEqual(['done', true, 'Undone']);
+
+  // A failing action shows calm red with the app's name; hatchd's runAction gets a reply with no turn.
+  client.setActionRunner(async () => ({ ok: false, error: 'timeout', ms: 5000 }));
+  const id2 = client.ask('log a puff', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'action', requestId: id2, appId: 'vaping', name: 'Vaping', action: 'logPuff', params: {} }) });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(client.getState().turns.find((x) => x.requestId === id2)?.error).toBe('Vaping took too long.');
+  const before = client.getState().turns.length;
+  s.onmessage?.({ data: JSON.stringify({ type: 'runAction', requestId: 'run-1', appId: 'vaping', action: 'logPuff', params: {} }) });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(client.getState().turns.length).toBe(before);
+  expect(s.sent.map((x) => JSON.parse(x)).find((m) => m.requestId === 'run-1')).toMatchObject({ type: 'actionResult', ok: false, error: 'timeout' });
+});

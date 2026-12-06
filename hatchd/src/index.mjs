@@ -21,7 +21,11 @@
 //   {type:"open"|"close", appId}       (watch mode while an app is on screen)
 //   {type:"rendered", appId, ok, error?} (first render after a bundle)
 //   {type:"ping"}                      -> {type:"pong"}
-//   {type:"data", collections:[{name, owner, fields}]} (hatch.data catalog: names and field types, never values)
+//   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
+//                                         field types, never values; the window can then run actions)
+//   {type:"actionResult", requestId, ok, text?, error?, ms?} (the host ran an action)
+//   {type:"runAction", appId, action, params?, requestId, timeoutMs?} -> {type:"actionRan", requestId, ok, text?, error?}
+//                                         (run an action with no bar: automations; see actions.runAction)
 //   {type:"selfTestResult", testId, report} (answer to a selfTest request, SPEC 4.4)
 //   {type:"learns", appId} -> {type:"learns", appId, lines, enabled} (What Hatch learns, SPEC 4.4)
 //   {type:"learnsClear", appId}; {type:"improveSet", appId, enabled} -> learns
@@ -32,6 +36,8 @@
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
 //   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
 //   needs, started, appCreated, appReady, choose, restored.
+// hatchd -> one client: action {requestId, appId, name, action, title, params, status, via} (run it, show the
+//   result: SPEC 6.8), runAction {requestId, appId, action, params, title} (run it, no bar; reply actionResult).
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { runCheckAppCli } from './checks.mjs';
@@ -46,6 +52,7 @@ import { runNightly } from './nightly.mjs';
 import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
+import * as actions from './actions.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -72,6 +79,15 @@ function sameToken(a, b) {
 
 const clients = new Set();
 const caps = new WeakMap(); // ws -> what the client offered in hello
+// Windows that can run actions (they sent {type:"data"}): ws -> "home" | "app".
+const runners = new Map();
+actions.attachRunner({
+  pick() {
+    const live = [...runners.keys()].filter((w) => clients.has(w) && w.readyState === 1);
+    return live.find((w) => runners.get(w) === 'home') ?? live.at(-1) ?? null;
+  },
+  send: (ws, msg) => send(ws, msg),
+});
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (msg) => {
   for (const ws of clients) send(ws, msg);
@@ -149,12 +165,14 @@ async function handle(ws, msg) {
       return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
     case 'prompt':
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
+      // "add a glass": an app's action by its phrases, answered to this window only (SPEC 6.8).
+      if (engine.tryAction(msg, (m) => send(ws, m))) return;
       if (state.loggedIn === false) {
         // Re-check in case the person signed in from Termux directly.
         const s = await checkLogin();
         if (!s.loggedIn) return send(ws, { type: 'needs', requestId: msg.requestId, kind: 'login' });
       }
-      engine.prompt(msg).catch((e) => log('prompt failed', e));
+      engine.prompt(msg, (m) => (m.type === 'action' ? send(ws, m) : broadcast(m))).catch((e) => log('prompt failed', e));
       return;
     case 'cancel':
       return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
@@ -203,6 +221,8 @@ async function handle(ws, msg) {
       return engine.rendered(msg);
     case 'data':
       data.setCatalog(msg.collections);
+      // The window that reports data can run actions; home is preferred (actions.runAction).
+      runners.set(ws, msg.window === 'home' ? 'home' : 'app');
       return;
     case 'selfTestResult':
       return engine.tester.result(msg);
@@ -230,6 +250,15 @@ async function handle(ws, msg) {
     }
     case 'improveSettings':
       return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
+    case 'actionResult':
+      // An action the bar ran (requestId of its prompt), or one runAction asked for.
+      if (!actions.actionResult(msg)) log(`action ${msg.appId ?? ''}/${msg.action ?? ''}: ${msg.ok ? 'ok' : `failed (${msg.error ?? ''})`}${msg.ms != null ? ` in ${msg.ms} ms` : ''}`);
+      return;
+    case 'runAction': {
+      // Run an app's action without the bar (automations, tests): one Hatch window runs it.
+      const r = await actions.runAction(msg.appId, msg.action, msg.params || {}, { timeoutMs: Number(msg.timeoutMs) || 8000 });
+      return send(ws, { type: 'actionRan', requestId: msg.requestId, appId: msg.appId, action: msg.action, ...r });
+    }
     default:
       return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
   }
@@ -284,7 +313,10 @@ async function main() {
         send(ws, { type: 'error', requestId: msg.requestId, message: String(e?.message || e) });
       }
     });
-    ws.on('close', () => clients.delete(ws));
+    ws.on('close', () => {
+      clients.delete(ws);
+      runners.delete(ws);
+    });
   });
   checkLogin().catch((e) => log('login check failed', e));
   const stop = () => {

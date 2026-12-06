@@ -15,6 +15,7 @@ import { SelfTester, realErrors } from './selftest.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext } from './data.mjs';
+import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -90,8 +91,36 @@ export class Engine {
 
   // ---- prompts --------------------------------------------------------
 
+  /**
+   * Words that call an app's action by its declared phrases (SPEC 6.8): sends
+   * {type:"action"} to the asking window only (it runs the action) and returns
+   * true. No Claude call, so it works through usage limits and sign-in.
+   */
+  tryAction({ appId, text, pick, requestId, target }, reply = this.emit) {
+    if (pick || target) return false;
+    const t0 = process.hrtime.bigint();
+    const hit = matchAction(text, listActions(), appId ?? null);
+    if (!hit) return false;
+    this.#sendAction(hit, requestId, reply, { via: 'rules', routeUs: Number((process.hrtime.bigint() - t0) / 1000n) });
+    return true;
+  }
+
+  #sendAction(hit, requestId, reply, extra) {
+    reply({
+      type: 'action',
+      requestId,
+      appId: hit.appId,
+      name: hit.appName ?? apps.readManifest(hit.appId)?.name ?? hit.appId,
+      action: hit.action,
+      title: hit.title,
+      params: hit.params,
+      status: workingLine(hit.title),
+      ...extra,
+    });
+  }
+
   /** {type:"prompt", appId|null, text, pick?, requestId, target?} (target: what the person pointed at) */
-  async prompt({ appId, text, pick, requestId, target: pointTarget }) {
+  async prompt({ appId, text, pick, requestId, target: pointTarget }, reply = this.emit) {
     text = String(text || '').trim();
     if (!text) return this.emit({ type: 'error', requestId, message: S.couldntReach });
     if (Date.now() < this.limitedUntil) {
@@ -108,8 +137,9 @@ export class Engine {
     let classifyMs = 0;
     if (!target) {
       // On home: new app, home screen, or ask (SPEC 4.0).
-      const c = pick === 'new' || pick === 'home' ? { target: pick, name: null } : await classify(text);
+      const c = pick === 'new' || pick === 'home' ? { target: pick, name: null } : await classify(text, listActions());
       classifyMs = c.ms || 0;
+      if (c.target === 'action') return this.#sendAction({ ...c, appName: null }, requestId, reply, { via: 'classify', classifyMs });
       if (c.target === 'error') {
         if (c.login) return this.emit({ type: 'needs', requestId, kind: 'login' });
         return this.emit({ type: 'error', requestId, message: S.couldntReach });
@@ -418,7 +448,9 @@ export class Engine {
 
   async #bundle(appId, extra = {}) {
     const seq = ++this.bundleSeq;
-    const r = await bundleApp(apps.appDir(appId), { verify: smokeCheck, banner: `// hatch-bundle ${seq}` });
+    const { actions: decl, errors } = readDeclared(apps.readManifest(appId));
+    const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
+    const r = await bundleApp(apps.appDir(appId), { verify: (code) => smokeCheck(code, declared), banner: `// hatch-bundle ${seq}` });
     this.emit({ type: 'bundled', appId, ms: r.ms, bytes: r.bytes, seq, ...extra });
     return r;
   }

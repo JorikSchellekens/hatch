@@ -16,6 +16,9 @@
 // .hatch/last-overnight-prompt.txt and makes a "Bigger add button" change that
 // ends with a SUMMARY line; if the test run in the prompt crashed, the first
 // attempt still crashes (so a fix round runs).
+//   WITH_ACTIONS  a new app that declares the action addGlass in app.json (SPEC 6.8)
+//   DROP_ACTION   writes index.tsx without its actions export (the turn check must catch it)
+// Every other write keeps `export const actions` for the actions app.json declares.
 // A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +44,10 @@ if (args.includes('--json-schema')) {
     if (/dark/.test(said)) structured.mode = 'dark';
     if (/green/.test(said)) structured.seed = '#2e8b57';
     if (/wild bogus/.test(said)) Object.assign(structured, { roundness: 9, colorfulness: 'neon', evil: 1 });
+  } else if (/Actions their apps offer/.test(prompt) && /drank/.test(prompt)) {
+    // Classification with the apps' actions (SPEC 6.8): the first listed action.
+    const first = /\n- ([a-z0-9._-]+\/[A-Za-z0-9_]+):/.exec(prompt)?.[1];
+    structured = { target: 'action', action: first, params: /two/.test(prompt) ? { count: '2' } : {} };
   } else {
     structured = { target: /home/.test(prompt) ? 'home' : 'new', name: 'Thing' };
   }
@@ -56,8 +63,20 @@ let typesAgain = false;
 let fixes = 0;
 const fixPrompts = [];
 
+const declaredIds = () => {
+  try {
+    return (JSON.parse(fs.readFileSync('app.json', 'utf8')).actions || []).map((a) => a.id);
+  } catch {
+    return [];
+  }
+};
+const actionsExport = () => {
+  const ids = declaredIds();
+  // Top-level use of the default `hatch` import, as real apps do (the smoke check must allow it).
+  return ids.length ? `import hatch from 'hatch';\nconst glasses = hatch.data.collection('water.glasses');\nexport const actions = {\n${ids.map((id) => `  ${id}: async ({ count = 1 }) => \`\${count} more\`,`).join('\n')}\n};\n` : '';
+};
 const good = (label) =>
-  `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`;
+  `import { Screen, Text } from '@hatch/kit';\n${actionsExport()}export default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`;
 const renderBreak = `export default function App() {\n  throw new Error('BREAK_RENDER boom');\n}\n`;
 const typeBreak = `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  const n: number = 'not a number';\n  return <Screen><Text>{n}</Text></Screen>;\n}\n`;
 const workletBreak = `import { Screen } from '@hatch/kit';\nimport Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';\nfunction ease(t: number) {\n  return t * t;\n}\nexport default function App() {\n  const v = useSharedValue(0);\n  const st = useAnimatedStyle(() => ({ opacity: ease(v.value) }));\n  return <Screen><Animated.View style={st} /></Screen>;\n}\n`;
@@ -105,7 +124,10 @@ rl.on('line', async (line) => {
     write('index.tsx', good(/TAP_CRASH boom/.test(text) ? 'Bigger add button TAP_CRASH boom' : 'Bigger add button'));
   } else if (/Make a new Hatch mini-app/.test(text)) {
     const m = JSON.parse(fs.readFileSync('app.json', 'utf8'));
-    write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8' }, null, 2));
+    const actions = /WITH_ACTIONS/.test(text)
+      ? [{ id: 'addGlass', title: 'Add a glass', phrases: ['add a glass', 'add {count} glasses'], params: { count: { type: 'number', default: 1 } } }]
+      : undefined;
+    write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
     write('index.tsx', good('v1'));
   } else if (isFix) {
     if (typesAgain) write('index.tsx', typeBreak);
@@ -121,6 +143,8 @@ rl.on('line', async (line) => {
   } else if (/BREAK_TWICE/.test(text)) {
     breaksLeft = 1;
     write('index.tsx', renderBreak);
+  } else if (/DROP_ACTION/.test(text)) {
+    write('index.tsx', `export default function App() {\n  return null;\n}\n`);
   } else if (/BREAK_BUNDLE/.test(text)) {
     write('index.tsx', bundleBreak);
   } else if (/TAP_CRASH/.test(text)) {

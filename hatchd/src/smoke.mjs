@@ -17,7 +17,10 @@ function stub(name) {
     get(_t, key) {
       if (key === Symbol.toPrimitive) return () => 0;
       if (key === Symbol.iterator) return function* () {};
-      if (key === '__esModule') return true;
+      // The host's `hatch` is a plain object, so `import hatch from 'hatch'` is the
+      // whole object; with __esModule its default would be undefined here and any
+      // top-level hatch.x use would fail the check.
+      if (key === '__esModule') return name !== 'hatch';
       if (key === 'then') return undefined;
       if (key === 'default') return stub(name);
       return stub(name);
@@ -27,7 +30,12 @@ function stub(name) {
   });
 }
 
-export function smokeCheck(code) {
+/**
+ * `declared`: the app.json actions check ({ids, errors}, SPEC 6.8). Every
+ * declared action must be a function in `export const actions`, so a change to
+ * the app never leaves "add a glass" broken.
+ */
+export function smokeCheck(code, declared = null) {
   const require = (name) => {
     if (known.has(name) || [...known].some((k) => name.startsWith(k + '/'))) return stub(name);
     throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
@@ -44,6 +52,14 @@ export function smokeCheck(code) {
   const C = exp && (exp.default ?? exp);
   if (typeof C !== 'function' && typeof C?.$$typeof !== 'symbol') {
     return { ok: false, error: 'index.tsx must default-export a React component' };
+  }
+  if (declared) {
+    const problems = [...(declared.errors || [])];
+    const acts = exp.actions;
+    for (const id of declared.ids || []) {
+      if (!acts || typeof acts[id] !== 'function') problems.push(`app.json declares the action "${id}", but index.tsx does not export it as a function in \`export const actions = { ${id}: async (params) => ... }\``);
+    }
+    if (problems.length) return { ok: false, error: `Actions (SPEC 6.8): ${problems.join('; ')}` };
   }
   return { ok: true };
 }

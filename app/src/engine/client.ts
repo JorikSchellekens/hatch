@@ -29,8 +29,10 @@ export type Turn = {
   steps: string[];
   /** Auto-fix is running: calm Working, never red (INTERACTION 4.12). */
   fixing: boolean;
-  /** What started it: a request, Undo, Go back to here, or the crash screen's Fix it. */
-  kind: 'ask' | 'undo' | 'goBack' | 'fix';
+  /** What started it: a request, Undo, Go back to here, the crash screen's Fix it, or an app's action (SPEC 6.8). */
+  kind: 'ask' | 'undo' | 'goBack' | 'fix' | 'action';
+  /** An action that returned an undo: the bar offers Undo without a commit. */
+  undoable: boolean;
   /** Undo and Go back run time backwards: the wave flows right to left (INTERACTION 0.5). */
   reverse: boolean;
   /** Text for Done when the engine gives none (Undo, Go back). */
@@ -92,8 +94,17 @@ const STATUS_UNDOING = 'Undoing…'; // bar.status.undoing
 const STATUS_GOING_BACK = 'Going back…'; // bar.status.goingBack
 const STOPPED_KEPT = 'Stopped. Your app is as it was.'; // bar.stopped.kept
 const DONE_FIXED = 'Fixed'; // bar.done.fixed
+const DONE = 'Done'; // bar.done
+const ACTION_UNDONE = 'Undone'; // bar.action.undone
+const ERROR_SHORT = 'That didn’t work.'; // bar.error.short
+const actionError = (error: string, name: string) =>
+  error === 'timeout'
+    ? `${name} took too long.` // bar.action.timeout
+    : error === 'missing'
+      ? `${name} can’t do that any more.` // bar.action.missing
+      : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.6.0';
+export const HATCHD_VERSION = '0.7.0';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -110,6 +121,38 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let wanted = false;
 const openApps = new Map<string, number>();
+
+/** Runs an app's action in this React instance (runtime/actionHost.ts registers it). */
+export type ActionRunner = (
+  appId: string,
+  action: string,
+  params: Record<string, unknown>
+) => Promise<{ ok: boolean; text?: string; error?: string; undo?: (() => void | Promise<void>) | null; ms: number }>;
+let actionRunner: ActionRunner | null = null;
+export function setActionRunner(fn: ActionRunner | null) {
+  actionRunner = fn;
+}
+/** Undo closures of actions the bar ran, by requestId (the bar's Undo lasts 10 s). */
+const actionUndos = new Map<string, { fn: () => void | Promise<void>; t: number }>();
+
+async function runActionTurn(requestId: string, m: { appId: string; name?: string; action: string; params?: Record<string, unknown> }) {
+  const name = m.name || m.appId;
+  const r = actionRunner ? await actionRunner(m.appId, m.action, m.params ?? {}) : { ok: false, error: 'failed', ms: 0 };
+  if (r.ok) {
+    for (const [k, v] of actionUndos) if (Date.now() - v.t > 60_000) actionUndos.delete(k);
+    if (r.undo) actionUndos.set(requestId, { fn: r.undo, t: Date.now() });
+    updateTurn(requestId, { phase: 'done', commit: null, doneText: r.text || DONE, undoable: !!r.undo });
+  } else {
+    updateTurn(requestId, { phase: 'error', error: actionError(r.error ?? 'failed', name) });
+  }
+  send({ type: 'actionResult', requestId, appId: m.appId, action: m.action, ok: r.ok, text: r.ok ? r.text : undefined, error: r.ok ? undefined : r.error, ms: r.ms });
+}
+
+/** hatchd's runAction (automations): no turn and no bar, just the result back. */
+async function runActionHeadless(m: { requestId: string; appId: string; action: string; params?: Record<string, unknown> }) {
+  const r = actionRunner ? await actionRunner(m.appId, m.action, m.params ?? {}) : { ok: false, error: 'failed', ms: 0 };
+  send({ type: 'actionResult', requestId: m.requestId, appId: m.appId, action: m.action, ok: r.ok, text: r.ok ? r.text : undefined, error: r.ok ? undefined : r.error, ms: r.ms });
+}
 
 function set(patch: Partial<EngineState>) {
   state = { ...state, ...patch };
@@ -243,6 +286,15 @@ function handle(m: any) {
       return id && updateTurn(id, { phase: 'needs', needs: { kind: m.kind, resetsAt: m.detail?.resetsAt ?? null } });
     case 'choose':
       return id && updateTurn(id, { phase: 'choosing', choose: { question: m.question, options: m.options } });
+    case 'action':
+      // "add a glass": hatchd matched an app's action; run it here, without opening the app (SPEC 6.8).
+      if (!id || !state.turns.some((t) => t.requestId === id)) return;
+      updateTurn(id, { appId: m.appId, name: m.name ?? null, kind: 'action', phase: 'working', status: m.status || STATUS_START, choose: null });
+      runActionTurn(id, m);
+      return;
+    case 'runAction':
+      if (m.requestId && m.appId && m.action) runActionHeadless(m);
+      return;
     case 'login':
       if (m.stage === 'url') set({ login: { stage: 'url', url: m.url } });
       else if (m.stage === 'done') set({ login: { stage: 'done', url: null }, loggedIn: true });
@@ -438,6 +490,7 @@ function localTurn(requestId: string, text: string, from: string | null): Turn {
     steps: [],
     fixing: false,
     kind: 'ask',
+    undoable: false,
     reverse: false,
     doneText: null,
     remote: false,
@@ -559,9 +612,27 @@ export function cancel(requestId: string) {
 
 /** Undo = restore the app to the commit before this turn's commit. Runs as a reverse turn. */
 export function undo(turn: Turn, doneText?: string): string | null {
+  if (turn.kind === 'action') return undoAction(turn, doneText);
   if (!turn.appId || !turn.commit) return null;
   dismiss(turn.requestId);
   return restoreTo(turn.appId, `${turn.commit}^`, { from: turn.remote ? turn.appId : turn.from, kind: 'undo', doneText });
+}
+
+/** Undo of an action: the action's own undo, shown as a reverse turn ending in Done. */
+function undoAction(turn: Turn, doneText?: string): string | null {
+  const u = actionUndos.get(turn.requestId);
+  if (!u) return null;
+  actionUndos.delete(turn.requestId);
+  dismiss(turn.requestId);
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, '', turn.from), appId: turn.appId, name: turn.name, kind: 'undo', reverse: true, status: STATUS_UNDOING, doneText: doneText ?? ACTION_UNDONE });
+  Promise.resolve()
+    .then(u.fn)
+    .then(
+      () => updateTurn(requestId, { phase: 'done', commit: null }),
+      () => updateTurn(requestId, { phase: 'error', error: ERROR_SHORT })
+    );
+  return requestId;
 }
 
 export function dismiss(requestId: string) {
