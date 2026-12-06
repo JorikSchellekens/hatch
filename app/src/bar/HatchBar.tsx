@@ -774,6 +774,8 @@ export default function HatchBar({
   const pan = usePanGesture({
     minDistance: 0,
     enabled: panOn,
+    // The Undo chip at the pill's right end keeps its own press.
+    hitSlop: undoFor && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : undefined,
     onBegin: (e) => {
       'worklet';
       downAt.value = Date.now();
@@ -966,7 +968,7 @@ export default function HatchBar({
     );
     content = listeningNow ? (
       // A tap here stops listening (the pan sees it as G_STOPTAP); this label is for screen readers.
-      <View accessible accessibilityRole="button" accessibilityLabel={`${VL.copy.listening}. ${speech.latched ? VL.copy.tapToSend : VL.copy.letGo}`} style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg }]}>
+      <View accessible accessibilityRole="button" accessibilityLabel={`${VL.copy.listening}. ${speech.latched ? VL.copy.tapToSend : VL.copy.letGo}`} onAccessibilityTap={() => finishHold('tap')} style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg }]}>
         {body}
       </View>
     ) : (
