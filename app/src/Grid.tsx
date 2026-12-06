@@ -9,7 +9,7 @@ import { S } from './strings';
 import HatchBar from './bar/HatchBar';
 import EngineSetup, { useEngineStage } from './engine/EngineSetup';
 import * as engine from './engine/client';
-import { HatchShare } from '../../modules/hatch-runtime/sharing';
+import { HatchGrants, HatchShare } from '../../modules/hatch-runtime/sharing';
 import Onboarding from './onboarding/Onboarding';
 import { isOnboarded } from './onboarding/store';
 
@@ -25,14 +25,21 @@ function iconUri(id: string): string | null {
 }
 
 /**
- * Until A4's home has its long-press menu: Send to nearby phone and Share as
- * file from the A1 grid (SPEC 6.5). Strings: home.menu.send, home.menu.shareFile.
+ * The A1 grid's long-press menu: Send to nearby phone and Share as file
+ * (SPEC 6.5), and Permissions (what the app may use; SPEC 13). Strings:
+ * home.menu.send, home.menu.shareFile, home.menu.permissions. Permissions is
+ * here too because home's own menu only updates after "Reset home".
  */
 function shareMenu(tile: Tile) {
-  if (!tile.ready) return;
+  const permissions = { text: 'Permissions', onPress: () => void HatchGrants.manage(tile.id).catch(() => false) };
+  if (!tile.ready) {
+    Alert.alert(tile.name, undefined, [permissions], { cancelable: true });
+    return;
+  }
   Alert.alert(tile.name, undefined, [
     { text: 'Send to nearby phone', onPress: () => void HatchShare.sendNearby(tile.id) },
     { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
+    permissions,
   ], { cancelable: true });
 }
 

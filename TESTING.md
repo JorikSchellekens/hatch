@@ -8,6 +8,33 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Personal data: health, calendar, contacts, photos, notifications (APK after the "Personal data" commit, 2026-12-06)
+
+Before: in Samsung Health, Settings, Health Connect: let Samsung Health share steps, sleep,
+heart rate and exercise with Health Connect. Hatch reads from Health Connect, not Samsung Health.
+
+1. [ ] Ask on home: "make me a habits app that shows my steps for the last 7 days and how long
+       I slept last night". Open it. Expect Hatch's ask: the app's icon, "Habits wants to use
+       your steps, sleep, heart rate and workouts. Allow?", a row "Health Connect" with a heart
+       glyph. Tap Always. Then Health Connect's own screen: turn on all four, Allow.
+       The app shows real numbers that match Samsung Health (say if they differ).
+2. [ ] Close and reopen the app: no ask this time.
+3. [ ] Long-press the app on home, Permissions (on an existing install home's menu gets this
+       row only after Home settings, "Reset home"; Hatch's own app list (open Hatch from the
+       app drawer) has it on long-press either way). Expect "What Habits can use" with
+       Health Connect ticked.
+       Untick, Done. Reopen the app: it asks again.
+4. [ ] Ask: "show my calendar for today". Expect an ask for your calendar (read). Then ask
+       "add a button that puts a 30 minute run in my calendar tomorrow at 7". Tap it: a second,
+       separate ask ("your calendar to add events"). The event appears in Samsung Calendar.
+5. [ ] Ask: "a birthday list from my contacts". Expect the contacts ask, then real birthdays.
+6. [ ] Ask: "a mood journal where I can attach a photo". Tap attach: the ask, then the phone's
+       photo picker (no storage permission screen). The photo shows in the app after reopening.
+7. [ ] Ask: "show my WhatsApp messages as they come in" (Notification access must be on, the
+       same switch as the dots). Expect "...wants to use notifications from WhatsApp". Send
+       yourself a WhatsApp message: it shows in the app.
+8. [ ] Tap No on any ask: the app shows a calm line, not a crash.
+
 ## v2 engine: no Termux (APK after v2 lands on main, about 2026-12-06 01:30 UTC)
 
 The manager installs this one over USB and checks the engine first. Then:
