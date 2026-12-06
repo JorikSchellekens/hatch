@@ -185,6 +185,13 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
 - **Position:** horizontally centred; the 72 x 24 dp canvas sits 16 dp above
   the top of the navigation inset, so there is always a clear gap above
   Android's gesture handle.
+- **Backdrop (owner report, build 108):** a full-width fade from the surface
+  colour sits under the line, exactly the bar reserve tall (navigation inset +
+  64 dp): solid (`bar.restScrim` in home's ui.json, default 92 %) from the
+  screen bottom to the top of the line's canvas, then fading to clear over the
+  last 24 dp. App content that scrolls under the line fades out instead of
+  being crossed by it (a bare line over text read as strikethrough). It fades
+  in and out with the line and never takes touches.
 - **Never a second gesture bar:** it is coloured, wavy, moving and shorter than
   the handle; the handle is flat, grey and still.
 - **The line is the bar (owner, 2026-12-06):** its touch area (the 72 dp canvas

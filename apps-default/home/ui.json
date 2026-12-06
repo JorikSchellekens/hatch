@@ -4,7 +4,8 @@
     "align": "center",
     "size": 1,
     "idleLabel": "Ask Hatch",
-    "idleOpacity": 0.4
+    "idleOpacity": 0.4,
+    "restScrim": 0.92
   },
   "changes": {
     "layout": "list",

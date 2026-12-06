@@ -37,6 +37,8 @@ import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { emit, on } from '../runtime/bus';
 import RestingLine from './RestingLine';
+import { restScrim, withAlpha } from './restScrim';
+import { LinearGradient } from 'expo-linear-gradient';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
 import { installDataReport } from '../runtime/dataReport';
@@ -494,6 +496,7 @@ export default function HatchBar({
     transform: [{ scaleX: 1 - rest.value * (1 - R.width / B.idleWidthApp) }, { scaleY: 1 - rest.value * 0.9 }],
   }));
   const lineRest = useAnimatedStyle(() => ({ opacity: rest.value }));
+  const scrim = React.useMemo(() => restScrim(insets.bottom, ui.bar.restScrim), [insets.bottom, ui.bar.restScrim]);
   // The resting line acts as the bar (DESIGN 5.2a): its touch area takes the same tap and hold.
   const rt = restingTouch({ canvasWidth: R.canvas.width, touchZone: R.touchZone }, { idleWidthApp: B.idleWidthApp, touchHeight: B.touchHeight });
   const restingZone = { minWidth: rt.width, minHeight: rt.height };
@@ -1062,6 +1065,16 @@ export default function HatchBar({
       {/* Mounted only while needed, so nothing runs per frame otherwise. */}
       {talk ? <VoiceGlow level={ctl.lvl} visible={glowOn} width={width} /> : null}
       {talk === 'point' || typing === 'point' ? <PointAtLayer p={point} from={{ x: threadX, y: pillTop }} t={ctl.t} /> : null}
+      {resting && scrim ? (
+        // The line's backdrop (restScrim.ts): app content under the line fades into the surface, never struck through.
+        <Animated.View pointerEvents="none" style={[styles.scrim, { height: scrim.height }, lineRest]}>
+          <LinearGradient
+            colors={scrim.stops.map((s) => withAlpha(t.colors.surface, s.alpha)) as [string, string, ...string[]]}
+            locations={scrim.stops.map((s) => s.at) as [number, number, ...number[]]}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      ) : null}
       {resting ? (
         <Animated.View pointerEvents="none" style={[styles.dock, { bottom: insets.bottom + R.gapAboveNavInset }, lineRest]}>
           <View>
@@ -1141,6 +1154,7 @@ export default function HatchBar({
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'center' },
   dock: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   pill: { overflow: 'hidden', justifyContent: 'center' },
   inner: { flex: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },

@@ -1,0 +1,28 @@
+// The Hatch bar's footprint at the bottom of every mini-app (DESIGN 5.1, 5.2a).
+// Pure (no react-native), so it runs under `bun test`.
+import { tokens } from './tokens';
+
+/**
+ * Space kept free at the bottom for the Hatch bar: navigation inset + the
+ * bar reserve (64 dp). The same for the idle pill and the resting line, so
+ * content never jumps when the pill rests. `"bar": "hidden"`: the navigation
+ * inset only.
+ */
+export function hatchBarInset(navInset: number, hidden: boolean): number {
+  return navInset + (hidden ? 0 : tokens.bar.reserve);
+}
+
+/**
+ * How far above the navigation inset each bar state reaches, in dp. The
+ * reserve covers all of them; the resting line's backdrop (app/src/bar/restScrim.ts)
+ * fills the reserve exactly.
+ */
+export function barFootprints(sizeMax = 1.3) {
+  const B = tokens.bar;
+  const R = tokens.wave.resting;
+  return {
+    idlePill: B.bottomGap + Math.round(B.idleHeight * sizeMax),
+    restingLine: R.gapAboveNavInset + R.canvas.height,
+    restingTouch: B.touchHeight,
+  };
+}

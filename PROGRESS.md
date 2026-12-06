@@ -1,6 +1,25 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: The resting line never crosses app text (branch rest-line). Owner's S22 Ultra,
+  build 108: in Deep Focus a thin wavy line ran through the empty state's title and body at the
+  bottom of the screen. Cause, from the source pulled off the phone: the app uses `<Screen>`
+  (scrolling) with a `plain` EmptyState (no illustration, so the emptyArt fix below was not it),
+  and its content is taller than the screen, so on first view the empty state sat at the bottom
+  of the viewport. The resting line (HatchBar, 72 x 24 dp canvas, 16 dp above the navigation
+  inset) is drawn over the app with no backdrop. `<Screen>` already padded its content bottom by
+  useHatchBarInset() (navigation inset + 64 dp, constant: the same for the pill and the line),
+  but that padding only clears the bar once scrolled to the end; mid-scroll, content passes
+  under the line. Fix: the line sits on a full-width fade from the surface colour
+  (bar/restScrim.ts), exactly the reserve tall: solid from the screen bottom to the top of the
+  line's canvas, fading to clear over the last 24 dp; it fades with the line and takes no
+  touches. Strength is home's ui.json `bar.restScrim` (0 to 1, default 0.92). Kit: the inset is
+  a pure function (kit/src/barInset.ts) with tests that the reserve covers every bar state at
+  rest and that Screen pads by it by default, scrolling or not. miniapp-CLAUDE.md: only a list
+  an app scrolls itself needs useHatchBarInset(). Phone checks to do: Deep Focus with no
+  history, wait 3 s for the line: the empty state's words fade out under it instead of being
+  crossed; scroll to the end: nothing under the fade; the line still takes tap and hold; dark
+  theme: the fade matches the background.
 - 2026-12-06: Ready marks for apps made while away; EmptyState text never crossed (branch ready-markers).
   - Owner's S22 Ultra, build 108: a new app made while Android Settings was in front got no
     ready dot, no "is ready" notification, and home showed Undo 6 minutes later. Cause: on

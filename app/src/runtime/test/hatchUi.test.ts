@@ -31,6 +31,12 @@ test('the bar cannot be hidden or made untouchable', () => {
   expect(validUi({ bar: { size: 99 } }).bar.size).toBe(1.3);
 });
 
+test('"no fade behind the line" and the backdrop strength is clamped', () => {
+  expect(validUi({ bar: { restScrim: 0 } }).bar.restScrim).toBe(0);
+  expect(validUi({ bar: { restScrim: 3 } }).bar.restScrim).toBe(1);
+  expect(validUi({ bar: { restScrim: 'lots' } }).bar.restScrim).toBe(UI_DEFAULTS.bar.restScrim);
+});
+
 test('unknown keys and wrong types fall back to defaults', () => {
   expect(validUi({ grants: { skip: true }, bar: { size: '1.2', idleLabel: 7 }, changes: { pictures: 'no' } })).toEqual(UI_DEFAULTS);
   expect(validUi(null)).toEqual(UI_DEFAULTS);

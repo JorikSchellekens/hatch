@@ -28,6 +28,12 @@ export type HatchUi = {
     idleLabel: string;
     /** Idle pill fill opacity, 0.15 to 1 (the label and mark stay opaque). */
     idleOpacity: number;
+    /**
+     * Inside apps, the backdrop behind the resting line: a fade from the app's
+     * surface colour, so content under the line stays readable and never looks
+     * struck through. 0 (no backdrop) to 1 (solid at the line).
+     */
+    restScrim: number;
   };
   changes: {
     /** Changes cards one per row, or two per row. */
@@ -67,7 +73,7 @@ export type HatchUi = {
 };
 
 export const UI_DEFAULTS: HatchUi = {
-  bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4 },
+  bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4, restScrim: 0.92 },
   changes: { layout: 'list', pictures: true },
   sheet: { radius: 'lg' },
   status: { working: 'ring', ready: 'dot', bar: true, notify: true },
@@ -77,6 +83,7 @@ export const UI_DEFAULTS: HatchUi = {
 export const UI_LIMITS = {
   barSize: [0.7, 1.3] as const,
   idleOpacity: [0.15, 1] as const,
+  restScrim: [0, 1] as const,
   idleLabelMax: 24,
 };
 
@@ -100,6 +107,7 @@ export function validUi(input: unknown): HatchUi {
       size: clamp(bar.size, UI_LIMITS.barSize, D.bar.size),
       idleLabel: label,
       idleOpacity: clamp(bar.idleOpacity, UI_LIMITS.idleOpacity, D.bar.idleOpacity),
+      restScrim: clamp(bar.restScrim, UI_LIMITS.restScrim, D.bar.restScrim),
     },
     changes: {
       layout: pick(changes.layout, ['list', 'grid'] as const, D.changes.layout),

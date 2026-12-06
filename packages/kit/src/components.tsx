@@ -23,6 +23,7 @@ import { useTheme } from './theme';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { useAppIdOrNull } from './shared';
 import { reportScreen, reportScroll, reportTap } from './usage';
+import { hatchBarInset } from './barInset';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
 type Src = { hatchSource?: HatchSource };
@@ -45,7 +46,7 @@ export function HatchBarProvider({ hidden, children }: { hidden: boolean; childr
 export function useHatchBarInset(): number {
   const insets = useSafeAreaInsets();
   const { hidden } = React.useContext(HatchBarContext);
-  return insets.bottom + (hidden ? 0 : tokens.bar.reserve);
+  return hatchBarInset(insets.bottom, hidden);
 }
 
 export type TextVariant = keyof typeof tokens.type;
@@ -65,8 +66,11 @@ export function Text({
 tagKind(Text, 'text');
 
 /**
- * Root of every screen. Pads the Hatch bar's space at the bottom; `top` also
- * pads the status bar (for screens with no AppBar above them).
+ * Root of every screen. Pads the Hatch bar's space at the bottom (its content,
+ * scrolling or not), so the last thing on a screen always ends above the bar
+ * and its resting line; `top` also pads the status bar (for screens with no
+ * AppBar above them). Content scrolled past the bottom passes under the
+ * resting line's backdrop (app/src/bar/restScrim.ts), never bare under the line.
  */
 export function Screen({
   children,

@@ -282,7 +282,10 @@ import {
   role names: `colors.primary`, `colors.surface`, `colors.onSurface`,
   `colors.surfaceContainerLow`, `colors.secondaryContainer`, `colors.tertiary` and so on.
 - `useHaptics()` returns `{tap, toggle, done, error}`.
-- `useHatchBarInset()`: the bottom space the Hatch bar needs (Screen already applies it).
+- `useHatchBarInset()`: the bottom space the Hatch bar needs (Screen already applies it,
+  scrolling or not). Only a list you scroll yourself (`ScrollView`/`FlatList`
+  inside `<Screen scroll={false}>`) needs it: `contentContainerStyle={{ paddingBottom: useHatchBarInset() }}`,
+  so its last row ends above the bar. Never draw your own line, fade or bar at the bottom.
 - `<ThemeProvider seed="#hex">` around your root re-colours just this app.
 
 ### Saving data: useShared vs useStore
@@ -957,7 +960,7 @@ is ignored.
 ```json
 {
   "version": 1,
-  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4 },
+  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4, "restScrim": 0.92 },
   "changes": { "layout": "list", "pictures": true },
   "sheet": { "radius": "lg" },
   "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true },
@@ -968,7 +971,9 @@ is ignored.
 - `bar.align`: `center`, `left` or `right` (where the resting pill sits; while
   Hatch works the bar is full width). `bar.size`: 0.7 to 1.3. `bar.idleLabel`:
   the words on home's resting pill, up to 24 characters, `""` for none.
-  `bar.idleOpacity`: 0.15 to 1, the pill's fill.
+  `bar.idleOpacity`: 0.15 to 1, the pill's fill. `bar.restScrim`: 0 to 1,
+  inside apps the fade from the app's background behind the resting line, so
+  words under it stay readable (0: no fade).
 - `changes.layout`: `list` (one card per row) or `grid` (two per row).
   `changes.pictures`: `false` hides the before/after pictures.
 - `sheet.radius`: `sm`, `md` or `lg` (the sheets' top corners).
