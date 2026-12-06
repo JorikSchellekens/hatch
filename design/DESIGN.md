@@ -187,8 +187,13 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
   Android's gesture handle.
 - **Never a second gesture bar:** it is coloured, wavy, moving and shorter than
   the handle; the handle is flat, grey and still.
-- **Back to the pill:** any touch within 48 dp morphs it back (300 ms): the line
-  stretches to the pill width while the pill fill fades in.
+- **The line is the bar (owner, 2026-12-06):** its touch area (the 72 dp canvas
+  plus 48 dp on each side, 48 dp tall) takes the bar's own gestures directly.
+  A tap opens Typing; a press and hold starts the charge from the touch point
+  and Listening at 250 ms. The morph back to the pill (300 ms: the line
+  stretches to the pill width while the pill fill fades in) is part of that
+  press, never a separate first touch. A touch in the app near the line (within
+  48 dp) still wakes the pill.
 - **Cost:** one small canvas (72 x 24 dp), two paths of about 15 points, one
   blur. Rebuild only the path each frame; reuse the `Paint` objects. If the S23
   shows any frame drops or battery drain from the always-on loop (needs
@@ -202,7 +207,8 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
 | **Idle (home)** | 168 x 40 pill. Fill `surfaceContainerHigh` at 40 %, label "Ask Hatch" in `label` / `onSurface` at full opacity, small Hatch mark (3 short static wave strokes) at left. Background blur behind the pill so the label reads on any wallpaper. | Still. | - |
 | **Idle (in an app)** | 96 x 40 pill, mark only, fill at 40 %. | After 3 s untouched, the pill morphs (300 ms, `emphasized`) into **Resting** (5.2a): a short living wave line. Any touch within 48 dp of it brings the pill back. | - |
 | **Typing** | Expanded. Text field fills the pill: placeholder in `onSurfaceVariant`, mic button at right (becomes a send arrow in `primary` once there is text). Keyboard up; the bar rides on top of the keyboard. Example chips (on home, empty) sit 8 dp above the bar. | Expand on the `spatial` spring. No wave. | `expand` |
-| **Listening** | Expanded. Mic glyph left in `primary`. Live partial words right-aligned in `body`, single line, newest words win. Wave on the lower edge, `A = 2 + 7 * level`. Before it: the **hold charge**, a `primaryContainer` circle growing from the touch point to 2.4 x the pill width over 250 ms (linear). Behind the bar: the **voice glow**, a 220 dp radial gradient at the screen's bottom edge (`primary` 34 %, `tertiary` 14 %, transparent), opacity `0.2 + 0.8 * level`. | Wave driven by mic level. Sliding 64 dp sideways turns the pill `surfaceContainerHighest` and shows "Let go to cancel". In an app, dragging up more than 24 dp above the pill enters point-at while listening carries on. | `talkStart` on start, `talkSend` on release |
+| **Listening** | Expanded, **tinted `primaryContainer`** so it never looks like Working. Header line: mic glyph and "Listening" in `primary`, and at the right what ends it ("Let go to send", or "Tap to send" when no finger is down). Below: every word heard so far in `body`, growing the pill up to 4 lines, then older lines scroll up ("Talk now" before any words). Wave on the lower edge, `A = 2 + 7 * level`. Before it: the **hold charge**, a `primaryContainer` circle growing from the touch point to 2.4 x the pill width over 250 ms (linear). Behind the bar: the **voice glow**, a 220 dp radial gradient at the screen's bottom edge (`primary` 34 %, `tertiary` 14 %, transparent), opacity `0.2 + 0.8 * level`. | Wave driven by mic level. Sliding 64 dp sideways turns the pill `surfaceContainerHighest` and shows "Let go to cancel". In an app, dragging up more than 24 dp above the pill enters point-at while listening carries on. | `talkStart` on start, `talkSend` on release |
+| **Heard (review)** | After release: the same words on a `surfaceContainerHigh` pill, header "Sending…" ("Catching your last words…" for up to 2 s first) and "Tap to change", a send button at the right, and a 2 dp `primary` line along the bottom that drains over 1.5 s; then it sends. A hold that ended without the person choosing (app left, 10 minute cap, touch taken by the system) reads "Stopped listening" and waits: nothing is sent until they tap send or change the words. | The drain is a real countdown. | none |
 | **Choosing** | Expanded. A short question and two chips ("Make a new app" / "Change my home screen"). | Chips fade in over `short`. Wave paused at low amplitude. | - |
 | **Working** | Expanded. One-line status in `body` / `onSurface`, ellipsized at 40 chars. Wave on the lower edge at 70 % alpha. When the request makes a new app, the lead shows the app's 26 dp icon tile. | Wave flows left to right, breathing; quickens and sends a spark on each step. Status lines **roll**: the new one enters from 10 dp below over `medium` (`emphasizedDecelerate`), the old one leaves 10 dp up over `short` (`emphasizedAccelerate`). Each line stays at least 1.2 s; only the newest waiting line is shown. While auto-fix runs: plain Working "Fixing a small problem…", no red and no haptic. | - |
 | **Done** | Expanded: settle, sweep, check, hold, collapse. | See timeline below. | `done` (at the start of the sweep) |
@@ -271,8 +277,9 @@ normal speaking voice at arm's length, then put the measured values in
 
 | Gesture | Result |
 |---|---|
-| Tap | Typing. (In Working: opens the conversation sheet to watch live.) |
-| Press and hold (250 ms) | Listening; release sends, slide 64 dp sideways cancels |
+| Tap (pill or resting line) | Typing. (In Working: opens the conversation sheet to watch live.) |
+| Press and hold (250 ms, pill or resting line) | Listening; release shows the words with "Sending…" and a 1.5 s draining line, then sends (tap the words to change them); slide 64 dp sideways cancels |
+| Tap while Listening | Stops and sends, like release (always works, also after the permission prompt) |
 | Swipe up on the bar | Conversation sheet; on home, "Recently made" |
 | Hold, then drag up onto the screen (apps) | Point-at, while listening |
 | Two-finger long-press anywhere in an app | Same as tap |

@@ -1,6 +1,6 @@
 // Hold to talk joins every piece the recognizer hears until release (app/src/bar/transcript.ts).
 import { expect, test } from 'bun:test';
-import { emptyHeard, heardOutcome, heardStep, heardText, NO_MATCH, type Heard, type HeardEvent } from '../../bar/transcript';
+import { dropOverlap, emptyHeard, heardOutcome, heardStep, heardText, NO_MATCH, type Heard, type HeardEvent } from '../../bar/transcript';
 
 const run = (events: HeardEvent[], from: Heard = emptyHeard()) => events.reduce(heardStep, from);
 
@@ -79,4 +79,19 @@ test('a recognizer that repeats earlier pieces is not doubled', () => {
 test('level and ready events change nothing', () => {
   const h = run([{ type: 'segment', text: 'hi' }]);
   expect(run([{ type: 'level' }, { type: 'ready' }], h)).toBe(h);
+});
+
+test('words replayed into the next session at a restart are not doubled', () => {
+  const h = run([
+    { type: 'segment', text: 'make the buttons bigger' },
+    { type: 'segment', text: 'buttons bigger and green' },
+  ]);
+  expect(heardOutcome(h)).toEqual({ text: 'make the buttons bigger and green' });
+  // Punctuation and case do not hide the overlap.
+  expect(dropOverlap('make the buttons bigger.', 'Buttons bigger, and green')).toBe('and green');
+});
+
+test('a single repeated word at a restart stays (it may have been said twice)', () => {
+  expect(dropOverlap('I like that', 'that is good')).toBe('that is good');
+  expect(heardOutcome(run([{ type: 'segment', text: 'it is very' }, { type: 'segment', text: 'very good' }]))).toEqual({ text: 'it is very very good' });
 });

@@ -215,9 +215,13 @@ when the change finishes. The line never replaces a pill that still offers Undo.
    inside the pill, from scale 0 to 1 over 250 ms (linear), to about 2.4 times the
    pill's width. You can see the hold working, so holding is easy to learn. Letting
    go before 250 ms is a tap: the circle fades over `short`.
-2. **Listening (250 ms):** the pill expands on `spatial`. The mic is the lead, in
-   `primary`. Live partial words are right-aligned on one line, and the newest words
-   win. The wave follows the mic level (§3.2). Haptic `talkStart`.
+2. **Listening (250 ms):** the pill expands on `spatial` and turns
+   `primaryContainer` (Working stays grey, so the two never look alike). Header:
+   mic and "Listening" in `primary`; at the right, what ends it: "Let go to send"
+   (or "Tap to send" when no finger is down). Below it, every word heard so far,
+   growing the pill up to 4 lines, then older lines scroll up. "Talk now" before
+   the first word. The wave follows the mic level (§3.2). Haptic `talkStart`.
+   The charge and Listening start from the resting line too (DESIGN 5.2a).
 3. **Voice glow (new):** a 220 dp radial gradient at the bottom edge of the screen,
    behind the bar: `primary` at 34 %, then `tertiary` at 14 %, then transparent. Its
    opacity is `0.2 + 0.8 * level`, with the same smoothing as the wave.
@@ -225,9 +229,26 @@ when the change finishes. The line never replaces a pill that still offers Undo.
    reads "Let go to cancel". Slide back to keep talking.
 5. **Point while talking (apps):** drag up more than 24 dp above the pill and you are
    in point-at (§4.10). Listening carries on.
-6. **Release:** haptic `talkSend`. The final words stay in the pill for 500 ms, then
-   they lift (§4.5). If no words came: "Didn't catch that. Try again?" for 1.6 s,
-   then idle.
+6. **Release (or a tap on the listening pill):** haptic `talkSend`. The pill turns
+   grey at once and shows the words under "Sending…" with a 2 dp `primary` line
+   draining along its bottom for 1.5 s (a real countdown), then they lift (§4.5).
+   Tap the words to change them in the typing field instead; the send button sends
+   now. While the last words come in (at most 2 s) the header reads "Catching your
+   last words…" and the line waits. If no words came: "Didn't catch that. Try
+   again?" for 1.6 s, then idle. Decision (2026-12-06): a short countdown rather
+   than a confirm step, so talking stays one gesture but the owner can always see
+   and fix what was heard.
+6a. **Every hold ends.** Besides release and tap: the system taking the touch,
+   another window taking focus, the app leaving the screen and a 10 minute cap all
+   end it. Those read "Stopped listening" and send nothing until the person taps
+   send or changes the words. The media volume is never left muted.
+6b. **First time (microphone permission):** "Allow the microphone, then talk" (amber)
+   while the system asks. Once allowed, Listening starts at once with "Tap to send"
+   (the prompt took the finger). Denied: "Hatch needs the microphone to hear you.
+   Tap to allow." (opens settings).
+6c. **Other notes (calm, 3 s):** "The microphone is busy in another app.",
+   "Talking isn't set up on this phone. Tap to type.", "Hatch can't hear your
+   language on this phone yet.", "Couldn't hear you just now. Try again?".
 7. **First times only:** if nothing is said for 1.2 s in an app, the content reads
    "Talk, or drag up onto something". Show this only the first 3 times.
 

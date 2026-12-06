@@ -8,6 +8,26 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Hold to talk: first press, no lost words, clear states (APK after the "Hold to talk: every hold ends" commit, 2026-12-06)
+1. [ ] In an app, wait until the bar is the small resting line. Press and hold on the line: it
+       turns into the pill and starts listening on that first press. Tap the line instead: typing opens.
+2. [ ] On home, hold the bar: the pill turns a tinted colour, says "Listening" and "Let go to send",
+       and shows your words as you speak (more lines as you go).
+3. [ ] Hold for about 2 minutes, talking with pauses of a few seconds. Every sentence is on screen,
+       none missing around the pauses. Music playing before stays audible (feed mode does not mute).
+4. [ ] Let go: at once the pill turns grey and reads "Sending…" with a line running down, then it
+       sends. Do it again and tap the words before the line runs out: they open in the typing field.
+5. [ ] Listening and working never look alike: Listening is tinted with a mic, Working is grey with
+       a status line and a stop button.
+6. [ ] While listening, tap the pill (or the mic): it stops and sends.
+7. [ ] Hold, then pull down the notification shade, or press Home: listening stops, and when you come
+       back the words wait with "Stopped listening" (nothing sent until you tap send).
+8. [ ] Hold, say nothing, let go: "Didn't catch that". Hold, talk, slide sideways to cancel: nothing sent.
+For the manager (logcat tag `HatchVoice`, never words): "mode feed" means Hatch records and feeds the
+recognizer; "switching to mic mode" means the S22 Ultra's recognizer did not take Hatch's audio. At
+the end: "hold over: mode feed, ... captured C ms, fed to sessions F ms, gaps G ms, N session(s),
+words per session [..]". In feed mode F should be close to C plus the replays and G near 0.
+"release seen: up" should appear within a moment of letting go.
 ## The bar and Changes look are yours (APK after the "Hatch's own look" commit, 2026-12-06)
 1. [ ] On home, ask "make the bar smaller and put it on the left". The resting pill moves to the
        left and gets smaller within a second of Done. Home's Changes has a card for it; Go back on
