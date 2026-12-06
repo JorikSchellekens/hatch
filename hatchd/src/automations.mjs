@@ -361,6 +361,8 @@ export const LINES = {
 
 const AUTO_RE =
   /\b(every ?(day|morning|evening|night|week|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hour|\d+ ?(min(ute)?s?|hours?))|each (day|morning|evening|night)|at \d{1,2}([:.]\d{2})? ?(am|pm|o'?clock)?\b|at (noon|midnight)|tonight at|tomorrow at|when(ever)? (i|my|the battery|battery|i'?m)\b|remind me|nudge me|notify me|ping me|automations?|reminders?|nudges?)/i;
+// Words that mean an automation even in "make me a ..." requests.
+const STRONG_RE = /\b(remind me|nudge me|notify me|ping me|automations?|every ?(day|morning|evening|night|week|weekday|hour|\d+)|whenever|when (i|my)\b)/i;
 const IT_RE = /\b(it|that|this one)\b/i;
 const MANAGE_RE = /\b(stop|pause|turn (it )?off|switch (it )?off|disable|delete|remove|cancel|get rid of|resume|turn (it )?on|switch (it )?on|change|move|make|set)\b/i;
 
@@ -371,6 +373,10 @@ let lastTouched = { id: null, t: 0 }; // "change it to 10pm" right after making 
  * before any Claude call. Also the name of an existing automation, and "it"
  * within 10 minutes of the last automation change.
  */
+export function strongAutomation(text) {
+  return STRONG_RE.test(String(text || ''));
+}
+
 export function looksLikeAutomation(text) {
   const t = String(text || '');
   if (AUTO_RE.test(t)) return true;

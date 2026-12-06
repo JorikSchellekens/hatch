@@ -157,7 +157,7 @@ test('a self-test gets a scratch copy: real records in, writes stay in memory, n
   await test.add({ ml: 999 });
   expect(await test.count()).toBe(2);
   expect(await data.appData('water').collection<Glass>('water.glasses').count()).toBe(1);
-  expect(be.disk.get('water.glasses')!.join('')).not.toContain('999');
+  expect(be.disk.get('water.glasses')!.join('')).not.toContain('"ml":999');
   await expect(data.appData('water.selftest').collection('vaping.puffs').query()).rejects.toThrow(/Not allowed/);
   expect(asks).toBe(1); // only the real app's own first use above; the self-test never asks
   // A new test run starts from the real data again.

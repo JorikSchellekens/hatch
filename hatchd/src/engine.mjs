@@ -9,7 +9,7 @@ import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
-import { classify } from './classify.mjs';
+import { classify, classifyByRules } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
 import { SelfTester, keepPictures, realErrors } from './selftest.mjs';
@@ -143,7 +143,10 @@ export class Engine {
     // Never from inside an app from someone else, never for point-at or a picked target.
     let automationAfter = null;
     let newName = null;
-    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text)) {
+    // On home, "make me a timer that beeps at 5" is a new app (the rules say so) unless the
+    // words are clearly an automation: one Haiku call fewer.
+    const homeRules = appId == null ? classifyByRules(text) : null;
+    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text) && (!homeRules || automations.strongAutomation(text))) {
       const r = await this.#automationTurn({ text, requestId, from: appId ?? null });
       if (r === true) return;
       if (r?.needsApp) {

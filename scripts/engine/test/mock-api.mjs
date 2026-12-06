@@ -58,6 +58,23 @@ function reply(res, body, content, stop) {
   sse(res, ev);
 }
 
+function automationAnswer(res, body, all) {
+  const tools = (body.tools || []).map((t) => t.name);
+  if (toolResults(body).length) return reply(res, body, [{ type: "text", text: "ok" }], "end_turn");
+  log(`automation request: keys ${Object.keys(body).join(",")} tools ${tools.join(",")}`);
+  const now = /Now: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(all);
+  const t = now ? new Date(Date.UTC(+now[1], +now[2] - 1, +now[3], +now[4], +now[5])) : new Date();
+  t.setUTCMinutes(t.getUTCMinutes() + Number(process.env.AUTO_IN_MIN || 2));
+  const at = `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
+  const act = /\\n- ([a-z0-9._-]+)\/([A-Za-z0-9_]+):/.exec(all);
+  const steps = act ? [{ type: "action", appId: act[1], action: act[2] }, { type: "notify", body: "{result}" }] : [{ type: "notify", body: "Hello from an automation" }];
+  const answer = { op: "create", automation: { name: "Test nudge", trigger: { type: "time", at }, steps } };
+  log(`automation answer: ${JSON.stringify(answer)}`);
+  const tool = tools.find((n) => /structured|output/i.test(n));
+  if (tool) return reply(res, body, [{ type: "tool_use", id: "toolu_mock_s", name: tool, input: answer }], "tool_use");
+  return reply(res, body, [{ type: "text", text: JSON.stringify(answer) }], "end_turn");
+}
+
 http.createServer((req, res) => {
   let raw = "";
   req.on("data", (d) => (raw += d));
@@ -69,7 +86,12 @@ http.createServer((req, res) => {
     }
     let body = {};
     try { body = JSON.parse(raw); } catch {}
-    const isMain = JSON.stringify(body.messages || []).includes("HATCH_PROBE");
+    const all = JSON.stringify(body.messages || []);
+    // Automations (SPEC 6.9): hatchd's Haiku call. Answers "create" with a time trigger
+    // AUTO_IN_MIN (default 2) minutes after the phone's "Now:", running the first listed
+    // action (if any) and then notifying with its answer.
+    if (all.includes("You manage Hatch automations")) return automationAnswer(res, body, all);
+    const isMain = all.includes("HATCH_PROBE");
     if (!isMain) return reply(res, body, [{ type: "text", text: "ok" }], "end_turn");
     const results = toolResults(body);
     if (!results.length) log("tools: " + (body.tools || []).map((t) => t.name).join(","));
