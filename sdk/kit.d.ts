@@ -419,6 +419,8 @@ declare module '@hatch/kit' {
   };
   /** A-Z app list with letter headers and a fast scroller. Filters by `query`. */
   export function Drawer<T extends LauncherItem>(props: DrawerProps<T>): React.JSX.Element;
+  /** The A-Z letter scrubber for a list's right edge: calls onLetter as the finger moves over it. */
+  export function LetterScroller(props: { letters: string[]; onLetter: (letter: string) => void; bottomInset: number }): React.JSX.Element;
   /** Name contains, initials, or letters in order. */
   export function matchesQuery(label: string, query: string): boolean;
   /**

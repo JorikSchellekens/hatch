@@ -5,9 +5,14 @@
   "move", "pin", "put X in the dock" requests; the home app re-reads it.
 - Files: index.tsx (screen, drag and drop), layout.ts (layout.json rules),
   glance.tsx (date, alarm, now playing), menus.tsx (long-press menus, History),
+  drawer.tsx (the A-Z drawer: list, scrubber, pull down to close),
   widgets.tsx (widget picker), settings.tsx (Home settings).
 - Never remove the drawer (swipe up, or typing in the Hatch bar) or the ability
   to open apps.
 - The drawer opens from anywhere on home: `useSwipeArea(onSwipeUp)` is spread on
   the home surface, and drawerMotion.ts holds the curve, flick speed and snap
   point. Keep both when changing the layout of the screen.
+- The drawer closes by dragging its handle, or dragging the list down once it
+  is at its top (owner 2026-12-06). drawerPull.ts decides when a pull starts,
+  drawerMotion.ts how it moves and settles; drawerGesture.test.ts in the Hatch
+  repo checks both.

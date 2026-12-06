@@ -1,6 +1,6 @@
 // The home screen (SPEC 3.1, design/DESIGN.md 7): a Pixel-like grid over the
 // wallpaper. At a Glance, pages of icons, folders and widgets, a dock, and an
-// A-Z drawer (swipe up, or type in the Hatch bar). Long-press for menus, drag
+// A-Z drawer (swipe up, or type in the Hatch bar; drawer.tsx). Long-press for menus, drag
 // to move. Where things sit lives in layout.json (see layout.ts).
 //
 // Rules (miniapp-CLAUDE.md): never remove the drawer or the ability to open
@@ -16,7 +16,6 @@ import {
   AppGrid,
   AppIcon,
   Dock,
-  Drawer,
   Folder,
   FolderIcon,
   Text,
@@ -61,6 +60,7 @@ import {
   type WidgetItem,
 } from './layout';
 import { Glance } from './glance';
+import { HomeDrawer } from './drawer';
 import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
 import { WidgetPicker } from './widgets';
@@ -349,7 +349,8 @@ export default function Home() {
 
   const swipeArea = useSwipeArea(onSwipeUp);
 
-  const onPullDown = React.useCallback(
+  // The grab handle: drag down to close, from any scroll position.
+  const onHandleDrag = React.useCallback(
     (phase: 'move' | 'end', dy: number, vy: number) => {
       if (phase === 'move') {
         track(dy, false);
@@ -359,6 +360,9 @@ export default function Home() {
     },
     [track, release]
   );
+
+  // The list pulled down at its top (drawer.tsx moved the drawer with the finger): settle.
+  const onPullEnd = React.useCallback((dist: number, vy: number) => release(dist, vy, false), [release]);
 
   // The Hatch bar is the search box: typing filters the drawer live.
   React.useEffect(
@@ -856,14 +860,17 @@ export default function Home() {
         pointerEvents={drawerOpen ? 'auto' : 'none'}
         style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }, drawerStyle]}
       >
-        <Drawer
+        <HomeDrawer
           items={drawerItems}
           query={query}
           columns={layout.grid.columns}
           handlers={drawerHandlers}
           renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} holdsFirstFrame={false} />}
           bottomInset={barInset}
-          onPullDown={onPullDown}
+          progress={drawerP}
+          height={height}
+          onHandleDrag={onHandleDrag}
+          onPullEnd={onPullEnd}
           emptyText={query.trim() && results.length === 0 ? T.noMatch(query.trim()) : undefined}
           footer={
             query.trim() ? (

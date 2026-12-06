@@ -1150,7 +1150,12 @@ export function matchesQuery(label: string, query: string): boolean {
   return i === q.length && q.length >= 3;
 }
 
-/** Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`. */
+/**
+ * Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`.
+ * Kept for apps that use it; the default home draws its own drawer from
+ * ItemCell and LetterScroller (apps-default/home/drawer.tsx), so how the
+ * drawer scrolls and closes is the owner's to change (SPEC 0, malleability).
+ */
 export function Drawer<T extends LauncherItem>({ items, query = '', columns = tokens.home.columns, renderItem, handlers, footer, header, emptyText, bottomInset = 0, onPullDown }: DrawerProps<T>) {
   const t = useTheme();
   const filtered = React.useMemo(() => {
@@ -1215,7 +1220,7 @@ export function Drawer<T extends LauncherItem>({ items, query = '', columns = to
         onScrollToIndexFailed={() => {}}
       />
       {!query.trim() && letters.length > 6 ? (
-        <FastScroller
+        <LetterScroller
           letters={letters}
           onLetter={(l) => {
             const idx = sections.findIndex((s) => s.title === l);
@@ -1242,8 +1247,12 @@ function chunk<T>(list: T[], n: number): T[][] {
   return out;
 }
 
-/** The letter scrubber on the right edge of the drawer. */
-function FastScroller({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
+/**
+ * The letter scrubber on the right edge of a list (the drawer's A-Z). A
+ * building block: home's drawer (apps-default/home/drawer.tsx) decides where
+ * it sits and what a letter does.
+ */
+export function LetterScroller({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
   const t = useTheme();
   const h = useHaptics();
   const [active, setActive] = React.useState<string | null>(null);

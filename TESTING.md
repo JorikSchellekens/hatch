@@ -8,6 +8,22 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Drawer: pull down at the top closes it (APK after the "Drawer: pull down at the top closes it" commit, 2026-12-06)
+1. [ ] Open Hatch. Within a few seconds home redraws once (the default-app update). Home's Changes
+       shows "Hatch updated your home screen"; your layout is as it was.
+2. [ ] Open the drawer, stay at the top of the list, drag down slowly: the drawer moves with your
+       finger from the first few mm. Let go past about a quarter of the screen: it closes. Let go
+       after a short drag: it springs back open.
+3. [ ] Scroll the drawer down a long way, then drag down: the list scrolls, the drawer stays open.
+       Keep dragging down in one go until the list reaches its top: from there the drawer follows
+       your finger and closes.
+4. [ ] At the top, a quick flick down closes it.
+5. [ ] Long-press an icon in the drawer and drag it out to home: it still works (the drawer
+       closes, the icon lands on home). Tap an icon: it opens. The A-Z letters on the right still
+       jump to a letter and never close the drawer.
+6. [ ] Ask "make the drawer close with a shorter pull": the change touches only home (one Changes
+       card on home; Go back restores it).
+
 ## Hold to talk listens until you let go (APK after the "Hold to talk listens until release" commit, 2026-12-06)
 1. [ ] Hold the bar and talk for about 30 s with a few 3 s pauses ("make me a water counter ...
        pause ... with big buttons ... pause ... and a reset at midnight"). The bar keeps listening

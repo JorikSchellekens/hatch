@@ -644,9 +644,16 @@ dock, icons, widgets, "make my home screen...") are turns on `home`.
 - **Code changes** (`index.tsx` and the other files) are for how the home screen
   looks and behaves: a new At a Glance line, a different drawer look, a
   suggestions row. Use the kit's launcher components (`AppGrid`, `AppIcon`,
-  `Dock`, `Folder`, `Drawer`, `WidgetSlot`, `NotificationDot`) and
+  `Dock`, `Folder`, `ItemCell`, `LetterScroller`, `WidgetSlot`,
+  `NotificationDot`) and
   `hatch.launcher` (apps, widgets, notification counts, wallpaper colours,
   `on('homePressed')`, `on('homeBack')`, `on('query')`).
+- **The drawer is home's own code**, not the kit's: `drawer.tsx` (the list,
+  letter headers, scrubber, grab handle), `drawerPull.ts` (when a drag down on
+  the list starts closing it: at its top, after `PULL_SLOP` dp; never after a
+  long-press) and `drawerMotion.ts` (how far the drawer moves per dp, the flick
+  speed, the snap point). "Make the drawer close faster / easier / only from
+  the handle" is a change to those files, nothing else.
 - Home pressed while on home goes to page one and closes the drawer, folders and
   menus. Back closes the topmost thing and never leaves home.
 - If home breaks, Hatch shows a simple fallback home with "Undo last change",

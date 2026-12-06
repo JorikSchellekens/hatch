@@ -179,3 +179,130 @@ describe('drawerMotion numbers', () => {
     expect(progressVelocity(dp(100), -1000, H)).toBeGreaterThan(0);
   });
 });
+
+// ---- pull down at the top closes the open drawer (drawerPull.ts) ----------
+// Owner, 2026-12-06: "on the launcher swiping down when it's scrolled to the
+// top should start closing it". Models apps-default/home/drawer.tsx: the list
+// scrolls with the finger until it is at its top; the pan takes over from
+// there (PULL_START) and the drawer follows; release goes through home's
+// settleAfterDrag(false, ...).
+import { velocityTracker } from '../src/velocity';
+import { PULL_NEVER, PULL_START, pullAnchor, pullVerdict } from '../../../apps-default/home/drawerPull';
+
+type Pull = {
+  /** How far the list is scrolled down when the finger goes down, dp. */
+  scroll: number;
+  /** Finger path: downward distance in px (negative = up) at the end of each leg, and the leg's ms. */
+  legs: { px: number; ms: number }[];
+  /** Finger held still this long before moving. */
+  holdMs?: number;
+  hz?: number;
+};
+
+function pull(g: Pull, H: number): { result: 'open' | 'closed'; pulled: boolean; scroll: number; minP: number } {
+  const hz = g.hz ?? 120;
+  const step = 1000 / hz;
+  const y0 = dp(1200);
+  let scroll = g.scroll;
+  let y = y0;
+  let anchor = y0;
+  let moved = 0;
+  let pulling = false;
+  let failed = false;
+  let from = 0;
+  let p = 1;
+  let minP = 1;
+  const vel = velocityTracker();
+  const t0 = 0;
+  let t = t0;
+  vel.reset({ nativeEvent: { pageY: y, timestamp: t } });
+  t += g.holdMs ?? 0;
+  for (const leg of g.legs) {
+    const start = y;
+    const target = start + dp(leg.px);
+    const n = Math.max(1, Math.round(leg.ms / step));
+    for (let i = 1; i <= n; i++) {
+      t += step;
+      const ny = start + ((target - start) * i) / n;
+      const d = ny - y;
+      y = ny;
+      vel.add({ nativeEvent: { pageY: y, timestamp: t } });
+      moved = Math.max(moved, Math.abs(y - y0));
+      if (pulling) {
+        p = 1 - dragProgress(Math.max(0, y - from), H);
+        minP = Math.min(minP, p);
+        continue;
+      }
+      // The list scrolls with the finger (finger down = toward the top).
+      if (!failed) {
+        scroll = Math.max(0, scroll - d);
+        anchor = pullAnchor(scroll, y, anchor);
+        const v = pullVerdict(scroll, y, anchor, moved, t - t0);
+        if (v === PULL_START) {
+          pulling = true;
+          from = y;
+        } else if (v === PULL_NEVER) failed = true;
+      } else scroll = Math.max(0, scroll - d);
+    }
+  }
+  if (!pulling) return { result: 'open', pulled: false, scroll, minP };
+  const dist = Math.max(0, y - from);
+  const open = settleAfterDrag(false, dragProgress(dist, H), vel.velocity());
+  return { result: open ? 'open' : 'closed', pulled: true, scroll, minP };
+}
+
+describe('pull down on the drawer list', () => {
+  for (const H of HEIGHTS) {
+    describe(`window ${H.toFixed(0)} dp`, () => {
+      test('at the top, a drag down follows the finger and closes', () => {
+        for (const px of [250, 300, 400, 600])
+          for (const ms of [250, 400, 700]) {
+            const r = pull({ scroll: 0, legs: [{ px, ms }] }, H);
+            expect({ px, ms, pulled: r.pulled, result: r.result }).toEqual({ px, ms, pulled: true, result: 'closed' });
+            expect(r.minP).toBeLessThan(0.6); // it followed the finger on the way
+          }
+      });
+
+      test('scrolled down, a drag down scrolls the list and does not close', () => {
+        for (const px of [300, 600])
+          for (const ms of [150, 400]) {
+            const r = pull({ scroll: 2000, legs: [{ px, ms }] }, H);
+            expect({ px, ms, pulled: r.pulled, result: r.result }).toEqual({ px, ms, pulled: false, result: 'open' });
+            expect(r.scroll).toBeCloseTo(2000 - dp(px), 3);
+          }
+      });
+
+      test('a flick down at the top (150 to 300 px in 40 to 80 ms) closes', () => {
+        for (const px of [150, 200, 300])
+          for (const ms of [40, 60, 80]) {
+            const r = pull({ scroll: 0, legs: [{ px, ms }] }, H);
+            expect({ px, ms, result: r.result }).toEqual({ px, ms, result: 'closed' });
+          }
+      });
+    });
+  }
+
+  const H = HEIGHTS[0];
+  test('a list a little scrolled reaches its top, then the same swipe closes', () => {
+    const r = pull({ scroll: 40, legs: [{ px: 700, ms: 450 }] }, H);
+    expect(r.pulled).toBe(true);
+    expect(r.result).toBe('closed');
+  });
+
+  test('a short slow nudge at the top springs back open', () => {
+    expect(pull({ scroll: 0, legs: [{ px: 60, ms: 600 }] }, H).result).toBe('open');
+  });
+
+  test('pulling down and back up at the top stays open', () => {
+    expect(pull({ scroll: 0, legs: [{ px: 300, ms: 300 }, { px: -280, ms: 400 }] }, H).result).toBe('open');
+  });
+
+  test('a long-press (an icon picked up to drag out) never becomes a pull', () => {
+    const r = pull({ scroll: 0, holdMs: 500, legs: [{ px: 400, ms: 300 }] }, H);
+    expect(r.pulled).toBe(false);
+  });
+
+  test('scrolling up at the top is the list, not a pull', () => {
+    expect(pull({ scroll: 0, legs: [{ px: -400, ms: 300 }] }, H).pulled).toBe(false);
+  });
+});

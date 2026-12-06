@@ -73,6 +73,7 @@ export {
   WidgetPreview,
   NotificationDot,
   ItemCell,
+  LetterScroller,
   launchItem,
   dotKey,
   matchesQuery,

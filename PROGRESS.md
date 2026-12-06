@@ -1,6 +1,24 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Drawer: pull down at the top closes it (owner: "on the launcher swiping down when
+  it's scrolled to the top should start closing it"), and the drawer is now home's own code
+  (malleability rule). apps-default/home/drawer.tsx draws the list (sorting, letter headers,
+  columns, grab handle, scrubber) from kit building blocks (ItemCell, new LetterScroller export);
+  the kit `Drawer` stays for other apps. A Gesture Handler pan runs alongside the list's native
+  scroll (simultaneousWith, manualActivation, cancelsJSResponder false); drawerPull.ts decides on
+  each touch move: once the list is at its top (offset <= 1 dp) and the finger has gone 8 dp down
+  from its highest point since then, the pan activates and the drawer follows (drawerMotion's
+  curve); release settles by flick, then distance (settleAfterDrag). A list scrolled down just
+  scrolls, and the same swipe starts closing when it reaches the top. A finger still for 400 ms is
+  a long-press (menus, dragging an icon out) and never becomes a pull. overScrollMode never, so no
+  stretch while pulling. Tests: packages/kit/test/drawerGesture.test.ts "pull down on the drawer
+  list" (at top closes and follows the finger, scrolled scrolls, flick closes, scroll then pull,
+  nudge springs back, down-and-up stays, long-press never pulls). "Make it close faster" now only
+  touches home's drawerPull.ts / drawerMotion.ts. Reaches the owner's phone through the default-app
+  update step (their home is stamped at d491f21 and unchanged, so the new files are written).
+  Not run on a phone: the pan beside a native scroll view inside a runtime-loaded bundle needs the
+  manager's check (TESTING.md "Drawer: pull down at the top closes it").
 - 2026-12-06: site/ made true for today (SPEC 14): launcher, Changes with go back/remove one, home
   reshaped by asking, actions from the bar, automations, overnight improvements, per-kind phone
   data asks, sending to a nearby phone; "coming" labels, step A2 line, two-phone game chips,
