@@ -3,6 +3,7 @@
 #   lib/libbare.so                 the Bare runtime for android-arm64 (npm bare-runtime-android-arm64)
 #   lib/lib<addon>.<version>.so    every native addon the bundle links (from node_modules prebuilds)
 #   hatch-bare.bundle              src/main.js and everything it imports, addons linked by name
+#   libs/<name>.cjs                libraries app workers can require (scripts/build-libs.mjs)
 # app/plugins/withHatchBare.js copies lib/ into jniLibs and the bundle into assets.
 # Needs: bun install done, npm, node. Usage: pack-android.sh
 set -euo pipefail
@@ -32,6 +33,8 @@ for l in $(LC_ALL=C grep -ao 'linked:lib[A-Za-z0-9._-]*\.so' "$OUT/hatch-bare.bu
   cp "$src" "$OUT/lib/$l"
 done
 [ "$missing" = 0 ] || exit 1
+# Libraries workers load on first require (webtorrent), prebuilt as CommonJS.
+node "$PKG/scripts/build-libs.mjs" "$OUT/libs"
 chmod 755 "$OUT/lib"/*.so
 (cd "$OUT/lib" && for f in *.so; do echo "$(sum "$f")  $f"; done) > "$OUT/SHA256SUMS"
 echo "bare: $(ls "$OUT/lib" | wc -l | tr -d ' ') libs, $(du -sh "$OUT/lib" | cut -f1) in lib, bundle $(wc -c < "$OUT/hatch-bare.bundle" | tr -d ' ') bytes"

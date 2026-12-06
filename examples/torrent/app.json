@@ -1,0 +1,11 @@
+{
+  "id": "torrent",
+  "name": "Torrent",
+  "icon": "downloading",
+  "color": "#3D6E8F",
+  "entry": "index.tsx",
+  "worker": "worker.js",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}

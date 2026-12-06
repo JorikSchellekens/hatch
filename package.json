@@ -7,7 +7,7 @@
     "hatchd"
   ],
   "scripts": {
-    "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/home apps-default/hello apps-default/tip-splitter examples/udp-ping examples/ble-scanner examples/nearby-chat examples/trip-split examples/group-chat",
+    "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/home apps-default/hello apps-default/tip-splitter examples/udp-ping examples/ble-scanner examples/nearby-chat examples/trip-split examples/group-chat examples/torrent",
     "check": "node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test hatchd/test/automations.test.mjs && bun test hatchd/test/defaults.test.mjs && bun test hatchd/test/ui.test.mjs && bun test hatchd/test/appStatus.test.mjs && bun test hatchd/test/sharedHome.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs && node --test packages/bare/test/*.test.js",
     "test:hatchd": "node hatchd/test/harness.mjs"
   }

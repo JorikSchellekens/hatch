@@ -109,7 +109,7 @@ async function worker() {
   );
   input.on('data', (c) => decoder.push(c));
   input.on('end', () => exit(0));
-  const start = await loadWorker(args.entry);
+  const start = await loadWorker(args.entry, args.libs);
   await start(hatch);
   send({ ev: { type: 'ready' } });
 }
@@ -119,11 +119,19 @@ async function worker() {
  * only knows the worker table (worker-modules.cjs), like screens get the host's
  * externals. Under Node (tests) Node's own modules stand in.
  */
-async function loadWorker(entry) {
+async function loadWorker(entry, libs) {
   const fs = (await import('fs')).default;
-  let req;
+  let base;
   if (typeof Bare !== 'undefined') {
     await import('bare-node-runtime/global');
+    // Libraries reach for process.stdout / stderr (debug checks for colours).
+    // stdout carries frames and fd 2 is already open here: both point at our stderr.
+    const { errput } = await import('#stdio');
+    for (const k of ['stdout', 'stderr']) {
+      try {
+        Object.defineProperty(globalThis.process, k, { value: Object.assign(errput, { isTTY: false, fd: 2 }), configurable: true });
+      } catch {}
+    }
     if (!globalThis.DOMException) {
       globalThis.DOMException = class DOMException extends Error {
         constructor(message, name = 'Error') {
@@ -132,20 +140,36 @@ async function loadWorker(entry) {
         }
       };
     }
-    req = (await import('./worker-modules.cjs')).default;
+    base = (await import('./worker-modules.cjs')).default;
   } else {
     const { createRequire } = await import('module');
     const nodeRequire = createRequire(import.meta.url);
-    req = (name) => {
+    base = (name) => {
       if (name === 'child_process' || name === 'node:child_process') throw new Error(`${name} is not available in Hatch workers`);
       return nodeRequire(name);
     };
   }
-  const code = fs.readFileSync(entry, 'utf-8');
-  const module = { exports: {} };
-  const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', code);
-  fn(req, module, module.exports, entry, entry.replace(/\/[^/]*$/, ''));
-  const e = module.exports;
+  // Libraries Hatch ships prebuilt (scripts/build-libs.mjs): <libs>/<name>.cjs, loaded on first require.
+  const loaded = new Map();
+  const req = (name) => {
+    if (libs && /^[a-z][a-z0-9-]*$/.test(name)) {
+      if (loaded.has(name)) return loaded.get(name);
+      const file = `${libs}/${name}.cjs`;
+      if (fs.existsSync(file)) {
+        const m = evalCjs(fs.readFileSync(file, 'utf-8'), file);
+        loaded.set(name, m);
+        return m;
+      }
+    }
+    return base(name);
+  };
+  const evalCjs = (code, file) => {
+    const module = { exports: {} };
+    const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', code);
+    fn(req, module, module.exports, file, file.replace(/\/[^/]*$/, ''));
+    return module.exports;
+  };
+  const e = evalCjs(fs.readFileSync(entry, 'utf-8'), entry);
   const start = [e?.default, e, e?.start].find((f) => typeof f === 'function');
   if (!start) throw new Error('A worker exports a default function start(hatch)');
   return start;

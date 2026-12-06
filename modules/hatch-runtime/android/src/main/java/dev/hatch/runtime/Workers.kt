@@ -43,7 +43,7 @@ object Workers {
     require(file.isFile) { "This app has no worker" }
     val dir = File(context.filesDir, "hatch/workers/$appId").apply { mkdirs() }
     val entry = Entry(HashSet<Listener>().apply { add(listener) })
-    val proc = BareHost.start(context.applicationContext, "worker-$appId", listOf("worker", "--app", appId, "--entry", file.absolutePath, "--dir", dir.absolutePath), object : BareHost.Listener {
+    val proc = BareHost.start(context.applicationContext, "worker-$appId", listOf("worker", "--app", appId, "--entry", file.absolutePath, "--dir", dir.absolutePath, "--libs", BareHost.libsDir(context).absolutePath), object : BareHost.Listener {
       override fun onJson(obj: JSONObject) {
         val copy = synchronized(this@Workers) { entry.listeners.toList() }
         if (obj.has("msg")) {

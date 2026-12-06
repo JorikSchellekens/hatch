@@ -82,6 +82,8 @@
   "webrtc-polyfill",
   "utp-native",
   "child_process",
-  "node-datachannel"
+  "node-datachannel",
+  "node:child_process",
+  "webtorrent"
  ]
 }

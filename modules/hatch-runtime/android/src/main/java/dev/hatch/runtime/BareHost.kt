@@ -46,10 +46,20 @@ object BareHost {
       val tmp = File(dir, "hatch-bare.bundle.tmp")
       context.assets.open("bare/hatch-bare.bundle").use { input -> tmp.outputStream().use { input.copyTo(it) } }
       tmp.renameTo(out)
+      // Libraries app workers can require (assets/bare/libs, e.g. webtorrent.cjs).
+      val libs = File(dir, "libs")
+      libs.deleteRecursively()
+      libs.mkdirs()
+      for (name in context.assets.list("bare/libs") ?: emptyArray()) {
+        context.assets.open("bare/libs/$name").use { input -> File(libs, name).outputStream().use { input.copyTo(it) } }
+      }
       stamp.writeText(version)
     }
     return out
   }
+
+  /** Where the worker libraries are (next to the bundle). */
+  fun libsDir(context: Context): File = File(bundle(context).parentFile, "libs")
 
   class Proc internal constructor(
     val key: String,
