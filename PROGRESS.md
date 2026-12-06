@@ -130,6 +130,28 @@
   sharpness, the card look, snap size per change.
 
 ## Done
+### v2 engine in its own process (2026-12-06)
+Problem (owner's S23): removing Hatch from Recents killed the app process ("remove task", adj 900)
+and with it hatchd, Bun and claude (phantom processes of that process), so a sign-in or turn died.
+- EngineService runs in `:engine` (`android:process`, `stopWithTask="false"`) and hosts EngineV2.
+  hatchd is now a child of the engine process. The app process binds to it (EngineClient: a small
+  hand-written binder, CALL + LISTEN, status maps as JSON); hatchEngine's JS API is unchanged.
+- EngineV2.start keeps the service started. AOSP 14 to 16 do not kill a process with a started
+  service on "remove task" (ActivityManagerService.killProcessesForRemovedTask checks
+  hasStartedServices). Foreground (dataSync, notification "Hatch engine") during turns, as before,
+  and now during a sign-in too (hatchd holdWake around `claude auth login`). With a foreground
+  service Android skips the remove-task kill for every Hatch process.
+- HatchRuntimePackage skips Foreground, the Nearby receiver and the spare React instance in `:engine`.
+- Emulator (API 36, release APK from CI): slow mock turn (SLOW_MS in mock-api.mjs), Home, then
+  `am stack remove`: logcat "task removed; the engine keeps running (foreground=true)", engine,
+  libbun.so and claude kept their pids, the turn ran to the end. Idle (no foreground): engine kept
+  running too. App process killed and reopened: same hatchd pid, a new websocket from the app uid.
+  Engine process JVM: 17.9 MB PSS.
+- Not tested on device: One UI's remove-task path; the sign-in hold (needs a real login).
+- Idle and in the background for about a minute, Android stops the started service; the engine
+  process is then cached and can be frozen or killed. Hatch restarts hatchd when it reconnects.
+  Keeping it always would need an always-on notification.
+
 ### A5: "Make it feel unbelievably good" (2026-12-05)
 Built to design/interaction/INTERACTION.md with the owner decisions in its section 10 (manager
 defaults). DESIGN.md, tokens.ts (design and kit copy) and COPY.md carry INTERACTION section 9.
