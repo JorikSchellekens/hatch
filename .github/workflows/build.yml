@@ -23,8 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      # versionCode = run number (read by app/app.config.js)
-      HATCH_VERSION_CODE: ${{ github.run_number }}
+      # versionCode = run number + 200 (read by app/app.config.js). The repo was
+      # recreated on 2026-12-06 and its run count restarted at 1, while phones
+      # already had build 111 from the old repo; the offset keeps every new
+      # build above that so Android accepts it as an update.
+      HATCH_VERSION_CODE_OFFSET: 200
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_MAXSIZE: 2G
       # Gradle downloads the NDK fresh on every run, so its mtime changes and
@@ -37,6 +40,11 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
+      - name: Version code
+        run: echo "HATCH_VERSION_CODE=$(( GITHUB_RUN_NUMBER + HATCH_VERSION_CODE_OFFSET ))" >> "$GITHUB_ENV"
+      - name: Free runner disk
+        # The Gradle cache save at the end ran out of disk on 2026-12-06.
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift && df -h /
       - uses: actions/checkout@v7
         with:
           # Full history: the shipped-apps versions list carries every version of
@@ -193,7 +201,7 @@ jobs:
           cp app/android/app/build/outputs/apk/release/app-release.apk hatch.apk
           git tag -f latest "$GITHUB_SHA"
           git push -f origin refs/tags/latest
-          notes="Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Install hatch.apk on the phone; it updates over the last build."
+          notes="Build ${HATCH_VERSION_CODE} from ${GITHUB_SHA::7}. Install hatch.apk on the phone; it updates over the last build."
           if [ -f TESTING.md ]; then notes="${notes}"$'\n\n'"$(cat TESTING.md)"; fi
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --title "Hatch (latest build)" --notes "$notes"
