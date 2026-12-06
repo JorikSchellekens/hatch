@@ -10,6 +10,7 @@ import fs from "node:fs";
 
 const PORT = Number(process.env.PORT || 47123);
 const LOG = process.env.LOG || "mock-api.log";
+const SLOW_MS = Number(process.env.SLOW_MS || 0);
 const log = (s) => fs.appendFileSync(LOG, s + "\n");
 
 const steps = [
@@ -78,6 +79,12 @@ http.createServer((req, res) => {
     const cwd = /Working directory: ([^\s"\\]+)/.exec(JSON.stringify(body.system || "") + JSON.stringify(body.messages || []))?.[1];
     if (step && step.name === "Write" && cwd) step = { ...step, input: { ...step.input, file_path: `${cwd}/${step.input.file_path}` } };
     if (step && results.length === 0) log("cwd: " + cwd);
+    // SLOW_MS: hold the first answer that long, for a turn that is still running
+    // while a test does something else (closing Hatch in Recents, for example).
+    if (step && results.length === 0 && SLOW_MS > 0) {
+      log(`slow: holding the first answer ${SLOW_MS} ms`);
+      return setTimeout(() => reply(res, body, [{ type: "tool_use", id: "toolu_mock_0", ...step }], "tool_use"), SLOW_MS);
+    }
     if (step) return reply(res, body, [{ type: "tool_use", id: "toolu_mock_" + results.length, ...step }], "tool_use");
     return reply(res, body, [{ type: "text", text: "probe finished" }], "end_turn");
   });
