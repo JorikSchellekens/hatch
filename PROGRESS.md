@@ -44,8 +44,8 @@
     no recognizer, language, trouble. COPY.md, INTERACTION 4.4, DESIGN 5.2a/5.3/5.6 updated.
   - Malleability: every voice look-and-feel decision (copy keys, colour roles, line cap, timings,
     haptics, recognizer settings, level range) is in app/src/bar/voiceLook.ts, the seam to move into
-    editable code; native decides nothing about the look. Still APK-only code for now, like the
-    rest of the bar.
+    editable code; native decides nothing about the look. Still APK-only code for now; the next
+    step is to expose these through home/ui.json the way dc0f8c9 did for the idle bar.
   - Not run on a phone (no device here; host swap nearly full, so no local Gradle): whether SODA on
     the S22 Ultra reads EXTRA_AUDIO_SOURCE, whether its beep plays in feed mode, the dBFS range of
     the wave, and the touch proxy on One UI all need the owner's test (TESTING.md).
