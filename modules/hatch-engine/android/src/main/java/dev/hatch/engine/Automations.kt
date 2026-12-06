@@ -398,14 +398,16 @@ object Automations {
     if (!isLocalApp(ctx, appId)) return JSONObject().put("ok", false).put("error", "received")
     val host = (ctx.applicationContext as? ReactApplication)?.reactHost ?: return JSONObject().put("ok", false).put("error", "no React host")
     val t0 = SystemClock.elapsedRealtime()
-    var rc: ReactContext? = withContext(Dispatchers.Main) { host.currentReactContext }
+    var rc: ReactContext? = withContext(Dispatchers.Main) { host.currentReactContext?.takeIf { it.hasActiveReactInstance() } }
     if (rc == null) {
       withContext(Dispatchers.Main) { host.start() }
       rc = withTimeoutOrNull(REACT_START_MS) {
         var c: ReactContext? = null
+        // The context appears before its JS instance is ready; a headless task started
+        // then fails with "CatalystInstance not available" (seen on the emulator).
         while (c == null) {
           delay(50)
-          c = withContext(Dispatchers.Main) { host.currentReactContext }
+          c = withContext(Dispatchers.Main) { host.currentReactContext?.takeIf { it.hasActiveReactInstance() } }
         }
         c
       }
