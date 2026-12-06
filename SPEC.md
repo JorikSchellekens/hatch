@@ -205,6 +205,18 @@ This module gives the home screen everything it needs, as JS APIs and native vie
 
 ---
 
+### 3.4 Hatch's own look: `home/ui.json` (malleability rule, 2026-12-06)
+
+The bar, the conversation sheet, Changes, and the permissions and settings sheets are drawn by the host (APK) because they must work when an app or home is broken. Their look and feel is still the owner's: the host reads it from **`/sdcard/Hatch/apps/home/ui.json`**, a file in the `home` app.
+
+- **Why in home:** every change is a normal home turn: one commit, one card in home's Changes, Go back. Home already updates from the APK without losing the owner's changes, and it is what "share my home screen" sends (§6.5), so the bar and sheets travel with it.
+- **Routing:** "make the bar smaller", "put the bar on the left", "show the Changes cards as a grid", said anywhere, go to the `home` session (hatchd, rules only), not to the open app.
+- **Defaults:** the shipped ui.json writes out every knob with its default value, so Claude sees what exists. The host merges a missing or unknown-version file with the same defaults, so a new APK's new knobs work with an old ui.json.
+- **Validation in the host:** every value is checked and clamped (`app/src/ui/hatchUi.ts`); a broken file keeps the last good look. The bar can be moved, resized and re-labelled but never hidden or shrunk below a usable touch target.
+- **First slice of knobs:** `bar.align` (center, left, right), `bar.size` (0.7 to 1.3, idle pill), `bar.idleLabel` (home's idle words, empty hides them), `bar.idleOpacity` (0.15 to 1); `changes.layout` (list, grid), `changes.pictures` (show the before/after pictures); `sheet.radius` (corner size, from the theme's radii). More knobs (motion speed, more copy) are added the same way: a default in ui.json, a check in hatchUi.ts, a line in miniapp-CLAUDE.md.
+- **Fixed (needs a reason tied to permissions, security or data safety):** the grant and permission dialogs and their words (the owner must always read the same plain question); Go back, Undo and Remove on Changes cards and the bar's Undo (they are how a bad change is taken back); the 3 s hold for safe mode; sign-in, engine and usage-limit states. These stay in the APK and are not in ui.json.
+- **Code, not just knobs, later:** the bar's rendering itself stays in the APK for now: a bar that a bad edit could break would also break the only way to ask for a fix. Moving more of it into editable code needs a safe fallback bar first (like safe mode for home).
+
 ## 4. Building and changing apps
 
 ### 4.0 The Hatch bar: one AI element, everywhere
@@ -561,6 +573,11 @@ Decided: **local apps share one React Native instance; received apps and `home` 
 
   No internet is needed, and no engine on the receiving phone, because the bundle runs as is.
 - **Share as file:** the same zip, saved as a `.hatch` file and sent through the Android share sheet. Opening it in Hatch on another phone imports it.
+- **Sharing the home screen (malleability rule, 2026-12-06):** home (with its `ui.json`, so the bar and sheets look come along) is sent the same two ways, from Home settings. It includes `layout.json`, which lists the sender's apps. The receiver is never switched silently:
+  1. Hatch asks "Sam sent you their home screen. Try it?" with **Try it** (keeps your layout), **Use their layout too**, or **Not now**, and says plainly that a home screen can open your apps like your own.
+  2. On yes, the package is checked like any received app (safe paths, size, app.json, a built bundle), staged in `/sdcard/Hatch/.incoming/home/`, and home's saved permission answers are cleared, because they were given to the old code.
+  3. hatchd replaces home's code with theirs (their `layout.json` only if chosen; `.hatch/` and the owner's data never), and commits "Use Sam's home screen": one card in home's Changes, and Go back puts the old home back. If the new home fails, safe mode (§3.3) offers Undo.
+  The received home runs as home (trusted), not locked: choosing it is the same decision as unlocking an app, and the words say so.
 
 ### 6.6 Shared state that syncs across your phones
 
