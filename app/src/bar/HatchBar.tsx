@@ -544,7 +544,6 @@ export default function HatchBar({
   const jsCancel = (on: boolean) => setTalk((v) => (v === null ? v : on ? 'cancel' : gMode.value === G_POINT ? 'point' : 'listen'));
   const jsEnd = (mode: number, cancel: boolean) => {
     if (mode === G_PENDING) {
-      clearLater();
       openTyping();
       return;
     }
@@ -565,7 +564,6 @@ export default function HatchBar({
     } else point.end(false);
   };
   const jsSwipe = () => {
-    clearLater();
     openSheet();
   };
 
