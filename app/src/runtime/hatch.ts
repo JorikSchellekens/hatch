@@ -18,6 +18,7 @@ import { createLauncher, type Launcher } from './launcher';
 import { appData } from '../../../packages/kit/src/data';
 import { createPersonal } from './personal';
 import * as PersonalNative from '../../../modules/hatch-personal';
+import { testRunApi } from './testRun';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
 let launcherApi: Launcher | null = null;
@@ -148,52 +149,12 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     fs: notYet('fs'),
     shell: notYet('shell'),
   };
-  return opts?.dryRun ? dryRun(api) : api;
+  return opts?.dryRun ? testRunApi(api, (line) => log('info', [line])) : api;
 }
 
-/** What a blocked call throws in a self-test; the report lists these apart from real errors. */
-export const TEST_RUN_BLOCKED = 'Not used in a test run';
-
-/**
- * A self-test (SPEC 4.4) runs the app for real but must not reach outside it:
- * no notifications, intents, other apps, links, sockets, Bluetooth, Nearby,
- * shell, or phone data (health, calendar, contacts, photos, notifications).
- * store and shared stay (they are scratch copies, kit shared.tsx).
- */
-function dryRun<T extends Record<string, any>>(api: T): T {
-  const blocked = (what: string) => () => {
-    throw new Error(`${TEST_RUN_BLOCKED}: ${what}`);
-  };
-  const blockAll = (name: string, obj: unknown): unknown =>
-    new Proxy({}, {
-      get: (_t, k) => {
-        const v = (obj as any)?.[k];
-        if (typeof k !== 'string') return v;
-        if (typeof v === 'function') return blocked(`${name}.${k}`);
-        return v && typeof v === 'object' ? blockAll(`${name}.${k}`, v) : v;
-      },
-    });
-  const keep = (name: string, obj: Record<string, any>, safe: string[]) => {
-    const out: Record<string, any> = {};
-    for (const k of Object.keys(obj)) out[k] = typeof obj[k] === 'function' && !safe.includes(k) ? blocked(`${name}.${k}`) : obj[k];
-    return out;
-  };
-  return {
-    ...api,
-    app: keep('app', api.app, ['log', 'onMessage']),
-    device: keep('device', api.device, ['info']),
-    launcher: blockAll('launcher', api.launcher),
-    ble: blockAll('ble', api.ble),
-    nearby: blockAll('nearby', api.nearby),
-    share: blockAll('share', api.share),
-    net: blockAll('net', api.net),
-    // Phone data would ask the person for grants from an off-screen test run.
-    health: blockAll('health', api.health),
-    calendar: blockAll('calendar', api.calendar),
-    contacts: blockAll('contacts', api.contacts),
-    photos: blockAll('photos', api.photos),
-    notifications: blockAll('notifications', api.notifications),
-  } as T;
-}
+// A self-test (SPEC 4.4) runs the app for real but must not reach outside it,
+// and must not fail because of that: testRun.ts. store and shared stay (they
+// are scratch copies, kit shared.tsx).
+export { TEST_RUN_BLOCKED } from './testRun';
 
 export type Hatch = ReturnType<typeof createHatch>;

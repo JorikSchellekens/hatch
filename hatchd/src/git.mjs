@@ -117,6 +117,12 @@ async function changedLines(appId, n) {
   return out;
 }
 
+/** Short hash of the newest commit that touched the app, or null. */
+export async function lastCommit(appId) {
+  const r = await git(['log', '-n1', '--format=%h', '--', `${appId}/`], { allowFail: true });
+  return r.ok ? r.stdout.trim() || null : null;
+}
+
 export async function hasCommits(appId) {
   return (await history(appId, 1)).length > 0;
 }

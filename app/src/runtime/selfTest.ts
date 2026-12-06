@@ -11,7 +11,7 @@ import type { SnapTag } from '../bar/historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
 import { BLOCKED_FOR_RECEIVED, GATED_MODULES } from './gates';
-import { TEST_RUN_BLOCKED } from './hatch';
+import { isTestRunBlocked } from './testRun';
 
 export const SELFTEST_SUFFIX = '.selftest';
 export const selfTestId = (appId: string) => `${appId}${SELFTEST_SUFFIX}`;
@@ -73,7 +73,7 @@ export async function tapTargets(testId: string, max = 12): Promise<SelfTestTarg
 const errorText = (e: unknown) => String((e as Error)?.stack || e).slice(0, 1500);
 
 export function isBlockedInTest(e: unknown) {
-  return String((e as Error)?.message ?? e).startsWith(TEST_RUN_BLOCKED);
+  return isTestRunBlocked(e);
 }
 
 export async function reportReady(testId: string, ok: boolean, error?: unknown) {
@@ -84,7 +84,7 @@ export async function reportReady(testId: string, ok: boolean, error?: unknown) 
     if (ok) tags = compactTags(await measureTags(testId));
   } catch {}
   try {
-    HatchRuntime.selfTestReady(testId, JSON.stringify({ ok, error: error ? errorText(error) : undefined, targets, tags }));
+    HatchRuntime.selfTestReady(testId, JSON.stringify({ ok, error: error ? errorText(error) : undefined, blocked: error ? isBlockedInTest(error) : undefined, targets, tags }));
   } catch {}
 }
 

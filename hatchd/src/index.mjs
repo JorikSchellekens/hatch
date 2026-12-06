@@ -403,6 +403,10 @@ async function main() {
   fs.mkdirSync(config.apps, { recursive: true });
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
+  // A turn cut off by a restart ends now: kept if it had committed, else thrown away.
+  engine.useInflightFile(path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'turns-running.json'));
+  const ended = await engine.recoverInterrupted();
+  if (ended.length) log(`turns cut off by a restart: ${ended.map((e) => `${e.appId} ${e.commit ? `kept ${e.commit}` : e.removed ? 'removed' : 'thrown away'}`).join(', ')}`);
   await updateDefaults();
   // A home screen the owner chose to try while the engine was not running.
   await sharedHome();
@@ -437,7 +441,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), appStatus: status.list() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');

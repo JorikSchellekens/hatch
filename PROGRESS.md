@@ -1,6 +1,16 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Test runs never fail an app for what they leave out (owner's phone, build 101/102:
+  "a thin strip with my calendar" on home failed its self-test on "Not used in a test run:
+  launcher.on" and was thrown away). app/src/runtime/testRun.ts replaces the old dryRun: no-op
+  subscriptions, sample calendar/health/contacts data (never the real data), launcher reads go
+  through, launcher actions do nothing, only net/ble/nearby/share refuse and only asynchronously;
+  locked libraries in a test run hand out no-op listeners, null components and "not allowed"
+  permission hooks. The opening report carries `blocked`; hatchd also recognises the text (old
+  APKs) and tells Claude not to change code for it. Turns cut off by a hatchd restart end cleanly
+  at the next start ($HATCH_PRIVATE/turns-running.json; hello `boot` and `ended`). hatchd 0.7.4.
+  Tests: app/src/runtime/test/testRun.test.ts (a home with a day strip), harness 8f2 and 19.
 - 2026-12-06: Working away (owner: "some indication an app is being worked on and ready when
   I've asked changes and moved away"). hatchd/src/appStatus.mjs keeps one entry per app from the
   turn events it already sends: working, ready (done while the app was not on screen; until it is

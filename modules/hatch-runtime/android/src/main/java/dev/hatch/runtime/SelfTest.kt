@@ -180,7 +180,7 @@ object SelfTest {
 
   private fun onFirstReady(r: Run, ready: JSONObject) {
     if (!ready.optBoolean("ok", false)) {
-      r.events.put(JSONObject().put("error", ready.optString("error", "the app failed to open")).put("afterTap", 0).put("opening", true))
+      r.events.put(JSONObject().put("error", ready.optString("error", "the app failed to open")).put("afterTap", 0).put("opening", true).put("blocked", ready.optBoolean("blocked", false)))
       main.postDelayed({ shoot(r, "start"); finish(r, null) }, 300)
       return
     }

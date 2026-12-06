@@ -370,6 +370,19 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
 - The app runs on a **scratch copy of its data**: `useShared` and `useStore` read the real data
   and keep writes in memory only; side effects (notifications, intents, launching apps, opening
   links, shell, sockets, Bluetooth, Nearby, `app.ask`) do nothing. Usage is not recorded.
+  A test run never fails an app for what it leaves out (`app/src/runtime/testRun.ts`):
+  subscriptions (`launcher.on`, `notifications.on`, ...) return a no-op unsubscribe; phone data
+  (calendar, health, contacts, photos, notifications) answers with fixed sample data, never the
+  real data (the pictures go to Claude); harmless launcher reads (apps, icons, battery, layout)
+  go through; launcher actions and writes do nothing and resolve with a neutral value; only
+  net, ble, nearby and share refuse, with a rejected promise ("Not used in a test run: ..."),
+  never a synchronous throw. hatchd counts such refusals as left out, not as errors (also by
+  their text, for older APKs), and tells Claude not to change code because of them.
+- A turn cut off by a hatchd restart (killed, Hatch updated) ends at the next start: running
+  turns are noted in `$HATCH_PRIVATE/turns-running.json` with the app's commit when they began;
+  if a commit landed since, it stands, otherwise the half-written files are thrown away and the
+  app rebuilt, as Stop does. hello carries `boot` and `ended`, so a bar still waiting shows Done
+  (with Undo) or "Stopped. Your app is as it was."
 - Targets are the tagged elements of point-at (§4.0) that can be pressed, at most 6, each tapped
   from a fresh mount. Result in `<id>/.hatch/selftest/`: JPEG pictures at half size (start, then
   one after each tap), errors and the log tail, `report.json`. Claude gets the picture paths in

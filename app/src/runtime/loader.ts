@@ -43,10 +43,23 @@ function safeJson(v: unknown) {
 
 function deniedModule(name: string, real: Record<string, unknown>, testRun = false) {
   const deny = () => {
-    throw new Error(testRun ? `${TEST_RUN_BLOCKED}: ${name}` : `Not allowed: ${name}. The owner said no to this app using it.`);
+    throw new Error(`Not allowed: ${name}. The owner said no to this app using it.`);
   };
+  // In a test run a library is left out, not refused at the app: listeners get
+  // a no-op subscription and other calls a rejected promise, so a render or an
+  // effect never crashes on it (testRun.ts). Components (CameraView) draw nothing;
+  // permission hooks (useCameraPermissions) answer "not allowed".
+  const notAllowed = () => Promise.resolve({ granted: false, status: 'denied', canAskAgain: false });
+  const leftOut = (k: string) =>
+    /^[A-Z]/.test(k)
+      ? () => null
+      : /^use[A-Z]/.test(k)
+        ? () => [null, notAllowed, notAllowed]
+        : /^add\w*Listener$/.test(k)
+        ? () => ({ remove() {} })
+        : () => Promise.reject(new Error(`${TEST_RUN_BLOCKED}: ${name}.${k}`));
   const stub: Record<string, unknown> = {};
-  for (const k of Object.keys(real)) stub[k] = typeof real[k] === 'function' ? deny : real[k];
+  for (const k of Object.keys(real)) stub[k] = typeof real[k] === 'function' ? (testRun ? leftOut(k) : deny) : real[k];
   return stub;
 }
 

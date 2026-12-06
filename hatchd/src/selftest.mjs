@@ -99,9 +99,35 @@ export function appLog(appId, line) {
   } catch {}
 }
 
+/** What the phone's test run says when it leaves a call out (app/src/runtime/testRun.ts TEST_RUN_BLOCKED). */
+export const TEST_RUN_BLOCKED = 'Not used in a test run';
+
+/**
+ * A call the test run leaves out on purpose, not a fault in the app. Older
+ * APKs did not mark errors while opening as blocked (owner's home, build 101:
+ * "Not used in a test run: launcher.on" threw the change away), so the text
+ * counts too.
+ */
+export function isBlocked(e) {
+  if (e?.blocked) return true;
+  const text = String(e?.error ?? '');
+  return text.startsWith(TEST_RUN_BLOCKED) || text.includes(`Error: ${TEST_RUN_BLOCKED}`);
+}
+
 /** Errors that are the app's own (not calls a test run blocks on purpose). */
 export function realErrors(report) {
-  return (report?.errors || []).filter((e) => !e.blocked);
+  return (report?.errors || []).filter((e) => !isBlocked(e));
+}
+
+/** Calls the test run left out, e.g. ["launcher.on"], for the note to Claude. */
+export function leftOut(report) {
+  const out = new Set();
+  for (const e of report?.errors || []) {
+    if (!isBlocked(e)) continue;
+    const m = new RegExp(`${TEST_RUN_BLOCKED}: ([\\w.$-]+)`).exec(String(e.error ?? ''));
+    out.add(m ? m[1] : 'a phone feature');
+  }
+  return [...out];
 }
 
 /** What Claude is told about a test run: pictures to look at, taps, errors. */
@@ -123,6 +149,13 @@ export function describeReport(report, title = 'Test run') {
       lines.push(`- ${when}: ${String(e.error).split('\n').slice(0, 4).join(' | ')}`);
     }
   } else lines.push('No errors.');
+  const skipped = leftOut(report);
+  if (skipped.length) {
+    lines.push(
+      `Left out by the test run (not errors, the app is fine to use them; do not change code because of them): ${skipped.slice(0, 8).join(', ')}.` +
+        (report.errors.some((e) => isBlocked(e) && e.opening) ? ' The app could not open past one of them, so the pictures may not show the change.' : '')
+    );
+  }
   if (report.error) lines.push(`Note: ${report.error}`);
   return lines.join('\n');
 }

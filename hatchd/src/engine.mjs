@@ -12,7 +12,7 @@ import * as git from './git.mjs';
 import { classify, classifyByRules, isHatchUiRequest } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
-import { SelfTester, keepPictures, realErrors } from './selftest.mjs';
+import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors } from './selftest.mjs';
 import { summarizeChange } from './summary.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
@@ -52,6 +52,77 @@ export class Engine {
     // older build can never pass or fail a newer one.
     this.bundleSeq = 0;
     this.tester = new SelfTester(() => null);
+    // Turns that were running when hatchd last stopped, and how each ended
+    // (recoverInterrupted). Sent in hello so a bar still waiting on one ends.
+    this.inflightFile = null;
+    this.ended = [];
+    this.bootId = `${process.pid}-${Date.now()}`;
+  }
+
+  /** index.mjs: where running turns are noted, so a restart can end them cleanly (private dir). */
+  useInflightFile(file) {
+    this.inflightFile = file;
+  }
+
+  #readInflight() {
+    if (!this.inflightFile) return [];
+    try {
+      const list = JSON.parse(fs.readFileSync(this.inflightFile, 'utf8'));
+      return Array.isArray(list) ? list.filter((e) => e && typeof e.requestId === 'string' && apps.ID_RE.test(String(e.appId))) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  #writeInflight(list) {
+    if (!this.inflightFile) return;
+    try {
+      fs.mkdirSync(path.dirname(this.inflightFile), { recursive: true });
+      const tmp = `${this.inflightFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(list));
+      fs.renameSync(tmp, this.inflightFile);
+    } catch {}
+  }
+
+  async #noteStart(turn) {
+    if (!this.inflightFile) return;
+    const head = await git.lastCommit(turn.appId).catch(() => null);
+    this.#writeInflight([...this.#readInflight().filter((e) => e.requestId !== turn.requestId), { requestId: turn.requestId, appId: turn.appId, text: turn.text, head, isNew: !!turn.isNew, auto: !!turn.auto, t: Date.now() }]);
+  }
+
+  #noteEnd(turn) {
+    if (!this.inflightFile) return;
+    const list = this.#readInflight();
+    if (list.some((e) => e.requestId === turn.requestId)) this.#writeInflight(list.filter((e) => e.requestId !== turn.requestId));
+  }
+
+  /**
+   * At start, before any client connects: a turn that was running when hatchd
+   * stopped (killed, Hatch updated, phone restarted) never finished its
+   * checks. If it had committed, the change stands (Undo works as usual);
+   * otherwise its half-written files are thrown away and the app is rebuilt
+   * from its last good version, as Stop does. The chat says it stopped.
+   * Returns [{requestId, appId, commit, removed}].
+   */
+  async recoverInterrupted() {
+    const list = this.#readInflight();
+    const ended = [];
+    for (const e of list) {
+      try {
+        const head = await git.lastCommit(e.appId).catch(() => null);
+        if (head && head !== e.head) {
+          ended.push({ requestId: e.requestId, appId: e.appId, commit: head, removed: false });
+          continue;
+        }
+        const removed = await this.#discard(e.appId).catch(() => false);
+        if (!removed && apps.hasEntry(e.appId)) await this.#bundle(e.appId).catch(() => {});
+        if (!removed) apps.appendChat(e.appId, { role: 'stopped', requestId: e.requestId, interrupted: true });
+        ended.push({ requestId: e.requestId, appId: e.appId, commit: null, removed });
+      } catch {}
+    }
+    this.#writeInflight([]);
+    this.ended = ended;
+    return ended;
   }
 
   /** index.mjs: how to reach a client that runs self-tests (SPEC 4.4). */
@@ -274,6 +345,15 @@ export class Engine {
   }
 
   async #runTurn(turn) {
+    await this.#noteStart(turn);
+    try {
+      return await this.#runTurnNoted(turn);
+    } finally {
+      this.#noteEnd(turn);
+    }
+  }
+
+  async #runTurnNoted(turn) {
     const { appId, requestId } = turn;
     const dir = apps.appDir(appId);
     fs.mkdirSync(dir, { recursive: true });
@@ -527,6 +607,7 @@ export class Engine {
       `The checks failed:\n\n${check.error}\n\n` +
       (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
       `Fix them with the smallest change that keeps what the person asked for. ` +
+      `"${TEST_RUN_BLOCKED}: ..." is never an error: the test run leaves that phone feature out on purpose, so keep code that uses it. ` +
       `UI-thread code (worklets, useAnimatedStyle, gesture callbacks) may only call functions marked 'worklet'; use scheduleOnRN for anything else. ` +
       `Do not reply about the errors; say what the app does now.`
     );

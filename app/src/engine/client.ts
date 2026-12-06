@@ -122,7 +122,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.7.3';
+export const HATCHD_VERSION = '0.7.4';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -239,6 +239,39 @@ export function send(msg: object) {
   }
 }
 
+let lastBoot: string | null = null;
+
+/**
+ * After hatchd restarts, a turn this bar still shows as working is over:
+ * hatchd's `ended` says whether it had landed (Done, with Undo) or was thrown
+ * away ("Stopped. Your app is as it was."); one hatchd never started (still
+ * queued here, or lost in the restart) stops the same way. Only on a new
+ * hatchd (boot changed): a plain reconnect keeps every turn.
+ */
+function endCutOffTurns(m: { boot?: string; turns?: { requestId: string }[]; ended?: { requestId: string; appId: string; commit: string | null; removed?: boolean }[] }) {
+  const boot = typeof m.boot === 'string' ? m.boot : null;
+  const restarted = boot !== null && lastBoot !== null && boot !== lastBoot;
+  if (boot) lastBoot = boot;
+  if (!restarted) return;
+  const running = new Set((m.turns ?? []).map((t) => t.requestId));
+  const ended = new Map((m.ended ?? []).map((e) => [e.requestId, e]));
+  const waiting = new Set(queue.map((q: any) => q?.requestId).filter(Boolean));
+  for (const t of state.turns) {
+    if (t.phase !== 'working' || t.kind === 'action' || running.has(t.requestId) || waiting.has(t.requestId)) continue;
+    const e = ended.get(t.requestId);
+    if (e?.commit) {
+      updateTurn(t.requestId, { phase: 'done', fixing: false, commit: e.commit, appId: e.appId ?? t.appId });
+      continue;
+    }
+    if (e?.removed && e.appId) {
+      try {
+        HatchRuntime.closeApp(e.appId);
+      } catch {}
+    }
+    updateTurn(t.requestId, { phase: 'done', fixing: false, status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
+  }
+}
+
 function handle(m: any) {
   msgListeners.forEach((l) => {
     try {
@@ -252,6 +285,8 @@ function handle(m: any) {
       set({ connected: true, down: false, loggedIn: m.loggedIn ?? state.loggedIn });
       // Turns already running (this window opened mid-turn, e.g. a new app's first look).
       if (Array.isArray(m.turns)) m.turns.forEach(adopt);
+      // hatchd restarted (Hatch updated, the engine was killed) while this bar waited.
+      endCutOffTurns(m);
       if (Array.isArray(m.appStatus)) set({ appStatus: m.appStatus });
       // After a Hatch update the old hatchd keeps running (start.sh only syncs
       // the new files when it starts). Copy the files, then restart it once.

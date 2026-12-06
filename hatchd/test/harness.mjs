@@ -43,10 +43,14 @@ if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.joi
 // HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's
 // single-file Bun build: HATCHD_CMD='["bun","build/engine/hatchd/hatchd.js"]'.
 const [dCmd, ...dArgs] = process.env.HATCHD_CMD ? JSON.parse(process.env.HATCHD_CMD) : ['node', path.join(here, '..', 'src', 'index.mjs')];
-const daemon = spawn(dCmd, dArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] });
 let daemonLog = '';
-daemon.stdout.on('data', (d) => (daemonLog += d));
-daemon.stderr.on('data', (d) => (daemonLog += d));
+function startDaemon() {
+  const d = spawn(dCmd, dArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  d.stdout.on('data', (x) => (daemonLog += x));
+  d.stderr.on('data', (x) => (daemonLog += x));
+  return d;
+}
+let daemon = startDaemon();
 
 let failures = 0;
 const ok = (cond, what) => {
@@ -106,7 +110,9 @@ function onPhone(m) {
 }
 // The phone's off-screen test run (native SelfTest.kt), faked: pictures are
 // placeholder files; a bundle with "BREAK_RENDER boom" fails to open, one with
-// "TAP_CRASH boom" throws after the first tap.
+// "TAP_CRASH boom" throws after the first tap, one with "SANDBOXLIMIT" fails to
+// open on a call the test run leaves out, reported the way APKs up to build
+// 102 did (no blocked flag: owner's home, launcher.on).
 const selfTests = [];
 function fakeSelfTest(m) {
   selfTests.push(m);
@@ -120,6 +126,7 @@ function fakeSelfTest(m) {
   };
   const report = { ok: true, width: 1080, height: 2340, density: 3, shots: [shot(0, 'start')], taps: [], errors: [], tags: [{ s: 'index.tsx:3:18', x: 16, y: 120, w: 200, h: 48 }] };
   if (code.includes('BREAK_RENDER boom')) report.errors.push({ error: 'Error: BREAK_RENDER boom', afterTap: 0, opening: true });
+  else if (code.includes('SANDBOXLIMIT')) report.errors.push({ error: `Error: Not used in a test run: launcher.on\n    at anonymous (hatch-app/${m.appId}.selftest/app.js:375:19)`, afterTap: 0, opening: true });
   else
     for (let i = 0; i < Math.min(m.taps, 2); i++) {
       const label = i === 0 ? 'Add' : 'Reset';
@@ -280,6 +287,14 @@ async function fakeRun() {
   send({ type: 'history', appId: id });
   const clH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === cl.end.commit);
   ok(clH.items[0].summary === 'Changed to BREAKRENDER while closed' && clH.items[0].message === 'BREAK_RENDER while closed' && !/SUMMARY/.test(cl.end.answer), `history card line is Claude's summary: ${JSON.stringify(clH.items[0].summary)}`);
+  // 8f2. A test run that stops on a call it leaves out (launcher.on) is not the
+  // app's fault: no fix round, the change lands (owner's home, build 101).
+  const sb0 = msgs.length;
+  const sb = await ask('SANDBOXLIMIT day strip while closed', id);
+  ok(sb.end.type === 'done' && sb.end.rounds === 0 && sb.end.commit, `left-out call in the test run keeps the change (${JSON.stringify({ t: sb.end.type, r: sb.end.rounds })})`);
+  ok(!msgs.slice(sb0).some((m) => m.type === 'fixing' && m.requestId === sb.requestId), 'no fix round for a left-out call');
+  ok(src(id).includes('SANDBOXLIMIT'), 'the code that uses it stays');
+
   open.add(id);
   send({ type: 'open', appId: id });
 
@@ -535,6 +550,50 @@ async function fakeRun() {
   ok(!list17.items.some((a) => a.appId === nbId), 'not in the recent list');
 
   await automationsRun(water);
+  await restartRun(id);
+}
+
+// 19. hatchd stops mid-turn (Hatch updated, the engine killed): at the next
+// start the half-done change is thrown away, the app is rebuilt from its last
+// good version, the chat says it stopped, and hello tells the bar it ended.
+async function restartRun(id) {
+  const before = src(id);
+  const headBefore = execFileSync('git', ['-C', path.join(root, 'apps'), 'log', '-n1', '--format=%h', '--', `${id}/`]).toString().trim();
+  const r = rid();
+  send({ type: 'prompt', appId: id, text: 'SLOW change cut off by a restart', requestId: r });
+  await wait((m) => m.requestId === r && m.type === 'started');
+  await new Promise((res) => setTimeout(res, 600));
+  // Half-written files, as Claude leaves them when the process dies.
+  fs.writeFileSync(path.join(root, 'apps', id, 'index.tsx'), 'export default function App() { return <Half');
+  fs.writeFileSync(path.join(root, 'apps', id, 'strip.tsx'), 'export const x = 1;\n');
+  const running = JSON.parse(fs.readFileSync(path.join(root, 'private', 'turns-running.json'), 'utf8'));
+  ok(running.some((e) => e.requestId === r && e.appId === id && e.head === headBefore), 'a running turn is noted with its starting commit');
+  daemon.kill('SIGKILL');
+  await new Promise((res) => daemon.once('exit', res));
+  ws.removeAllListeners();
+  ws.terminate();
+  daemon = startDaemon();
+  const n0 = msgs.length;
+  await connect();
+  const hello = msgs.slice(n0).find((m) => m.type === 'hello');
+  const ended = hello?.ended?.find((e) => e.requestId === r);
+  ok(ended && ended.appId === id && ended.commit === null && !ended.removed, `hello says the cut-off turn ended, nothing kept: ${JSON.stringify(hello?.ended)}`);
+  ok(typeof hello?.boot === 'string' && hello.boot.length > 0, 'hello carries a boot id (a bar can tell hatchd restarted)');
+  ok(src(id) === before && !fs.existsSync(path.join(root, 'apps', id, 'strip.tsx')), 'the half-written change is gone, the app is as it was');
+  ok(!(distOf(id) ?? '').includes('<Half'), 'the bundle on the phone is the last good version');
+  const chat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  ok(chat.some((x) => x.role === 'stopped' && x.requestId === r && x.interrupted), 'the chat says the turn stopped');
+  send({ type: 'chat', appId: id });
+  const ch = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.some((t) => t.requestId === r));
+  ok(ch.turns.find((t) => t.requestId === r).status === 'stopped', 'the sheet shows it stopped, not running');
+  ok(JSON.parse(fs.readFileSync(path.join(root, 'private', 'turns-running.json'), 'utf8')).length === 0, 'nothing left noted as running');
+  // Go back still works after the restart.
+  send({ type: 'history', appId: id });
+  const h = await wait((m) => m.type === 'history' && m.appId === id && m.items.length > 1);
+  const gb = rid();
+  send({ type: 'restore', appId: id, commit: h.items[1].commit, requestId: gb });
+  const gbEnd = await wait((m) => m.requestId === gb && m.type === 'restored');
+  ok(gbEnd.commit && !gbEnd.removed, `Go back works after the restart (${gbEnd.commit})`);
 }
 
 // 18. Automations (SPEC 6.9): made, listed, changed, undone, switched off by asking.
