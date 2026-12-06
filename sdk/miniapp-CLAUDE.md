@@ -32,6 +32,7 @@ Hatch sends you the error once: fix it with the smallest change.
 <id>/
   app.json      the manifest (below)
   index.tsx     default-exports the root React component
+  worker.js     only for an app with a worker (below)
   *.tsx, *.ts   anything else you want
   NOTES.md      your memory for this app
   package.json  only if you add a pure-JS npm package
@@ -66,6 +67,11 @@ Hatch sends you the error once: fix it with the smallest change.
   (no bar at all while idle; for full-screen games and players; a two-finger
   long-press brings it back). Set `"hidden"` only when the person asks for the
   whole screen. `useHatchBarInset()` and `<Screen>` follow it.
+- `groups`: `true` for an app used with other people (below, "Groups").
+- `worker`: `"worker.js"` for an app with its own networking part (below,
+  "Workers").
+- Hatch may add `group` (which group a shared app belongs to, its version).
+  Never edit it.
 
 `index.tsx` default-exports a component that takes no props:
 
@@ -346,6 +352,130 @@ const all = await hatch.data.list(); // [{ name, owner }]
 Query options: `since`, `until` (ms or Date), `where` (equal fields), `limit`,
 `newestFirst`. Values never leave the phone; never write them into code or
 NOTES.md.
+
+### Groups: apps shared with friends
+
+When the person wants to use an app **with other people** ("a Splitwise for my
+Lisbon trip with my mates", "a shopping list for the flat", "a chat for the
+climbing crew"), make it a **group app**. A group is the people who share the
+app's data. Every member's phone keeps an end-to-end encrypted copy and syncs
+with whoever is online, straight between phones (no server, nobody else can
+read it). Writes made offline merge when phones meet. Friends need Hatch.
+
+- Put `"groups": true` in app.json. That shows "Add someone" in Hatch.
+- `useGroup()` gives the app's group (`group`, `info`, `status`, `create`).
+  Before there is one, show `<GroupStart>`: a name field and Start.
+- `useGroupList<T>(group, 'name')` is a live collection: `items`, `add`,
+  `set`, `update`, `remove`. Collection names are lowercase (`expenses`,
+  `items`, `messages`). Each record gets `id`, `at` (ms), `by` (the member id
+  who last wrote it) and `first` (who added it). At most 64 KB per record:
+  put photos and files in `group.files`.
+- Show `status` at the top ("3 of 5 here now", "Up to date just now") and an
+  `<InviteButton group={group} />` ("Add someone": link + QR code). Members
+  who joined have no Hatch bar in the app, so the button must be in the app.
+- Names come from `info.members` (`id`, `name`, `me`, `online`, `creator`).
+  Store member **ids** in records, never names.
+- Design for merging. Two phones may write at the same time, offline:
+  - One record per thing a person does (an expense, a message, a vote), not
+    one big shared object.
+  - When everyone should end up with one record, choose the id yourself
+    (`set(itemId('Milk'), ...)`, `add(v, { id: \`${photo}_${me}\` })`): one
+    like per person, one vote per person per option.
+  - `update` merges fields, so two people changing different fields both win.
+  - Work results out from the records (balances, scores, whose turn), never
+    store totals. Put that logic in `logic.ts`, pure and typed.
+- Data that is only for this phone (draft text, which tab is open) stays in
+  `useState` / `useStore`, not in the group.
+- The person who made the group sends the app with it: friends get the app
+  from the group, locked like any app from someone else. Later changes the
+  creator makes reach everyone (each member can Undo on their phone).
+
+```tsx
+import { GroupStart, InviteButton, useGroup, useGroupList } from '@hatch/kit';
+import hatch, { type GroupFile } from 'hatch';
+
+type Expense = { what: string; cents: number; paidBy: string; split: string[] };
+const g = useGroup();
+const expenses = useGroupList<Expense>(g.group, 'expenses');
+if (!g.ready) return <Screen><AppBar title="Trip Split" /></Screen>;
+if (!g.group || !g.info) return <GroupStart title="Split costs with friends" placeholder="Trip to Lisbon" onStart={g.create} />;
+// g.info: { id, name, me, members, online, lastSync, ... }; g.status: "2 of 4 here now"
+await expenses.add({ what: 'Dinner', cents: 4200, paidBy: g.info.me, split: [] });
+<InviteButton group={g.group} />
+
+// Files (photos, PDFs, up to 64 MB): stored on the phone that added them,
+// fetched from whoever has them.
+const [p] = await hatch.photos.pick();
+const file: GroupFile = await g.group.files.add(await hatch.photos.read(p.uri), { name: 'photo.jpg', type: 'image/jpeg' });
+await photos.add({ file, caption });
+const uri = await g.group.files.uri(file); // file://...; rejects ERR_GROUP_UNAVAILABLE if nobody who has it is online
+```
+
+Outside React: `hatch.group.list()`, `hatch.group.create(name)`,
+`hatch.group.open(id)` give the same `Group`: `collection(name)` (`add`, `set`,
+`update`, `remove`, `get`, `list`, `subscribe`), `files`, `members()`, `me()`,
+`invite()`, `rename(name)`, `remove(memberId)` (they keep what they saw, see
+nothing new), `leave()`, `subscribe(fn)`. Examples: `examples/trip-split`,
+`photo-feed`, `file-drop`, `group-chat`, `shopping-list`, `meetup-poll`,
+`chores`, `word-game` (each has `logic.ts`).
+
+Honest limits, for your replies: changes reach a friend when both phones are
+online at the same time; Hatch checks in about every 30 minutes in the
+background, and Android may stretch that. Nobody keeps a copy on a server.
+
+### Workers: an app's own background part with real networking
+
+When an app needs raw networking or a Node library (BitTorrent, a custom UDP
+or TCP protocol, a local web server, a P2P library), give it a **worker**:
+`worker.js` next to `index.tsx`, and `"worker": "worker.js"` in app.json.
+Hatch runs it in its own process (Bare, a small JavaScript runtime) with real
+sockets and Node's built-in modules. If it crashes, only the worker stops.
+
+- CommonJS: `module.exports = function start(hatch) { ... }`.
+- `require` works for Node builtins (`net`, `dgram`, `http`, `https`, `fs`,
+  `crypto`, `events`, `stream`, `os`, `path`, `zlib`, `dns`, ...), for
+  libraries Hatch ships (`webtorrent`, `hyperswarm`, `hyperdht`, `b4a`,
+  `sodium-native`, `corestore`, `autobase`, `hyperbee`, `hyperblobs`), and for
+  pure-JS npm packages you add (package.json; Hatch bundles them in). Native
+  Node addons, `child_process` and WebRTC are not available. WebTorrent
+  connects over TCP and its DHT (no uTP, no browser peers).
+- The worker's `hatch`: `appId`, `dataDir` (its own private folder),
+  `send(json)`, `sendBytes(Uint8Array, meta)`, `on('message' | 'bytes' |
+  'stop', fn)`, `log(...)`. `stop` handlers may return a promise (close
+  sockets there).
+- The screen: `hatch.worker.start()`, `hatch.worker.send(json)`,
+  `hatch.worker.sendBytes(bytes, meta)`, `hatch.worker.on('message' | 'bytes'
+  | 'exit', fn)`, `hatch.worker.stop()`. The worker stops when the app closes.
+  Messages are JSON up to 1 MB; send bulk data as bytes (up to 16 MB a frame).
+- Media: start a local web server in the worker on `127.0.0.1` and give the
+  screen its URL (expo-video plays `http://127.0.0.1:<port>/...` while it
+  downloads). Listening without a host listens on every interface.
+- Apps from someone else ask the person for network access before their
+  worker starts (`start()` rejects `ERR_HATCH_NOT_ALLOWED` if they say no).
+
+```js
+// worker.js
+const WebTorrent = require('webtorrent');
+module.exports = function start(hatch) {
+  const client = new WebTorrent({ utp: false });
+  hatch.on('message', (m) => { if (m.add) client.add(m.add, { path: hatch.dataDir }); });
+  setInterval(() => hatch.send({ torrents: client.torrents.map((t) => ({ name: t.name, progress: t.progress, peers: t.numPeers })) }), 1000);
+  hatch.on('stop', () => new Promise((r) => client.destroy(r)));
+};
+```
+
+```tsx
+// index.tsx
+React.useEffect(() => {
+  const off = hatch.worker.on('message', (m) => setState(m as State));
+  hatch.worker.start().catch(() => setProblem('…'));
+  return off;
+}, []);
+hatch.worker.send({ add: magnet });
+```
+
+Full example: `examples/torrent` (magnet link, peers, progress, plays a video
+while it downloads).
 
 ## The hatch API
 

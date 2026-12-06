@@ -475,6 +475,45 @@
   "Overnight".
 
 ## Done
+### Groups and workers: apps with friends, real networking (2026-12-06, SPEC 6.10)
+- Spike (research/p2p-groups, research/torrent-spike): Bun cannot run Holepunch (1.3.10 panics in
+  uv_get_osfhandle; 1.4.5 stubs uv_udp_*, uv_getaddrinfo, uv_thread_create); Bare can. Mac, Bare,
+  two processes on one LAN: paired 333 ms, writable 55 ms, round trip 28 to 34 ms, 4 MB blob at
+  16.2 MB/s; idle Bare 29 MB RSS. WebTorrent under Bare (Sintel, 129 MB, peers only): metadata
+  382 ms, first byte of a 1 MB range 155 ms, all of it in under 10 s, 16.8 MB/s peak.
+- packages/bare: the groups engine (Autobase + Hyperbee per group, blind-pairing invites,
+  Hyperblobs files, removal by moving to new keys, the app package in the group) and the worker
+  host, one entry (`main.js groups|worker`). Tests: engine (6), processes under Bare (4: incl. an
+  app reaching only its own groups, a crashing worker), the eight examples synced between 2 or 3
+  engines on a local DHT, and the Torrent worker seeding 3 MB in one Bare process and
+  downloading plus streaming it in another (metadata 258 ms, done 507 ms, Mac).
+- Native (modules/hatch-runtime): BareHost (spawn, frames, logs), GroupsEngine (one process,
+  restart with backoff, suspend 2 minutes after Hatch leaves the screen), GroupsCatchUp
+  (WorkManager, about every 30 minutes), HatchBareModule (calls scoped to the app; workers need
+  the `net` grant for apps from someone else), Workers (one process per app), JoinActivity (App
+  Link target, "Jorik invited you to Trip to Lisbon"), GroupApps (creator publishes, members
+  update with an Undo notification, a member's own change is a fork).
+- JS: `hatch.group`, `hatch.worker`; kit `useGroup`, `useGroupList`, `InviteButton`, `GroupStart`,
+  `InviteQr`, `groupStatus`. "Add someone" in the conversation sheet of apps with groups.
+- Examples: trip-split, photo-feed, file-drop, group-chat, shopping-list, meetup-poll, chores,
+  word-game, torrent. trip-split, group-chat and torrent ship as defaults.
+- site/: `.well-known/assetlinks.json` (dev.hatch, release key SHA-256) and `/j/` (the invite
+  page; Caddy must serve `/j/*` with `j/index.html`).
+- Found on the way: bare-net's `listen()` without a host binds only `::1`, so no torrent peer
+  could connect in; workers get a `net` that binds every interface, as Node does.
+
+### Groups: open decisions
+- **Who can change a shared app** (owner, undecided). Now: the creator's changes reach every
+  member automatically, each member can Undo (notification), and a member who changes their
+  copy keeps their own version (updates stop for them). Alternatives: members propose changes
+  the creator accepts; anyone's change reaches everyone.
+- **Always-on mirror** (owner: not now). Blind peers (`blind-peering`) would keep encrypted
+  copies so a group syncs with nobody online; the engine has a `blindPeers` option, unwired.
+- **WebRTC** (browser WebTorrent peers): out of scope. It would take `react-native-webrtc` in the
+  app process (a native WebRTC build; its APK size needs measuring), data channels
+  bridged into the worker over the frames, and a `webrtc-polyfill` shim in the worker that
+  forwards to it. Not trivial.
+
 ### Bar: the idle mark draws again, "Ask Hatch" no longer sits off centre (2026-12-06)
 - Owner (S22 Ultra, build 92): "Ask Hatch" had a lot of empty space to its left. The text centre
   was 18 dp right of the pill centre. Cause: the idle pill holds the Hatch mark, a 28 dp `Wave`,
@@ -1064,6 +1103,12 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- Groups: hole punching between two phones on mobile data (CGNAT) and phone to Mac; reconnect
+  after a Wi-Fi to mobile switch; throughput phone to phone; that addons load from
+  nativeLibraryDir with LD_LIBRARY_PATH; RSS of the groups process and of a worker; time from
+  tapping Join to the app open; APK size with Bare (estimate from the pack: 21 MB more
+  compressed, 57 MB installed); battery of the 30-minute catch-up job.
+- Workers: torrent download speed and video start time on the phone (Mac: first byte 155 ms).
 - A5: frame times of the bar while Working with sparks, while listening (mic level at about 10
   updates a second), during point-at (outline spring + thread + UI-thread hit test), and during
   the wash and afterglow. Nothing has been measured; INTERACTION 8.1 fallbacks if a state drops

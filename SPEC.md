@@ -618,7 +618,7 @@ Every mini-app gets **state that's the same on all of the owner's phones**, by d
 **Rules**
 - Received apps sync their own state between the owner's phones like any other app, with no grant needed. They never get access to other apps' docs.
 - A "Synced ✓" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
-- **Later (P2):** `hatch.shared.room(name)`, a doc shared live with *other people's* phones nearby (e.g. a group shopping list or a game). It uses the same machinery with a per-room key.
+- **Other people's phones:** see §6.10 Groups (`hatch.group`), which replaced the planned `hatch.shared.room(name)`.
 
 ### 6.7 Personal data shared across apps (owner decision 2026-12-06)
 
@@ -730,6 +730,73 @@ and Undo.
   than the Wi-Fi trigger gives ("when I get home"). Decision for the owner.
 - A screen to build automations: the owner asked for none.
 - Claude writing an automations file itself: no validation and no Undo.
+
+### 6.10 Groups and workers: apps with friends, and real networking (owner decisions 2026-12-06)
+
+"Make a Splitwise for my Lisbon trip with my mates", then "Add someone" and a link. Friends
+with Hatch get the app and the shared data, synced between whoever is online. Separately, an
+app may have a **worker** with raw sockets and Node libraries ("apps around webtorrent").
+
+**Runtime.** Holepunch (Hyperswarm, HyperDHT, Corestore, Autobase, Hyperbee, Hyperblobs,
+blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: research/p2p-groups).
+- Bare runs as **child processes of Hatch's app process** (not hatchd: friends without the
+  engine must sync too; not a bare-kit worklet: a crash there would end the launcher).
+- **One process per job**: one groups engine, and one per running app worker. A crash ends
+  only that process (the OS isolates them); idle Bare is about 29 MB RSS on the Mac (phone:
+  needs measuring). The groups engine restarts with backoff; a worker reports `exit` to its screen.
+- Packing (`packages/bare/scripts/pack-android.sh`, CI): `libbare.so` (Bare 1.40.0, android-arm64,
+  checksum pinned) and every linked addon as `lib<name>.<version>.so` in jniLibs (W^X, found
+  through `LD_LIBRARY_PATH`), `hatch-bare.bundle` and worker libraries in assets.
+- Wire: stdin/stdout frames, JSON lines plus binary frames (`{"bin":1,"n":N,...}\n` + N bytes);
+  stderr is the job's log. Lines up to 1 MB, binary frames up to 16 MB.
+
+**Groups** (`hatch.group`, kit `useGroup`, `useGroupList`, `InviteButton`, `GroupStart`)
+- A group is an encrypted Autobase (multi-writer log) with a Hyperbee view, one per group,
+  in Hatch's private storage (`files/hatch/groups`, never /sdcard). Each phone has one
+  Ed25519 key (Corestore), also its swarm identity, so a connection tells who is online.
+- Records: `collection/id -> {v, at, by, first}`; `put`, `patch` (field merge, `null` deletes),
+  `del`. The view applies only ops of current members, deterministically on every phone.
+  Files: Hyperblobs, encrypted, fetched from whoever has them (64 MB each).
+- **Scope.** An app reaches only its own groups: native sets the caller's app id for every
+  call, and the engine checks it. Received apps keep the received-app locks (§13); groups
+  need no grant (like `useShared`, data stays in Hatch and goes only to members). Join, app
+  packages and sync control are Hatch's own calls.
+- **Invites.** `https://hatch.mempoolsurfer.com/j/<id>#<invite>`: the secret is only in the
+  fragment (never sent to the website), plus a QR code. Blind pairing: any member who is online
+  can admit (the invite is a record in the group). Valid 7 days. Android App Link
+  (`site/.well-known/assetlinks.json`, autoVerify) opens JoinActivity: "Jorik invited you to
+  Trip to Lisbon", Join / Not now, asks the person's name once. Nobody online: "Nobody from the
+  group is online", Try again. Without Hatch, the `/j/` page explains; a web version is not
+  built (owner: friends must have Hatch; do not design it out).
+- **The app travels in the group.** The creator's Hatch packs the app (`.hatch` zip, version =
+  hash of `dist/`) into the group on invite and after every change. Members get it from the
+  group's phones and install it **locked**, as an app from someone else.
+- **Who can change a shared app (open decision, PROGRESS.md).** Default now: the creator's
+  changes reach every member automatically ("Jorik changed Trip Split", with Undo, which keeps
+  the old code and skips that version). A member who changes their copy has a local fork:
+  updates stop for them.
+- **Removal.** Removing a member moves the group to new keys: the remaining members get them
+  sealed to their device keys; the removed phone keeps what it had and gets nothing new.
+- **When it syncs.** While any Hatch screen is in front and for 2 minutes after; then the swarm
+  is suspended. A WorkManager job (about every 30 minutes, with a network) brings it online for
+  a minute. Android may stretch that. Copy says so plainly ("Up to date 20 min ago").
+- **Always-on mirror: later.** No server now. Designed for blind peers (Holepunch
+  `blind-peering`): a box that stores the encrypted cores without keys, so a group syncs when
+  no member is online. The engine takes a `blindPeers` list; not wired.
+
+**Workers** (`hatch.worker`; app.json `"worker": "worker.js"`)
+- `worker.js` is CommonJS, bundled by hatchd (esbuild, Node platform); Node builtins map to
+  Bare modules (`bare-node-runtime`, plus shims: `crypto` DH, `dgram`, `net` listening on all
+  interfaces like Node). Libraries Hatch ships stay external: the Holepunch set, and
+  `webtorrent` (prebuilt CommonJS, loaded on first require). No native addons, no
+  `child_process` (loads, cannot be called), no WebRTC.
+- The worker gets `send`, `sendBytes`, `on('message' | 'bytes' | 'stop')`, `dataDir` (private,
+  per app). It starts when the screen calls `hatch.worker.start()` and stops when the app closes.
+- **Grants.** Raw sockets: an app from someone else needs the `net` grant before its worker
+  starts (asked once). Local apps need none.
+- WebTorrent over TCP and its DHT (no uTP: no Android build). Browser peers (WebRTC) are out of
+  scope: adding `react-native-webrtc` would mean a WebRTC stack in the app process with data
+  channels bridged into the worker over the frames; not trivial (PROGRESS.md).
 
 ---
 
