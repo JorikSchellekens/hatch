@@ -22,6 +22,17 @@ export const S = {
   history: 'History', // home.menu.history
   historyTitle: 'What you asked for', // history.title
   historyEmpty: 'No changes yet. Everything you ask for shows up here, and you can go back to any of it.', // history.empty
+  historyOvernight: 'Overnight', // history.overnight
+
+  // What Hatch learns (COPY.md "What Hatch learns (in an app's History)")
+  learnsImprove: 'Let Hatch improve this app', // learns.improve
+  learnsImproveBody: (name: string) => `At night, while your phone charges, Hatch may make one small change to ${name}. You can undo it.`, // learns.improve.body
+  learnsTitle: 'What Hatch learns from this app', // learns.title
+  learnsBody:
+    'Hatch notices which buttons you use, how long you stay and what goes wrong. It stays on this phone. A short summary goes to Claude only when Hatch improves this app. Never anything you type.', // learns.body
+  learnsEmpty: (name: string) => `Nothing yet. Use ${name} for a bit.`, // learns.empty
+  learnsClear: 'Clear', // learns.clear
+  learnsCleared: 'Cleared.', // learns.cleared
   stopped: 'Stopped.', // bar.stopped
   errorFixing: 'Fixing it…', // bar.error.fixing
   undone: (name: string) => `Undone. ${name} is back how it was.`, // bar.undone

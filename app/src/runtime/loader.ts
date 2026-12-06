@@ -8,7 +8,7 @@ import { createHatch, TEST_RUN_BLOCKED } from './hatch';
 import { detachApp } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
-import { makeJsxDevRuntime } from './jsxDev';
+import { makeJsxDevRuntime, type Track } from './jsxDev';
 
 export type LoadedApp = {
   Component: React.ComponentType<any>;
@@ -51,7 +51,8 @@ function deniedModule(name: string, real: Record<string, unknown>, testRun = fal
 }
 
 /** Options for a self-test run (SPEC 4.4): side effects off, gated libraries refuse. */
-export type EvalOptions = { dryRun?: boolean };
+/** track: record usage (SPEC 4.4) through the jsx-dev-runtime; local apps only, never in a test run. */
+export type EvalOptions = { dryRun?: boolean; track?: Track };
 
 export function evaluateBundle(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): LoadedApp {
   const t0 = Date.now();
@@ -82,7 +83,7 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: 
     if (name === 'react') return (cache[name] = guards.wrapReact(get()));
     if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));
     // Bundles built with jsxDev (point-at sources): the same guarded runtime, plus hatchSource.
-    if (name === 'react/jsx-dev-runtime') return (cache[name] = makeJsxDevRuntime(req('react/jsx-runtime') as any));
+    if (name === 'react/jsx-dev-runtime') return (cache[name] = makeJsxDevRuntime(req('react/jsx-runtime') as any, opts?.dryRun ? undefined : opts?.track));
     return (cache[name] = get());
   };
   const module = { exports: {} as any };

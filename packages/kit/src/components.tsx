@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
+import { useAppIdOrNull } from './shared';
+import { reportScreen, reportScroll, reportTap } from './usage';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
 type Src = { hatchSource?: HatchSource };
@@ -76,6 +78,18 @@ export function Screen({
   const t = useTheme();
   const bottom = useHatchBarInset();
   const insetTop = useSafeAreaInsets().top;
+  // Scroll depth for "What Hatch learns" (SPEC 4.4): the deepest point seen, reported on unmount.
+  const appId = useAppIdOrNull();
+  const deepest = React.useRef(-1);
+  React.useEffect(() => () => {
+    if (deepest.current >= 0) reportScroll(appId, deepest.current);
+  }, [appId]);
+  const onScroll = React.useCallback((e: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => {
+    const n = e.nativeEvent;
+    const over = n.contentSize.height - n.layoutMeasurement.height;
+    if (over <= 8) return;
+    deepest.current = Math.max(deepest.current, Math.min(1, n.contentOffset.y / over));
+  }, []);
   const inner: ViewStyle = {
     paddingHorizontal: padded ? t.space.lg : 0,
     paddingTop: top ? insetTop : 0,
@@ -85,7 +99,7 @@ export function Screen({
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
       {scroll ? (
-        <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={250}>
           {children}
         </ScrollView>
       ) : (
@@ -105,12 +119,23 @@ export function AppBar({
   actions?: { icon: string; onPress: () => void; label: string }[];
 }) {
   const t = useTheme();
+  const appId = useAppIdOrNull();
+  // Each AppBar title is a screen for "What Hatch learns" (SPEC 4.4).
+  React.useEffect(() => reportScreen(appId, title), [appId, title]);
   return (
     <Appbar.Header style={{ backgroundColor: t.colors.surface }} statusBarHeight={useSafeAreaInsets().top}>
       {onBack ? <Appbar.BackAction onPress={onBack} accessibilityLabel="Back" /> : null}
       <Appbar.Content title={title} titleStyle={[t.type.title as TextStyle, { color: t.colors.onSurface }]} />
       {actions.slice(0, 2).map((a) => (
-        <Appbar.Action key={a.label} icon={a.icon} onPress={a.onPress} accessibilityLabel={a.label} />
+        <Appbar.Action
+          key={a.label}
+          icon={a.icon}
+          onPress={() => {
+            reportTap(appId, `AppBar:${a.label}`, a.label);
+            a.onPress();
+          }}
+          accessibilityLabel={a.label}
+        />
       ))}
     </Appbar.Header>
   );

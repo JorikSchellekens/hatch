@@ -11,12 +11,13 @@ import React from 'react';
 import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, Dialog, Divider, Icon, IconButton, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
 import { hasSnap, snapUri } from './snaps';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { S } from '../strings';
+import { clearUsage, setRecording } from '../runtime/usage';
 
 export type SheetMode = 'chat' | 'history' | 'recent';
 
@@ -167,8 +168,10 @@ export default function Sheet({
         })
       );
   } else if (mode === 'history') {
-    content =
-      hist && hist.length === 0 ? (
+    content = (
+      <View>
+        {appId ? <Learns appId={appId} name={name} /> : null}
+        {hist && hist.length === 0 ? (
         <Text color="onSurfaceVariant" style={styles.empty}>{S.historyEmpty}</Text>
       ) : (
         (hist ?? []).map((it, i) => (
@@ -180,7 +183,9 @@ export default function Sheet({
             {i > 0 ? <Button title={S.sheetGoBack} variant="text" onPress={() => goBack(it.commit, it.time)} /> : null}
           </View>
         ))
-      );
+      )}
+      </View>
+    );
   } else {
     const items = chat ?? [];
     const liveInLog = live ? items.some((x) => x.kind === 'turn' && x.requestId === live.requestId) : false;
@@ -394,6 +399,63 @@ function Turn({
           {onGoBack ? <Button title={S.sheetGoBack} variant="text" onPress={onGoBack} /> : null}
         </View>
       </View>
+    </View>
+  );
+}
+
+/**
+ * What Hatch learns from this app (SPEC 4.4): the per-app switch, what is kept
+ * (the same digest an improve prompt would carry) and Clear.
+ */
+function Learns({ appId, name }: { appId: string; name: string }) {
+  const t = useTheme();
+  const [data, setData] = React.useState<engine.Learns | null>(null);
+  const [cleared, setCleared] = React.useState(false);
+  React.useEffect(() => {
+    engine.learns(appId).then((r) => r && setData(r));
+  }, [appId]);
+  const enabled = data?.enabled ?? true;
+  return (
+    <View style={{ marginTop: t.space.sm, marginBottom: t.space.lg, padding: t.space.md, gap: t.space.sm, borderRadius: t.radius.md, backgroundColor: t.colors.surfaceContainerHighest }}>
+      <View style={[styles.row, { gap: t.space.md }]}>
+        <View style={{ flex: 1 }}>
+          <Text>{S.learnsImprove}</Text>
+          <Text variant="small" color="onSurfaceVariant">{S.learnsImproveBody(name)}</Text>
+        </View>
+        <Switch
+          value={enabled}
+          onValueChange={(v) => {
+            setData((d) => ({ lines: d?.lines ?? [], enabled: v }));
+            setRecording(appId, v);
+            engine.improveSet(appId, v).then((r) => r && setData(r));
+          }}
+        />
+      </View>
+      <Divider />
+      <Text variant="label">{S.learnsTitle}</Text>
+      <Text variant="small" color="onSurfaceVariant">{S.learnsBody}</Text>
+      {data && data.lines.length ? (
+        data.lines.map((l, i) => (
+          <Text key={i} variant="small">
+            {l}
+          </Text>
+        ))
+      ) : data ? (
+        <Text variant="small" color="onSurfaceVariant">{cleared ? S.learnsCleared : S.learnsEmpty(name)}</Text>
+      ) : null}
+      {data && data.lines.length ? (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Button
+            title={S.learnsClear}
+            variant="text"
+            onPress={() => {
+              clearUsage(appId);
+              setCleared(true);
+              engine.learnsClear(appId).then((r) => r && setData(r));
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

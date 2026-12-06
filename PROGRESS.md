@@ -94,6 +94,19 @@
   Presentation's decor view reach React Native and gesture-handler, and that frames reach the
   ImageReader with the screen off. Harness: a fake phone runs fake tests; a closed app's render
   error is caught off screen and fixed.
+- 2026-12-06: SPEC 4.4 step 2.5, what Hatch learns from each app. The host's jsx-dev-runtime
+  wraps onPress/onLongPress/onSubmitEditing/onValueChange (taps per source location, with a
+  readable label, and handlers over 100 ms) and onChangeText (count and final length only, never
+  the text). MiniAppHost records sessions, quick exits, first render time, errors and dead taps
+  (a short touch on the root after which no handler ran, hit-tested against the kit tags). Kit
+  AppBar titles are screens; kit Screen reports the deepest scroll point. Stored per app in
+  .hatch/usage.json (30 days of daily aggregates, 24 h / 200 raw events), flushed every 30 s
+  and at session end. Off during self-tests, for received apps and when the app's switch is
+  off. hatchd turns it into a digest of about 400 characters (harness example) for the improve
+  prompt and for the "What Hatch learns" block at the top of the History sheet (switch, digest,
+  Clear). Cost measured on the Mac with bun (app/src/runtime/test/usage.test.ts): props
+  transform 0.5 to 0.6 us per element that has a handler, 1.0 to 1.4 us per tap. Hermes on the
+  S23 runs this without a JIT, so the phone number needs measuring on the S23.
 
 ## Done
 ### A5: "Make it feel unbelievably good" (2026-12-05)

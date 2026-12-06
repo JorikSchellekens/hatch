@@ -252,6 +252,39 @@ async function fakeRun() {
   open.add(id);
   send({ type: 'open', appId: id });
 
+  // 8g. What Hatch learns (SPEC 4.4): the digest from the usage file the host writes.
+  const today = new Date();
+  const dk = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  fs.writeFileSync(
+    path.join(root, 'apps', id, '.hatch', 'usage.json'),
+    JSON.stringify({
+      v: 1,
+      days: { [dk]: { s: 9, ms: 540000, lens: [60000], quick: 2, taps: { 'index.tsx:12:5': 41 }, dead: { 'index.tsx:30:3': 6 }, screens: {}, scroll: { main: [1.8, 3] }, input: { 'index.tsx:20:5': [4, 60] }, err: {}, slow: {}, open: [120] } },
+      labels: { 'index.tsx:12:5': 'Add', 'index.tsx:30:3': 'Today (text)', 'index.tsx:20:5': 'Note' },
+      raw: [],
+    })
+  );
+  send({ type: 'learns', appId: id });
+  const lr = await wait((m) => m.type === 'learns' && m.appId === id);
+  const lt = lr.lines.join('\n');
+  ok(lr.enabled && /9 sessions/.test(lt) && /"Add" \(index\.tsx:12\) 41/.test(lt) && /Dead taps.*6 on "Today \(text\)"/.test(lt) && /Quick exits.*2 of 9/.test(lt) && /main screen 60%/.test(lt), `digest:\n    ${lr.lines.join('\n    ')}`);
+  ok(lt.length < 1500, `digest is short (${lt.length} chars)`);
+  send({ type: 'improveSet', appId: id, enabled: false });
+  const off = await wait((m) => m.type === 'learns' && m.appId === id && m.enabled === false);
+  ok(JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'improve.json'), 'utf8')).enabled === false && off, 'per-app switch saved');
+  send({ type: 'improveSet', appId: id, enabled: true });
+  await wait((m) => m.type === 'learns' && m.appId === id && m.enabled === true);
+  send({ type: 'learnsClear', appId: id });
+  const cleared = await wait((m) => m.type === 'learns' && m.appId === id && m.lines.length === 0);
+  ok(cleared && !fs.existsSync(path.join(root, 'apps', id, '.hatch', 'usage.json')), 'Clear deletes the usage file');
+  send({ type: 'improveSettings' });
+  const gs = await wait((m) => m.type === 'improveSettings');
+  send({ type: 'improveSettings', patch: { nightly: false } });
+  const gs2 = await wait((m) => m.type === 'improveSettings' && m.nightly === false);
+  ok(gs.nightly && gs.autoApply && gs2.autoApply && JSON.parse(fs.readFileSync(path.join(root, 'improve.json'), 'utf8')).nightly === false, 'global overnight switch, default on, saved');
+  send({ type: 'improveSettings', patch: { nightly: true } });
+  await wait((m) => m.type === 'improveSettings' && m.nightly === true);
+
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();
   send({ type: 'fix', appId: id, error: 'TypeError: x is undefined\n at onPress', requestId: f });

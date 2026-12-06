@@ -23,6 +23,9 @@
 //   {type:"ping"}                      -> {type:"pong"}
 //   {type:"data", collections:[{name, owner, fields}]} (hatch.data catalog: names and field types, never values)
 //   {type:"selfTestResult", testId, report} (answer to a selfTest request, SPEC 4.4)
+//   {type:"learns", appId} -> {type:"learns", appId, lines, enabled} (What Hatch learns, SPEC 4.4)
+//   {type:"learnsClear", appId}; {type:"improveSet", appId, enabled} -> learns
+//   {type:"improveSettings", patch?:{nightly?, autoApply?}} -> {type:"improveSettings", nightly, autoApply}
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
@@ -37,6 +40,7 @@ import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
 import { authStatus } from './claude.mjs';
 import { Engine } from './engine.mjs';
 import * as apps from './apps.mjs';
+import * as usage from './usage.mjs';
 import * as git from './git.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
@@ -189,6 +193,20 @@ async function handle(ws, msg) {
       return;
     case 'selfTestResult':
       return engine.tester.result(msg);
+    // What Hatch learns (SPEC 4.4): the digest the improve prompt would carry, and the switches.
+    case 'learns': {
+      if (!apps.isApp(msg.appId)) return send(ws, { type: 'learns', appId: msg.appId, lines: [], enabled: true });
+      return send(ws, { type: 'learns', appId: msg.appId, lines: usage.digest(msg.appId), enabled: usage.appSettings(msg.appId).enabled });
+    }
+    case 'learnsClear':
+      if (apps.isApp(msg.appId)) usage.clearUsage(msg.appId);
+      return send(ws, { type: 'learns', appId: msg.appId, lines: [], enabled: apps.isApp(msg.appId) ? usage.appSettings(msg.appId).enabled : true });
+    case 'improveSet':
+      if (!apps.isApp(msg.appId) || typeof msg.enabled !== 'boolean') return send(ws, { type: 'error', message: 'bad improveSet' });
+      usage.setAppSettings(msg.appId, { enabled: msg.enabled });
+      return send(ws, { type: 'learns', appId: msg.appId, lines: usage.digest(msg.appId), enabled: msg.enabled });
+    case 'improveSettings':
+      return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
     default:
       return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
   }

@@ -21,11 +21,15 @@ const HOST_TAGS = new Map<unknown, { kind: TagKind; name: string }>([
 
 type Runtime = { Fragment: unknown; jsx: (t: unknown, p: unknown, k?: unknown) => unknown; jsxs: (t: unknown, p: unknown, k?: unknown) => unknown };
 
-export function makeJsxDevRuntime(rt: Runtime) {
+/** Usage tracking (SPEC 4.4, runtime/usage.ts): wraps an element's handlers, given its source. */
+export type Track = (type: unknown, props: Record<string, unknown>, source: { fileName?: string; lineNumber?: number; columnNumber?: number }) => Record<string, unknown>;
+
+export function makeJsxDevRuntime(rt: Runtime, track?: Track) {
   return {
     Fragment: rt.Fragment,
     jsxDEV(type: unknown, props: Record<string, unknown>, key: unknown, isStatic: boolean, source: unknown) {
       const make = isStatic ? rt.jsxs : rt.jsx;
+      if (track && source && props) props = track(type, props, source as object);
       if (source && type && (typeof type === 'function' || typeof type === 'object')) {
         if ((type as { hatchKind?: string }).hatchKind) return make(type, { ...props, hatchSource: source }, key);
         const host = HOST_TAGS.get(type);

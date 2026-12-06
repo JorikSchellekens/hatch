@@ -512,6 +512,29 @@ export async function recent(): Promise<RecentItem[] | null> {
   return r ? r.items : null;
 }
 
+/** What Hatch learns from this app (SPEC 4.4): the digest the improve prompt would carry. */
+export type Learns = { lines: string[]; enabled: boolean };
+
+export async function learns(appId: string): Promise<Learns | null> {
+  return request<Learns>({ type: 'learns', appId }, (m) => m.type === 'learns' && m.appId === appId);
+}
+
+export async function learnsClear(appId: string): Promise<Learns | null> {
+  return request<Learns>({ type: 'learnsClear', appId }, (m) => m.type === 'learns' && m.appId === appId);
+}
+
+/** "Let Hatch improve this app". Off also stops recording usage for it. */
+export async function improveSet(appId: string, enabled: boolean): Promise<Learns | null> {
+  return request<Learns>({ type: 'improveSet', appId, enabled }, (m) => m.type === 'learns' && m.appId === appId);
+}
+
+export type ImproveSettings = { nightly: boolean; autoApply: boolean };
+
+/** "Improve my apps overnight" (global). With no patch, reads it. */
+export async function improveSettings(patch?: Partial<ImproveSettings>): Promise<ImproveSettings | null> {
+  return request<ImproveSettings>({ type: 'improveSettings', patch }, (m) => m.type === 'improveSettings');
+}
+
 export async function newConversation(appId: string): Promise<boolean> {
   const r = await request<{ ok: boolean }>({ type: 'newConversation', appId }, (m) => m.type === 'newConversation' && m.appId === appId);
   return !!r?.ok;

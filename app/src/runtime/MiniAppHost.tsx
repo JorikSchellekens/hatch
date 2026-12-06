@@ -11,7 +11,7 @@
 //     replaces a working one.
 //   - Any later error shows the friendly crash screen with Undo and Fix it.
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView, GestureDetector, useLongPressGesture } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, HatchAppProvider, HatchBarProvider, Text, ThemeProvider, useTheme } from '@hatch/kit';
@@ -28,6 +28,7 @@ import { registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
 import { markScratch } from '../../../packages/kit/src/shared';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
+import * as usage from './usage';
 
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
 const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
@@ -112,6 +113,15 @@ function CrashScreen({ appId, name, error, onRetry, received }: { appId: string;
   );
 }
 
+/** Rendered after the app's root: its effect runs once the whole first render is committed. */
+function FirstPaint({ onDone }: { onDone: () => void }) {
+  React.useEffect(() => {
+    onDone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 function Blank() {
   const t = useTheme();
   return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
@@ -149,6 +159,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   }, [appId, selfTest]);
   const name = manifest.name ?? appId;
   const generation = React.useRef(0);
+  const tracker = React.useMemo(() => (received ? undefined : usage.makeTracker(appId)), [appId, received]);
   const current = React.useRef<State>(state);
   current.current = state;
   // The last build that ran RENDER_SETTLE_MS without an error.
@@ -156,7 +167,10 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   // The build being tried: reported once, ok or not.
   const trial = React.useRef<{ app: LoadedApp; reported: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
 
+  // First render time per version, for "What Hatch learns" (SPEC 4.4).
+  const shownAt = React.useRef(0);
   const showApp = React.useCallback((app: LoadedApp) => {
+    shownAt.current = Date.now();
     generation.current += 1;
     setState({ kind: 'ready', app, generation: generation.current });
   }, []);
@@ -183,6 +197,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   const onAppError = React.useCallback(
     (error: Error) => {
       makeAppConsole(appId).write('error', ['[hatch] error:', error]);
+      if (!received) usage.recorder(appId)?.error(String(error?.message ?? error));
       const tr = trial.current;
       if (selfTest) {
         // Settling: the test learns the app did not open. Later: a tap threw.
@@ -231,7 +246,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
             if (!(await HatchGrants.check(GATED_MODULES[mod]))) denied.add(mod);
           }
         }
-        const app = evaluateBundle(appId, code, denied, { dryRun: selfTest });
+        const app = evaluateBundle(appId, code, denied, { dryRun: selfTest, track: received ? undefined : tracker });
         tryBuild(app);
         makeAppConsole(appId).write('info', [
           `[hatch] ${reason} (runtime ${RUNTIME_ID}): read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`,
@@ -246,13 +261,24 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
         setState({ kind: 'error', error });
       }
     },
-    [appId, realId, tryBuild, received, selfTest]
+    [appId, realId, tryBuild, received, selfTest, tracker]
   );
 
   React.useEffect(() => {
     if (received) return;
     engine.appOpened(appId);
     return () => engine.appClosed(appId);
+  }, [appId, received]);
+
+  // Sessions for "What Hatch learns" (SPEC 4.4): on screen = a session.
+  React.useEffect(() => {
+    if (received) return;
+    usage.sessionStart(appId);
+    const sub = AppState.addEventListener('change', (a) => (a === 'active' ? usage.sessionStart(appId) : usage.sessionEnd(appId)));
+    return () => {
+      sub.remove();
+      usage.sessionEnd(appId);
+    };
   }, [appId, received]);
 
   React.useEffect(() => {
@@ -294,6 +320,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     body = (
       <AppErrorBoundary key={state.generation} onError={onAppError}>
         <C />
+        {received ? null : <FirstPaint onDone={() => usage.recorder(appId)?.opened(Date.now() - shownAt.current)} />}
       </AppErrorBoundary>
     );
   }
@@ -310,6 +337,9 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
               style={styles.fill}
               // Sees every touch start without taking it: the resting bar
               // comes back on a touch near it (DESIGN 5.2a).
+              // Dead taps (SPEC 4.4): a short touch after which no handler ran.
+              onTouchStart={received ? undefined : (e) => usage.touchStart(appId, e.nativeEvent.pageX, e.nativeEvent.pageY)}
+              onTouchEnd={received ? undefined : (e) => usage.touchEnd(appId, e.nativeEvent.pageX, e.nativeEvent.pageY)}
               onStartShouldSetResponderCapture={(e) => {
                 emit('bar:touch', { appId, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
                 return false;

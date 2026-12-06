@@ -370,7 +370,7 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
 **Usage: what Hatch learns from each app** (local only)
 - Recorded by the host with no work from the app: taps per element (source location from the
   jsxDev runtime plus a readable label), dead taps (a touch that runs no handler, with the
-  tagged element under the finger), screen time (kit `Tabs`/`Stack`) or time in app, sessions
+  tagged element under the finger), screen time (each kit `AppBar` title is a screen) and time in app, sessions
   and their length, quick exits (under 5 s with no tap), scroll depth (kit `Screen`), text input
   (count and length only, **never the text**), errors and slow handlers (over 100 ms).
 - Stored on the phone in `<id>/.hatch/usage.json` (git-ignored, never shared, not in sends):
@@ -380,6 +380,10 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
   prompt to Claude**. The per-app setting says so.
 - The History sheet shows "What Hatch learns from this app": the digest, a Clear button and the
   per-app switch.
+- Where: the recorder is `app/src/runtime/usageCore.ts` (pure, unit-tested) and `usage.ts` (host
+  glue; flushes every 30 s and at session end, merging into the file so a Clear elsewhere holds).
+  The digest is `hatchd/src/usage.mjs`. Protocol: `learns`, `learnsClear`, `improveSet`,
+  `improveSettings` (see hatchd/src/index.mjs).
 
 **Overnight improvements**
 - Android WorkManager (`NightlyWorker.kt`): charging, unmetered network, device idle; it runs
