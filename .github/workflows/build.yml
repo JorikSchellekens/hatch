@@ -25,6 +25,17 @@ jobs:
     env:
       # versionCode = run number (read by app/app.config.js)
       HATCH_VERSION_CODE: ${{ github.run_number }}
+      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_MAXSIZE: 2G
+      # Gradle downloads the NDK fresh on every run, so its mtime changes and
+      # ccache's default mtime check misses every time. Check the version.
+      CCACHE_COMPILERCHECK: '%compiler% -v'
+      # Do not hash the compile directory (paths are the same every run) and
+      # allow the precompiled headers that reanimated/worklets use.
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v7
 
@@ -55,7 +66,30 @@ jobs:
             ~/.bun/install/cache
           key: node-modules-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
+      # Saves ~/.gradle (dependencies and, with --build-cache below, the local
+      # build cache of Kotlin/Java/dex outputs). Only main writes it; other
+      # branches read main's copy.
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      # ccache for every CMake/NDK build (expo-modules-core, reanimated,
+      # worklets, screens, gesture-handler, skia binding, app). The
+      # CMAKE_*_COMPILER_LAUNCHER variables are read by CMake at configure time.
+      - name: Install ccache
+        run: |
+          sudo apt-get install -y --no-install-recommends ccache >/dev/null || \
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ccache >/dev/null; }
+          ccache --version | head -1
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ github.ref_name }}-
+            ccache-${{ runner.os }}-main-
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
@@ -86,10 +120,31 @@ jobs:
         # Capped workers: parallel C++ builds (Skia, Reanimated, worklets) can
         # exhaust a hosted runner, which then gets cancelled with no error.
         run: |
+          ccache --zero-stats
           ./gradlew assembleRelease --console=plain --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" \
+            --build-cache --profile \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" \
             -Pkotlin.compiler.execution.strategy=in-process \
             || { df -h /; free -h; exit 1; }
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats --verbose || true
+
+      - name: Save ccache
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Upload Gradle profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-profile-${{ github.run_number }}
+          path: app/android/build/reports/profile/
+          retention-days: 7
 
       - name: Upload APK as a run artifact (branch builds)
         if: github.ref != 'refs/heads/main'
