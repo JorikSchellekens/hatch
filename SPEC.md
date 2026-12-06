@@ -616,6 +616,85 @@ The owner says "add a glass" in the bar anywhere; Hatch runs the water app's act
 - A Claude call for every request inside an app: it would add seconds to every change.
 - Mounting the app off screen to run an action: slower, and it runs the app's effects.
 
+### 6.9 Automations: Tasker without a screen (owner decision 2026-12-06)
+
+"An amazing Tasker-like background process that has no UI, all managed by AI." The owner says
+"at 9pm if I've had fewer than 6 glasses, nudge me", "every morning at 8 tell me today's
+calendar", "when I get home, log it", "stop the water nudge", "change it to 10pm", "what
+automations do I have?" in the bar. Answers and changes show in the bar with the drawn check
+and Undo.
+
+**An automation** is `{id, name, on, trigger, condition?, steps}`:
+- **trigger:** `time` (`at` "21:00", optional `days` 1 to 7, Monday is 1), `once` (a local date
+  and time), `interval` (`minutes`, at least 15), `charging` (`on` true or false), `battery`
+  (`below` a percent), `wifi` (joins the network `ssid`), `notification` (from `package`,
+  optional `contains`), `data` (a record is added to `collection`).
+- **condition** (optional): one number from the data store compared with a value:
+  `{collection, since: hour|today|24h|week|7d, where?: {field: value}, measure: count | sum:<field>, op, value}`.
+- **steps** (at most 5): `action` (an app's declared action, SPEC 6.8), `notify` (the title is
+  always the automation's name; the body may use `{result}`, the last action's line, and the
+  trigger's `{title}`, `{text}`, `{level}`, `{ssid}`; up to 2 buttons that each run an action;
+  `open` an app on tap), `write` (one record to a collection, as an app), `open` (a
+  notification that opens an app when tapped: Android does not let a background app start a
+  screen).
+
+**Decisions**
+- **hatchd owns them.** `hatchd/src/automations.mjs` validates, stores and keeps a revision
+  history in Hatch's private storage (`files/hatch/automations.json`, `$HATCH_PRIVATE`), never
+  on /sdcard. Each change is a revision with a hex id, so the bar's Undo is
+  `restore {appId:"automations", commit:"<rev>^"}`, like the theme. After a change hatchd
+  prints `@@hatch:automations`; EngineV2 tells the app process, which re-arms. Android never
+  writes the file; the read-only list's switch goes through hatchd too.
+- **Android runs them** in Hatch's app process, with no screen (`Automations.kt`,
+  modules/hatch-engine). Not the `:engine` process: the data store's lock and the React host
+  live in the app process, and a fire must not start hatchd (Bun) at all.
+  - Time, once and interval: **one** alarm, at the earliest next fire time of all of them
+    (`setExactAndAllowWhileIdle`; `setAndAllowWhileIdle` if exact alarms are not allowed).
+    Android 13+: `USE_EXACT_ALARM` (granted at install; Hatch is sideloaded, so the Play policy
+    on it does not apply); `SCHEDULE_EXACT_ALARM` up to Android 12. Re-armed after boot, time
+    and time-zone changes, and app updates.
+  - The alarm's receiver hands the run to an expedited WorkManager job (`AutomationWorker`).
+  - Charging and battery: receivers registered in the app process while such an automation
+    exists (Android 8+ sends these only to running apps; as the home app Hatch's process
+    normally runs), plus a WorkManager job with the charging constraint that brings the
+    process back when charging starts. Fires on the change only (charging starts, the level
+    falls below the line).
+  - Wi-Fi: `registerNetworkCallback` with a PendingIntent, which Android keeps across process
+    deaths; reading the SSID needs location permission.
+  - Notifications: the notification listener Hatch already has for dots.
+  - Data: `DataStore` appends call a hook; runs are debounced 2 s. An automation triggered by
+    a collection may not write to it or run actions (no loops).
+- **Conditions and notify, write and open steps run in Kotlin**, so most nudges never start
+  React. Only `action` steps start the shared React instance (if it is not running) and run
+  the action as a headless task (`HatchAutomation`, `HeadlessJsTaskContext`, so timers run with
+  no screen), with the same runner and 5 s limit as the bar.
+- **Claude makes them.** Words that sound like an automation ("every", "at 9pm", "when I get
+  home", "remind me", "nudge", "automation", or the name of one) go to one tool-less Haiku call
+  with a JSON schema, given the automations, the actions and the collections (names and field
+  types only). It answers create, update, delete, pause, resume, list, `none` (not about
+  automations: route as before) or `needsApp` (no app can do it yet: a new app is made with an
+  action for it, and its turn ends `AUTOMATION: <request>`, which hatchd then sets up). The
+  rules run on home and in apps; on home the classify step may also answer "automation".
+  Inside an app session Claude ends its reply with `AUTOMATION: <request>` when the owner asks
+  for something on a schedule (sdk/miniapp-CLAUDE.md).
+- **Safety.** Steps can only run declared actions of local apps, write to collections and post
+  notifications; Kotlin checks again at run time that the app is not from someone else.
+  Received apps cannot create or change automations: a bar request inside one never routes to
+  automations, and hatchd refuses steps that name one. Every notification is titled with the
+  automation's name.
+- **Read-only list:** Home settings, "Automations": each with its name, one line on when it
+  runs, and a switch. Nothing else; changes are made by asking.
+
+**Rejected**
+- One alarm per automation, or a periodic job that checks every 15 minutes: more wake-ups for
+  nothing; one alarm for the next due one is enough.
+- Firing through hatchd: every fire would start Bun, hatchd and a WebSocket.
+- Running automations in the `:engine` process: two processes would write the data store.
+- Geofences: they need Google Play services location and background location, for little more
+  than the Wi-Fi trigger gives ("when I get home"). Decision for the owner.
+- A screen to build automations: the owner asked for none.
+- Claude writing an automations file itself: no validation and no Undo.
+
 ---
 
 ## 7. `hatch` JS API
