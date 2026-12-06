@@ -1,6 +1,6 @@
 // Every way a hold to talk ends (app/src/bar/hold.ts), and the resting line acting as the bar.
 import { expect, test } from 'bun:test';
-import { afterHold, HoldEnd, noteFor, pressOutcome, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type EndReason } from '../../bar/hold';
+import { afterHold, HoldEnd, noteFor, pressCheck, pressEnded, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type EndReason } from '../../bar/hold';
 
 const HOLD_AFTER = 250;
 
@@ -48,12 +48,67 @@ test('a hold ends once: the gesture and the native release both report it, the f
   expect(e.end('background')).toBe(true);
 });
 
-test('tap on the bar or the resting line opens typing; a hold that ended before listening began still listens', () => {
-  // The resting line takes the same press as the pill (DESIGN 5.2a), so the outcome does not depend on it.
-  expect(pressOutcome(80, HOLD_AFTER)).toBe('type');
-  expect(pressOutcome(249, HOLD_AFTER)).toBe('type');
-  expect(pressOutcome(250, HOLD_AFTER)).toBe('listenLatched');
-  expect(pressOutcome(900, HOLD_AFTER)).toBe('listenLatched');
+// Tap or hold is decided from the touch's own down and up times (native MotionEvent times), never
+// from when JS got to the press. Owner, S22 build 107: one quick tap while home was busy loading
+// started latched listening instead of typing.
+
+/** Replays what the bar does: JS checks the press (late, when busy) until it is decided, then the gesture ends. */
+function press(t: { downAt: number; upAt: number; jsSeesAt: number }): 'type' | 'listen' {
+  let now = t.jsSeesAt;
+  let listening = false;
+  let waited = false;
+  // The gesture is pending until JS handles its end, which never comes before JS has seen the press.
+  for (let i = 0; i < 100 && !listening; i++) {
+    const down = now < t.upAt;
+    const touch = { down, heldMs: (down ? now : t.upAt) - t.downAt };
+    const step = pressCheck({ pending: true, touch, waited }, HOLD_AFTER);
+    if (step.kind === 'listen') listening = true;
+    else if (step.kind === 'wait') {
+      now += step.ms;
+      waited = true;
+    } else break;
+  }
+  if (listening) return 'listen';
+  return pressEnded(false) === 'type' ? 'type' : 'listen';
+}
+
+test('a fast tap handled late by a busy JS thread opens typing', () => {
+  // 50 ms tap; JS gets to it 900 ms later (the old code measured 900 ms and listened, latched).
+  expect(press({ downAt: 0, upAt: 50, jsSeesAt: 900 })).toBe('type');
+  expect(pressCheck({ pending: true, touch: { down: false, heldMs: 50 }, waited: false }, HOLD_AFTER)).toEqual({ kind: 'none' });
+  expect(pressCheck({ pending: true, touch: { down: false, heldMs: 50 }, waited: true }, HOLD_AFTER)).toEqual({ kind: 'none' });
+  // adb input tap: down and up carry the same time.
+  expect(press({ downAt: 0, upAt: 0, jsSeesAt: 400 })).toBe('type');
+  // On time, too.
+  expect(press({ downAt: 0, upAt: 80, jsSeesAt: 5 })).toBe('type');
+  expect(press({ downAt: 0, upAt: 249, jsSeesAt: 5 })).toBe('type');
+  expect(pressEnded(false)).toBe('type');
+});
+
+test('a real hold listens, from the finger\'s own down time', () => {
+  expect(press({ downAt: 0, upAt: 2000, jsSeesAt: 5 })).toBe('listen');
+  // Down 100 ms when JS looks: wait the rest, not another full 250 ms.
+  expect(pressCheck({ pending: true, touch: { down: true, heldMs: 100 }, waited: false }, HOLD_AFTER)).toEqual({ kind: 'wait', ms: 150 });
+  expect(pressCheck({ pending: true, touch: { down: true, heldMs: 250 }, waited: true }, HOLD_AFTER)).toEqual({ kind: 'listen' });
+  // JS late but the finger is still down past the threshold: listen at once.
+  expect(press({ downAt: 0, upAt: 3000, jsSeesAt: 700 })).toBe('listen');
+  expect(pressCheck({ pending: true, touch: { down: true, heldMs: 700 }, waited: false }, HOLD_AFTER)).toEqual({ kind: 'listen' });
+});
+
+test('a hold that ended before JS started opens typing, never latched listening', () => {
+  expect(press({ downAt: 0, upAt: 400, jsSeesAt: 900 })).toBe('type');
+  expect(pressCheck({ pending: true, touch: { down: false, heldMs: 400 }, waited: false }, HOLD_AFTER)).toEqual({ kind: 'none' });
+  // The finger lifts between JS's look and listening starting: the gesture's end stops it as a release.
+  expect(pressEnded(true)).toBe('release');
+});
+
+test('a press the gesture already ended (or turned into a swipe) is not checked again', () => {
+  expect(pressCheck({ pending: false, touch: { down: true, heldMs: 900 }, waited: true }, HOLD_AFTER)).toEqual({ kind: 'none' });
+});
+
+test('no window watch on this build: the gesture state decides after one wait', () => {
+  expect(pressCheck({ pending: true, touch: null, waited: false }, HOLD_AFTER)).toEqual({ kind: 'wait', ms: HOLD_AFTER });
+  expect(pressCheck({ pending: true, touch: null, waited: true }, HOLD_AFTER)).toEqual({ kind: 'listen' });
 });
 
 test('the resting line touch area covers the line and its touch zone, and is never below the touch target', () => {

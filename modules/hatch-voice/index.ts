@@ -49,6 +49,13 @@ export type StartOptions = {
 
 type Events = { onSpeech(e: SpeechEvent): void };
 
+/**
+ * The finger as the window saw it, from the MotionEvents' own down and up
+ * times (not from when JS got to it). known: false until a touch was seen.
+ * heldMs: down to now while down, down to up once lifted.
+ */
+export type TouchNow = { known: boolean; down: boolean; heldMs: number };
+
 declare class HatchVoiceNative extends NativeModule<Events> {
   isAvailable(): boolean;
   hasPermission(): boolean;
@@ -59,6 +66,8 @@ declare class HatchVoiceNative extends NativeModule<Events> {
   stop(): void;
   /** Drops the hold: just `end`. */
   cancel(): void;
+  /** The last press at the window (see TouchNow). Older builds lack it. */
+  touch?(): TouchNow;
   /** Plays HapticFeedbackConstants.<name>; false when this phone lacks the constant. */
   performHaptic(name: string): boolean;
 }

@@ -193,8 +193,10 @@
     sessions F ms (replayed R ms), gaps G ms, N session(s), segmented yes|no, words per session
     [..]" (mic mode: "sessions listening L ms, gaps between sessions G ms").
   - First press without the mic permission: "Allow the microphone, then talk", then listening starts
-    latched ("Tap to send"). A press that outlasts 250 ms before JS starts listening also listens
-    latched instead of opening typing.
+    latched ("Tap to send"). Tap or hold is decided from the touch's own down and up times
+    (native MotionEvent times, HatchVoice.touch), not from when JS got to the press: a lifted
+    finger always opens typing and never starts the mic; only a finger still down past 250 ms
+    listens (hold.ts pressCheck / pressEnded).
   - Clear states: Listening is tinted primaryContainer with "Listening", "Let go to send" / "Tap to
     send" and every word so far (up to 4 lines, then scrolls); Heard is grey with "Sending…" and a
     1.5 s draining line, tap the words to change them, send button; notes for no mic, mic busy,

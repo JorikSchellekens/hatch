@@ -49,8 +49,10 @@ import java.lang.reflect.Proxy
  * How a hold ends, always:
  *  - the finger lifts (ACTION_UP seen at the window) or the system cancels the
  *    touch (ACTION_CANCEL): `released` how=up / cancel;
- *  - a latched hold (started after the permission prompt, or when the finger
- *    had already lifted) ends at the next tap anywhere: how=tap;
+ *  - a latched hold (started after the permission prompt) ends at the next tap
+ *    anywhere: how=tap;
+ *  - a held start whose finger had already lifted never opens the mic: how=up
+ *    at once (a lifted finger is never a hold);
  *  - the window loses focus or the app goes to the background: how=focus /
  *    background; the safety cap (maxHoldMs, at most 10 minutes): how=cap;
  *  - JS calls stop (release) or cancel.
@@ -196,6 +198,23 @@ class HatchVoiceModule : Module() {
       }
     }
 
+    /**
+     * The finger as the window saw it, from the MotionEvents' own times, not from when JS got to it:
+     * known (false: no touch seen yet), down now, and heldMs (down to now, or down to up).
+     * The bar decides tap or hold from this (app/src/bar/hold.ts pressCheck).
+     */
+    Function("touch") {
+      val w = watch
+      if (w == null || !w.known || w.downTime == 0L) {
+        mapOf("known" to false, "down" to false, "heldMs" to 0)
+      } else {
+        val up = w.upTime
+        val down = up == 0L && w.fingers > 0
+        val end = if (down) SystemClock.uptimeMillis() else maxOf(up, w.downTime)
+        mapOf("known" to true, "down" to down, "heldMs" to (end - w.downTime).toDouble())
+      }
+    }
+
     /** True when the constant exists on this phone (the haptic then plays on the UI thread). */
     Function("performHaptic") { name: String ->
       val constant = hapticConstant(name) ?: return@Function false
@@ -213,9 +232,12 @@ class HatchVoiceModule : Module() {
 
   /** Reads each touch's action at the window and passes the call on unchanged. */
   private inner class TouchWatch(val original: Window.Callback) : InvocationHandler {
-    var fingers = 0
+    @Volatile var fingers = 0
     /** False until the first ACTION_DOWN seen (installed mid-touch: unknown). */
-    var known = false
+    @Volatile var known = false
+    /** The last press, from the MotionEvents' own times (uptimeMillis): when the finger went down, and when it came up (0: still down). */
+    @Volatile var downTime = 0L
+    @Volatile var upTime = 0L
     var downSinceStart = false
 
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
@@ -257,6 +279,8 @@ class HatchVoiceModule : Module() {
   private fun onTouch(w: TouchWatch, e: MotionEvent) {
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        w.downTime = e.downTime
+        w.upTime = 0L
         w.fingers = 1
         w.known = true
         if (inHold) w.downSinceStart = true
@@ -264,6 +288,7 @@ class HatchVoiceModule : Module() {
       MotionEvent.ACTION_POINTER_DOWN -> w.fingers = e.pointerCount
       MotionEvent.ACTION_POINTER_UP -> w.fingers = maxOf(0, e.pointerCount - 1)
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        w.upTime = e.eventTime
         w.fingers = 0
         w.known = true
         if (!inHold || w !== watch) return
@@ -349,12 +374,14 @@ class HatchVoiceModule : Module() {
     wordsPerSession.clear()
     fellBack = false
     watch?.downSinceStart = false
-    // The finger was already up when the hold began (JS was late): listen until a tap.
+    // The finger was already up when the hold began (it lifted between JS's check and here):
+    // a lifted finger never starts the mic. The hold ends at once, as a release.
     val w = watch
     if (o.held && w != null && w.known && w.fingers == 0) {
-      latched = true
-      Log.i(TAG, "finger already up at start: listening until a tap")
-      emit(mapOf("type" to "latched"))
+      Log.i(TAG, "finger already up at start: no mic")
+      emit(mapOf("type" to "released", "how" to "up"))
+      endHold()
+      return
     }
     logSetup()
     useFeed = o.feed && Build.VERSION.SDK_INT >= 33 && !feedBroken()
