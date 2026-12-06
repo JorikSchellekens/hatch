@@ -120,6 +120,21 @@ export const S = {
   errorShort: "That didn't work.", // bar.error.short
   errorCouldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
 
+  // Working away: an app being changed, ready, or needing you, shown above the pill (COPY.md "Working away")
+  awayMaking: (name: string) => `Making ${name}…`, // bar.status.newApp
+  awayChanging: (name: string) => `Changing ${name}…`, // bar.away.changing
+  awayMany: (n: number) => `${n} changes working…`, // bar.away.many
+  awayReady: (name: string) => `${name} is ready`, // bar.away.ready
+  awayFailed: (name: string) => `${name}: that change didn't work`, // bar.away.failed
+  awayRemoved: (name: string) => `${name} didn't work out`, // bar.away.removed
+  awayInterrupted: (name: string) => `${name} stopped halfway`, // bar.away.interrupted
+  awaySignIn: (name: string) => `Sign in to finish ${name}`, // bar.away.signin
+  awayLimit: (name: string) => `${name} is waiting for Claude`, // bar.away.limit
+  awayMore: (n: number) => `+${n}`, // bar.away.more
+  awayOpen: 'Open', // bar.away.open
+  awayTryAgain: 'Try again', // bar.away.tryAgain
+  awayA11yOpen: (line: string) => `${line}. Open it`, // bar.away.a11yOpen
+
   // Engine setup and sign-in (COPY.md section 1, screens 2 to 4)
   engineTitle: 'First, the Hatch engine', // onboarding.engine.title
   engineBody: "It's the part that makes your apps. It's free and takes about a minute.", // onboarding.engine.body

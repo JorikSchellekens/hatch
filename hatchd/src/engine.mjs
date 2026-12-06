@@ -232,6 +232,7 @@ export class Engine {
       type: 'started',
       requestId,
       appId: target,
+      text,
       isNew,
       name: name ?? apps.readManifest(target)?.name ?? target,
       summary: isNew ? S.newApp(name) : S.start,

@@ -17,5 +17,6 @@
   drawerMotion.ts how it moves and settles; drawerGesture.test.ts in the Hatch
   repo checks both.
 - ui.json is Hatch's own look (the bar and the sheets: size, place, words,
-  Changes as list or grid). Hatch draws them and reads this file; see
+  Changes as list or grid; and "status": the ring and dot on an app being
+  changed or ready, the bar's line about it, and the notification). Hatch draws them and reads this file; see
   "Hatch's own look" in ../CLAUDE.md.

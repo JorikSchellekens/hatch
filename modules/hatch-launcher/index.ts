@@ -103,6 +103,8 @@ type Events = {
   onHomePressed(e: { alreadyOnHome: boolean }): void;
   onHomeBack(e: { t: number }): void;
   onHomeShown(e: { t: number }): void;
+  /** Home left the front (HomeActivity paused). */
+  onHomeHidden(e: { t: number }): void;
   onPinRequest(e: PinRequest): void;
   onAlarmChanged(e: { nextAlarm: number | null }): void;
   onBatteryChanged(e: Battery): void;

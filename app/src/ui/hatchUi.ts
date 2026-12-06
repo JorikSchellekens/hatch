@@ -14,6 +14,8 @@
 export type BarAlign = 'center' | 'left' | 'right';
 export type ChangesLayout = 'list' | 'grid';
 export type SheetRadius = 'sm' | 'md' | 'lg';
+export type StatusWorking = 'ring' | 'none';
+export type StatusReady = 'dot' | 'ring' | 'none';
 
 export type HatchUi = {
   bar: {
@@ -36,12 +38,24 @@ export type HatchUi = {
     /** Top corner size of the sheets, from the theme's radii. */
     radius: SheetRadius;
   };
+  /** An app being worked on, ready, or needing you, after you moved away (owner request 2026-12-06). */
+  status: {
+    /** On the icon while Claude works on it: the turning dotted ring, or nothing. */
+    working: StatusWorking;
+    /** On the icon once it is ready (or needs you), until it is opened: a dot, a thin ring, or nothing. */
+    ready: StatusReady;
+    /** The Hatch bar's small line above the pill ("Tip Splitter is ready"). */
+    bar: boolean;
+    /** An Android notification when Hatch is not on screen (hatchd reads this one). */
+    notify: boolean;
+  };
 };
 
 export const UI_DEFAULTS: HatchUi = {
   bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4 },
   changes: { layout: 'list', pictures: true },
   sheet: { radius: 'lg' },
+  status: { working: 'ring', ready: 'dot', bar: true, notify: true },
 };
 
 export const UI_LIMITS = {
@@ -60,6 +74,7 @@ export function validUi(input: unknown): HatchUi {
   const bar = obj(o.bar);
   const changes = obj(o.changes);
   const sheet = obj(o.sheet);
+  const status = obj(o.status);
   const D = UI_DEFAULTS;
   const label = typeof bar.idleLabel === 'string' ? bar.idleLabel.replace(/\s+/g, ' ').trim().slice(0, UI_LIMITS.idleLabelMax) : D.bar.idleLabel;
   return {
@@ -74,6 +89,12 @@ export function validUi(input: unknown): HatchUi {
       pictures: typeof changes.pictures === 'boolean' ? changes.pictures : D.changes.pictures,
     },
     sheet: { radius: pick(sheet.radius, ['sm', 'md', 'lg'] as const, D.sheet.radius) },
+    status: {
+      working: pick(status.working, ['ring', 'none'] as const, D.status.working),
+      ready: pick(status.ready, ['dot', 'ring', 'none'] as const, D.status.ready),
+      bar: typeof status.bar === 'boolean' ? status.bar : D.status.bar,
+      notify: typeof status.notify === 'boolean' ? status.notify : D.status.notify,
+    },
   };
 }
 

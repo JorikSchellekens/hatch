@@ -42,7 +42,7 @@ class HatchLauncherModule : Module() {
 
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
-      "onHomePressed", "onHomeBack", "onHomeShown", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
+      "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
       "onWidgetsRestored",
     )
 

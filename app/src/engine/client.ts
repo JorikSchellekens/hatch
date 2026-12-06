@@ -73,6 +73,22 @@ export type ChatItem =
 export type HistoryItem = { commit: string; time: number; message: string; auto?: boolean; why?: string | null; /** Claude's one-line summary of the change (cards show it). */ summary?: string | null; lines?: Record<string, [number, number][]> | null };
 export type RecentItem = { appId: string; name: string; icon: string | null; color: string | null; time: number; message: string | null };
 
+/**
+ * An app being worked on, ready, or needing the owner (hatchd appStatus.mjs),
+ * for when they asked and moved away. `why` for needs: failed, interrupted,
+ * signin, limit. `removed`: a new app that never worked (no icon any more).
+ */
+export type AppStatusItem = {
+  appId: string;
+  name: string;
+  state: 'working' | 'ready' | 'needs';
+  isNew: boolean;
+  why: 'failed' | 'interrupted' | 'signin' | 'limit' | null;
+  removed: boolean;
+  text: string;
+  t: number;
+};
+
 export type EngineState = {
   connected: boolean;
   loggedIn: boolean | null;
@@ -80,6 +96,8 @@ export type EngineState = {
   down: boolean;
   login: { stage: 'idle' | 'starting' | 'url' | 'done' | 'failed'; url: string | null };
   turns: Turn[];
+  /** Apps being worked on, ready, or needing the owner (survives restarts: hatchd keeps it). */
+  appStatus: AppStatusItem[];
 };
 
 type Listener = () => void;
@@ -110,7 +128,7 @@ const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
 
 let ws: WebSocket | null = null;
-let state: EngineState = { connected: false, loggedIn: null, down: false, login: { stage: 'idle', url: null }, turns: [] };
+let state: EngineState = { connected: false, loggedIn: null, down: false, login: { stage: 'idle', url: null }, turns: [], appStatus: [] };
 const listeners = new Set<Listener>();
 const msgListeners = new Set<MsgListener>();
 const queue: object[] = [];
@@ -121,6 +139,8 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let wanted = false;
 const openApps = new Map<string, number>();
+/** What this window shows now (an app id, or "home"), told to hatchd for the ready and needs lines. */
+const visibleNow = new Set<string>();
 
 /** Runs an app's action in this React instance (runtime/actionHost.ts registers it). */
 export type ActionRunner = (
@@ -232,6 +252,7 @@ function handle(m: any) {
       set({ connected: true, down: false, loggedIn: m.loggedIn ?? state.loggedIn });
       // Turns already running (this window opened mid-turn, e.g. a new app's first look).
       if (Array.isArray(m.turns)) m.turns.forEach(adopt);
+      if (Array.isArray(m.appStatus)) set({ appStatus: m.appStatus });
       // After a Hatch update the old hatchd keeps running (start.sh only syncs
       // the new files when it starts). Copy the files, then restart it once.
       if (m.version !== HATCHD_VERSION && !upgradeTried) {
@@ -242,10 +263,14 @@ function handle(m: any) {
       }
       // Tell hatchd which apps are on screen (watch mode survives reconnects).
       for (const a of openApps.keys()) ws?.send(JSON.stringify({ type: 'open', appId: a }));
+      for (const a of visibleNow) ws?.send(JSON.stringify({ type: 'visible', appId: a, visible: true }));
       while (queue.length) ws?.send(JSON.stringify(queue.shift()));
       return;
     case 'pong':
       lastPong = Date.now();
+      return;
+    case 'appStatus':
+      if (Array.isArray(m.items)) set({ appStatus: m.items });
       return;
     case 'selfTest':
       // hatchd asks for an off-screen test run of an app (SPEC 4.4).
@@ -681,6 +706,25 @@ export function sendLoginCode(code: string) {
 export function appOpened(appId: string) {
   openApps.set(appId, (openApps.get(appId) ?? 0) + 1);
   send({ type: 'open', appId });
+}
+
+/**
+ * This window shows `appId` ("home" for the home screen), or stopped showing it.
+ * Showing an app clears its ready or needs line in hatchd; and while any window
+ * shows something, hatchd posts no Android notification.
+ */
+export function appVisible(appId: string, visible: boolean) {
+  if (visible === visibleNow.has(appId)) return;
+  if (visible) visibleNow.add(appId);
+  else visibleNow.delete(appId);
+  // Not queued while disconnected: hello sends what is on screen then.
+  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'visible', appId, visible }));
+}
+
+/** The owner dismissed an app's ready or needs line (a new app that never worked has no icon to open). */
+export function dismissStatus(appId: string) {
+  set({ appStatus: state.appStatus.filter((e) => e.appId !== appId || e.state === 'working') });
+  send({ type: 'seen', appId });
 }
 
 export function appClosed(appId: string) {

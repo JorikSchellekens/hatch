@@ -97,6 +97,8 @@ export function createLauncher() {
       delete: async (id: string) => {
         const ok = await native().deleteMiniApp(id);
         emit(BUS.miniAppsChanged, id);
+        // Its ready or needs line goes with it.
+        if (ok) engine.dismissStatus(id);
         return ok;
       },
       /** What was asked, newest first. */

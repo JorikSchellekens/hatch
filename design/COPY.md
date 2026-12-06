@@ -267,6 +267,28 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.undone` | Undone. {name} is back how it was. |
 | `bar.stopped` | Stopped. |
 
+### Working away (an app changed while you are somewhere else)
+
+A small line 8 dp above the idle pill, on home and in other apps (DESIGN 7,
+"Working away"). It names the most pressing app: needs you, then ready, then
+working. Tap opens that app. `{name}` is the app's name as the person named it.
+
+| Key | String |
+|---|---|
+| `bar.status.newApp` | Making {name}… (a new app, reused) |
+| `bar.away.changing` | Changing {name}… |
+| `bar.away.many` | {count} changes working… |
+| `bar.away.ready` | {name} is ready |
+| `bar.away.failed` | {name}: that change didn't work |
+| `bar.away.removed` | {name} didn't work out (a new app that never worked, so it has no icon) |
+| `bar.away.interrupted` | {name} stopped halfway |
+| `bar.away.signin` | Sign in to finish {name} |
+| `bar.away.limit` | {name} is waiting for Claude |
+| `bar.away.more` | +{count} (other apps with news, after the line) |
+| `bar.away.open` | Open |
+| `bar.away.tryAgain` | Try again (puts the words back in the bar) |
+| `bar.away.a11yOpen` | {line}. Open it |
+
 ### Actions (an app's action run from the bar, SPEC 6.8)
 
 | Key | String |
@@ -362,6 +384,9 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `safe.undone` | Your home screen is back |
 | `safe.wasReset` | Home is reset |
 | `home.a11y.making` | {name}, being made |
+| `home.a11y.changing` | {name}, being changed |
+| `home.a11y.ready` | {name}, ready |
+| `home.a11y.needs` | {name}, needs you |
 
 ---
 
@@ -716,7 +741,15 @@ Health Connect opens this from its permission screen ("privacy policy").
 |---|---|
 | `notify.ready.title` | {name} is ready |
 | `notify.ready.body` | Tap to open it. |
-| `notify.changed.title` | {name}: done |
+| `notify.changed.title` | {name}: done (a change to an app finished while you were in another app; body `notify.ready.body`) |
+| `notify.needs.title` | {name} needs you |
+| `notify.needs.failed` | That change didn't work, so it is as it was. |
+| `notify.needs.removed` | It didn't work out this time. Try saying it another way. |
+| `notify.needs.interrupted` | It stopped before it was done. Ask again to finish it. |
+| `notify.needs.signin` | Sign in to Claude to finish it. |
+| `notify.needs.limit` | Claude needs a break. Ask again a bit later. |
+| `notify.changes.channel` | Ready and needs you (quiet: no sound, no pop-up) |
+| `notify.working` | The working line while Claude works ("Making Tip Splitter…", "Changing Tip Splitter…", "2 changes working…"), silent and ongoing |
 | `notify.limitBack.title` | Claude is back |
 | `notify.limitBack.body` | You can make changes again. |
 | `notify.background.title` | Running in the background |

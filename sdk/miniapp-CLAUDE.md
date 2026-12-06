@@ -679,7 +679,8 @@ is ignored.
   "version": 1,
   "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4 },
   "changes": { "layout": "list", "pictures": true },
-  "sheet": { "radius": "lg" }
+  "sheet": { "radius": "lg" },
+  "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true }
 }
 ```
 
@@ -690,6 +691,14 @@ is ignored.
 - `changes.layout`: `list` (one card per row) or `grid` (two per row).
   `changes.pictures`: `false` hides the before/after pictures.
 - `sheet.radius`: `sm`, `md` or `lg` (the sheets' top corners).
+- `status`: how Hatch shows an app being changed, ready, or needing the
+  person after they moved away. `status.working`: `ring` (turning dots around
+  the icon) or `none`. `status.ready`: `dot`, `ring` or `none` (on the icon
+  until the app is opened once; amber for "needs you", never red).
+  `status.bar`: `false` hides the small line above the Hatch bar ("Tip
+  Splitter is ready"). `status.notify`: `false` stops the phone notification
+  when an app is ready while the person is in another app. Home code can also
+  draw its own from `useAppStatus(appId)` / `useAppStatuses()` in `@hatch/kit`.
 - Not changeable, say so kindly if asked: the permission questions and their
   words, Go back, Undo and Remove, the 3 s hold for safe mode, sign-in and
   engine messages. They keep the person safe and able to take changes back.

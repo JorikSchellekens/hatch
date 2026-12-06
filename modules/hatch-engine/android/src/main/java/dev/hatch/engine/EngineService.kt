@@ -105,7 +105,9 @@ class EngineService : Service() {
     val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     return b.setSmallIcon(android.R.drawable.stat_notify_sync)
       .setContentTitle("Hatch engine") // settings.engine
-      .setContentText("Working on your app…") // PLACEHOLDER: no COPY.md key
+      // hatchd's line for what works now ("Making Tip Splitter…", "2 changes working…"), AppNotices.
+      .setContentText(AppNotices.workingText ?: "Working on your app…") // bar.away.*; fallback PLACEHOLDER
+      .setOnlyAlertOnce(true)
       .setOngoing(true)
       .setContentIntent(open)
       .build()
@@ -131,6 +133,19 @@ class EngineService : Service() {
         context.startService(intent(context, ACTION_KEEP))
       } catch (e: Exception) {
         Log.w(TAG, "could not keep the engine service started: $e")
+      }
+    }
+
+    /** The working line changed: redraw the foreground notification if it is up. Engine process only. */
+    fun refresh(context: Context) {
+      main.post {
+        val svc = instance ?: return@post
+        if (!svc.foreground) return@post
+        try {
+          svc.getSystemService(NotificationManager::class.java)?.notify(ID, svc.notification())
+        } catch (e: Exception) {
+          Log.w(TAG, "could not update the engine notification", e)
+        }
       }
     }
 

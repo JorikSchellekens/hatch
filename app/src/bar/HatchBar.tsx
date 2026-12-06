@@ -31,7 +31,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTim
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
-import { Chip, Dialog, Icon, IconButton, Text, WaveMark, setMaking, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { Chip, Dialog, Icon, IconButton, Text, WaveMark, setMaking, tokens, useHaptics, useTheme, type AppStatusItem } from '@hatch/kit';
 import { S } from '../strings';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
@@ -51,6 +51,9 @@ import { speakReply } from './tts';
 import { scheduleLimitBack } from './notify';
 import { takeSnap } from './snaps';
 import Birth from './Birth';
+import StatusChip from './StatusChip';
+import { awayLine } from './awayLine';
+import { useAppStatusSync } from './appStatusSync';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -125,6 +128,10 @@ export default function HatchBar({
   const [resting, setResting] = React.useState(false);
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
+  useAppStatusSync();
+  // Working away (owner request 2026-12-06): another app being changed, ready, or needing
+  // you. Never the app on screen, never the turn this bar already shows.
+  const away = ui.status.bar ? awayLine(st.appStatus as AppStatusItem[], (e) => e.appId === appId || (!!turn && e.appId === turn.appId)) : null;
   const [typing, setTyping] = React.useState<false | 'plain' | 'point'>(false);
   const [text, setText] = React.useState('');
   const [undoFor, setUndoFor] = React.useState<{ turn: engine.Turn; until: number } | null>(null);
@@ -453,6 +460,24 @@ export default function HatchBar({
     const id = setTimeout(() => setResting(true), B.restAfter);
     return () => clearTimeout(id);
   }, [canRest, touchedAt]);
+  // Something new about another app: an app's bar wakes from resting, so the line shows.
+  React.useEffect(() => {
+    if (away && appId !== null) setTouchedAt(Date.now());
+  }, [away?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openAway = () => {
+    if (!away) return;
+    h.tap();
+    if (away.action === 'retry') {
+      // A new app that never worked has no icon: put the words back to try again.
+      engine.dismissStatus(away.appId);
+      setText(away.retryText);
+      openTyping();
+      return;
+    }
+    try {
+      HatchRuntime.openApp(away.appId, null, null);
+    } catch {}
+  };
   const rest = useSharedValue(0);
   React.useEffect(() => {
     rest.value = withTiming(resting ? 1 : 0, { duration: R.morph, easing: Easing.bezier(...M.easing.emphasized) });
@@ -1021,7 +1046,11 @@ export default function HatchBar({
       {talk === 'point' || typing === 'point' ? <PointAtLayer p={point} from={{ x: threadX, y: pillTop }} t={ctl.t} /> : null}
       {resting ? (
         <Animated.View pointerEvents="none" style={[styles.dock, { bottom: insets.bottom + R.gapAboveNavInset }, lineRest]}>
-          <RestingLine />
+          <View>
+            <RestingLine />
+            {/* Another app is ready or needs you: a quiet dot at the line's right end (touch near it for the line). */}
+            {away && away.tone !== 'working' ? <View style={[styles.restDot, { backgroundColor: away.tone === 'needs' ? t.colors.attention : t.colors.primary }]} /> : null}
+          </View>
         </Animated.View>
       ) : null}
       {birth ? <Birth key={birth} appId={birth} from={{ x: width / 2, y: height - bottom - tokens.wave.barCyFromBottom }} onDone={() => setBirth(null)} /> : null}
@@ -1034,6 +1063,7 @@ export default function HatchBar({
             ))}
           </View>
         ) : null}
+        {away && view.kind === 'idle' && !resting && !sheet ? <StatusChip key={away.key} line={away} onPress={openAway} /> : null}
         {/* One detector for the idle pill, the resting line and the whole hold: it never unmounts mid-hold. */}
         <GestureDetector gesture={pan}>
           <View collapsable={false} style={[styles.touch, resting ? restingZone : null]}>
@@ -1100,6 +1130,7 @@ const styles = StyleSheet.create({
   touch: { alignItems: 'center', justifyContent: 'flex-end' },
   tile: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   dot: { width: B.limitDot, height: B.limitDot, borderRadius: B.limitDot / 2 },
+  restDot: { position: 'absolute', right: 2, top: R.canvas.height / 2 - 3, width: 6, height: 6, borderRadius: 3 },
   undo: {
     width: B.undoChip.w,
     height: B.undoChip.h,

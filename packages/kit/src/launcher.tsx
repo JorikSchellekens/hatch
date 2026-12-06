@@ -53,6 +53,7 @@ import { velocityTracker } from './velocity';
 import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
+import { useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIcon(id: string, size: number): string | null };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
@@ -408,7 +409,9 @@ export function AppIcon(props: AppIconProps) {
  */
 function MakingRing({ id, size }: { id: string; size: number }) {
   const t = useTheme();
-  const state = useMaking(id);
+  const made = useMaking(id);
+  // home/ui.json status.working "none": no ring while Claude works.
+  const state = useAppStatuses().look.working === 'none' ? null : made;
   const D = tokens.motion.duration;
   const emph = Easing.bezier(...tokens.motion.easing.emphasized);
   const r = size / 2 + 7;
@@ -470,6 +473,44 @@ function MakingRing({ id, size }: { id: string; size: number }) {
   );
 }
 
+/**
+ * Ready, or needs you, until the app is opened once (home/ui.json status.ready):
+ * "dot" a 10 dp dot at the icon's top left (`primary`, or `attention` for
+ * needs you) with a 2 dp `surface` ring, like the mini-app badge; "ring" a
+ * 2 dp ring 5 dp outside the icon. It fades in after the "being made" ring
+ * has closed (`long`), over `medium`. Never red.
+ */
+function StatusMark({ id, size }: { id: string; size: number }) {
+  const t = useTheme();
+  const st = useAppStatus(id);
+  const { look } = useAppStatuses();
+  const D = tokens.motion.duration;
+  const on = !!st && st.state !== 'working' && look.ready !== 'none';
+  const shown = useSharedValue(0);
+  React.useEffect(() => {
+    shown.value = on ? withDelay(D.long, withTiming(1, { duration: D.medium, easing: Easing.bezier(...tokens.motion.easing.emphasized) })) : 0;
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
+  if (!on) return null;
+  const color = st!.state === 'needs' ? t.colors.attention : t.colors.primary;
+  if (look.ready === 'ring') {
+    const box = size + 10;
+    return (
+      <Reanimated.View
+        pointerEvents="none"
+        style={[{ position: 'absolute', left: -5, top: -5, width: box, height: box, borderRadius: box / 2, borderWidth: 2, borderColor: color }, fade]}
+      />
+    );
+  }
+  const d = tokens.home.readyDotSize;
+  return (
+    <Reanimated.View
+      pointerEvents="none"
+      style={[{ position: 'absolute', left: (56 - size) / 2 - 1, top: -1, width: d, height: d, borderRadius: d / 2, backgroundColor: color, borderWidth: 2, borderColor: t.colors.surface }, fade]}
+    />
+  );
+}
+
 const BORN_FRESH_MS = 2000;
 
 function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
@@ -494,6 +535,7 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
   const miniId = item.type === 'mini' ? item.id : null;
   const makingState = useMaking(miniId);
+  const status = useAppStatus(miniId);
   const bornAt = useBorn(miniId);
 
   // Press feedback (0.96) and drag lift (1.1) on the spatialFast spring, on the UI thread.
@@ -558,7 +600,15 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
       collapsable={false}
       style={[styles.icon, { opacity: dim && makingState !== 'making' ? 0.5 : 1 }, style, bodyStyle]}
       accessibilityRole="button"
-      accessibilityLabel={makingState === 'making' ? `${item.label}, being made` /* home.a11y.making */ : item.label}
+      accessibilityLabel={
+        makingState === 'making' || status?.state === 'working'
+          ? `${item.label}, ${status && !status.isNew ? 'being changed' /* home.a11y.changing */ : 'being made' /* home.a11y.making */}`
+          : status?.state === 'ready'
+            ? `${item.label}, ready` /* home.a11y.ready */
+            : status?.state === 'needs'
+              ? `${item.label}, needs you` /* home.a11y.needs */
+              : item.label
+      }
     >
       <View ref={imageRef} collapsable={false} style={{ width: size, height: size }} onLayout={measureRect}>
         {miniId ? <MakingRing id={miniId} size={size} /> : null}
@@ -566,6 +616,7 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
           {image}
           <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
           {showBadge ? <MadeBadge size={size} /> : null}
+          {miniId ? <StatusMark id={miniId} size={size} /> : null}
         </Reanimated.View>
       </View>
       {label ? (

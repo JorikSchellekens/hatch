@@ -53,6 +53,13 @@ class HomeActivity : ReactActivity() {
     Launcher.emit("onHomeShown", mapOf("t" to System.currentTimeMillis()))
   }
 
+  override fun onPause() {
+    // Home left the front (an app opened over it, or another app): the engine's
+    // "working away" notifications use this (hatchd appStatus.mjs).
+    Launcher.emit("onHomeHidden", mapOf("t" to System.currentTimeMillis()))
+    super.onPause()
+  }
+
   override fun onDestroy() {
     if (current?.get() === this) current = null
     super.onDestroy()

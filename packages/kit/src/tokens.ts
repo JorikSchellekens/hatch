@@ -211,6 +211,7 @@ export const tokens = {
     columns: 4, rows: 5, dockSlots: 4,
     iconSize: 56, labelGap: 4, cellPaddingX: 8,
     badgeSize: 16, dotSize: 8,
+    readyDotSize: 10,       // ready / needs you, until the app is opened (home/ui.json status.ready "dot")
   },
 
   icon: {

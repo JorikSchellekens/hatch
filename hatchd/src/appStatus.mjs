@@ -1,0 +1,248 @@
+// What each app is waiting on, for when the owner asked and moved away (owner
+// request 2026-12-06). Built from the turn events hatchd already sends, kept
+// in a small private file so it survives Hatch and hatchd restarts.
+//
+// One entry per app at most:
+//   working  a turn runs for it (a new app: being made)
+//   ready    the turn finished while the app was not on screen; clears when
+//            the app is opened once
+//   needs    the turn failed, stopped halfway (hatchd restarted), or waits
+//            for sign-in or Claude's limit; clears when the app is opened
+// An app on screen when its turn ends gets no entry: the bar there showed it.
+//
+// Windows report what is on screen with {type:"visible", appId, visible}
+// ("home" for the home screen). "Hatch is on screen" = any window shows
+// anything; only when it is not does a ready or needs entry post an Android
+// notification (index.mjs prints it for the v2 engine, EngineV2.kt posts it).
+//
+// Pure apart from the file: index.mjs wires broadcast and notices.
+import fs from 'node:fs';
+import path from 'node:path';
+import { S } from './strings.mjs';
+
+/** Turns for these are not apps on the grid: no entry. */
+export const NOT_APPS = new Set(['home', 'theme', 'automations']);
+
+const MAX = 40;
+
+export class AppStatus {
+  /**
+   * @param {object} o
+   * @param {string|null} [o.file] where to keep the entries (null: memory only)
+   * @param {() => number} [o.now]
+   * @param {(items: object[]) => void} [o.onChange] the list changed (broadcast it)
+   * @param {(notice: object) => void} [o.onNotice] {op:"post", appId, state, title, body} | {op:"cancel", appId} | {op:"working", text}
+   * @param {() => boolean} [o.notify] home/ui.json status.notify (default on)
+   * @param {(appId: string) => boolean} [o.exists] the app is still on the phone
+   */
+  constructor({ file = null, now = Date.now, onChange = () => {}, onNotice = () => {}, notify = () => true, exists = () => true } = {}) {
+    this.file = file;
+    this.now = now;
+    this.onChange = onChange;
+    this.onNotice = onNotice;
+    this.notify = notify;
+    this.exists = exists;
+    /** appId -> {appId, name, state, isNew, why, removed, text, requestId, t} */
+    this.items = new Map();
+    /** requestId -> appId, for turns this tracks */
+    this.reqs = new Map();
+    /** window -> Set of appIds on screen */
+    this.views = new Map();
+    this.workingText = null;
+  }
+
+  // ---- persistence --------------------------------------------------------
+
+  /** Reads the file. Entries still "working" lost their turn when hatchd stopped: they need you now. */
+  load() {
+    if (!this.file) return this;
+    let list = [];
+    try {
+      list = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    } catch {}
+    if (!Array.isArray(list)) list = [];
+    let changed = false;
+    for (const e of list) {
+      if (!e || typeof e.appId !== 'string' || !['working', 'ready', 'needs'].includes(e.state)) continue;
+      if (!e.removed && !this.exists(e.appId)) {
+        changed = true;
+        continue;
+      }
+      if (e.state === 'working') {
+        this.items.set(e.appId, { ...e, state: 'needs', why: 'interrupted', t: this.now() });
+        changed = true;
+      } else this.items.set(e.appId, e);
+    }
+    if (changed) this.#save();
+    return this;
+  }
+
+  #save() {
+    if (!this.file) return;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify([...this.items.values()]));
+      fs.renameSync(tmp, this.file);
+    } catch {}
+  }
+
+  // ---- reading ------------------------------------------------------------
+
+  /** Oldest first. Apps deleted since drop out (a removed new app that failed stays until dismissed). */
+  list() {
+    return [...this.items.values()].filter((e) => e.removed || this.exists(e.appId)).sort((a, b) => a.t - b.t);
+  }
+
+  get(appId) {
+    return this.items.get(appId) ?? null;
+  }
+
+  onScreen(appId) {
+    for (const set of this.views.values()) if (set.has(appId)) return true;
+    return false;
+  }
+
+  /** Any Hatch window shows something (home or an app). */
+  hatchOnScreen() {
+    for (const set of this.views.values()) if (set.size) return true;
+    return false;
+  }
+
+  // ---- events -------------------------------------------------------------
+
+  /** Every message hatchd broadcasts goes through here. */
+  observe(m) {
+    if (!m || typeof m !== 'object') return;
+    const id = m.requestId;
+    switch (m.type) {
+      case 'started': {
+        if (!id || !m.appId || NOT_APPS.has(m.appId)) return;
+        this.reqs.set(id, m.appId);
+        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: !!m.isNew, why: null, removed: false, text: clip(m.text), requestId: id });
+        return;
+      }
+      case 'appCreated': {
+        const appId = this.reqs.get(id);
+        const e = appId && this.items.get(appId);
+        if (e && e.requestId === id) this.#put(appId, { ...e, isNew: true, name: m.name || e.name });
+        return;
+      }
+      case 'done': {
+        const appId = this.#take(id);
+        if (!appId) return;
+        const e = this.items.get(appId);
+        if (!e || e.requestId !== id) return;
+        const name = m.name || e.name;
+        // Stopped, answered without changing anything, or watched to the end: nothing to come back for.
+        if (m.stopped || (!m.commit && !e.isNew) || this.onScreen(appId)) return this.#drop(appId);
+        this.#put(appId, { ...e, name, state: 'ready', why: null });
+        return;
+      }
+      case 'error': {
+        const appId = this.#take(id);
+        if (!appId) return;
+        const e = this.items.get(appId);
+        if (!e || e.requestId !== id) return;
+        if (this.onScreen(appId) && !m.removed) return this.#drop(appId);
+        this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed });
+        return;
+      }
+      case 'restored':
+        // Go back to before the app existed: it is gone, and so is its line.
+        if (m.removed && m.appId) this.#drop(m.appId);
+        return;
+      case 'needs': {
+        const appId = this.#take(id);
+        if (!appId) return;
+        const e = this.items.get(appId);
+        if (!e || e.requestId !== id) return;
+        if (this.onScreen(appId)) return this.#drop(appId);
+        this.#put(appId, { ...e, state: 'needs', why: m.kind === 'login' ? 'signin' : 'limit' });
+        return;
+      }
+    }
+  }
+
+  /** A window shows `appId` (or stopped showing it). Showing it clears ready and needs. */
+  visible(win, appId, on) {
+    if (typeof appId !== 'string' || !appId) return;
+    let set = this.views.get(win);
+    if (!set) this.views.set(win, (set = new Set()));
+    if (on) {
+      set.add(appId);
+      this.seen(appId);
+    } else set.delete(appId);
+  }
+
+  /** A window went away (closed socket): nothing of it is on screen any more. */
+  dropWindow(win) {
+    this.views.delete(win);
+  }
+
+  /** The owner opened the app, or dismissed its line in the bar. Working stays. */
+  seen(appId) {
+    const e = this.items.get(appId);
+    if (e && e.state !== 'working') this.#drop(appId);
+  }
+
+  // ---- internals ----------------------------------------------------------
+
+  #take(requestId) {
+    if (!requestId) return null;
+    const appId = this.reqs.get(requestId) ?? null;
+    this.reqs.delete(requestId);
+    return appId;
+  }
+
+  #put(appId, fields) {
+    const prev = this.items.get(appId);
+    const next = { appId, ...fields, t: this.now() };
+    this.items.delete(appId);
+    this.items.set(appId, next);
+    while (this.items.size > MAX) this.items.delete(this.items.keys().next().value);
+    this.#changed();
+    if (next.state === 'working') {
+      if (prev && prev.state !== 'working') this.onNotice({ op: 'cancel', appId });
+    } else if (!prev || prev.state !== next.state || prev.why !== next.why) {
+      this.onNotice({ op: 'cancel', appId });
+      if (!this.hatchOnScreen() && this.notify()) this.onNotice({ op: 'post', appId, state: next.state, ...noticeText(next) });
+    }
+  }
+
+  #drop(appId) {
+    if (!this.items.delete(appId)) return;
+    this.#changed();
+    this.onNotice({ op: 'cancel', appId });
+  }
+
+  #changed() {
+    this.#save();
+    this.onChange(this.list());
+    const text = workingLine(this.list());
+    if (text !== this.workingText) {
+      this.workingText = text;
+      this.onNotice({ op: 'working', text });
+    }
+  }
+}
+
+function clip(text) {
+  return typeof text === 'string' ? text.slice(0, 300) : '';
+}
+
+/** The silent "while working" line: one app by name, several as a count. null: nothing works. */
+export function workingLine(items) {
+  const w = items.filter((e) => e.state === 'working');
+  if (!w.length) return null;
+  if (w.length > 1) return S.changesWorking(w.length);
+  return w[0].isNew ? S.newApp(w[0].name) : S.changingApp(w[0].name);
+}
+
+/** Title and body of the Android notification (COPY.md section 8). */
+export function noticeText(e) {
+  if (e.state === 'ready') return e.isNew ? { title: S.noticeReady(e.name), body: S.noticeOpen } : { title: S.noticeChanged(e.name), body: S.noticeOpen };
+  const body =
+    e.why === 'signin' ? S.noticeSignIn : e.why === 'limit' ? S.noticeLimit : e.why === 'interrupted' ? S.noticeInterrupted : e.removed ? S.noticeRemoved : S.noticeFailed;
+  return { title: S.noticeNeeds(e.name), body };
+}

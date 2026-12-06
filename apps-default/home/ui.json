@@ -12,5 +12,11 @@
   },
   "sheet": {
     "radius": "lg"
+  },
+  "status": {
+    "working": "ring",
+    "ready": "dot",
+    "bar": true,
+    "notify": true
   }
 }

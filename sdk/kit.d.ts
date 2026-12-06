@@ -338,6 +338,38 @@ declare module '@hatch/kit' {
   export function registerIconRect(id: string, rect: IconRect | null): void;
   export function iconRect(id: string): IconRect | null;
   export function onIconRect(id: string, fn: (rect: IconRect | null) => void): () => void;
+
+  // ---- working away: an app being changed, ready, or needing you ---------
+  // Hatch keeps this (it survives restarts) and AppIcon draws it from
+  // home/ui.json "status". Home code may draw its own from these hooks.
+  export type AppStatusState = 'working' | 'ready' | 'needs';
+  export type AppStatusItem = {
+    appId: string;
+    name: string;
+    state: AppStatusState;
+    /** A new app being made. */
+    isNew: boolean;
+    /** For needs: what happened. */
+    why: 'failed' | 'interrupted' | 'signin' | 'limit' | null;
+    /** A new app that never worked: there is no icon for it. */
+    removed: boolean;
+    /** What the person asked for. */
+    text: string;
+    t: number;
+  };
+  export type AppStatusLook = { working: 'ring' | 'none'; ready: 'dot' | 'ring' | 'none'; bar: boolean; notify: boolean };
+  export const APP_STATUS_LOOK: AppStatusLook;
+  /** Host only (the Hatch bar keeps it up to date). */
+  export function setAppStatus(items: AppStatusItem[], look?: AppStatusLook): void;
+  /** One app's state (working, ready until opened, needs you), or null. */
+  export function useAppStatus(id: string | null | undefined): AppStatusItem | null;
+  export function useAppStatuses(): { items: AppStatusItem[]; look: AppStatusLook };
+  export function getAppStatus(id: string): AppStatusItem | null;
+  /** The most pressing app (needs you, ready, working; newest first) and how many others. */
+  export function statusSummary(
+    items: AppStatusItem[],
+    skip?: (e: AppStatusItem) => boolean
+  ): { top: AppStatusItem; others: number; working: number } | null;
   /** Asks every icon on screen to measure itself again (after scrolling). */
   export function requestRemeasure(): void;
 

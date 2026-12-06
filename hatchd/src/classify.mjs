@@ -21,9 +21,14 @@ const NOT_BAR = /\bbar (chart|graph|code|tab)s?\b|\b(chocolate|candy|snack|progr
 const SHEETS = /\b(changes|conversation) (sheets?|cards?|panel|screen|list)\b|\b(the|hatch'?s?|all) sheets?\b(?! (music|of))/i;
 const UI_VERB = /\b(smaller|bigger|larger|tinier|left|right|cent(er|re)d?|align(ed)?|move|grid|list|columns?|rounder|square|corners?|transparent|opacity|see-through|faded|label|words?|say|text|pictures?|images?|hide|show|size)\b/i;
 
+// How "working away" looks (home/ui.json status): the dot or ring on a ready
+// app's icon, the bar's line, and the notification when an app is ready.
+const STATUS_UI = /\b(ready|working|needs[- ]you) (dots?|rings?|marks?|line)\b|\bnotif\w*\b[^.]*\b(apps?|changes?) (is |are )?(ready|done|finished)\b/i;
+
 /** True for "make the bar smaller and left-aligned", "show the Changes cards as a grid". */
 export function isHatchUiRequest(text) {
   const t = String(text || '');
+  if (STATUS_UI.test(t) && !/\bmake (me|us) an?\b/i.test(t)) return true;
   if (!UI_VERB.test(t)) return false;
   if (BAR.test(t) && !NOT_BAR.test(t)) return true;
   return SHEETS.test(t);

@@ -1,6 +1,25 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Working away (owner: "some indication an app is being worked on and ready when
+  I've asked changes and moved away"). hatchd/src/appStatus.mjs keeps one entry per app from the
+  turn events it already sends: working, ready (done while the app was not on screen; until it is
+  opened once) and needs you (failed, a removed new app, stopped halfway by a hatchd restart,
+  sign-in or Claude's limit). Kept in $HATCH_PRIVATE/app-status.json; on start "working" becomes
+  needs you "stopped halfway". Windows say what is on screen ({type:"visible"}: MiniAppHost from
+  onAppVisible, HomeHost from the new native onHomeShown/onHomeHidden); showing an app clears its
+  line; broadcast as {type:"appStatus"} and in hello. Icons (kit AppIcon, so home grid, dock and
+  drawer): the turning ring while working, then a 10 dp `primary` dot top left until opened
+  (`attention` for needs you). The bar: a small chip above the idle pill ("Tip Splitter is ready
+  · Open", "2 changes working…"), tap opens the app; in apps news wakes the pill and a 6 dp dot
+  sits by the resting line. Outside Hatch: "@@hatch:notice" lines -> AppNotices.kt posts one quiet
+  notification per app (low importance channel "Ready and needs you"), only when no Hatch window
+  is in front and notifications are allowed (never asks); opening the app cancels it. The engine's
+  existing silent foreground notification now names what works ("Making Tip Splitter…").
+  The look lives in home/ui.json "status" {working, ready, bar, notify} (hatchd reads notify);
+  "make the ready dot a ring" / "stop notifying me when my apps are ready" route there
+  (classify.mjs). Tests: hatchd/test/appStatus.test.mjs, kit appStatus, awayLine, client, hatchUi.
+  Not done: the Termux engine gets no outside-Hatch notification (no native line reader there).
 - 2026-12-06: Hold to talk made reliable and clear (owner, S22 Ultra build 93: "misses a lot of
   words... not clear if it's working or still listening... first time it popped up text").
   Causes found: (1) the bar's GestureDetector wrapped only the idle content, so it unmounted when
@@ -1107,6 +1126,12 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- Working away (2026-12-06): no ongoing notification of its own while Claude works; the engine's
+  required foreground notification already exists and now carries the working line, so one
+  silent notification, not two. Ready and needs-you notifications are low importance (no sound,
+  no pop-up) and only when no Hatch screen is in front. A question that changed nothing leaves no
+  ready mark. Home, theme and automation turns get no entry (no icon to mark). Ready for a change
+  to an existing app says "{name}: done" (COPY notify.changed.title).
 - Data and actions (2026-12-06): collection names are 2 to 4 lowercase dot-joined words. The
   catalog sent to Claude has names, owners and field types only (no values, no counts). One
   grant covers reading and writing another app's collection. "Allow once" lasts until Hatch

@@ -94,6 +94,25 @@ function useMorning() {
   }, []);
 }
 
+/**
+ * Tells hatchd whether the home screen is in front (HomeActivity resumed or
+ * paused): while any Hatch window is, a ready app gets no Android notification,
+ * the bar's line says it instead.
+ */
+function useHomeVisible() {
+  React.useEffect(() => {
+    engine.appVisible('home', AppState.currentState === 'active');
+    if (!HatchLauncher) return;
+    const subs = [
+      HatchLauncher.addListener('onHomeShown', () => engine.appVisible('home', true)),
+      HatchLauncher.addListener('onHomeHidden', () => engine.appVisible('home', false)),
+      // Older shells have no onHomeHidden: going to the background still counts.
+      AppState.addEventListener('change', (a) => a !== 'active' && engine.appVisible('home', false)),
+    ];
+    return () => subs.forEach((x) => x.remove());
+  }, []);
+}
+
 /** The kit theme, following live wallpaper colour changes (no activity recreate). */
 function LiveTheme({ children }: { children: React.ReactNode }) {
   const o = useThemeOverrides();
@@ -115,6 +134,7 @@ export default function HomeHost() {
   });
   const [menu, setMenu] = React.useState(false);
   useMorning();
+  useHomeVisible();
   const generation = React.useRef(0);
   const current = React.useRef<State>(state);
   current.current = state;

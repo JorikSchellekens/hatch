@@ -43,6 +43,12 @@ test('the idle label is trimmed to 24 characters, and may be empty', () => {
   expect(validUi({ bar: { idleLabel: '' } }).bar.idleLabel).toBe('');
 });
 
+test('"stop telling me when apps are ready" and "make the ready dot a ring"', () => {
+  expect(validUi({ status: { notify: false } }).status).toEqual({ ...UI_DEFAULTS.status, notify: false });
+  expect(validUi({ status: { ready: 'ring', working: 'none', bar: false } }).status).toEqual({ working: 'none', ready: 'ring', bar: false, notify: true });
+  expect(validUi({ status: { ready: 'sparkles', notify: 'no' } }).status).toEqual(UI_DEFAULTS.status);
+});
+
 test('a broken file keeps the last good look; a missing one is the defaults', () => {
   expect(parseUi('{"bar": ')).toBeNull();
   expect(parseUi(null)).toEqual(UI_DEFAULTS);

@@ -40,14 +40,21 @@
 //   {type:"automationSet", id, on} -> automations (Settings' switch)
 //   restore with appId "automations", commit "<rev>^": the bar's Undo of an automation change
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
+//   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
+//                                         clears its ready or needs line, appStatus.mjs)
+//   {type:"seen", appId}               (the owner dismissed the app's ready or needs line in the bar)
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
 //   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
-//   needs, started, appCreated, appReady, choose, restored.
+//   needs, started, appCreated, appReady, choose, restored,
+//   appStatus {items:[{appId, name, state:"working"|"ready"|"needs", isNew, why, removed, text, t}]}
+//   (also in hello: apps being worked on, ready, or needing the owner; appStatus.mjs).
 // hatchd -> one client: action {requestId, appId, name, action, title, params, status, via} (run it, show the
 //   result: SPEC 6.8), runAction {requestId, appId, action, params, title} (run it, no bar; reply actionResult).
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { runCheckAppCli } from './checks.mjs';
 import { spawn } from 'node:child_process';
@@ -68,6 +75,7 @@ import * as defaults from './defaults.mjs';
 import { applySharedHome } from './sharedHome.mjs';
 import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
+import { AppStatus } from './appStatus.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -108,9 +116,29 @@ const broadcast = (msg) => {
   for (const ws of clients) send(ws, msg);
 };
 
+// Apps being worked on, ready, or needing the owner, for when they moved away (appStatus.mjs).
+const status = new AppStatus({
+  file: path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'app-status.json'),
+  exists: (id) => apps.isApp(id),
+  notify: () => statusNotify(),
+  onChange: (items) => broadcast({ type: 'appStatus', items }),
+  // The v2 engine (EngineV2.kt) reads these lines and posts or cancels the Android notification.
+  onNotice: (n) => console.log(`@@hatch:notice ${JSON.stringify(n)}`),
+}).load();
+
+/** home/ui.json status.notify: the owner can turn the notifications off by asking (default on). */
+function statusNotify() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(config.apps, 'home', 'ui.json'), 'utf8'))?.status?.notify !== false;
+  } catch {
+    return true;
+  }
+}
+
 const engine = new Engine((msg) => {
   if (msg.type === 'needs' && msg.kind === 'login') state.loggedIn = false;
   broadcast(msg);
+  status.observe(msg);
 });
 const state = { loggedIn: null, authMethod: null, login: null };
 // Self-tests go to the newest client that can run them (SPEC 4.4).
@@ -248,6 +276,10 @@ async function handle(ws, msg) {
     case 'loginCode':
       if (state.login?.proc.exitCode === null) state.login.proc.stdin.write(String(msg.code).trim() + '\n');
       return;
+    case 'visible':
+      return status.visible(ws, msg.appId, msg.visible !== false);
+    case 'seen':
+      return status.seen(msg.appId);
     case 'open':
       return engine.openApp(msg.appId);
     case 'close':
@@ -405,7 +437,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), appStatus: status.list() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');
@@ -422,6 +454,7 @@ async function main() {
     ws.on('close', () => {
       clients.delete(ws);
       runners.delete(ws);
+      status.dropWindow(ws);
     });
   });
   checkLogin().catch((e) => log('login check failed', e));

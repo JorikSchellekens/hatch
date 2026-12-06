@@ -273,16 +273,20 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   // Sessions for "What Hatch learns" (SPEC 4.4): this app's window in front = a session.
   // Not AppState: home and every local app share one process, so AppState stays
   // "active" when the person goes home (no session ever ended, device test, build 71).
+  // The same signal tells hatchd the app is on screen: opening it clears its ready or needs line.
   React.useEffect(() => {
     if (received) return;
     usage.sessionStart(appId);
+    engine.appVisible(appId, true);
     const sub = HatchRuntime.addListener('onAppVisible', (e) => {
       if (e.appId !== appId) return;
+      engine.appVisible(appId, e.visible);
       if (e.visible) usage.sessionStart(appId);
       else usage.sessionEnd(appId);
     });
     return () => {
       sub.remove();
+      engine.appVisible(appId, false);
       usage.sessionEnd(appId);
     };
   }, [appId, received]);

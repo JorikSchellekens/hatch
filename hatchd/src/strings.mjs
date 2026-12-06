@@ -28,6 +28,18 @@ export const S = {
   stepTried: 'Tried it out', // sheet.step.triedIt
   stepFixed: 'Fixed a small problem', // sheet.step.fixed
   stepTypeProblems: (n) => `Small type problems left: ${n}`, // sheet.step.typeProblems
+  // Away from the app (COPY.md "Working away" and section 8)
+  changingApp: (name) => `Changing ${name}…`, // bar.away.changing
+  changesWorking: (n) => `${n} changes working…`, // bar.away.many
+  noticeReady: (name) => `${name} is ready`, // notify.ready.title
+  noticeChanged: (name) => `${name}: done`, // notify.changed.title
+  noticeOpen: 'Tap to open it.', // notify.ready.body
+  noticeNeeds: (name) => `${name} needs you`, // notify.needs.title
+  noticeFailed: "That change didn't work, so it is as it was.", // notify.needs.failed
+  noticeRemoved: "It didn't work out this time. Try saying it another way.", // notify.needs.removed
+  noticeInterrupted: 'It stopped before it was done. Ask again to finish it.', // notify.needs.interrupted
+  noticeSignIn: 'Sign in to Claude to finish it.', // notify.needs.signin
+  noticeLimit: 'Claude needs a break. Ask again a bit later.', // notify.needs.limit
 };
 
 /** A sheet step for a tool call: {kind, part?} or null (SPEC 4.2: steps collapsed into plain lines). */

@@ -1,0 +1,87 @@
+// Apps being worked on, ready, or needing the owner, after they asked and moved
+// away (owner request 2026-12-06). hatchd keeps the state; the host pushes it
+// here, with the look from home/ui.json "status", so AppIcon and the home app's
+// own code can draw it. One store per JS instance.
+//   working  Claude is changing (or making) the app
+//   ready    done while the app was not on screen; until it is opened once
+//   needs    it did not work, stopped halfway, or waits for sign-in or Claude's limit
+import React from 'react';
+
+export type AppStatusState = 'working' | 'ready' | 'needs';
+export type AppStatusItem = {
+  appId: string;
+  name: string;
+  state: AppStatusState;
+  /** A new app being made (its icon is the placeholder until Claude draws one). */
+  isNew: boolean;
+  /** For needs: what happened. */
+  why: 'failed' | 'interrupted' | 'signin' | 'limit' | null;
+  /** A new app that never worked: hatchd removed it, so there is no icon. */
+  removed: boolean;
+  /** What the owner asked for. */
+  text: string;
+  t: number;
+};
+
+/** home/ui.json "status": how it looks. Hatch fills in defaults and checks every value. */
+export type AppStatusLook = {
+  working: 'ring' | 'none';
+  ready: 'dot' | 'ring' | 'none';
+  bar: boolean;
+  notify: boolean;
+};
+
+export const APP_STATUS_LOOK: AppStatusLook = { working: 'ring', ready: 'dot', bar: true, notify: true };
+
+type Snapshot = { items: AppStatusItem[]; look: AppStatusLook };
+let snap: Snapshot = { items: [], look: APP_STATUS_LOOK };
+const byId = new Map<string, AppStatusItem>();
+const listeners = new Set<() => void>();
+
+/** Host only: the latest state from hatchd and the look from ui.json. */
+export function setAppStatus(items: AppStatusItem[], look: AppStatusLook = snap.look): void {
+  if (items === snap.items && look === snap.look) return;
+  snap = { items, look };
+  byId.clear();
+  for (const e of items) byId.set(e.appId, e);
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+/** Every app with a state, oldest first, and the look. */
+export function useAppStatuses(): Snapshot {
+  return React.useSyncExternalStore(subscribe, () => snap, () => snap);
+}
+
+/** One app's state, or null. */
+export function useAppStatus(id: string | null | undefined): AppStatusItem | null {
+  return React.useSyncExternalStore(
+    subscribe,
+    () => (id ? byId.get(id) ?? null : null),
+    () => null
+  );
+}
+
+export function getAppStatus(id: string): AppStatusItem | null {
+  return byId.get(id) ?? null;
+}
+
+const RANK: Record<AppStatusState, number> = { needs: 0, ready: 1, working: 2 };
+
+/**
+ * What one short line should talk about: the most pressing app (needs you,
+ * then ready, then working; newest first), and how many others there are.
+ * `skip`: apps not to mention (the one on screen, the one the bar shows).
+ */
+export function statusSummary(items: AppStatusItem[], skip: (e: AppStatusItem) => boolean = () => false): { top: AppStatusItem; others: number; working: number } | null {
+  const list = items.filter((e) => !skip(e));
+  if (!list.length) return null;
+  const sorted = [...list].sort((a, b) => RANK[a.state] - RANK[b.state] || b.t - a.t);
+  return { top: sorted[0], others: list.length - 1, working: list.filter((e) => e.state === 'working').length };
+}

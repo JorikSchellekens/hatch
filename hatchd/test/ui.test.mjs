@@ -11,6 +11,10 @@ test('bar and Changes requests are Hatch UI requests', () => {
     'hide the pictures in the changes list',
     'make the sheets rounder',
     'the ask bar should say Hey',
+    'make the ready dot a ring',
+    'stop notifying me when my apps are ready',
+    'turn off the notifications when a change is done',
+    'hide the working ring',
   ])
     expect({ t, ui: isHatchUiRequest(t) }).toEqual({ t, ui: true });
 });
@@ -26,6 +30,9 @@ test('app requests are not', () => {
     'the bar',
     'show the history list as a grid',
     'make the settings screen bigger',
+    'notify me when my laundry is done',
+    'make me an app that notifies me when my apps are ready',
+    'add a ready button',
   ])
     expect({ t, ui: isHatchUiRequest(t) }).toEqual({ t, ui: false });
 });

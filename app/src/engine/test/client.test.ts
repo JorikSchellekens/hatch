@@ -137,3 +137,41 @@ test('an action from hatchd runs here: Working, then Done with the result line, 
   expect(client.getState().turns.length).toBe(before);
   expect(s.sent.map((x) => JSON.parse(x)).find((m) => m.requestId === 'run-1')).toMatchObject({ type: 'actionResult', ok: false, error: 'timeout' });
 });
+
+test('app status: hello and appStatus fill it, visibility is told and sent again after a reconnect, dismiss clears', () => {
+  client.connectNow();
+  let s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  const ready = { appId: 'tip', name: 'Tip Splitter', state: 'ready', isNew: true, why: null, removed: false, text: '', t: 1 };
+  const working = { ...ready, appId: 'water', name: 'Water', state: 'working' };
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [], appStatus: [ready] }) });
+  expect(client.getState().appStatus.map((e) => e.appId)).toEqual(['tip']);
+  s.onmessage?.({ data: JSON.stringify({ type: 'appStatus', items: [ready, working] }) });
+  expect(client.getState().appStatus.map((e) => e.state)).toEqual(['ready', 'working']);
+
+  client.appVisible('home', true);
+  client.appVisible('home', true); // no repeat
+  const sent = () => s.sent.map((x) => JSON.parse(x)).filter((m) => m.type === 'visible' || m.type === 'seen');
+  expect(sent()).toEqual([{ type: 'visible', appId: 'home', visible: true }]);
+
+  // Dismissing a ready line clears it here at once; a working one stays.
+  client.dismissStatus('tip');
+  client.dismissStatus('water');
+  expect(client.getState().appStatus.map((e) => e.appId)).toEqual(['water']);
+  expect(sent().slice(1)).toEqual([
+    { type: 'seen', appId: 'tip' },
+    { type: 'seen', appId: 'water' },
+  ]);
+
+  // A new connection: hello tells hatchd again what this window shows.
+  s.close(1006);
+  client.connectNow();
+  s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  expect(sent()).toEqual([{ type: 'visible', appId: 'home', visible: true }]);
+  client.appVisible('home', false);
+  expect(sent().at(-1)).toEqual({ type: 'visible', appId: 'home', visible: false });
+});
