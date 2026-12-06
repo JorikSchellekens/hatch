@@ -231,9 +231,13 @@ export default function HomeHost() {
     }
     // A received app was added (Nearby or a .hatch file): redraw.
     const shareSub = HatchShare.addListener('onAppsChanged', (e) => emit('home:miniAppsChanged', e?.appId ?? null));
+    // The owner chose to try a home screen someone sent (SPEC 6.5): hatchd swaps it in as one
+    // change with Go back (hatchd also picks it up at its next start if this is missed).
+    const homeSub = HatchShare.addListener('onHomeShared', () => engine.send({ type: 'applySharedHome' }));
     return () => {
       offEngine();
       shareSub.remove();
+      homeSub.remove();
     };
   }, [load]);
 

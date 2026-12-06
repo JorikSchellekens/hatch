@@ -29,6 +29,15 @@ object Copy {
   const val RECEIVE_BAD_FILE = "That file isn't a Hatch app." // PLACEHOLDER
   const val RECEIVE_NO_FILES = "Hatch couldn't save it. Open Hatch, allow Files, then try again." // PLACEHOLDER
 
+  // A shared home screen (SPEC 6.5): never switched silently.
+  fun receiveHomeTitle(sender: String) = "$sender sent you their home screen. Try it?" // receive.home.title
+  const val RECEIVE_HOME_FILE_TITLE = "Try this home screen?" // receive.home.file.title
+  const val RECEIVE_HOME_BODY = "It becomes your home screen, so it can open your apps like your own home screen does. Your apps and data stay. Go back any time from Changes." // receive.home.body
+  const val RECEIVE_HOME_TRY = "Try it" // receive.home.try
+  const val RECEIVE_HOME_THEIR_LAYOUT = "Use their layout too" // receive.home.theirLayout
+  const val RECEIVE_HOME_NO = "Not now" // receive.home.no
+  const val RECEIVE_HOME_TRYING = "Switching to the new home screen…" // receive.home.trying
+
   fun askTitle(name: String, thing: String) = "$name wants to use $thing. Allow?" // ask.title
   const val ASK_ONCE = "Allow once" // ask.once
   const val ASK_ALWAYS = "Always" // ask.always

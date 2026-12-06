@@ -25,6 +25,8 @@
 //   {type:"ping"}                      -> {type:"pong"}
 //   {type:"updateDefaults"}            -> {type:"defaultsUpdated", results} (broadcast; built-in apps follow
 //                                         the APK, defaults.mjs; also run at start)
+//   {type:"applySharedHome"}           -> {type:"restored", appId:"home", commit, shared:{from}} (broadcast; a home
+//                                         screen the owner chose to try, sharedHome.mjs; also after defaults)
 //   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
 //                                         field types, never values; the window can then run actions)
 //   {type:"actionResult", requestId, ok, text?, error?, ms?} (the host ran an action)
@@ -63,6 +65,8 @@ import * as data from './data.mjs';
 import * as actions from './actions.mjs';
 import * as automations from './automations.mjs';
 import * as defaults from './defaults.mjs';
+import { applySharedHome } from './sharedHome.mjs';
+import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
@@ -174,6 +178,8 @@ async function handle(ws, msg) {
       return send(ws, { type: 'pong', t: Date.now() });
     case 'updateDefaults':
       return void updateDefaults();
+    case 'applySharedHome':
+      return void sharedHome();
     case 'status':
       return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
     case 'prompt':
@@ -340,11 +346,34 @@ function updateDefaults() {
   return defaultsRun;
 }
 
+/** A home screen someone sent, once the owner said Try it (sharedHome.mjs). Queued behind home's turns. */
+function sharedHome() {
+  return engine
+    .queued('home', () =>
+      applySharedHome({
+        log: (line) => {
+          log(line);
+          appLog('home', line);
+        },
+      })
+    )
+    .then(async (r) => {
+      if (r.result !== 'applied') return r;
+      // Their bundle was built for their Hatch; build it again for this one (theirs stays if that fails).
+      await bundleApp(apps.appDir('home')).catch((e) => log('shared home: rebuild failed, their bundle stays', e?.message || e));
+      broadcast({ type: 'restored', appId: 'home', commit: r.commit, to: null, removed: false, shared: { from: r.from } });
+      return r;
+    })
+    .catch((e) => log('shared home failed', e));
+}
+
 async function main() {
   fs.mkdirSync(config.apps, { recursive: true });
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
   await updateDefaults();
+  // A home screen the owner chose to try while the engine was not running.
+  await sharedHome();
   const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
   wss.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {

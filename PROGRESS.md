@@ -1,6 +1,29 @@
 # Hatch progress
 
 ## Status
+- 2026-12-06: Home can be shared like any app (SPEC 6.5, malleability rule gap 3). Home settings has
+  "Share your home screen": Send to nearby phone and Share as file, the same Share.kt paths and
+  .hatch zip as mini-apps (code, ui.json so the bar look travels, layout.json, NOTES.md, built
+  bundle; never .hatch/). The receiver's checks are the mini-app ones (ReceivedApps.unpack: safe
+  paths, size and entry limits, app.json, a built bundle). A package with id "home" is never
+  installed as a locked app and never switches silently: Share.offer asks "Sam sent you their home
+  screen. Try it?" with Try it (keeps your layout), Use their layout too, or Not now. On yes:
+  staged in /sdcard/Hatch/.incoming/home with offer.json, home's saved permission answers are
+  cleared (Grants.revoke home: they were given to the old code), HatchShare emits onHomeShared,
+  HomeHost sends `applySharedHome`; hatchd (sharedHome.mjs) swaps the code in as one home commit
+  "Use Sam's home screen" (their layout.json only if chosen, after committing yours so Go back
+  brings it back; .hatch/ and your non-code files kept; your code files not in theirs removed),
+  rebuilds the bundle for this phone (theirs stays if that fails), and broadcasts restored. hatchd
+  also applies a waiting one at start (engine was off). Go back on the card before it restores
+  your home. Tests hatchd/test/sharedHome.test.mjs. Kotlin compiled by CI only. Decisions:
+  - layout.json is sent along (so "Use their layout too" works); it lists the sender's app names
+    and widget providers. Settings says so ("where your apps sit").
+  - Still fixed, and why: a shared home runs as home (trusted, not in a locked instance), because
+    the home instance cannot be sandboxed; so choosing it is worded like unlocking an app, it is
+    always the receiver's explicit choice, and old grants are cleared. Collections home itself
+    owns stay readable by the new home code (needs a per-collection ask for home later).
+- 2026-12-06: `bun run check` once showed "FAIL recent: timer, counter, counter-2" in the harness;
+  two reruns passed. Looks like a timing flake in the harness's recent list (not investigated).
 - 2026-12-06: Hatch's own look is the owner's (SPEC 3.4, malleability rule gap 2). The bar and the
   sheets read home/ui.json (shipped in apps-default/home, every knob written out): bar.align
   (center/left/right), bar.size (0.7 to 1.3), bar.idleLabel (home's words, "" for none, 24 chars),

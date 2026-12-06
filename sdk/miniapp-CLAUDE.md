@@ -656,6 +656,10 @@ dock, icons, widgets, "make my home screen...") are turns on `home`.
   the handle" is a change to those files, nothing else.
 - Home pressed while on home goes to page one and closes the drawer, folders and
   menus. Back closes the topmost thing and never leaves home.
+- **Home can be shared** (Home settings, Share your home screen): the other
+  phone gets this folder (code, `ui.json`, `layout.json`, `NOTES.md`) and
+  chooses whether to try it. So keep everything about how home looks and
+  behaves in this folder, and keep `NOTES.md` true for someone else's Claude.
 - If home breaks, Hatch shows a simple fallback home with "Undo last change",
   "Fix it" and "Reset home". After any change, make sure it still renders: it
   must load, show icons, open the drawer and open an app.

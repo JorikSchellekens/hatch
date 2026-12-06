@@ -1,5 +1,6 @@
 // Home settings (long-press empty space, Home settings): grid, icons,
-// notification dots, hidden apps, and making Hatch the home app.
+// notification dots, hidden apps, sharing your home screen, and making Hatch
+// the home app.
 import React from 'react';
 import { AppState, Modal, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,6 +46,10 @@ const T = {
   automations: 'Automations', // settings.automations
   automationsBody: 'To add or change one, ask in the Hatch bar.', // settings.automations.body
   automationsEmpty: 'None yet. Try "every evening at 9, remind me to stretch".', // settings.automations.empty
+  share: 'Share your home screen', // settings.home.share
+  shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
+  shareNearby: 'Send to nearby phone', // home.menu.send
+  shareFile: 'Share as file', // home.menu.shareFile
 };
 
 type Automation = { id: string; name: string; on: boolean; when: string };
@@ -214,6 +219,15 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                 trailing={<Button title={T.show} variant="text" onPress={() => setLayout((l) => ({ ...l, hidden: l.hidden.filter((k) => k !== a.key) }))} />}
               />
             ))}
+          </Section>
+
+          {/* Home is shared like any app (SPEC 6.5): the other phone asks before using it. */}
+          <Section title={T.share}>
+            <Text color="onSurfaceVariant">{T.shareBody}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.sm }}>
+              <Button title={T.shareNearby} variant="tonal" onPress={() => void hatch.share.sendNearby('home').catch(() => 'failed')} />
+              <Button title={T.shareFile} variant="tonal" onPress={() => void hatch.share.shareFile('home').catch(() => {})} />
+            </View>
           </Section>
 
           <Section title={T.developer}>

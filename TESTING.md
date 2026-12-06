@@ -8,6 +8,20 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Send your home screen to another phone (APK after the "Home can be shared" commit, 2026-12-06; needs two phones with this APK)
+1. [ ] Phone A: long-press empty space on home, Home settings, Share your home screen, Send to nearby
+       phone. Phone B (Hatch open) appears; tap it. A says Sent.
+2. [ ] Phone B asks "<A> sent you their home screen. Try it?". Tap Not now: nothing changes on B.
+3. [ ] Send again, tap Try it. B shows "Switching to the new home screen…", then within a few
+       seconds home looks and works like A's (and the bar looks like A's bar), with B's own icons
+       where B had them.
+4. [ ] B: open home's Changes: the newest card is "Use <A>'s home screen". Go back on the card before
+       it: B's own home is back, layout as it was.
+5. [ ] Send again, tap Use their layout too: B's icons sit where A's do (apps B does not have are
+       left out). Go back brings B's layout back.
+6. [ ] Share as file from A (send it to yourself in a chat), open the .hatch file on B: the same
+       "Try this home screen?" question, never a locked app called Home in the grid.
+
 ## The bar and Changes look are yours (APK after the "Hatch's own look" commit, 2026-12-06)
 1. [ ] On home, ask "make the bar smaller and put it on the left". The resting pill moves to the
        left and gets smaller within a second of Done. Home's Changes has a card for it; Go back on

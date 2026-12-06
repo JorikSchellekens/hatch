@@ -81,8 +81,70 @@ object Share {
 
   // ---- install prompt (shared by Nearby and files) ----
 
+  // ---- a shared home screen (SPEC 6.5) ----
+
+  private val homeShared = mutableListOf<() -> Unit>()
+  /** Called after the owner chose to try a shared home; HomeHost asks hatchd to switch. */
+  fun onHomeShared(fn: () -> Unit): () -> Unit {
+    synchronized(homeShared) { homeShared.add(fn) }
+    return { synchronized(homeShared) { homeShared.remove(fn) } }
+  }
+
+  /** Where an accepted home waits for hatchd: <root>/.incoming/home (offer.json says who and how). */
+  fun incomingHome(): File = File(HatchPaths.root, ".incoming/home")
+
+  /**
+   * "Sam sent you their home screen. Try it?" Never switched silently: Try it
+   * keeps the owner's layout, Use their layout too takes the sender's, Not now
+   * drops it. On yes: the package moves to .incoming/home, home's saved
+   * permission answers are cleared (they were given to the old code), and
+   * hatchd swaps the code in as one change with Go back.
+   */
+  private fun offerHome(activity: Activity, pkg: ReceivedApps.Package, from: String?, done: (String?) -> Unit) {
+    var answered = false
+    fun accept(keepLayout: Boolean) {
+      answered = true
+      try {
+        val dest = incomingHome()
+        dest.deleteRecursively()
+        dest.parentFile?.mkdirs()
+        if (!pkg.dir.renameTo(dest)) {
+          pkg.dir.copyRecursively(dest, overwrite = true)
+          pkg.dir.deleteRecursively()
+        }
+        File(dest, "offer.json").writeText(
+          JSONObject().put("from", from ?: "").put("keepLayout", keepLayout).put("at", System.currentTimeMillis()).toString()
+        )
+        Grants.revoke(activity, "home", null)
+        Dialogs.toast(activity, Copy.RECEIVE_HOME_TRYING)
+        val copy = synchronized(homeShared) { homeShared.toList() }
+        copy.forEach { runCatching { it() } }
+        done("home")
+      } catch (e: Exception) {
+        Log.e(TAG, "could not stage the shared home", e)
+        pkg.dir.deleteRecursively()
+        Dialogs.toast(activity, Copy.RECEIVE_NO_FILES)
+        done(null)
+      }
+    }
+    Dialogs.builder(activity)
+      .setTitle(if (from != null) Copy.receiveHomeTitle(from) else Copy.RECEIVE_HOME_FILE_TITLE)
+      .setMessage(Copy.RECEIVE_HOME_BODY)
+      .setPositiveButton(Copy.RECEIVE_HOME_TRY) { _, _ -> accept(true) }
+      .setNeutralButton(Copy.RECEIVE_HOME_THEIR_LAYOUT) { _, _ -> accept(false) }
+      .setNegativeButton(Copy.RECEIVE_HOME_NO) { _, _ -> }
+      .setOnDismissListener {
+        if (!answered) {
+          pkg.dir.deleteRecursively()
+          done(null)
+        }
+      }
+      .show()
+  }
+
   /** Asks the receive question for an unpacked app and installs it on "Add it". */
   fun offer(activity: Activity, pkg: ReceivedApps.Package, from: String?, done: (String?) -> Unit = {}) {
+    if (pkg.id == "home") return offerHome(activity, pkg, from, done)
     val title = if (from != null) Copy.receiveTitle(from, pkg.name) else Copy.receiveFileTitle(pkg.name)
     val body = if (from != null) Copy.RECEIVE_BODY else Copy.RECEIVE_FILE_BODY
     var answered = false

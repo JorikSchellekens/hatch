@@ -14,14 +14,22 @@ class HatchShareModule : Module() {
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private var unsubscribe: (() -> Unit)? = null
+  private var unsubscribeHome: (() -> Unit)? = null
 
   override fun definition() = ModuleDefinition {
     Name("HatchShare")
 
-    Events("onAppsChanged")
+    Events("onAppsChanged", "onHomeShared")
 
-    OnCreate { unsubscribe = Share.onAppsChanged { id -> sendEvent("onAppsChanged", mapOf("appId" to id)) } }
-    OnDestroy { unsubscribe?.invoke() }
+    OnCreate {
+      unsubscribe = Share.onAppsChanged { id -> sendEvent("onAppsChanged", mapOf("appId" to id)) }
+      // The owner chose to try a home screen someone sent (SPEC 6.5): HomeHost tells hatchd.
+      unsubscribeHome = Share.onHomeShared { sendEvent("onHomeShared", mapOf("appId" to "home")) }
+    }
+    OnDestroy {
+      unsubscribe?.invoke()
+      unsubscribeHome?.invoke()
+    }
 
     /** Resolves "sent", "cancelled" or "failed". */
     AsyncFunction("sendNearby") Coroutine { appId: String ->

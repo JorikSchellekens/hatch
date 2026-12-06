@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/home apps-default/hello apps-default/tip-splitter examples/udp-ping examples/ble-scanner examples/nearby-chat",
-    "check": "node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test hatchd/test/automations.test.mjs && bun test hatchd/test/defaults.test.mjs hatchd/test/ui.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs",
+    "check": "node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test hatchd/test/automations.test.mjs && bun test hatchd/test/defaults.test.mjs hatchd/test/ui.test.mjs && bun test hatchd/test/sharedHome.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs",
     "test:hatchd": "node hatchd/test/harness.mjs"
   }
 }

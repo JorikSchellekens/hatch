@@ -524,6 +524,13 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `receive.added` | {name} is on your home screen. |
 | `receive.file.title` | Add {name}? |
 | `receive.file.body` | Someone sent you this as a file. It starts locked. |
+| `receive.home.title` | {sender} sent you their home screen. Try it? |
+| `receive.home.file.title` | Try this home screen? |
+| `receive.home.body` | It becomes your home screen, so it can open your apps like your own home screen does. Your apps and data stay. Go back any time from Changes. |
+| `receive.home.try` | Try it |
+| `receive.home.theirLayout` | Use their layout too |
+| `receive.home.no` | Not now |
+| `receive.home.trying` | Switching to the new home screen… |
 
 ### Asking before a received app uses something
 
@@ -631,6 +638,8 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.home.dots` | Notification dots |
 | `settings.home.hidden` | Hidden apps |
 | `settings.home.hiddenEmpty` | No hidden apps. |
+| `settings.home.share` | Share your home screen |
+| `settings.home.share.body` | Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it. |
 | `settings.home.reset` | Reset home screen |
 | `settings.improve` | Improve my apps overnight |
 | `settings.improve.body` | While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning. |

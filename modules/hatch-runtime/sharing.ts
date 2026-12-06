@@ -45,7 +45,7 @@ declare class HatchGrantsNative extends NativeModule {
   unlock(appId: string): Promise<boolean>;
 }
 
-declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: string }): void }> {
+declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: string }): void; onHomeShared(e: { appId: string }): void }> {
   sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
   shareFile(appId: string): Promise<void>;
 }
