@@ -76,7 +76,15 @@ export async function history(appId, limit = 100) {
       return { commit: commit.trim(), time: Number(ts) * 1000, message, auto: trailer('Hatch-Auto') === 'overnight', why: trailer('Hatch-Why'), summary: trailer('Hatch-Summary') };
     });
   const lines = await changedLines(appId, Math.min(limit, LINES_FOR));
-  for (const it of items) it.lines = lines.get(it.commit) ?? null;
+  // Card lines written after the commit (summary.mjs), when Claude gave none.
+  let later = {};
+  try {
+    later = JSON.parse(fs.readFileSync(path.join(config.apps, appId, '.hatch', 'summaries.json'), 'utf8')) || {};
+  } catch {}
+  for (const it of items) {
+    it.lines = lines.get(it.commit) ?? null;
+    if (!it.summary && later[it.commit]) it.summary = later[it.commit];
+  }
   return items;
 }
 

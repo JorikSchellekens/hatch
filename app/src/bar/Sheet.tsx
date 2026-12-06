@@ -79,7 +79,7 @@ export default function Sheet({
   React.useEffect(
     () =>
       engine.onMessage((m) => {
-        if (['done', 'error', 'restored', 'newConversation', 'appCreated'].includes(m.type) && (m.appId === appId || mode === 'recent')) {
+        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary'].includes(m.type) && (m.appId === appId || mode === 'recent')) {
           setTimeout(refresh, 100);
         }
       }),

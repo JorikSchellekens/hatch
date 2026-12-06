@@ -383,6 +383,23 @@ carry the reason, from how the app is used.
 | `overnight.keep` | Keep it |
 | `overnight.undone` | Undone. {name} is back how it was. |
 
+Usage digest (hatchd/src/usage.mjs; only inside that app's improve prompt, never shown on screen).
+Counts use "1 session" / "2 sessions", "1 time" / "2 times".
+
+| Key | Text |
+|---|---|
+| `digest.sessions` | Last {days} days: {n} sessions, {total} in total, a typical session {median}. |
+| `digest.quick` | Closed within 5 seconds without a tap: {q} of {n} sessions. |
+| `digest.taps` | Taps: {control} {n} times; ... Nothing else was tapped. |
+| `digest.noTaps` | No taps yet. |
+| `digest.dead` | Tapped where nothing happens: {control} {n} times. |
+| `digest.screens` | Screens: "{screen}" opened {n} times, {time} in total. |
+| `digest.scroll` | Scrolled down, on average: {screen} {pct}%. |
+| `digest.typing` | Typing: {field} {n} times, about {c} characters each. |
+| `digest.slow` | Slow to respond (over 100 ms): {control} {n} times. |
+| `digest.open` | Opens in about {ms} ms. |
+| `digest.errors` | Errors: {error} ({n} times). |
+
 ---
 
 ## 4. When something breaks

@@ -296,7 +296,7 @@ async function fakeRun() {
   send({ type: 'learns', appId: id });
   const lr = await wait((m) => m.type === 'learns' && m.appId === id);
   const lt = lr.lines.join('\n');
-  ok(lr.enabled && /9 sessions/.test(lt) && /"Add" \(index\.tsx:12\) 41/.test(lt) && /Dead taps.*6 on "Today \(text\)"/.test(lt) && /Quick exits.*2 of 9/.test(lt) && /main screen 60%/.test(lt), `digest:\n    ${lr.lines.join('\n    ')}`);
+  ok(lr.enabled && /9 sessions/.test(lt) && /"Add" \(index\.tsx:12\) 41 times/.test(lt) && /nothing happens: "Today \(text\)" \(index\.tsx:30\) 6 times/.test(lt) && /2 of 9 sessions/.test(lt) && /main screen 60%/.test(lt) && !/\b1 (sessions|times)\b/.test(lt), `digest:\n    ${lr.lines.join('\n    ')}`);
   ok(lt.length < 1500, `digest is short (${lt.length} chars)`);
   send({ type: 'improveSet', appId: id, enabled: false });
   const off = await wait((m) => m.type === 'learns' && m.appId === id && m.enabled === false);
@@ -328,7 +328,7 @@ async function fakeRun() {
   const res = nd.results?.[0];
   ok(res?.appId === id && res.commit && res.line === 'Bigger add button: you tap it 41 times a week', `overnight result: ${JSON.stringify(nd)}`);
   const op = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-overnight-prompt.txt'), 'utf8');
-  ok(/"Add" \(index\.tsx:12\) 41/.test(op) && /TAP_CRASH boom/.test(op) && /shot-0\.jpg/.test(op) && /Never delete or reset/.test(op), 'overnight prompt carries the digest, the before test run and the data rule');
+  ok(/"Add" \(index\.tsx:12\) 41 times/.test(op) && /TAP_CRASH boom/.test(op) && /shot-0\.jpg/.test(op) && /Never delete or reset/.test(op), 'overnight prompt carries the digest, the before test run and the data rule');
   const nTests = selfTests.slice(nt0);
   ok(nTests[0]?.dir.endsWith(path.join('selftest', 'before')) && nTests.some((t) => t.dir.endsWith(path.join('selftest', 'after')) && t.taps === 6), `before and after test runs (${nTests.map((t) => path.basename(t.dir) + ':' + t.taps).join(', ')})`);
   ok(msgs.some((m) => m.type === 'fixing' && m.requestId?.startsWith('night-') && m.stage === 'test'), 'a crash after a tap in the after-run went back to Claude');
@@ -349,6 +349,15 @@ async function fakeRun() {
   // 8i. History's Remove quotes an old request; with pick "app" it never becomes a theme change.
   const rm = await ask('Remove this feature: make everything rounder, introduced in abc1234. Keep everything else as it is.', id, { pick: 'app' });
   ok(rm.end.type === 'done' && rm.end.appId === id, `Remove runs as a turn on the app (${rm.end.appId})`);
+
+  // 8j. No SUMMARY line from Claude: a small call writes the card line after Done.
+  const ns = await ask('NO_SUMMARY please', id);
+  const sm = await wait((m) => m.type === 'summary' && m.commit === ns.end.commit, 30000);
+  send({ type: 'history', appId: id });
+  const nsH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === ns.end.commit);
+  ok(sm.summary === 'Fake summary of the change' && nsH.items[0].summary === 'Fake summary of the change', `fallback card line: ${JSON.stringify(nsH.items[0].summary)}`);
+  const turnPrompt = fs.readFileSync(path.join(root, "apps", id, ".hatch", "last-turn-prompt.txt"), "utf8");
+  ok(/end your reply with one line "SUMMARY:/.test(turnPrompt), 'each turn asks for the SUMMARY line');
 
   // 9. Crash screen "Fix it": a turn shown as "Fix it".
   const f = rid();

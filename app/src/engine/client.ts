@@ -261,7 +261,11 @@ function handle(m: any) {
       // INTERACTION 4.12: Hatch is fixing it by itself, so calm Working, no red, no haptic.
       return id && updateTurn(id, { phase: 'working', fixing: true, status: STATUS_FIXING });
     case 'text':
-      return id && updateTurn(id, (t) => ({ answer: t.answer ? `${t.answer}\n${m.delta}` : m.delta }));
+      // The "SUMMARY: ..." line is for the history card, not the reply (SPEC 4.4).
+      return id && updateTurn(id, (t) => {
+        const delta = String(m.delta ?? '').replace(/^\s*SUMMARY:.*$/gim, '').trim();
+        return delta ? { answer: t.answer ? `${t.answer}\n${delta}` : delta } : {};
+      });
     case 'appCreated':
       // The placeholder app.json is written: home shows the icon (and the drop flies to it).
       return id && updateTurn(id, { appId: m.appId, isNew: true, name: m.name ?? null });

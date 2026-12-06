@@ -39,7 +39,9 @@ if (args[0] === 'auth' && args[1] === 'status') {
 if (args.includes('--json-schema')) {
   const prompt = args[args.length - 1];
   let structured;
-  if (/overrides/.test(prompt)) {
+  if (/app maker/.test(prompt)) {
+    structured = { summary: 'Fake summary of the change.' };
+  } else if (/overrides/.test(prompt)) {
     const current = JSON.parse(/\n(\{.*\})\n/.exec(prompt)?.[1] || '{}');
     structured = { ...current };
     const said = /The person said: "(.*)"/.exec(prompt)?.[1] || '';
@@ -128,6 +130,7 @@ rl.on('line', async (line) => {
     breaksLeft = 0;
   }
   if (isFix) fixPrompts.push(text);
+  fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
   const overnight = /overnight improvement pass/.test(text);
   if (overnight) {
     fs.writeFileSync('.hatch/last-overnight-prompt.txt', text);
@@ -176,7 +179,9 @@ rl.on('line', async (line) => {
     ? 'It works again.'
     : overnight
       ? 'I made the add button bigger.\nSUMMARY: Bigger add button: you tap it 41 times a week'
-      : `Done it.\nSUMMARY: Changed to ${text.replace(/[^a-z ]/gi, '').trim().slice(0, 24)}`;
+      : /NO_SUMMARY/.test(text)
+        ? 'Done it.'
+        : `Done it.\nSUMMARY: Changed to ${text.replace(/[^a-z ]/gi, '').trim().slice(0, 24)}`;
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
   out({ type: 'result', is_error: false, result: 'Done it.', session_id: sid });
 });

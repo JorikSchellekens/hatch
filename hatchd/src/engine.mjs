@@ -13,6 +13,7 @@ import { classify } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
 import { SelfTester, keepPictures, realErrors } from './selftest.mjs';
+import { summarizeChange } from './summary.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext } from './data.mjs';
@@ -20,6 +21,9 @@ import { listActions, matchAction, readDeclared, workingLine } from './actions.m
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
+
+/** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
+const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line "SUMMARY: <what changed, under 8 plain words>".)';
 
 /** Claude's "SUMMARY: ..." line (asked for in claude.mjs), or null. */
 export function summaryLine(answer) {
@@ -212,7 +216,7 @@ export class Engine {
         `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
       );
     }
-    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId));
+    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + SUMMARY_ASK;
   }
 
   async #runTurn(turn) {
@@ -267,8 +271,8 @@ export class Engine {
       } else {
         // Claude's own one-line summary goes on the history card (Hatch-Summary
         // trailer); the request stays the subject, and the SUMMARY line is not shown.
-        const sum = summaryLine(answer);
-        if (sum) message = `${turn.text}\n\nHatch-Summary: ${sum}`;
+        turn.summaryLine = summaryLine(turn.allText ?? answer);
+        if (turn.summaryLine) message = `${turn.text}\n\nHatch-Summary: ${turn.summaryLine}`;
         answer = stripSummary(answer);
       }
       const commit = await git.commitPaths([`${appId}/`, 'PREFERENCES.md'], message);
@@ -277,6 +281,10 @@ export class Engine {
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
       // The app was not on screen: the test run's opening picture is this change's history picture.
       if (commit && !turn.auto && turn.lastTest) keepPictures(appId, commit, null, turn.lastTest);
+      // No SUMMARY line from Claude: a small call writes the card line from the diff, after Done.
+      if (commit && !turn.auto && !turn.summaryLine) {
+        summarizeChange(appId, commit, turn.text).then((line) => line && this.emit({ type: 'summary', appId, commit, summary: line }));
+      }
       turn.result = { commit, answer };
       this.emit({
         type: 'done',
@@ -347,7 +355,7 @@ export class Engine {
    * and git.discard instead of committing.
    */
   #landImprovement(turn, answer) {
-    const m = String(answer).match(/^\s*SUMMARY:\s*(.+?)\s*:\s*(.+?)\s*$/im);
+    const m = String(turn.allText ?? answer).match(/^\s*SUMMARY:\s*(.+?)\s*:\s*(.+?)\s*$/im);
     const what = (m?.[1] || firstLine(answer) || 'A small improvement').slice(0, 80);
     const why = (m?.[2] || '').slice(0, 120);
     turn.summary = { what, why };
@@ -441,6 +449,8 @@ export class Engine {
         // The reply is the text after the last tool use: what Claude says
         // between tools ("Good. Now the notes.") is working talk, not the answer.
         answer += (answer ? '\n' : '') + ev.text;
+        // Every text of the turn, for the SUMMARY line (it may come before the last tool use).
+        turn.allText = (turn.allText ? `${turn.allText}\n` : '') + ev.text;
         this.emit({ type: 'text', requestId, delta: ev.text });
       } else if (ev.kind === 'tool') {
         answer = '';

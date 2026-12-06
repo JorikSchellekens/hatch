@@ -73,6 +73,7 @@ const median = (xs) => {
   return s[Math.floor(s.length / 2)];
 };
 const secs = (ms) => (ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
 
 /**
@@ -89,25 +90,24 @@ export function digest(appId, { days = 7, now = Date.now() } = {}) {
     return l ? `"${l}"${where && !l.includes(where) ? ` (${where})` : ''}` : where || k;
   };
   const out = [];
-  out.push(`Last ${days} days: ${w.s} sessions, ${secs(w.ms)} in total, median session ${secs(median(w.lens))}.`);
-  if (w.quick) out.push(`Quick exits (closed within 5 s without a tap): ${w.quick} of ${w.s}.`);
+  out.push(`Last ${days} days: ${count(w.s, 'session')}, ${secs(w.ms)} in total, a typical session ${secs(median(w.lens))}.`);
+  if (w.quick) out.push(`Closed within 5 seconds without a tap: ${w.quick} of ${count(w.s, 'session')}.`);
   const taps = top(w.taps, 8);
-  if (taps.length) out.push(`Taps: ${taps.map(([k, n]) => `${label(k)} ${n}`).join('; ')}.`);
-  else out.push('No taps recorded.');
-  out.push('Controls not listed were not tapped.');
+  if (taps.length) out.push(`Taps: ${taps.map(([k, n]) => `${label(k)} ${count(n, 'time')}`).join('; ')}. Nothing else was tapped.`);
+  else out.push('No taps yet.');
   const dead = top(w.dead, 4);
-  if (dead.length) out.push(`Dead taps (tapped, nothing happened): ${dead.map(([k, n]) => `${n} on ${label(k)}`).join('; ')}.`);
+  if (dead.length) out.push(`Tapped where nothing happens: ${dead.map(([k, n]) => `${label(k)} ${count(n, 'time')}`).join('; ')}.`);
   const screens = Object.entries(w.screens).sort((a, b) => b[1][1] - a[1][1]).slice(0, 6);
-  if (screens.length) out.push(`Screens: ${screens.map(([k, [opens, ms]]) => `"${k}" opened ${opens} times, ${secs(ms)}`).join('; ')}.`);
+  if (screens.length) out.push(`Screens: ${screens.map(([k, [opens, ms]]) => `"${k}" opened ${count(opens, 'time')}, ${secs(ms)} in total`).join('; ')}.`);
   const scroll = Object.entries(w.scroll).filter(([, [, n]]) => n > 0).slice(0, 4);
-  if (scroll.length) out.push(`Scrolling, average deepest point: ${scroll.map(([k, [sum, n]]) => `${k === 'main' ? 'main screen' : `"${k}"`} ${Math.round((100 * sum) / n)}%`).join('; ')}.`);
+  if (scroll.length) out.push(`Scrolled down, on average: ${scroll.map(([k, [sum, n]]) => `${k === 'main' ? 'main screen' : `"${k}"`} ${Math.round((100 * sum) / n)}%`).join('; ')}.`);
   const input = Object.entries(w.input).slice(0, 4);
-  if (input.length) out.push(`Typing: ${input.map(([k, [uses, chars]]) => `${label(k)} used ${uses} times, about ${Math.round(chars / Math.max(1, uses))} characters`).join('; ')}.`);
+  if (input.length) out.push(`Typing: ${input.map(([k, [uses, chars]]) => `${label(k)} ${count(uses, 'time')}, about ${count(Math.round(chars / Math.max(1, uses)), 'character')} each`).join('; ')}.`);
   const slow = top(w.slow, 3);
-  if (slow.length) out.push(`Slow to respond (over 100 ms): ${slow.map(([k, n]) => `${label(k)} ${n} times`).join('; ')}.`);
-  if (w.open.length) out.push(`Opening (first render): median ${median(w.open)} ms.`);
+  if (slow.length) out.push(`Slow to respond (over 100 ms): ${slow.map(([k, n]) => `${label(k)} ${count(n, 'time')}`).join('; ')}.`);
+  if (w.open.length) out.push(`Opens in about ${median(w.open)} ms.`);
   const errs = top(w.err, 3);
-  if (errs.length) out.push(`Errors: ${errs.map(([k, n]) => `${n}x ${k}`).join('; ')}.`);
+  if (errs.length) out.push(`Errors: ${errs.map(([k, n]) => `${k} (${count(n, 'time')})`).join('; ')}.`);
   // Keep it to a few hundred tokens.
   let text = '';
   const kept = [];

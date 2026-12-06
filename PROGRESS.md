@@ -184,6 +184,14 @@
   turn now ends with Claude's "SUMMARY: <under 8 words>" line (claude.mjs system prompt),
   kept as a Hatch-Summary trailer and shown on the card; the request stays the commit subject.
   Changes made before this have no summary and still show the request.
+- Card line and digest wording (build 80, 2026-12-06). Claude did not write the SUMMARY line on a
+  resumed session, so each turn's prompt now asks for it too, and hatchd looks for it in every
+  text of the turn (not only the final reply). When it is still missing, hatchd/src/summary.mjs
+  makes one small tool-less call (classifyModel, --json-schema) with the request and the diff,
+  after Done, saves the line to <app>/.hatch/summaries.json, and sends a "summary" event; git
+  history reads that file, and the open sheet refreshes. The client also drops the SUMMARY line
+  from the live reply. Harness 8j covers a turn without the line. The usage digest now uses
+  singular and plural ("1 session", "1 time") and plainer lines (COPY.md section 3, usage digest).
 
 ## Done
 ### Phone polish: reply text, never-built apps, mock API cwd (2026-12-06)
