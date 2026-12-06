@@ -4,18 +4,24 @@
 // sorting and letter headers, columns, the grab handle, the letter scrubber,
 // and how it closes.
 //
+// Every open starts at the top of the list: once the drawer has closed the
+// list scrolls back to its top, out of sight (justClosed in drawerPull.ts).
+//
 // Closing: drag the handle down, or drag the list down when it is at its top
 // (drawerPull.ts decides when the drawer starts following; drawerMotion.ts
 // how far it moves and where it settles). Back and Home close it too
 // (index.tsx).
 import React from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
-import { useSharedValue, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedReaction, useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, GestureStateManager, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { ItemCell, LetterScroller, Text, matchesQuery, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
 import { dragProgress } from './drawerMotion';
-import { PULL_NEVER, PULL_START, pullAnchor, pullVerdict } from './drawerPull';
+import { PULL_NEVER, PULL_START, justClosed, listOffset, pullAnchor, pullVerdict } from './drawerPull';
+
+/** The list, with its scroll offset also read on the UI thread (useAnimatedScrollHandler). */
+const AnimatedSectionList = Animated.createAnimatedComponent(SectionList) as unknown as typeof SectionList;
 
 /** Show the letter scrubber when the list has more letters than this. */
 const SCRUBBER_MIN_LETTERS = 6;
@@ -97,7 +103,16 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
   // The list scrolls natively; this pan runs alongside it and only takes
   // over (manual activation) once the list is at its top and the finger
   // moves down.
-  const scrollY = useSharedValue(0);
+  // The list's scroll offset twice: from the native scroll event on the UI
+  // thread, and from the JS onScroll (lags while JS is busy, e.g. during a
+  // fling). The pull rule reads listOffset(ui, js), never stale "at the top".
+  const uiY = useSharedValue(0);
+  const jsY = useSharedValue(0);
+  const onScrollUI = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      uiY.value = e.contentOffset.y;
+    },
+  });
   const touch = useSharedValue({ x0: 0, y0: 0, t0: 0, anchor: 0, moved: 0, from: 0 });
   const pan = usePanGesture({
     manualActivation: true,
@@ -119,9 +134,10 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
       if (!f) return;
       const s = touch.value;
       const moved = Math.max(s.moved, Math.hypot(f.absoluteX - s.x0, f.absoluteY - s.y0));
-      const anchor = pullAnchor(scrollY.value, f.absoluteY, s.anchor);
+      const at = listOffset(uiY.value, jsY.value);
+      const anchor = pullAnchor(at, f.absoluteY, s.anchor);
       touch.value = { ...s, anchor, moved };
-      const v = pullVerdict(scrollY.value, f.absoluteY, anchor, moved, Date.now() - s.t0);
+      const v = pullVerdict(at, f.absoluteY, anchor, moved, Date.now() - s.t0);
       if (v === PULL_START) GestureStateManager.activate(e.handlerTag);
       else if (v === PULL_NEVER) GestureStateManager.fail(e.handlerTag);
     },
@@ -140,6 +156,23 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
     },
   });
 
+  // ---- every open starts at the top -------------------------------------
+  // Once the drawer is fully closed (off screen), the list goes back to its
+  // top and its offsets to 0, so the next open shows the top of the list and a
+  // pull there closes.
+  const toTop = React.useCallback(() => {
+    list.current?.getScrollResponder()?.scrollTo({ x: 0, y: 0, animated: false });
+  }, []);
+  useAnimatedReaction(
+    () => progress.value,
+    (p, prev) => {
+      if (!justClosed(p, prev)) return;
+      uiY.value = 0;
+      jsY.value = 0;
+      scheduleOnRN(toTop);
+    }
+  );
+
   return (
     <View style={styles.fill}>
       <View style={{ height: HANDLE_H, alignItems: 'center', justifyContent: 'center' }} {...handle}>
@@ -147,7 +180,7 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
       </View>
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
-          <SectionList
+          <AnimatedSectionList
             ref={list}
             sections={sections}
             keyExtractor={(row, i) => row.map((r) => r.key).join(',') || String(i)}
@@ -155,10 +188,17 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
             keyboardShouldPersistTaps="handled"
             overScrollMode="never"
             scrollEventThrottle={16}
-            onScroll={(e) => {
-              scrollY.value = e.nativeEvent.contentOffset.y;
-            }}
-            renderScrollComponent={(p) => <GestureScrollView {...p} simultaneousWith={pan} />}
+            onScroll={onScrollUI}
+            renderScrollComponent={(p) => (
+              <GestureScrollView
+                {...p}
+                onScroll={(e) => {
+                  p.onScroll?.(e);
+                  jsY.value = e.nativeEvent.contentOffset.y;
+                }}
+                simultaneousWith={pan}
+              />
+            )}
             renderSectionHeader={({ section }) =>
               section.title ? (
                 <Text variant="label" style={{ color: t.colors.primary, paddingHorizontal: t.space.lg, paddingTop: t.space.md, paddingBottom: t.space.xs }}>

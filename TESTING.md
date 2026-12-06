@@ -8,6 +8,14 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Drawer: scroll back up and keep going closes it (APK after the "Drawer: scroll back to the top" commit, 2026-12-06)
+1. [ ] Open Hatch. Within a few seconds home redraws once (the default-app update).
+2. [ ] Open the drawer, flick the list down a long way, then straight away drag down in one long
+       slow movement: the list scrolls back up with your finger (no jump back), and once it reaches
+       the top the drawer follows your finger and closes when you let go.
+3. [ ] Open the drawer, scroll down, press Home. Open the drawer again: it starts at the top (#/A).
+4. [ ] At the top, a drag down still closes; a long-press on an icon still opens its menu.
+
 ## Hold to talk: first press, no lost words, clear states (APK after the "Hold to talk: every hold ends" commit, 2026-12-06)
 1. [ ] In an app, wait until the bar is the small resting line. Press and hold on the line: it
        turns into the pill and starts listening on that first press. Tap the line instead: typing opens.

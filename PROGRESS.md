@@ -35,6 +35,26 @@
   SECURITY.md added. design/interaction/inspo/*.png (frames of other people's videos) removed from
   the tree. The repo stays private: keystore/hatch.jks and keystore.properties (release signing
   key and its passwords) are in git history, so going public needs the owner's decision first.
+- 2026-12-06: Drawer: scroll back to the top and keep going closes it; every open starts at the top
+  (owner, S22 Ultra build 101: "I scroll down, then scroll up to close and then it jumped down").
+  Manager's repro on build 101: fling the list down, about 1 s later drag down (adb input swipe
+  540 700 540 2000 900): the list barely moved and snapped back, the drawer did not close. A
+  diagnostic run on the phone (DRAWDIAG logs in the pan and onScroll) did not reproduce it: the list
+  scrolled 1:1, the pull rule waited, no activation. Most likely cause (not proven on the phone):
+  the pull rule read the list offset only from the JS onScroll; while the JS thread is behind
+  (rendering rows during a fling) it can still say "at the top" with the list far down, so the pan
+  takes over a drag that should scroll. Fixes in apps-default/home:
+  - drawer.tsx reads the offset on the UI thread too (Reanimated useAnimatedScrollHandler on an
+    animated SectionList) and decides with drawerPull.listOffset(ui, js) = the larger, so the pull
+    never starts before the list is really at its top. The JS offset stays as a fallback.
+  - Once the drawer is fully closed (progress reaches 0), the list scrolls back to its top and both
+    offsets go to 0 (drawerPull.justClosed), out of sight, so the next open starts at the top.
+  - Tests (packages/kit/test/drawerGesture.test.ts): first mount, reopen at the top, no reset while
+    visible, the manager's swipe hands over at the top and closes, fling then drag with a stuck JS
+    offset never pulls early (and build 101's JS-only rule would have).
+  - Not tested on a device or emulator (the emulator's system_server was killed by its watchdog;
+    host load 70). Ships to phones through the default-app update (the version is the hash of
+    home's files, so any change there is picked up).
 - 2026-12-06: Hold to talk made reliable and clear (owner, S22 Ultra build 93: "misses a lot of
   words... not clear if it's working or still listening... first time it popped up text").
   Causes found: (1) the bar's GestureDetector wrapped only the idle content, so it unmounted when

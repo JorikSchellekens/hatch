@@ -46,3 +46,30 @@ export function pullVerdict(scrollY: number, y: number, anchor: number, moved: n
   if (scrollY <= PULL_TOP && y - anchor > PULL_SLOP) return PULL_START;
   return PULL_WAIT;
 }
+
+/**
+ * True on the frame the drawer finishes closing (progress reached 0 from
+ * above). The list then goes back to its top and the pull state's scroll
+ * offset to 0, out of sight, so the next open starts at the top of the list
+ * (owner, 2026-12-06: it reopened scrolled part way down) and a pull at that
+ * top closes as usual.
+ */
+export function justClosed(p: number, prev: number | null): boolean {
+  'worklet';
+  return p <= 0 && prev != null && prev > 0;
+}
+
+/**
+ * The list's scroll offset for the pull rule. `ui` comes from the native
+ * scroll event on the UI thread (current every frame, also during a fling);
+ * `js` from the list's JS onScroll, which lags while the JS thread is busy
+ * (rendering rows during a fling). Build 101 read only the JS value: right
+ * after a fling it could still say "at the top" while the list was far down,
+ * so a drag down became a pull instead of a scroll. The larger of the two is
+ * never "at the top" too early; the UI value alone would do, the JS value is
+ * kept as a fallback.
+ */
+export function listOffset(ui: number, js: number): number {
+  'worklet';
+  return Math.max(ui, js);
+}

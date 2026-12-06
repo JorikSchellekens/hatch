@@ -187,7 +187,7 @@ describe('drawerMotion numbers', () => {
 // there (PULL_START) and the drawer follows; release goes through home's
 // settleAfterDrag(false, ...).
 import { velocityTracker } from '../src/velocity';
-import { PULL_NEVER, PULL_START, pullAnchor, pullVerdict } from '../../../apps-default/home/drawerPull';
+import { PULL_NEVER, PULL_START, PULL_TOP, pullAnchor, pullVerdict } from '../../../apps-default/home/drawerPull';
 
 type Pull = {
   /** How far the list is scrolled down when the finger goes down, dp. */
@@ -304,5 +304,190 @@ describe('pull down on the drawer list', () => {
 
   test('scrolling up at the top is the list, not a pull', () => {
     expect(pull({ scroll: 0, legs: [{ px: -400, ms: 300 }] }, H).pulled).toBe(false);
+  });
+});
+
+// ---- every open starts at the top of the list (drawer.tsx + justClosed) ----
+// Owner, 2026-12-06 (build 101): open the drawer, scroll down, press Home,
+// open it again: it opened part way down the list. drawer.tsx runs justClosed
+// on every progress change (useAnimatedReaction: current and previous value)
+// and, when it says so, scrolls the list to 0 and sets scrollY to 0. This
+// models that list through mount, opens, scrolls and closes.
+import { justClosed } from '../../../apps-default/home/drawerPull';
+
+function drawerList() {
+  const s = { scroll: 0, scrollY: 0, resets: 0, prev: null as number | null };
+  const progress = (p: number) => {
+    if (justClosed(p, s.prev)) {
+      s.scroll = 0;
+      s.scrollY = 0;
+      s.resets++;
+    }
+    s.prev = p;
+  };
+  /** A spring from `a` to `b` in frames, ending exactly on b (overshootClamping). */
+  const spring = (a: number, b: number, frames = 20) => {
+    for (let i = 1; i <= frames; i++) progress(a + (b - a) * (1 - Math.pow(1 - i / frames, 3)));
+  };
+  const scrollTo = (y: number) => {
+    s.scroll = y;
+    s.scrollY = y;
+  };
+  return { s, progress, spring, scrollTo };
+}
+
+describe('the drawer opens at the top of the list', () => {
+  test('first mount: closed, list at the top, nothing scrolled', () => {
+    const d = drawerList();
+    d.progress(0); // the reaction's first run on mount: no previous value
+    expect(d.s.resets).toBe(0);
+    expect(d.s.scroll).toBe(0);
+    expect(justClosed(0, null)).toBe(false);
+  });
+
+  test('scrolled down, closed (Home, back, pull), opened again: at the top', () => {
+    const d = drawerList();
+    d.progress(0);
+    d.spring(0, 1);
+    d.scrollTo(900);
+    d.spring(1, 0);
+    expect(d.s.resets).toBe(1);
+    d.spring(0, 1);
+    expect(d.s.scroll).toBe(0);
+    expect(d.s.scrollY).toBe(0);
+  });
+
+  test('the list resets only once the drawer is off screen, never while it is visible', () => {
+    const d = drawerList();
+    d.progress(0);
+    d.spring(0, 1);
+    d.scrollTo(900);
+    // A close that is caught and opened again before it finishes: no jump.
+    d.spring(1, 0.3);
+    d.spring(0.3, 1);
+    expect(d.s.resets).toBe(0);
+    expect(d.s.scroll).toBe(900);
+  });
+
+  test('the notification-shade path (progress set straight to 0) resets too', () => {
+    const d = drawerList();
+    d.progress(0);
+    d.spring(0, 1);
+    d.scrollTo(400);
+    d.progress(0);
+    expect(d.s.resets).toBe(1);
+    expect(d.s.scrollY).toBe(0);
+  });
+
+  for (const H of HEIGHTS)
+    test(`window ${H.toFixed(0)} dp: after reopening, a pull at the new top closes`, () => {
+      const d = drawerList();
+      d.progress(0);
+      d.spring(0, 1);
+      d.scrollTo(900);
+      d.spring(1, 0);
+      d.spring(0, 1);
+      expect(pull({ scroll: d.s.scrollY, legs: [{ px: 400, ms: 300 }] }, H).result).toBe('closed');
+    });
+});
+
+// ---- scrolled list, one long drag down: scroll to the top, then close ------
+// Owner, 2026-12-06 (build 101): "I scroll down, then scroll up to close".
+// The manager's repro: adb input swipe 540 700 540 2000 900 on a list
+// scrolled well down. The list must scroll all the way to its top first, and
+// only then may the same drag pull the drawer.
+describe('scroll up to the top, keep going, the drawer closes', () => {
+  for (const H of HEIGHTS)
+    describe(`window ${H.toFixed(0)} dp`, () => {
+      test('the manager repro (1300 px down in 900 ms): list reaches the top, then the drawer closes', () => {
+        for (const scroll of [100, 200, 300])
+          for (const hz of [60, 120]) {
+            const r = pull({ scroll, legs: [{ px: 1300, ms: 900 }], hz }, H);
+            expect(r.scroll).toBeLessThanOrEqual(PULL_TOP);
+            expect(r.pulled).toBe(true);
+            expect(r.result).toBe('closed');
+          }
+      });
+
+      test('a list scrolled further than the drag only scrolls: the drawer never moves', () => {
+        const r = pull({ scroll: dp(1300) + 200, legs: [{ px: 1300, ms: 900 }] }, H);
+        expect(r.pulled).toBe(false);
+        expect(r.minP).toBe(1);
+        expect(r.result).toBe('open');
+      });
+
+      test('a slow drag that reaches the top and goes on a quarter screen closes', () => {
+        const r = pull({ scroll: 150, legs: [{ px: dp(150) * DENSITY + 0.25 * H * DENSITY + 40, ms: 2500 }] }, H);
+        expect(r.scroll).toBeLessThanOrEqual(PULL_TOP);
+        expect(r.result).toBe('closed');
+      });
+    });
+});
+
+// ---- fling, then drag down while the JS thread is still behind -------------
+// Manager's build 101 repro: fling the list down, about 1 s later drag down
+// (adb input swipe 540 700 540 2000 900): the list barely moved and snapped
+// back, and the drawer did not close. While the list renders rows during a
+// fling the JS thread can be behind, so the JS onScroll offset build 101 read
+// could still say "at the top" with the list far down. drawer.tsx now also
+// reads the offset on the UI thread and decides with listOffset(ui, js).
+import { listOffset } from '../../../apps-default/home/drawerPull';
+
+/**
+ * One drag down on a list at `scroll` dp (UI thread, exact), with the JS
+ * offset stuck at `jsStuck` for the first `jsLagMs`, then following. Returns
+ * the list offset when the pull started (null: no pull) and where the list
+ * ended.
+ */
+function dragAfterFling(o: { scroll: number; jsStuck: number; jsLagMs: number; px: number; ms: number; readJsOnly?: boolean }) {
+  const hz = 120;
+  const step = 1000 / hz;
+  const y0 = dp(700);
+  let ui = o.scroll;
+  let js = o.jsStuck;
+  let y = y0;
+  let anchor = y0;
+  let moved = 0;
+  const n = Math.round(o.ms / step);
+  for (let i = 1; i <= n; i++) {
+    const t = i * step;
+    const ny = y0 + (dp(o.px) * i) / n;
+    ui = Math.max(0, ui - (ny - y));
+    y = ny;
+    if (t >= o.jsLagMs) js = ui;
+    moved = Math.max(moved, y - y0);
+    const at = o.readJsOnly ? js : listOffset(ui, js);
+    anchor = pullAnchor(at, y, anchor);
+    const v = pullVerdict(at, y, anchor, moved, t);
+    if (v === PULL_START) return { pulledAt: ui, end: ui };
+    if (v === PULL_NEVER) return { pulledAt: null, end: ui };
+  }
+  return { pulledAt: null as number | null, end: ui };
+}
+
+describe('fling, then drag down: the list scrolls, the drawer waits for the top', () => {
+  test('JS offset stuck at 0 for 1 s: no pull while the list is scrolled', () => {
+    for (const scroll of [300, 600, 1200]) {
+      const r = dragAfterFling({ scroll, jsStuck: 0, jsLagMs: 1000, px: 1300, ms: 900 });
+      if (r.pulledAt !== null) expect(r.pulledAt).toBeLessThanOrEqual(PULL_TOP);
+    }
+  });
+
+  test('the same drag on a list less than a drag away: scrolls to the top, then pulls', () => {
+    const r = dragAfterFling({ scroll: 200, jsStuck: 0, jsLagMs: 1000, px: 1300, ms: 900 });
+    expect(r.pulledAt).not.toBeNull();
+    expect(r.pulledAt!).toBeLessThanOrEqual(PULL_TOP);
+  });
+
+  test('JS offset behind the other way (still high at the top): the pull only starts later, never early', () => {
+    const r = dragAfterFling({ scroll: 200, jsStuck: 400, jsLagMs: 300, px: 1300, ms: 900 });
+    expect(r.pulledAt).not.toBeNull();
+    expect(r.pulledAt!).toBeLessThanOrEqual(PULL_TOP);
+  });
+
+  test('build 101 (JS offset only) would have pulled on a scrolled list: the bug', () => {
+    const r = dragAfterFling({ scroll: 600, jsStuck: 0, jsLagMs: 1000, px: 1300, ms: 900, readJsOnly: true });
+    expect(r.pulledAt).not.toBeNull();
+    expect(r.pulledAt!).toBeGreaterThan(PULL_TOP);
   });
 });
