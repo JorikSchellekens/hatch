@@ -8,6 +8,23 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Build 210 conversations on the S22 Ultra, checked by the manager over adb (2026-12-07)
+
+Passed:
+- [x] A question on home ("What could I build to sleep better?") opens the sheet as a chat with "Thinking", then a plain answer. No change made.
+- [x] Reply in the sheet sends a follow-up in the same chat and the answer arrives there.
+- [x] Swipe up on home shows Conversations (newest first, title, app, when) above Recently made.
+- [x] Tapping a conversation opens it with a back arrow and a Reply field.
+- [x] Hold on the resting line in Wean Off listens (HatchVoice logs a hold every time, right after opening and once settled).
+
+Found and fixed (check on the next APK):
+- [ ] Hold while a change is running in that app now listens (it did nothing; the Working bar took only taps). A tap still opens the live sheet; Stop still stops.
+- [ ] A new question typed in the home bar starts its own conversation (it joined the morning's home edits).
+- [ ] Replies show bold and bullets, not raw ** and - characters.
+- [ ] The Reply field keeps a clear gap above the keyboard (owner saw it clipped).
+- [ ] A turn that changed nothing shows a small dot on the rail, not an empty picture frame.
+- [ ] The home list opens at its top (it opened scrolled past the conversations after a chat).
+
 ## Build 206 on the S22 Ultra, checked by the manager over adb (2026-12-07)
 Done on the phone, with screenshots:
 - [x] Update over build 111 keeps everything (versionCode 206, same key); engine process starts with home; no crashes.
