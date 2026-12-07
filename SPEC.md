@@ -1002,6 +1002,14 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 - `hatch.photos`: `pick({max?})` through the system photo picker (no storage permission), `read(uri)`, `forget(uri)`.
 - `hatch.notifications`: notifications from one other app at a time (`notifications:<package>` grant), `list(pkg)`, `on(pkg, fn)`, using the notification access Hatch already has for dots.
 
+**`hatch.automations`** (rules, §6.9; `modules/hatch-engine` HatchRulesModule, facade `packages/kit/src/rules.ts`)
+- The app's own: `set(rules)` (from code; checked with `hatchd/src/rules/core.mjs` here and again natively), `list()`, `setEnabled(key, on)`, `runNow(key)`, `runs({key?, limit?})`, `askPending(key?)`.
+- Live, while the app is open: `on(trigger, fn)` (events, not times; personal triggers ask first), `onRun(fn)`, `emit(name, data)`, `state()`.
+- Every app's (`auto:manage`, asked once; home has it; never for received apps): `listAll()`, `runs({all})`, `placesFull()`, `savePlace`, `removePlace`. `places()` (names only) is open.
+- `needs()` and `openSettings(need)`: Android settings the rules need; Hatch shows the switch, never flips it.
+- `describe(trigger)`: the plain line ("every day at 21:00").
+- Kit hooks: `useTrigger(trigger, fn)`, `useRules({all?})`. An action gets a second argument `{via: "bar" | "rule" | "app", rule?, event?}`.
+
 **`hatch.shell`**
 - `exec(cmd, {cwd?, timeoutMs?})` → `{code, stdout, stderr}`, running as Hatch's own user.
 - `termux(cmd)`: runs a command in Termux via `RUN_COMMAND`.
@@ -1032,6 +1040,7 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 - **Services, storage and packages:** `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `MANAGE_EXTERNAL_STORAGE`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `QUERY_ALL_PACKAGES`, `REQUEST_DELETE_PACKAGES`, `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (self-update, section 10).
 - **Launcher:** `BIND_APPWIDGET` (requested via the bind-widget flow), and a notification listener service declaration (`BIND_NOTIFICATION_LISTENER_SERVICE`).
 - **Termux:** `com.termux.permission.RUN_COMMAND`.
+- **Rules (§6.9, hatch-engine manifest):** `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM` (`maxSdkVersion 32`), `RECEIVE_BOOT_COMPLETED`, `SET_ALARM` (timer and alarm steps), `ACCESS_NOTIFICATION_POLICY` (lists Hatch under Do Not Disturb access). A Bluetooth ACL receiver ships disabled and is enabled only while a rule needs it.
 
 **Other entries**
 - `<queries>` for `com.termux` and for launcher intents.

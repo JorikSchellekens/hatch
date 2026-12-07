@@ -1,6 +1,46 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Rules, Tasker for every app (SPEC 6.9 rebuilt from first principles, branch
+  feat/triggers). A rule is data: when (one event) + if (states) + do (1 to 8 steps), run by
+  Android with no screen.
+  - Shared core: hatchd/src/rules/core.mjs (validation, capabilities, words, next fire, sun times,
+    notification match), used by hatchd and by the host (packages/kit/src/rules.ts). Unit tests in
+    hatchd/test/rules.test.mjs (sun times against published tables).
+  - Where rules live: each app's `rules.json` (written by Claude, checked with the turn, the fix
+    round sees the errors; removed with the app; Undo is git), compiled by hatchd into
+    `files/hatch/rules/code.json` (prints @@hatch:automations); and runtime rules an app sets from
+    code (`hatch.automations.set`, native `rules/runtime/<app>.json`).
+  - The bar: rule words go to one Haiku call (hatchd/src/rules.mjs), written into the owning app's
+    rules.json and committed there (the app it was said in, else the new default app Automations).
+    "change it to 10pm", "stop the water nudge", "what automations do I have?", places not saved
+    yet, "can't" for what Android does not allow. A rule that needs new code becomes a normal turn
+    that writes the action and the rule. Old `AUTOMATION:` lines still become rules.
+  - Android (modules/hatch-engine Rules.kt, RuleWatchers.kt, RulePhone.kt, Subs.kt, Sun.kt,
+    HatchRulesModule.kt; replaces Automations.kt): one exact alarm for time/once/interval/sun/
+    calendar; Play services geofences for places; Wi-Fi via a network PendingIntent plus an
+    in-process callback; a Bluetooth ACL receiver enabled only when needed; power, screen,
+    unlock and headphones in-process; notifications posted AND updated, ongoing ones included,
+    fired once per notification until it is gone, with a regex number match; apps opened from
+    home (Launcher.launchObservers); data appends; app events. Steps: action (headless React),
+    notify (with Stop this), write, open, speak, play (media session, media browser, play-from-
+    search intent, tap notification), dnd, ringer, volume, torch, timer, alarm, emit, claude.
+    Limits: cooldown 1 min for events, 30 runs/hour/rule, 120/hour total, chains of 3. Run log
+    rules/runs.jsonl (300 lines). Switches are native (state.json), newest of switch and
+    rules.json onAt wins.
+  - Background Claude (`claude` step): hatchd ruleTask, an auto turn with a Hatch-Rule trailer, at
+    most 3 a day (rules/claude.json); the notification says what changed, with Undo.
+  - Permissions: new grants auto (received apps), auto:phone, auto:place, auto:apps,
+    auto:claude, auto:manage (Grants.kt, Copy.kt). Received apps never get auto:claude or
+    auto:manage and never run actions. Asked when the app opens (askPending) or with Allow in
+    Automations; Android settings are shown, never switched (needs/openSettings).
+  - Automations app (apps-default/automations): rules grouped by app, switch, Run now, last run
+    and why, recent runs, Allow, places ("Save where I am"), setup card. Home Settings links to it.
+  - Migration: the old automations.json moves into the Automations app's rules.json once.
+  - Owner's acceptance example (harness): "start playing 'get out of bed bitch go' when the uber
+    is 2 minutes away" makes a notification rule on com.ubercab with match "(\d+)\s*min",
+    number <= 2, and a play step on Spotify at volume 80, with no code.
+  - Not compile-checked locally (no Gradle here): the Kotlin builds only in CI. Not run on a phone.
 - 2026-12-07: Getting fixed after a Hatch update (owner: "malleable front end ... we could easily
   break stuff that someone else has coded on top, so you should have a fallback to just like open
   a Claude and fix it with a very clear screen that getting fixed"). Branch feat/getting-fixed.

@@ -318,10 +318,12 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `bar.auto.deleted` | Removed {name} |
 | `bar.auto.list` | Each name and schedule ("Water count, every day at 05:17; Water nudge (off), every day at 21:00"), up to two lines; held 80 ms a character, up to 7 s |
 | `bar.auto.listNames` | {count} automations: {names} (when names and schedules do not fit in two lines) |
-| `bar.auto.listMany` | {count} automations, see Settings |
+| `bar.auto.listMany` | {count} automations, see Automations |
 | `bar.auto.listNone` | No automations yet |
 | `bar.auto.cant` | Hatch can't do that on its own yet |
 | `bar.auto.which` | Which automation? Say its name. |
+| `bar.auto.needsPlace` | Save {place} as a place first, in Automations |
+| `bar.auto.inApp` | Change that one in {app} (a rule the app set from its own code) |
 | `auto.when.time` | {days} at {time} ({days}: every day, weekdays, weekends, or "Mon, Wed") |
 | `auto.when.today` | today at {time} |
 | `auto.when.once` | {date} at {time} |
@@ -332,6 +334,17 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `auto.when.wifi` | when you join {network} |
 | `auto.when.notification` | when {app} notifies you |
 | `auto.when.data` | when you add to {collection} |
+| `auto.when.sun` | at sunrise / 20 min before sunset (with days: "weekdays, at sunset") |
+| `auto.when.place` | when you get to {place} / when you leave {place} |
+| `auto.when.wifiLeave` | when you leave {network} |
+| `auto.when.bluetooth` | when {device} connects / disconnects |
+| `auto.when.screen` | when you unlock / when the screen comes on / goes off |
+| `auto.when.headphones` | when headphones go in / come out |
+| `auto.when.appOpened` | when you open {app} |
+| `auto.when.notificationSays` | when {app} says "{words}" / when {app} says <= {number} |
+| `auto.when.calendar` | when events start / when events end / {count} min before events |
+| `auto.when.event` | on {app} {event} |
+| `auto.when.manual` | when you run it |
 
 ### Needs you (amber)
 
@@ -849,8 +862,8 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.improve` | Improve my apps overnight |
 | `settings.improve.body` | While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning. |
 | `settings.automations` | Automations |
-| `settings.automations.body` | To add or change one, ask in the Hatch bar. |
-| `settings.automations.empty` | None yet. Try "every evening at 9, remind me to stretch". |
+| `settings.automations.body` | See and switch them in the Automations app. To add one, say it in the Hatch bar. |
+| `settings.automations.count` | {on} of {all} on / None yet |
 | `settings.phones` | My phones |
 | `settings.phones.add` | Add a phone |
 | `settings.phones.tap` | Hold the phones together |
@@ -933,4 +946,48 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.auto.title` | {name} (always the automation's name, so the owner knows where a nudge came from) |
 | `notify.auto.open` | Tap to open {name} |
 | `notify.auto.running` | Running an automation |
+| `notify.auto.stop` | Stop this (on every automation notification: turns the rule off) |
+| `notify.auto.go` | Go (the button on a "Tap to ..." notification) |
+| `notify.auto.play` | Tap to play {query} (Hatch was not in front and the music app had no player to wake) |
+| `notify.auto.timer` | Tap to start a {minutes} min timer |
+| `notify.auto.alarm` | Tap to set an alarm for {time} |
+| `notify.auto.claudeDone` | {app}: {what changed} (with Undo) |
+| `notify.auto.claudeLimit` | Skipped: Claude already ran 3 times today |
+| `notify.auto.claudeFailed` | Claude couldn't change {app} this time |
+| `notify.auto.claudeOff` | Claude couldn't start, Hatch's engine is off |
+| `notify.auto.undone` | Undone |
+| `notify.auto.undoFailed` | Couldn't undo, try in Changes |
+| `ask.thing.auto` | running things in the background |
+| `ask.thing.autoPhone` | your sound, Do Not Disturb and torch |
+| `ask.thing.autoPlace` | when you arrive or leave places |
+| `ask.thing.autoApps` | which apps you open |
+| `ask.thing.autoClaude` | Claude, in the background |
+| `ask.thing.autoManage` | all your automations |
+| `ask.row.autoPlace` | Places / When you arrive or leave a place you saved. |
+| `ask.row.autoApps` | Apps you open / When you open an app from home. |
+| `ask.row.autoClaude` | Claude in the background / Change your apps on its own, up to 3 times a day. You can undo it. |
+| `ask.row.autoManage` | Your automations / See every app's automations, turn them on or off, and run them. |
+| `automations.title` | Automations |
+| `automations.empty.title` | No automations yet |
+| `automations.empty.body` | Say one in the Hatch bar, like "every evening at 9, remind me to stretch" or "when I get to the gym, start my workout playlist". |
+| `automations.runNow` | Run now |
+| `automations.allow` | Allow |
+| `automations.needsAllow` | Waiting for your OK |
+| `automations.never` | Not run yet |
+| `automations.next` | Next {time} |
+| `automations.recent` | Recent runs |
+| `automations.noRuns` | No runs yet |
+| `automations.fromCode` | Set by the app |
+| `automations.places` | Places |
+| `automations.places.body` | Name a place to use it in automations, like "when I get to the gym". |
+| `automations.places.saveHere` | Save where I am |
+| `automations.places.name` | Name |
+| `automations.places.save` | Save |
+| `automations.places.noLocation` | Hatch needs your location to save a place |
+| `automations.setup.title` | Some automations need a setting |
+| `automations.setup.open` | Open |
+| `automations.manageNo` | Allow Automations to see your automations to use it. |
+| `automations.tryAgain` | Try again |
+| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names |
+| `automations.run.*` | Didn't run: not {state} / Didn't run: waiting for your OK / Skipped: it just ran / Skipped: ran too often this hour / Missed: the phone was off / Turned off from the notification / {what it did} (run by hand) |
 | `toast.copied` | Copied |

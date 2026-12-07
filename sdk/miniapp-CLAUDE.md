@@ -160,35 +160,92 @@ export const actions: Actions = {
   action is exported, and sends you the error if not. Remove an action from
   app.json only when the person asks.
 
-## Automations: things that happen on their own
+## Rules: things that happen on their own
 
-Hatch runs automations for the person in the background, with no screen: "at
-9pm if I've had fewer than 6 glasses, nudge me", "every morning at 8 tell me
-today's agenda", "when I get home, log it". Hatch makes and changes them itself
-from what the person says in the bar. You never write them, and an app never
-schedules its own timers, alarms or background work for this.
+Any app can make things happen without being open: "at 9pm if I've had fewer
+than 6 glasses, nudge me", "when I get to the gym, start my workout playlist",
+"when the Uber is 2 minutes away, play my wake-up song". Android runs them, with
+no screen, and the person sees and switches them all in the Automations app.
+A rule is data, not code: **when** an event happens, **if** every state holds,
+**do** the steps.
 
-An automation can only do things through **actions** (above), so:
+Put the app's rules in **`rules.json`** next to `app.json`. Hatch checks it with
+your turn (a mistake fails the checks and you fix it like a type error), and it
+comes and goes with the app, Undo included. It is the person's data too: keep
+rules you did not make, and only change the ones you were asked to.
 
-- Give the app an action for anything the person may want done on its own, and
-  one that answers a question when they may want to be told something ("today's
-  agenda", "glasses so far today"). Its result line is what the notification
-  shows, so make it a complete short sentence.
-- Actions run with no screen and nobody watching: no prompts, no dialogs, no
-  `app.ask`, nothing that needs a tap. Finish within 5 seconds.
-- Keep data an automation may check in a `hatch.data` collection: automations
-  can count or add up a collection's records ("fewer than 6 glasses today").
-
-When the person asks **inside this app** for something to happen on its own,
-later or again and again: add or keep the action it needs, then end your reply
-with one line, exactly:
-
+```json
+{
+  "rules": [
+    {
+      "id": "waterNudge",
+      "name": "Water nudge",
+      "when": { "type": "time", "at": "21:00" },
+      "if": [{ "type": "data", "collection": "water.glasses", "since": "today", "measure": "count", "op": "<", "value": 6 }],
+      "do": [{ "type": "notify", "body": "Time for a glass of water", "buttons": [{ "label": "Add a glass", "action": "addGlass" }] }]
+    }
+  ]
+}
 ```
-AUTOMATION: <what they asked, in their words>
+
+- `id`: letters and digits, unique in the app. `name`: 1 to 3 plain words.
+  Optional: `"on": false`, `"cooldown"` (minutes between runs; default 1 for events).
+- **when** (one): `time {at "HH:MM", days? [1=Mon..7=Sun]}`, `once {at "YYYY-MM-DDTHH:MM"}`,
+  `interval {minutes >= 15}`, `sun {event "sunrise"|"sunset", offset? minutes}`,
+  `place {place, on "arrive"|"leave"}` (a place the person saved in Automations),
+  `wifi {on "connect"|"disconnect", ssid?}`, `bluetooth {on, device?}`, `charging {on: true|false}`,
+  `battery {below}`, `screen {on "on"|"off"|"unlock"}`, `headphones {on "connect"|"disconnect"}`,
+  `appOpened {package}` (an Android app) or `{app}` (a Hatch app id),
+  `notification {package, label?, contains?, match?, number?, every?}` (another app's notifications),
+  `calendar {on "start"|"end", before? minutes, contains?}`, `data {collection}` (a record was added),
+  `event {name, app?}` (an app emitted it), `manual {}` (only Run now).
+- **if** (all must hold, optional): `time {from, to}`, `day {days}`, `place {place, at}`,
+  `wifi {ssid?, on}`, `bluetooth {device?, on}`, `charging {on}`, `battery {op, value}`,
+  `screen {on}`, `dnd {on}`, `headphones {on}`,
+  `data {collection, since "hour"|"today"|"24h"|"week"|"7d", where?, measure "count"|"sum:<field>", op, value}`.
+- **do** (1 to 8, in order): `action {action, app?, params?}` (an action of this app, or of
+  another of the person's apps), `notify {body, title?, buttons? [{label, action, app?}], open?}`,
+  `write {collection, fields}`, `open {app | package}`, `speak {text, volume? %}`,
+  `play {query | uri, package?, volume? %}` (a song, artist or playlist in their music app;
+  `com.spotify.music` for Spotify), `dnd {mode "off"|"priority"|"alarms"|"silence"}`,
+  `ringer {mode "normal"|"vibrate"|"silent"}`, `volume {stream, percent}`, `torch {on}`,
+  `timer {minutes, label?}`, `alarm {at, label?, days?}`, `emit {name, data?}`,
+  `claude {prompt}` (Claude changes an app in the background, at most 3 a day; only when asked for).
+- Text in steps may use `{result}` (the last action's answer), and the event's values:
+  `{title}` `{text}` `{n}` (notification), `{level}`, `{ssid}`, `{device}`, `{place}`, `{event}`.
+- Another app's notification with a number in it ("Your driver is 2 min away"):
+  `"match": "(\\d+)\\s*min"` pulls the number out, `"number": {"op": "<=", "value": 2}`
+  compares it. Updates of one notification fire once, until it is gone.
+
+Rules do their work through **actions** (above), so give the app an action for
+anything the person may want done on its own, and one that answers a question when
+they may want to be told something ("today's agenda"). Its result line is what the
+notification shows, so make it a complete short sentence. Actions run with no screen
+and nobody watching: no prompts, no dialogs, nothing that needs a tap; finish within
+5 seconds. An action gets a second argument: `{via: "bar" | "rule" | "app", rule?, event?}`.
+
+From code, while the app is open or for rules the person sets up in the app's own
+screen (a settings toggle "Remind me at 9"):
+
+```tsx
+import hatch from 'hatch';
+import { useTrigger, useRules } from '@hatch/kit';
+
+await hatch.automations.set([{ id: 'evening', name: 'Evening nudge', when: { type: 'time', at: reminderTime }, do: [{ type: 'notify', body: 'Time to stretch' }] }]);
+useTrigger({ type: 'headphones', on: 'connect' }, () => setPlaying(true)); // only while shown
+hatch.automations.emit('goalReached', { glasses: '8' }); // other apps' rules can start on it
+const { rules } = useRules(); // this app's rules, with on, whenText, missing
 ```
 
-Hatch sets the automation up after your turn and shows it in the bar. Do not
-build reminders, schedules or timers into the app for this.
+`set` replaces the rules this app set from code (not those in rules.json). Use
+rules.json for rules the person asked for in words; use `set` for rules driven by
+the app's own settings. Never build timers, alarms or background schedules any
+other way. Rules on places, other apps, notifications and the calendar ask the
+person once; apps from someone else ask for everything and never run actions or
+Claude.
+
+When the person asks **inside this app** for something to happen on its own, write
+the rule in rules.json (and the action it needs). Say what you set up in one line.
 
 ## Only build from what is there
 
@@ -509,6 +566,9 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.data`: the person's collections, shared across apps (see "The person's
   data" above): `collection(name)` with `add`, `update`, `remove`, `get`,
   `query`, `count`, `subscribe`; `list()`; `today()`, `daysAgo(n)`.
+- `hatch.automations`: rules (see "Rules" above): `set(rules)`, `list()`,
+  `setEnabled(key, on)`, `runNow(key)`, `runs()`, `on(trigger, fn)`, `emit(name, data)`,
+  `state()`, `places()`, `describe(trigger)`. Every app's rules (`listAll()`) asks once.
 
 - `hatch.net`: raw sockets and the local network. `tcpConnect`, `tcpListen`,
   `udpBind(port, {multicastGroup?})`, `send(h, bytes, {host?, port?})`, `close(h)`,

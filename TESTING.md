@@ -8,6 +8,39 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Rules: Tasker for every app (APK after the feat/triggers merge, 2026-12-07)
+Allow once on the phone (Hatch never switches these on itself; the Automations app's setup card
+has a button for each): Notification access for Hatch (already on for dots), Location "Allow all
+the time" (places), Do Not Disturb access (only for dnd or ringer steps), Calendar (event rules),
+Nearby devices (Bluetooth names).
+1. [ ] Update over the last build. The Automations app is in the drawer. Old automations from
+       Settings are in it (one "Moved your automations here" change in its history).
+2. [ ] On home say "every evening at 9 remind me to stretch". Done shows "Stretch: every day at
+       21:00" with Undo. Undo removes it. Say it again, then "change it to 10pm".
+3. [ ] In Automations: the rule shows when it runs and "Next 22:00". Switch it off and on. Run now
+       posts the notification, titled with the rule, with "Stop this". Stop this turns it off.
+4. [ ] Owner's example: say "start playing 'get out of bed bitch go' when the uber is 2 minutes
+       away". Done shows "Uber wake-up: when Uber says <= 2". The first time, Hatch asks to read
+       Uber's notifications. Order an Uber (or wait for one): when the app says 2 min or less,
+       the song plays once in Spotify, media volume at 80%, even with Hatch closed. It does not
+       play again while the same ride notification updates. If Spotify was not running and
+       nothing plays, a "Tap to play" notification appears instead: say which happened (the run
+       log line shows route session, browser or tap).
+5. [ ] Places: in Automations, "Save where I am" as "home". Say "when I leave home, turn on Do
+       Not Disturb". Location "all the time" is asked. Walk out: DND turns on (a few minutes late
+       is normal for geofences).
+6. [ ] "when I plug in my phone, say charging" speaks with the screen off.
+7. [ ] "when headphones go in, open Spotify": with Hatch closed it shows "Tap to open Spotify".
+8. [ ] An app's own rule: in any app ask "remind me every day at 8 to log my weight". The rule
+       lands in that app (Automations groups it under the app). Remove the app: the rule goes.
+       Bring it back: the rule is back.
+9. [ ] A Claude step: "every night at 3 make the water app's button bigger" asks for "Claude in the
+       background". Run now: a notification says what changed, with Undo. A fourth run in a day
+       says "Skipped: Claude already ran 3 times today".
+10. [ ] A received app with a rule asks "running things in the background" when opened.
+For the manager: logcat tag `HatchRules`; rules/runs.jsonl in Hatch's files holds every run with
+lateness, React cold or warm, CPU ms. Measure: Uber rule end to end (notification to sound),
+geofence delay, battery over a day with 5 rules.
 ## Build 216 on the S22 Ultra, checked by the manager over adb (2026-12-07)
 
 Passed:
