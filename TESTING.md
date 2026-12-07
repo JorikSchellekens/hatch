@@ -8,6 +8,21 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Build 206 on the S22 Ultra, checked by the manager over adb (2026-12-07)
+Done on the phone, with screenshots:
+- [x] Update over build 111 keeps everything (versionCode 206, same key); engine process starts with home; no crashes.
+- [x] Crack icon in App info (green, cracked egg). Cold start of home: wallpaper, then bar at about 2 s, home at about 2.75 s.
+- [x] Resting line: pill at 1 s, line with the fade under it by 6 s. One tap on the line opens typing.
+- [x] Home + on the Wean Off panel logs a puff without opening Wean Off ("1 puff today", toast).
+- [x] One request in Wean Off changed Wean Off and home (about 42 s, one commit); one Go back to here undid both.
+- [x] Away from the app: dotted ring on the icon and "Changing Deep Focus…" while working, then a dot and "Deep Focus is ready · Open".
+Found and fixed (needs the next APK, build 208 or later):
+1. [ ] Log a puff from the home panel when Wean Off has no puffs yet, then open Wean Off: no
+       "Wean Off wants to use your Home data" question; the puff shows (6ab2bb8).
+2. [ ] Open any app from home: no flat grey frame before it, it opens straight on its own dark surface (3edfda1).
+3. [ ] Ask an app for a change, go home before it finishes, open it from "ready", swipe up:
+       Now has a picture, not an empty frame (7fc0fa4).
+
 ## Drawer: scroll back up and keep going closes it (APK after the "Drawer: scroll back to the top" commit, 2026-12-06)
 1. [ ] Open Hatch. Within a few seconds home redraws once (the default-app update).
 2. [ ] Open the drawer, flick the list down a long way, then straight away drag down in one long
