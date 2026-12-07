@@ -44,8 +44,8 @@ const T = {
   improve: 'Improve my apps overnight', // settings.improve
   improveBody: 'While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning.', // settings.improve.body
   automations: 'Automations', // settings.automations
-  automationsBody: 'To add or change one, ask in the Hatch bar.', // settings.automations.body
-  automationsEmpty: 'None yet. Try "every evening at 9, remind me to stretch".', // settings.automations.empty
+  automationsCount: (on: number, all: number) => (all ? `${on} of ${all} on` : 'None yet'), // settings.automations.count
+  automationsBody: 'See and switch them in the Automations app. To add one, say it in the Hatch bar.', // settings.automations.body
   share: 'Share your home screen', // settings.home.share
   shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
   shareNearby: 'Send to nearby phone', // home.menu.send
@@ -131,23 +131,16 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
 
           {autos !== null ? (
             <Section title={T.automations}>
-              <Text color="onSurfaceVariant">{autos.length ? T.automationsBody : T.automationsEmpty}</Text>
-              {autos.map((a) => (
-                <ListItem
-                  key={a.id}
-                  title={a.name}
-                  supporting={a.when}
-                  trailing={
-                    <Switch
-                      value={a.on}
-                      onValueChange={(v) => {
-                        setAutos((list) => list && list.map((x) => (x.id === a.id ? { ...x, on: v } : x)));
-                        L.miniApps.setAutomationOn(a.id, v).then(setAutos, () => {});
-                      }}
-                    />
-                  }
-                />
-              ))}
+              <Text color="onSurfaceVariant">{T.automationsBody}</Text>
+              <ListItem
+                title={T.automations}
+                supporting={T.automationsCount(autos.filter((a) => a.on).length, autos.length)}
+                icon="lightning-bolt-outline"
+                onPress={() => {
+                  onClose();
+                  hatch.app.openApp('automations');
+                }}
+              />
             </Section>
           ) : null}
 

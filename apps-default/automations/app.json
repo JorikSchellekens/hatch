@@ -1,0 +1,10 @@
+{
+  "id": "automations",
+  "name": "Automations",
+  "icon": "bolt",
+  "color": "#7A5AF8",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local"
+}
