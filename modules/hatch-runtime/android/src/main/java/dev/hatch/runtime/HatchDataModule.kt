@@ -80,6 +80,10 @@ class HatchDataModule : Module() {
       // a home button for an app shows that app's numbers without asking. Data of an
       // app from someone else still asks.
       if (!locked && who == "home" && !ReceivedApps.isReceived(ctx, owner)) return@Coroutine true
+      // The other way round too: a home button that logs first makes home the
+      // collection's owner, and the app it was made for must not then have to ask
+      // home for its own records (seen on device 2026-12-07: Wean Off and its puff button).
+      if (!locked && owner == "home") return@Coroutine true
       val key = "$instanceId|$who|$name"
       synchronized(session) { session[key] }?.let { return@Coroutine it }
       val (deferred, mine) = synchronized(session) {

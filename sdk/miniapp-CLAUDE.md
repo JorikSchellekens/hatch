@@ -336,7 +336,9 @@ reads both, and a new water app starts with their history.
 - The app that first writes a collection owns it. Reading or writing another
   app's collection asks the person once ("Report wants to use your Water
   data. Allow?"); if they say no, calls reject and `useCollection` gives
-  `error`. Show a calm sentence then.
+  `error`. Show a calm sentence then. The home screen and the person's own
+  apps never ask each other: home may use any of their apps' collections, and
+  their apps may use any collection home started.
 - Keep app settings (goals, units, last tab) in `useShared` / `useStore`.
 - An existing app that keeps a log in `useShared`: when you next change it and
   the log fits a collection, move it over once (read the old key, `add` each
