@@ -540,7 +540,8 @@ export class Engine {
     if (!now) return;
     const changed = git.appsChangedBetween(turn.before, now);
     changed.delete(turn.appId);
-    const ownReceived = isReceived(turn.appId);
+    // An app from someone else changes only itself; so does an overnight pass (nobody asked for more).
+    const ownReceived = isReceived(turn.appId) || !!turn.auto;
     const busy = new Set();
     for (const t of this.turns.values()) {
       if (t === turn) continue;
@@ -554,7 +555,7 @@ export class Engine {
       const allowed = !ownReceived && turn.existed?.has(id) && apps.readManifest(id) != null && !isReceived(id);
       if (!allowed) {
         await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
-        appLog(turn.appId, `put back a change to "${id}": ${ownReceived ? 'an app from someone else changes only itself' : 'that app may not be changed from here'}`);
+        appLog(turn.appId, `put back a change to "${id}": ${ownReceived ? 'this turn changes only its own app' : 'that app may not be changed from here'}`);
         if (turn.existed?.has(id) && apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
         continue;
       }

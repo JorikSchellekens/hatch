@@ -15,7 +15,7 @@
     get the turn. Go back/Undo from any of them takes all back (#linkedRestore: restoreTo when
     nothing else changed the app since, else a reverse patch, else left alone). Changes refused
     and put back: from or to a received app, a folder that was not an app, an app another turn
-    is changing. Watchers of touched apps wait for the checks (no half-written home reloads).
+    is changing; overnight passes stay in their own app. Watchers of touched apps wait for the checks (no half-written home reloads).
     appStatus: `touching` marks other apps working; ready when kept, cleared when put back.
   - API: `hatch.apps.action(appId, action, params)` (runtime/appsApi.ts, same headless runner
     as the bar; received callers and targets refused; a no-op in test runs). Home reads the
