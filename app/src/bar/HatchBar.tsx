@@ -26,7 +26,7 @@
 // 'bar:sheet' ({appId, mode, target?, targetName?}: open the sheet),
 // 'bar:touch' ({appId, x, y}: a touch in the app; wakes the resting bar).
 import React from 'react';
-import { AppState, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Keyboard, Linking, Platform, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -185,11 +185,16 @@ export default function HatchBar({
   React.useEffect(() => clearLater, []);
 
   // Keyboard: ride on top of it, whether or not the window resized for it.
+  // Android reports the keyboard's inset minus the system bars, so edge to edge the reported
+  // height is short by the navigation bar: add it back (device 2026-12-07, S23: keyboard
+  // 852 px = 303 dp, reported 289 dp, nav bar 42 px = 15 dp; the pill's bottom sat under the keys).
+  const navUnderKb = React.useRef(0);
+  navUnderKb.current = Platform.OS === 'android' ? insets.bottom : 0;
   React.useEffect(() => {
-    const a = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height));
+    const a = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height + navUnderKb.current));
     // The keyboard grows after it shows (suggestion strip, emoji row): follow it, or the field below gets clipped.
     const c = Keyboard.addListener('keyboardDidChangeFrame', (e) => {
-      if (e.endCoordinates.height > 0 && e.endCoordinates.screenY < height) setKb(e.endCoordinates.height);
+      if (e.endCoordinates.height > 0 && e.endCoordinates.screenY < height) setKb(e.endCoordinates.height + navUnderKb.current);
     });
     const b = Keyboard.addListener('keyboardDidHide', () => {
       setKb(0);
