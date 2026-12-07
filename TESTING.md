@@ -8,6 +8,18 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Builds 222 to 227 on the S22 Ultra, checked by the manager over adb (2026-12-07)
+
+- [x] Agent decides (hatchd 0.8.2+): "whats happening tomorrow" on home answers from the calendar in 12 s, no app made, no commit, no Undo; the sheet opens itself with the answer (227).
+- [x] Home with the "New: a tour of Hatch" card: the icon grid is whole, the card floats above the bar and hides while typing (225; 222 squashed the grid).
+- [x] Rule said on home ("every evening at 9 remind me to stretch"): armed (HatchRules "synced 1 rules", 0.8.4; 0.8.2 synced 0), listed in Automations under Home, switch off and on logged, no Switch crash.
+- [x] "delete the stretch reminder" in Automations: removed in about 16 s, synced 0 rules. The open list now updates by itself (onChanged, 227; 225 needed a reopen).
+- [x] Small look change: "make the corners a bit rounder" 13.9 s, "put the corners back how they were" 14.4 s; theme.json roundness 1.3 then 1. The Undo chip shows for 10 s (tokens.bar.undoChipFor).
+- [x] Keyboard (227): the bar and the sheet's Reply field sit fully above the keyboard with a gap (IME 852 px = 303 dp; Android's reported height left out the 15 dp nav bar).
+- [x] Sheet keys (227): Back closes the keyboard, then goes back to the list only if the chat was opened from it, then closes the sheet; Home closes the sheet.
+- [x] Tour: the owner opened it from the card and went through to the rules scene; no crash.
+- [ ] Rest of the tour end to end, the rescue tile scene, "Show the tour again" from the rescue screen.
+
 ## The tour: onboarding that teaches by doing (APK after the feat/onboarding merge, 2026-12-07)
 A fresh install is needed for the first run: uninstall Hatch (this clears its private flags,
 not /sdcard/Hatch), move /sdcard/Hatch/apps aside if it holds apps of your own (with apps there
