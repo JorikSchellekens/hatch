@@ -96,6 +96,8 @@ export default function Sheet({
   const [waiting, setWaiting] = React.useState<engine.WaitingUpdate | null>(null);
   const [trying, setTrying] = React.useState(false);
   const [recent, setRecent] = React.useState<engine.RecentItem[] | null>(null);
+  // Removed apps that can come back ("Bring back <name>").
+  const [removed, setRemoved] = React.useState<engine.RemovedItem[]>([]);
   const [confirmNew, setConfirmNew] = React.useState(false);
   // "Add someone" for apps that use groups (SPEC 6.10).
   const [groupy, setGroupy] = React.useState(false);
@@ -128,7 +130,11 @@ export default function Sheet({
   const refresh = React.useCallback(() => {
     const g = ++gen.current;
     if (mode === 'recent') {
-      engine.recent().then((r) => r && setRecent(r));
+      engine.recentAndRemoved().then((r) => {
+        if (!r) return;
+        setRecent(r.items);
+        setRemoved(r.removed);
+      });
       engine.conversations().then((r) => r && g === gen.current && setConvs(r));
     } else if (appId && mode === 'chat' && winRef.current) {
       // One conversation: follow it by id as it grows, then ask for its window only.
@@ -192,7 +198,7 @@ export default function Sheet({
     () =>
       engine.onMessage((m) => {
         if (m.type === 'defaultRetried' && m.appId === appId) setTrying(false);
-        if (['started', 'done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || (Array.isArray(m.apps) && m.apps.includes(appId)) || mode === 'recent')) {
+        if (['started', 'done', 'error', 'restored', 'newConversation', 'appCreated', 'appRemoved', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || (Array.isArray(m.apps) && m.apps.includes(appId)) || mode === 'recent')) {
           setTimeout(refresh, 100);
         }
       }),
@@ -275,7 +281,7 @@ export default function Sheet({
     const now = Date.now();
     const made =
       recent && recent.length === 0 ? (
-        hasConvs ? null : <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetRecentEmpty}</Text>
+        hasConvs || removed.length ? null : <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetRecentEmpty}</Text>
       ) : (
         (recent ?? []).map((a) => {
           const px = 40 * 3;
@@ -337,6 +343,33 @@ export default function Sheet({
           </Text>
         ) : null}
         {made}
+        {removed.length ? (
+          <>
+            <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.lg, marginBottom: t.space.xs }}>
+              {S.sheetRemoved}
+            </Text>
+            {removed.map((a) => (
+              <Pressable
+                key={`removed-${a.appId}`}
+                accessibilityRole="button"
+                android_ripple={{ color: t.colors.surfaceContainerHighest }}
+                onPress={() => {
+                  close();
+                  // Going back to just before the removal brings the app, its chat and its saved things back.
+                  engine.restoreTo(a.appId, `${a.commit}^`, { from: null, doneText: S.broughtBack(a.name) });
+                }}
+                style={[styles.row, { paddingVertical: t.space.sm, gap: t.space.md, minHeight: 48 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1}>{S.bringBack(a.name)}</Text>
+                  <Text variant="small" color="onSurfaceVariant" numberOfLines={1}>
+                    {clock(a.time)}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </>
+        ) : null}
       </View>
     );
   } else if (mode === 'history') {

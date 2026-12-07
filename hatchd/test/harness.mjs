@@ -557,6 +557,7 @@ async function fakeRun() {
   await automationsRun(water);
   await crossAppRun(water);
   await rescueRun();
+  await removeRun(water);
   await restartRun(id);
   await conversationsRun(id);
 }
@@ -809,6 +810,120 @@ async function rescueRun() {
   const r5 = await wait((m) => m.requestId === 'rs5' && (m.type === 'restored' || m.type === 'error'));
   ok(r5.type === 'error' && r5.reset && file('index.tsx') === ownerIndex, `no shipped copy: error, home untouched (${r5.detail})`);
   if (!hadVersions) fs.rmSync(versions, { force: true });
+}
+
+// 22. Claude removes an app when asked (owner 2026-12-07: "Delete it please" inside
+// the app got "press and hold its icon" back). The turn ends with REMOVE APP:;
+// hatchd removes the app as a commit, the bar says "Removed Gym", and Undo, Go
+// back or Bring back puts it back with its files, chat, permissions and bundle.
+async function removeRun(water) {
+  const apps = path.join(root, 'apps');
+  const gym = path.join(apps, 'gym');
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const fresh = (type, m) => {
+    const n0 = msgs.length;
+    send(m);
+    return wait((x) => x.type === type && msgs.indexOf(x) >= n0 && (!m.requestId || x.requestId === m.requestId));
+  };
+  const recentNow = () => fresh('recent', { type: 'recent' });
+  const undo = (appId, commit) => fresh('restored', { type: 'restore', appId, commit, requestId: rid() });
+
+  // Gym: committed files, a file of its own data, a turn (chat, session, bundle) and a permission.
+  fs.mkdirSync(gym, { recursive: true });
+  fs.writeFileSync(path.join(gym, 'app.json'), JSON.stringify({ id: 'gym', name: 'Gym', entry: 'index.tsx', origin: 'local' }, null, 2));
+  fs.writeFileSync(path.join(gym, 'index.tsx'), `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>gym v1</Text></Screen>;\n}\n`);
+  fs.writeFileSync(path.join(gym, 'sets.json'), '[{"lift":"squat","kg":80}]\n');
+  g('add', '--', 'gym/');
+  g('commit', '-q', '-m', 'gym');
+  const made = await ask('add a big title', 'gym');
+  ok(made.end.type === 'done' && made.end.commit, 'gym has a change of its own');
+  fs.writeFileSync(path.join(gym, '.hatch', 'grants.json'), '{"health":true}');
+  const gymSrc = src('gym');
+  const chatBefore = fs.readFileSync(path.join(gym, '.hatch', 'chat.jsonl'), 'utf8');
+
+  // "Delete it please" inside Gym.
+  const n0 = msgs.length;
+  const a = await ask('REMOVE[this] Delete it please', 'gym');
+  const during = msgs.slice(n0);
+  ok(a.end.type === 'done' && a.end.line === 'Removed Gym' && a.end.commit, `removed from inside: Done "${a.end.line}" with an Undo id (${a.end.commit})`);
+  ok(JSON.stringify(a.end.removedApps) === '["gym"]' && a.end.appId === 'gym' && a.end.name === 'Gym', `done names the removed app: ${JSON.stringify(a.end.removedApps)}`);
+  ok(!/REMOVE APP/.test(a.end.answer) && a.end.answer === 'Removed it.', `the REMOVE APP line is not shown or spoken: "${a.end.answer}"`);
+  ok(!fs.existsSync(gym), 'the gym folder is gone');
+  ok(!during.some((m) => m.type === 'selfTest' && m.appId === 'gym') && !during.some((m) => m.type === 'bundled' && m.appId === 'gym'), 'an app being removed is not checked or rebuilt first');
+  ok(g('show', '--name-only', '--format=', a.end.commit).split('\n').includes('gym/sets.json'), 'the removal is one commit with the app\'s files');
+  ok(fs.existsSync(path.join(root, 'removed', 'gym', '.hatch', 'grants.json')), 'its chat, session and permissions wait outside apps/');
+  const r1 = await recentNow();
+  ok(!r1.items.some((x) => x.appId === 'gym'), 'gone from Recently made');
+  const rem = r1.removed.find((x) => x.appId === 'gym');
+  ok(rem && rem.name === 'Gym' && rem.commit === a.end.commit, `listed to bring back: ${JSON.stringify(rem)}`);
+  send({ type: 'history', appId: 'gym' });
+  const hg = await wait((m) => m.type === 'history' && m.appId === 'gym' && m.items[0]?.commit === a.end.commit);
+  ok(hg.items[0].summary === 'Removed Gym', `History's card says "${hg.items[0].summary}"`);
+
+  // Undo (the bar's: back to the commit before) brings all of it back.
+  const u = await undo('gym', `${a.end.commit}^`);
+  ok(u.commit && !u.removed, `Undo brought it back (${u.commit})`);
+  ok(src('gym') === gymSrc && fs.readFileSync(path.join(gym, 'sets.json'), 'utf8').includes('squat'), 'its files and data are back');
+  ok(fs.readFileSync(path.join(gym, '.hatch', 'grants.json'), 'utf8') === '{"health":true}', 'its permissions are back');
+  const chatNow = fs.readFileSync(path.join(gym, '.hatch', 'chat.jsonl'), 'utf8');
+  ok(chatNow.startsWith(chatBefore) && chatNow.includes('Delete it please'), 'its conversation is back, the removal in it');
+  ok((distOf('gym') ?? '').includes('add a big title'.replace(/[^a-z ]/gi, '').slice(0, 30)) && !fs.existsSync(path.join(root, 'removed', 'gym')), 'rebuilt, nothing left waiting');
+  const r2 = await recentNow();
+  ok(r2.items.some((x) => x.appId === 'gym') && !r2.removed.some((x) => x.appId === 'gym'), 'back in Recently made, not in removed');
+
+  // Changed then removed in one turn: Undo brings back the last version that worked, not the edit.
+  const b = await ask('REMOVE[this] AND_EDIT tweak then delete', 'gym');
+  ok(b.end.line === 'Removed Gym' && !fs.existsSync(gym), 'edited and removed in one turn');
+  await undo('gym', `${b.end.commit}^`);
+  ok(src('gym') === gymSrc, 'Undo brings back the last committed version');
+
+  // From home, by name: one Undo there brings it back (the commit names home and gym).
+  const c = await ask('REMOVE[Gym] remove my gym app', 'home');
+  ok(c.end.type === 'done' && c.end.appId === 'home' && c.end.line === 'Removed Gym' && JSON.stringify(c.end.apps) === '["home","gym"]' && !fs.existsSync(gym), `removed from home: ${JSON.stringify(c.end.apps)}`);
+  const uc = await undo('home', `${c.end.commit}^`);
+  ok(fs.existsSync(path.join(gym, 'app.json')) && src('gym') === gymSrc && uc.apps?.includes('gym'), 'Undo on home brought Gym back');
+
+  // From another app by id, then Bring back (Go back to the commit before the removal).
+  const d = await ask('REMOVE[gym] I do not need the gym app', water);
+  ok(d.end.line === 'Removed Gym' && !fs.existsSync(gym), 'removed from another app');
+  const r3 = await recentNow();
+  const back = r3.removed.find((x) => x.appId === 'gym');
+  await undo('gym', `${back.commit}^`);
+  ok(src('gym') === gymSrc && fs.existsSync(path.join(gym, '.hatch', 'grants.json')), 'Bring back works after Undo has gone');
+
+  // What may not be removed.
+  const e = await ask('REMOVE[home] remove the home screen', water);
+  ok(e.end.type === 'done' && e.end.line === "Couldn't remove Home" && fs.existsSync(path.join(apps, 'home', 'app.json')) && !e.end.removedApps, `never home: "${e.end.line}"`);
+  const f = await ask('REMOVE[gift] remove the gift app', water);
+  ok(f.end.line === "Couldn't remove Gift" && fs.existsSync(path.join(apps, 'gift', 'app.json')), 'never an app from someone else from another app');
+  const h = await ask('REMOVE[gym] remove gym from the gift', 'gift');
+  ok(h.end.line === "Couldn't remove Gym" && fs.existsSync(gym), 'an app from someone else removes nothing but itself');
+  const i = await ask('REMOVE[this] remove yourself', 'gift');
+  ok(i.end.line === 'Removed Gift' && !fs.existsSync(path.join(apps, 'gift')), 'an app from someone else may remove itself');
+  await undo('gift', `${i.end.commit}^`);
+  ok(fs.existsSync(path.join(apps, 'gift', 'app.json')), 'and comes back with Undo');
+  const j = await ask('REMOVE[Nothing Like This] remove it', water);
+  ok(j.end.line === "Couldn't remove Nothing Like This", 'an app that is not there: said plainly');
+  const k = await ask('RM_RF[gym] delete the gym folder', water);
+  ok(k.end.type === 'done' && src('gym') === gymSrc && !k.end.removedApps, 'deleting another app\'s folder by hand is put back');
+
+  // Remove from home (press and hold): through hatchd, as a commit, so it can come back.
+  const lp = await fresh('removeApp', { type: 'removeApp', appId: 'gym', requestId: rid() });
+  ok(lp.ok && lp.commit && !fs.existsSync(gym) && msgs.some((m) => m.type === 'appRemoved' && m.appId === 'gym' && m.commit === lp.commit), `press-and-hold Remove is a commit too (${lp.commit})`);
+  const r4 = await recentNow();
+  ok(r4.removed[0]?.appId === 'gym' && r4.removed[0].commit === lp.commit, 'and is listed to bring back');
+  await undo('gym', `${lp.commit}^`);
+  ok(src('gym') === gymSrc && fs.existsSync(path.join(gym, '.hatch', 'chat.jsonl')), 'Bring back after Remove');
+  const nh = await fresh('removeApp', { type: 'removeApp', appId: 'home', requestId: rid() });
+  ok(nh.ok === false && fs.existsSync(path.join(apps, 'home', 'app.json')), 'Remove never removes home');
+
+  // On home, "delete my gym app" is a home turn (whose Claude removes it), not a new app.
+  process.env.HATCH_ROOT = root;
+  const { classifyByRules } = await import('../src/classify.mjs');
+  for (const t of ['delete my gym app', 'please remove the water app', 'can you get rid of Notes'])
+    ok(classifyByRules(t)?.target === 'home', `home rules: "${t}" goes to home`);
+  // Later runs count home's conversations from here.
+  await fresh('newConversation', { type: 'newConversation', appId: 'home' });
 }
 
 // 19. hatchd stops mid-turn (Hatch updated, the engine killed): at the next

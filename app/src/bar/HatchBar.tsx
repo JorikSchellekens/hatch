@@ -142,6 +142,13 @@ export default function HatchBar({
   const [typing, setTyping] = React.useState<false | 'plain' | 'point'>(false);
   const [text, setText] = React.useState('');
   const [undoFor, setUndoFor] = React.useState<{ turn: engine.Turn; until: number } | null>(null);
+  // A turn that removed this bar's own app: its window goes once Undo is no longer offered.
+  const closeIfRemoved = (done: engine.Turn) => {
+    if (!appId || !done.removedApps?.includes(appId)) return;
+    try {
+      HatchRuntime.closeApp(appId);
+    } catch {}
+  };
   const [kb, setKb] = React.useState(0);
   const [resizedBy, setResizedBy] = React.useState(0);
   const [heard, setHeard] = React.useState<string | null>(null);
@@ -372,6 +379,7 @@ export default function HatchBar({
       if (!doneSeen(engine.isVisible(appId ?? 'home'), turn.t, Date.now())) {
         if (turn.isNew && turn.appId) setMaking(turn.appId, 'ready');
         engine.dismiss(turn.requestId);
+        closeIfRemoved(turn);
         return;
       }
       setFinish({ id: turn.requestId, stage: 'settle' });
@@ -387,6 +395,7 @@ export default function HatchBar({
         setFinish(null);
         // A change (commit) or an action that can be undone ("add a glass", SPEC 6.8).
         if (turn.commit || turn.undoable) setUndoFor({ turn, until: Date.now() + B.undoChipFor });
+        else closeIfRemoved(turn);
         engine.dismiss(turn.requestId);
       }, DN.settle + DN.sweep + readHold(turn));
       return () => {
@@ -419,12 +428,16 @@ export default function HatchBar({
     }
   }, [turn?.phase, turn?.requestId, turn?.appId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Undo lives in the pill for 10 s; its line drains with the time left.
+  // Undo lives in the pill for 10 s; its line drains with the time left. This app removed
+  // ("delete it", hatchd REMOVE APP): Done and Undo show here, then the window closes.
   React.useEffect(() => {
     if (!undoFor) return;
-    const id = setTimeout(() => setUndoFor(null), Math.max(0, undoFor.until - Date.now()));
+    const id = setTimeout(() => {
+      setUndoFor(null);
+      closeIfRemoved(undoFor.turn);
+    }, Math.max(0, undoFor.until - Date.now()));
     return () => clearTimeout(id);
-  }, [undoFor]);
+  }, [undoFor]); // eslint-disable-line react-hooks/exhaustive-deps
   const drain = useSharedValue(1);
   React.useEffect(() => {
     if (!undoFor) return;

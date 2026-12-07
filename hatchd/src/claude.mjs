@@ -16,6 +16,8 @@ const SYSTEM_APPEND = (appId, { received = false } = {}) =>
   (received
     ? `This app came from someone else: never write outside this folder except ../PREFERENCES.md and ../../theme.json. `
     : `Never write outside this folder except ../PREFERENCES.md, ../../theme.json, and the person's other apps in ../<id>/ when the request needs them (see "Changing other apps" in ../CLAUDE.md). `) +
+  // Owner 2026-12-07: Claude removes an app when asked ("Delete it please"), never the owner by hand.
+  `When the person asks to remove or delete ${received ? 'this app' : 'this app or another of their apps'}, do it: end your reply with a line "REMOVE APP: <app id>" ("this" for this app, see "Removing apps" in ../CLAUDE.md); never tell them to do it by hand. ` +
   // The visual history shows this line on the change's card (SPEC 4.4).
   `When you changed the app, end your reply with one last line "SUMMARY: <what changed, in under 8 plain words>", e.g. "SUMMARY: Weekly chart of your glasses".`;
 

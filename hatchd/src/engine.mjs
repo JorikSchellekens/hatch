@@ -51,6 +51,12 @@ export function summaryLine(answer) {
 }
 const stripSummary = (answer) => String(answer || '').replace(/^\s*SUMMARY:.*$/gim, '').trim();
 
+/** `REMOVE APP: <app id or name>` lines in an app turn's answer (sdk/miniapp-CLAUDE.md "Removing apps"). */
+export function removeRequestsIn(text) {
+  return [...String(text || '').matchAll(/^\s*REMOVE APP:\s*(.+?)\s*$/gim)].map((m) => m[1]).slice(0, 5);
+}
+const stripRemove = (answer) => String(answer || '').replace(/^\s*REMOVE APP:.*$/gim, '').trim();
+
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
 export class Engine {
@@ -253,7 +259,7 @@ export class Engine {
     const homeRules = appId == null ? classifyByRules(text) : null;
     // "what could I build to sleep better?": a conversation on home, never the theme or the bar's look.
     let talk = !pick && !pointTarget && homeRules?.target === 'talk';
-    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text) && (!homeRules || automations.strongAutomation(text))) {
+    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text) && (!homeRules || homeRules.removal || automations.strongAutomation(text))) {
       const r = await this.#automationTurn({ text, requestId, from: appId ?? null });
       if (r === true) return;
       if (r?.needsApp) {
@@ -419,10 +425,15 @@ export class Engine {
       answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
       if (turn.cancelled) return this.#stopped(turn);
 
+      // Apps the turn asked Hatch to remove (`REMOVE APP:` lines). This app
+      // going away is not checked: it goes back to its last commit and is removed.
+      turn.removing = turn.auto ? { ok: [], refused: [] } : await this.#removalsIn(turn, turn.allText ?? answer);
+      const removingSelf = turn.removing.ok.some((r) => r.id === appId);
+
       // 1. the checks, for every app the turn changed; 2. up to MAX_FIX_ROUNDS
       // fix rounds in the same session (SPEC 4.2, 4.4).
       await this.#findExtras(turn);
-      let check = await this.#checksAll(turn);
+      let check = await this.#checksAll(turn, { skipMain: removingSelf });
       while (!check.ok && turn.rounds < MAX_FIX_ROUNDS && !turn.cancelled) {
         // The bar stays calm Working: "Fixing a small problem…" (INTERACTION 4.12).
         turn.rounds++;
@@ -432,7 +443,7 @@ export class Engine {
         await this.#claudeTurn(turn, this.#checksFailedPrompt(appId, check));
         if (turn.cancelled) return this.#stopped(turn);
         await this.#findExtras(turn);
-        check = await this.#checksAll(turn);
+        check = await this.#checksAll(turn, { skipMain: removingSelf });
       }
       if (turn.cancelled) return this.#stopped(turn);
       if (!check.ok && check.soft) {
@@ -457,7 +468,7 @@ export class Engine {
       }
 
       // The look-over: pictures of the screens, one review and fix pass (bounded).
-      if (!turn.auto && !turn.cancelled && (REVIEW === 'all' || (REVIEW === 'new' && turn.isNew)) && this.tester.available()) {
+      if (!turn.auto && !turn.cancelled && !removingSelf && (REVIEW === 'all' || (REVIEW === 'new' && turn.isNew)) && this.tester.available()) {
         await this.#review(turn);
         if (turn.cancelled) return this.#stopped(turn);
       }
@@ -485,9 +496,11 @@ export class Engine {
         // Claude's own one-line summary goes on the history card (Hatch-Summary
         // trailer); the request stays the subject, and the SUMMARY line is not shown.
         turn.summaryLine = summaryLine(turn.allText ?? answer);
+        if (turn.removing.ok.length) turn.summaryLine = S.removed(turn.removing.ok.map((r) => r.name));
         if (turn.summaryLine) message = `${turn.text}\n\nHatch-Summary: ${turn.summaryLine}`;
         answer = stripSummary(answer);
       }
+      answer = stripRemove(answer);
       // One commit for every app the turn changed: it shows in each app's
       // Changes, and one Undo or Go back takes all of them back (restore).
       // A change to yet another app after the checks (the look-over) was never checked: put it back.
@@ -498,7 +511,15 @@ export class Engine {
         await this.#revertExtras({ ...turn, extras: unchecked });
         turn.extras = turn.extras.filter((x) => checked.has(x));
       }
-      const extras = turn.extras;
+      // Apps removed by this turn go in the same commit: one Undo or Go back brings them back.
+      const name = apps.readManifest(appId)?.name ?? appId;
+      const removed = [];
+      for (const r of turn.removing.ok) {
+        if (await this.#deleteForRemoval(r.id, r.id === appId)) removed.push(r);
+      }
+      if (removed.length) line = S.removed(removed.map((r) => r.name));
+      else if (turn.removing.refused.length) line = S.couldntRemove(turn.removing.refused[0]);
+      const extras = [...new Set([...turn.extras, ...removed.map((r) => r.id).filter((x) => x !== appId)])];
       if (extras.length) message += `${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-Apps: ${[appId, ...extras].join(', ')}`;
       const commit = await git.commitPaths([`${appId}/`, ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message);
       const s = apps.session(appId);
@@ -509,8 +530,15 @@ export class Engine {
         apps.appendChat(x, { role: 'user', text: turn.text, requestId, via: appId });
         apps.appendChat(x, { role: 'assistant', text: answer, requestId, commit, via: appId });
       }
+      // What git does not keep (chat, session, bundle) waits outside apps/ until the app comes back.
+      for (const r of removed) {
+        this.pool.drop(r.id);
+        apps.stashLeftovers(r.id);
+        appLog(appId, `removed "${r.id}" as asked${commit ? `, commit ${commit}` : ''}`);
+      }
+      const selfGone = removed.some((r) => r.id === appId);
       // The app was not on screen: the test run's opening picture is this change's history picture.
-      if (commit && !turn.auto && turn.lastTest) keepPictures(appId, commit, null, turn.lastTest);
+      if (commit && !turn.auto && turn.lastTest && !selfGone) keepPictures(appId, commit, null, turn.lastTest);
       // No SUMMARY line from Claude: a small call writes the card line from the diff, after Done.
       if (commit && !turn.auto && !turn.summaryLine) {
         summarizeChange(appId, commit, turn.text).then((line) => line && this.emit({ type: 'summary', appId, commit, summary: line }));
@@ -522,9 +550,10 @@ export class Engine {
         appId,
         commit,
         isNew: turn.isNew,
-        name: apps.readManifest(appId)?.name ?? appId,
+        name,
         answer: firstLine(answer),
         ...(line ? { line } : {}),
+        ...(removed.length ? { removedApps: removed.map((r) => r.id) } : {}),
         ms: Date.now() - t0,
         rounds: turn.rounds,
         model: turn.model ?? null,
@@ -607,13 +636,95 @@ export class Engine {
     turn.extras = [];
   }
 
+  // ---- removing apps (owner 2026-12-07: Claude removes an app when asked) ----
+
+  /**
+   * The apps a turn's `REMOVE APP:` lines name, checked: {ok: [{id, name}], refused: [name]}.
+   * Allowed: this app, or another of the owner's own apps (never home, never an
+   * app from someone else unless the turn is in that app, never an app another
+   * turn is changing, never an overnight pass), and only an app with a commit,
+   * so Undo can bring it back.
+   */
+  async #removalsIn(turn, text) {
+    const ok = [];
+    const refused = [];
+    for (const said of removeRequestsIn(text)) {
+      const id = this.#appNamed(said, turn.appId);
+      const name = (id && apps.readManifest(id)?.name) || String(said).replace(/^["'`]+|["'`]+$/g, '').slice(0, 40);
+      if (id && ok.some((r) => r.id === id)) continue;
+      if (id && (await this.#mayRemove(id, turn))) ok.push({ id, name });
+      else refused.push(name);
+    }
+    return { ok, refused };
+  }
+
+  /** An app id from what Claude wrote: "this", the folder id, or the app's name. Null when none matches. */
+  #appNamed(said, here) {
+    const w = String(said || '').replace(/^["'`]+|["'`.]+$/g, '').trim();
+    if (/^(this|this app|it|self)$/i.test(w)) return here;
+    const lower = w.toLowerCase();
+    if (apps.ID_RE.test(lower) && apps.readManifest(lower)) return lower;
+    for (const id of appFolders()) {
+      if (!apps.ID_RE.test(id)) continue;
+      const n = apps.readManifest(id)?.name;
+      if (typeof n === 'string' && n.trim().toLowerCase() === lower) return id;
+    }
+    return null;
+  }
+
+  async #mayRemove(id, turn) {
+    if (id === 'home' || apps.RESERVED.has(id) || !apps.readManifest(id)) return false;
+    // An app from someone else removes only itself; nothing else removes it.
+    if (turn && id !== turn.appId && (isReceived(turn.appId) || isReceived(id))) return false;
+    for (const t of this.turns.values()) {
+      if (t === turn) continue;
+      if (t.appId === id || (t.extras ?? []).includes(id)) return false;
+    }
+    return git.hasCommits(id);
+  }
+
+  /**
+   * Deletes a removed app's files for the next commit (.hatch/, dist/ stay for
+   * stashLeftovers). The turn's own app goes back to its last commit first, so
+   * Undo brings back the last version that worked. False when it is not there.
+   */
+  async #deleteForRemoval(id, self) {
+    if (!fs.existsSync(apps.appDir(id))) return false;
+    if (self) await git.discard(id);
+    if (!fs.existsSync(apps.appDir(id))) return false;
+    apps.deleteAppFiles(id);
+    return true;
+  }
+
+  /**
+   * Remove from home (press and hold an icon): the same removal as a turn's,
+   * as its own commit, so Bring back or Go back brings it back. Resolves
+   * {ok, commit} and broadcasts {type:"appRemoved"}.
+   */
+  async removeApp({ appId, requestId }) {
+    return this.queued(appId, async () => {
+      if (appId === 'home' || apps.RESERVED.has(appId) || !apps.readManifest(appId)) return { ok: false, commit: null };
+      const name = apps.readManifest(appId)?.name ?? appId;
+      // What it has uncommitted (or an app copied in by hand, never in git) is kept first, so all of it can come back.
+      await git.commitPaths([`${appId}/`], `Keep ${name}`);
+      if (!(await this.#mayRemove(appId, null))) return { ok: false, commit: null };
+      apps.deleteAppFiles(appId);
+      const commit = await git.commitPaths([`${appId}/`], `Remove ${name}\n\nHatch-Summary: ${S.removed([name])}`);
+      this.pool.drop(appId);
+      apps.stashLeftovers(appId);
+      appLog(appId, `removed from home${commit ? `, commit ${commit}` : ''}`);
+      this.emit({ type: 'appRemoved', requestId, appId, name, commit });
+      return { ok: true, commit };
+    });
+  }
+
   /**
    * The checks for the turn's app and every other app it changed. The others
    * are built, rendered (home on screen) or test-run like the app itself.
    * {ok} or {ok:false, stage, error, soft, typeErrors, failedApps}.
    */
-  async #checksAll(turn) {
-    const main = await this.#checks(turn);
+  async #checksAll(turn, { skipMain = false } = {}) {
+    const main = skipMain ? { ok: true } : await this.#checks(turn);
     if (!turn.extras?.length) return main.ok ? main : { ...main, failedApps: [turn.appId] };
     const results = [[turn.appId, main]];
     for (const id of turn.extras) {
@@ -1230,6 +1341,8 @@ export class Engine {
       // Changes made by one request across several apps (Hatch-Apps) go back together.
       const others = await this.#linkedRestore(appId, commit);
       const { existed } = await git.restoreTo(appId, commit);
+      // A removed app coming back: its chat, session and bundle come back with it.
+      if (existed) apps.unstashLeftovers(appId);
       if (existed) {
         try {
           refreshGlyph(apps.appDir(appId), config.root); // the icon follows the restored icon.svg
@@ -1243,6 +1356,7 @@ export class Engine {
           this.pool.drop(id);
           continue;
         }
+        apps.unstashLeftovers(id);
         try {
           refreshGlyph(apps.appDir(id), config.root);
         } catch {}

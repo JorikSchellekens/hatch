@@ -74,10 +74,14 @@ export function isTalk(text) {
   return styleByRules(t) === 'chat' && TALK.test(t) && !NOT_TALK.test(t);
 }
 
+// "delete my gym app", "get rid of Notes": a home turn, whose Claude removes the app (REMOVE APP: line).
+const REMOVE_APP = /^(hey |ok |okay |please |hatch,? )*((can|could|would|will) you (please )?|i (want|need) (you )?to |i'd like (you )?to )?(remove|delete|uninstall|get rid of|bin|trash)\b/i;
+
 export function classifyByRules(text) {
   if (isTalk(text)) return { target: 'talk', style: 'chat' };
   const home = HOME.test(text);
   const isNew = NEW.test(text);
+  if (REMOVE_APP.test(text) && !/\b(make|build|create)( me| us)? an? /i.test(text)) return { target: 'home', removal: true };
   if (home && !/\b(make|build|create)( me| us)? an? /i.test(text)) return { target: 'home' };
   if (isNew && !home) return { target: 'new', name: guessName(text) };
   return null;
@@ -118,7 +122,7 @@ const STYLE_LINE = `Also give "style": "chat" if they ask a question or want adv
 const PROMPT = (text) =>
   `A person typed this into the search bar of their phone's home screen, which can make new mini-apps or change itself:\n\n"${text}"\n\n` +
   `Decide: "new" if they want a new app or tool, "home" if they want to change the home screen itself (layout, dock, icons, widgets, ` +
-  `colours, how everything looks), ` +
+  `colours, how everything looks, or removing one of their apps), ` +
   `"automation" if they want something to happen on its own, later or again and again (a reminder, a nudge, something at a time or when something happens), or ask about or change their automations, ` +
   TALK_LINE +
   `"unsure" if it could reasonably be either. For "new", also give a short app name. ` +
@@ -133,7 +137,7 @@ const ACTION_PROMPT = (text, actions) =>
   `Actions their apps offer:\n${actions.map(actionLine).join('\n')}\n\n` +
   `Decide: "action" if the words ask to do one of these actions now (give "action" as appId/actionId and any params), ` +
   `"new" if they want a new app or tool (also give a short app name; questions about their data, like "how did my water go this week", are "new"), ` +
-  `"home" if they want to change the home screen itself (layout, dock, icons, widgets, colours, how everything looks), ` +
+  `"home" if they want to change the home screen itself (layout, dock, icons, widgets, colours, how everything looks, or removing one of their apps), ` +
   `"automation" if they want something to happen on its own, later or again and again (a reminder, a nudge, something at a time or when something happens), or ask about or change their automations, ` +
   TALK_LINE +
   `"unsure" if it could reasonably be more than one. ` +

@@ -234,8 +234,57 @@ export function newAppId(name, taken = () => false) {
   const base = slugify(name);
   if (RESERVED.has(base)) return newAppId(`${name} app`, taken);
   let id = base;
-  for (let n = 2; fs.existsSync(appDir(id)) || taken(id); n++) id = `${base}-${n}`;
+  // A removed app keeps its id, so Undo or Bring back never lands on a new app.
+  for (let n = 2; fs.existsSync(appDir(id)) || fs.existsSync(removedDir(id)) || taken(id); n++) id = `${base}-${n}`;
   return id;
+}
+
+// ---- removed apps (Remove, or Claude asked to remove one) -------------------
+// The app's files go in a git commit (so Undo, Go back or Bring back puts them
+// back). What git does not keep (.hatch/: chat, session, grants, pictures;
+// dist/; node_modules/) waits in <root>/removed/<id>/ until the app comes back.
+// What the app saved (useStore, useShared, hatch.data) is in Hatch's private
+// storage, keyed by the app id, and is never touched here.
+
+export const removedDir = (id) => path.join(config.root, 'removed', id);
+
+/** Deletes the app's own files (git keeps them in the next commit); .hatch/, dist/ and node_modules/ stay for stashLeftovers. */
+export function deleteAppFiles(id) {
+  const dir = appDir(id);
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (KEEP_ON_REMOVE.has(e.name)) continue;
+    fs.rmSync(path.join(dir, e.name), { recursive: true, force: true });
+  }
+}
+const KEEP_ON_REMOVE = new Set(['.hatch', 'dist', 'node_modules']);
+
+/** Moves what is left of a removed app's folder out of apps/ (home stops listing it). */
+export function stashLeftovers(id) {
+  const from = appDir(id);
+  if (!fs.existsSync(from)) return;
+  const to = removedDir(id);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.renameSync(from, to);
+}
+
+/** After the app's files came back: its chat, session and bundle come back too. True when there was something to bring. */
+export function unstashLeftovers(id) {
+  const from = removedDir(id);
+  if (!fs.existsSync(from) || !fs.existsSync(appDir(id))) return false;
+  // Merged: what was written into the folder since (a restore line in the chat) stays.
+  const merge = (src, dest) => {
+    for (const name of fs.readdirSync(src)) {
+      const a = path.join(src, name);
+      const b = path.join(dest, name);
+      if (!fs.existsSync(b)) fs.renameSync(a, b);
+      else if (fs.statSync(a).isDirectory() && fs.statSync(b).isDirectory()) merge(a, b);
+      else if (name === 'chat.jsonl') fs.writeFileSync(b, Buffer.concat([fs.readFileSync(a), fs.readFileSync(b)]));
+    }
+  };
+  merge(from, appDir(id));
+  fs.rmSync(from, { recursive: true, force: true });
+  return true;
 }
 
 /** Ids with a meaning of their own: the home screen and the shared look (theme.json). */

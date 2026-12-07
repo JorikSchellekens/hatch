@@ -234,7 +234,7 @@ export default function HomeHost() {
     engine.connect();
     // New, changed or restored mini-apps: the home app refreshes its icons.
     const offEngine = engine.onMessage((m) => {
-      if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || (m.type === 'error' && m.removed))) {
+      if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
         emit('home:miniAppsChanged', m.appId ?? null);
       }
       // One request changed several apps (apps: [...]): the others changed too.

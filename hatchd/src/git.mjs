@@ -253,9 +253,13 @@ export async function revertToDirty(appId, before, existed = true) {
   }
 }
 
-/** {commit (short), apps: [ids from its Hatch-Apps trailer], parent} for each commit in `range` that touched appId/. */
+/**
+ * {commit (short), apps: [ids from its Hatch-Apps trailer]} for each commit in
+ * `range` whose Hatch-Apps names appId. That includes commits that did not touch
+ * appId/ itself: "remove Gym" asked on home only removes gym/.
+ */
 export async function linkedCommits(appId, range) {
-  const r = await git(['log', '--format=%x1e%h%x1f%b', range, '--', `${appId}/`], { allowFail: true });
+  const r = await git(['log', '--format=%x1e%h%x1f%b', range], { allowFail: true });
   if (!r.ok) return [];
   return r.stdout
     .split('\x1e')
@@ -264,7 +268,38 @@ export async function linkedCommits(appId, range) {
       const [commit, body = ''] = rec.split('\x1f');
       const m = body.match(/^Hatch-Apps:\s*(.+)$/m);
       return { commit: commit.trim(), apps: m ? m[1].trim().split(/[,\s]+/).filter(Boolean) : [] };
-    });
+    })
+    .filter((c) => c.apps.includes(appId));
+}
+
+/**
+ * Apps a commit removed that are not back since, newest first (home's "Bring
+ * back"): {appId, name, color, commit (the removing commit), time}. Going back
+ * to `${commit}^` brings one back.
+ */
+export async function removedApps(limit = 10) {
+  const r = await git(['log', '-n400', '--diff-filter=D', '--format=%x1e%h%x1f%ct', '--name-only', '--', '*/app.json'], { allowFail: true });
+  if (!r.ok) return [];
+  const out = [];
+  const seen = new Set();
+  for (const rec of r.stdout.split('\x1e').filter((x) => x.trim())) {
+    const [head, ...files] = rec.split('\n');
+    const [commit, ts] = head.split('\x1f');
+    for (const f of files) {
+      const m = /^([a-z0-9][a-z0-9._-]{0,63})\/app\.json$/.exec(f.trim());
+      if (!m || m[1] === 'home' || seen.has(m[1])) continue;
+      seen.add(m[1]);
+      if (fs.existsSync(path.join(config.apps, m[1]))) continue;
+      let manifest = {};
+      const shown = await git(['show', `${commit.trim()}^:${m[1]}/app.json`], { allowFail: true });
+      try {
+        manifest = JSON.parse(shown.stdout) || {};
+      } catch {}
+      out.push({ appId: m[1], name: typeof manifest.name === 'string' ? manifest.name : m[1], color: typeof manifest.color === 'string' ? manifest.color : null, commit: commit.trim(), time: Number(ts) * 1000 });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
 /** Short hashes of commits in `range` that touched appId/, newest first. */

@@ -1,9 +1,39 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Claude removes an app when asked (owner: in "Gym", "Delete it please" got "press
+  and hold its icon on your home screen and choose Remove"). Every removal can be undone.
+  - Turn signal: one line `REMOVE APP: <app id | this | name>` at the end of the reply, like
+    `AUTOMATION:` (sdk/miniapp-CLAUDE.md "Removing apps"; claude.mjs system line says it too, so
+    warm sessions that once refused learn it). hatchd strips the line from the answer and chat.
+  - Allowed: this app, or another of the owner's own apps; never home; never a received app from
+    another app (a received app may remove only itself); never an app another turn is changing;
+    never in an overnight pass; only an app with a commit. Otherwise Done says "Couldn't remove X".
+  - engine.mjs: removing the turn's own app skips its checks and look-over, puts it back to its last
+    commit, deletes its files into the turn's one commit (`Hatch-Summary: Removed Gym`; other apps
+    removed join `Hatch-Apps`). .hatch/ (chat, session, grants), dist/ and node_modules/ wait in
+    <root>/removed/<id>/ (apps.stashLeftovers) and come back on any restore (unstashLeftovers,
+    merged). useStore/useShared/hatch.data are in Hatch's private storage by app id, untouched.
+    newAppId never reuses a removed app's id. done carries `removedApps` and `line: "Removed Gym"`.
+  - Undo / Go back: unchanged restoreTo; git.linkedCommits now finds commits by their Hatch-Apps
+    trailer even when they did not touch the app's folder ("remove Gym" asked on home, or a turn
+    in water that only changed home: Undo there used to miss it).
+  - Bring back: `recent` carries `removed` (git.removedApps: deleted <id>/app.json not back since);
+    the home sheet shows "Recently removed" rows "Bring back Gym" (restore to the removal's parent).
+  - Press-and-hold Remove on home now goes through hatchd (`{type:"removeApp"}`, same removal as a
+    commit, `appRemoved` broadcast) so it can be brought back; native deleteMiniApp stays the
+    fallback when hatchd is not connected.
+  - Bar: the removed app's own window plays Done "Removed Gym" with Undo, then closes when Undo's
+    10 s are up (or at once when it finished unseen); other removed apps' windows close at once.
+    appStatus posts no ready line or notification for a removed app.
+  - Home rules: "delete/remove/get rid of ..." on home is a home turn (after automations get
+    their look), not a new app.
+  - Tests: harness section 22 (removeRun), appStatus.test.mjs. HATCHD_VERSION 0.7.8.
+  - Phone check: in an app say "delete it please": Done "Removed <name>", Undo brings it back
+    with its chat; after 10 s the window closes and the icon is gone; swipe up on home: "Bring back".
 - 2026-12-07: The rescue, a protected core (owner: "if things go really skew, there should be a
   reset somewhere... a protected core that can definitely be used to get out of jail free").
-  Branch feat/rescue, not pushed. SPEC 3.3.
+  On main. SPEC 3.3.
   - Ways in: Quick Settings tile "Hatch rescue" (RescueTileService, declared in
     modules/hatch-launcher's own manifest, vector icon in its res/), the silent 3 s hold on the
     home bar (now opens the rescue; the old in-home menu only if openRescue is missing), and

@@ -265,6 +265,9 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.done` | Done |
 | `bar.done.newApp` | {name} is ready |
 | `bar.done.answer` | (Claude's one-line answer, for questions that change nothing) |
+| `bar.done.removed` | Removed {name} (Claude removed an app when asked; several: "Removed Gym and Notes"; Undo brings it back) |
+| `bar.done.couldntRemove` | Couldn't remove {name} (home, an app from someone else, or an app another change is working on) |
+| `bar.done.broughtBack` | {name} is back (after "Bring back {name}") |
 | `bar.undo` | Undo |
 | `bar.undone` | Undone. {name} is back how it was. |
 | `bar.stopped` | Stopped. |
@@ -417,6 +420,8 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `sheet.syncing` | Syncing… |
 | `sheet.home.recent` | Recently made |
 | `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
+| `sheet.home.removed` | Recently removed |
+| `sheet.home.bringBack` | Bring back {name} (a removed app; tap puts it back with its chat and saved things) |
 | `history.title` | Changes |
 | `history.empty` | No changes yet. Every change shows up here, and you can go back to any of it. |
 | `history.overnight` | Hatch made this overnight |

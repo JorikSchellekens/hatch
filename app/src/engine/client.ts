@@ -48,6 +48,8 @@ export type Turn = {
    * once, 'dispatch' stays in the bar. Null until hatchd says.
    */
   style: TurnStyle | null;
+  /** Apps this turn removed (hatchd: a `REMOVE APP:` line). The bar's own app among them: its window closes after Undo's time. */
+  removedApps?: string[];
   t: number;
 };
 
@@ -93,6 +95,9 @@ export type ChatItem =
  */
 export type HistoryItem = { commit: string; time: number; message: string; auto?: boolean; why?: string | null; /** Claude's one-line summary of the change (cards show it). */ summary?: string | null; lines?: Record<string, [number, number][]> | null };
 export type RecentItem = { appId: string; name: string; icon: string | null; color: string | null; time: number; message: string | null };
+
+/** A removed app that can come back (hatchd git.removedApps): going back to `${commit}^` brings it back. */
+export type RemovedItem = { appId: string; name: string; color: string | null; commit: string; time: number };
 
 /**
  * An app being worked on, ready, or needing the owner (hatchd appStatus.mjs),
@@ -345,7 +350,7 @@ function handle(m: any) {
     case 'text':
       // The "SUMMARY: ..." line is for the history card, not the reply (SPEC 4.4).
       return id && updateTurn(id, (t) => {
-        const delta = String(m.delta ?? '').replace(/^\s*SUMMARY:.*$/gim, '').trim();
+        const delta = String(m.delta ?? '').replace(/^\s*(SUMMARY|REMOVE APP):.*$/gim, '').trim();
         return delta ? { answer: t.answer ? `${t.answer}\n${delta}` : delta } : {};
       });
     case 'appCreated':
@@ -367,8 +372,24 @@ function handle(m: any) {
         } catch {}
       }
       if (m.stopped) return updateTurn(id, { phase: 'done', status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
+      // Apps the turn removed: their windows close. The turn's own app keeps its window until Undo's time is up (HatchBar).
+      if (Array.isArray(m.removedApps)) {
+        for (const gone of m.removedApps) {
+          if (gone === m.appId) continue;
+          try {
+            HatchRuntime.closeApp(String(gone));
+          } catch {}
+        }
+      }
       // `line`: hatchd's own Done line (an automation set up, SPEC 6.9), shown as is.
-      return updateTurn(id, (t) => ({ phase: 'done', commit: m.commit ?? null, name: m.name ?? t.name, answer: m.answer || '', doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText) }));
+      return updateTurn(id, (t) => ({
+        phase: 'done',
+        commit: m.commit ?? null,
+        name: m.name ?? t.name,
+        answer: m.answer || '',
+        doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText),
+        ...(Array.isArray(m.removedApps) && m.removedApps.length ? { removedApps: m.removedApps.map(String) } : {}),
+      }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.
       if (m.removed && m.appId) {
@@ -705,8 +726,23 @@ export function retryDefault(appId: string) {
 }
 
 export async function recent(): Promise<RecentItem[] | null> {
-  const r = await request<{ items: RecentItem[] }>({ type: 'recent' }, (m) => m.type === 'recent');
-  return r ? r.items : null;
+  return (await recentAndRemoved())?.items ?? null;
+}
+
+/** Recently made, and removed apps that can come back ("Bring back"). */
+export async function recentAndRemoved(): Promise<{ items: RecentItem[]; removed: RemovedItem[] } | null> {
+  const r = await request<{ items: RecentItem[]; removed?: RemovedItem[] }>({ type: 'recent' }, (m) => m.type === 'recent');
+  return r ? { items: r.items, removed: Array.isArray(r.removed) ? r.removed : [] } : null;
+}
+
+/**
+ * Remove from home, through hatchd: a commit, so Bring back can undo it.
+ * Null when hatchd did not answer (the caller removes it natively instead).
+ */
+export async function removeApp(appId: string): Promise<{ ok: boolean; commit: string | null } | null> {
+  if (!state.connected) return null;
+  const requestId = newRequestId();
+  return request<{ ok: boolean; commit: string | null }>({ type: 'removeApp', appId, requestId }, (m) => m.type === 'removeApp' && m.requestId === requestId, 15000);
 }
 
 /** What Hatch learns from this app (SPEC 4.4): the digest the improve prompt would carry. */

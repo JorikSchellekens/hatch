@@ -20,6 +20,8 @@ export function readSummaries(appId) {
 }
 
 function save(appId, commit, line) {
+  // Never brings back the folder of a removed app (home would list it).
+  if (!fs.existsSync(path.join(config.apps, appId))) return;
   const all = readSummaries(appId);
   all[commit] = line;
   fs.mkdirSync(path.dirname(file(appId)), { recursive: true });

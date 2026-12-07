@@ -32,6 +32,9 @@ export const S = {
   sheetWentBack: (time: string) => `Back to how it was at ${time}.`, // sheet.wentBack
   sheetRecent: 'Recently made', // sheet.home.recent
   sheetRecentEmpty: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
+  sheetRemoved: 'Recently removed', // sheet.home.removed
+  bringBack: (name: string) => `Bring back ${name}`, // sheet.home.bringBack
+  broughtBack: (name: string) => `${name} is back`, // bar.done.broughtBack
   sheetConversations: 'Conversations', // PLACEHOLDER sheet.home.conversations
   sheetHomeTitle: 'Hatch', // PLACEHOLDER (title of a home conversation)
   sheetConversationsBack: 'All conversations', // PLACEHOLDER (a11y label of the back arrow to the list)

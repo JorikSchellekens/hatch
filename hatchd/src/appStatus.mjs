@@ -141,14 +141,17 @@ export class AppStatus {
         return;
       }
       case 'done': {
-        this.#endAlso(id, m.stopped ? [] : m.apps);
+        // Apps the turn removed have no line and no notification (the bar said "Removed ...").
+        const gone = new Set(Array.isArray(m.removedApps) ? m.removedApps : []);
+        this.#endAlso(id, m.stopped ? [] : (m.apps ?? []).filter((x) => !gone.has(x)));
+        for (const x of gone) if (this.items.has(x) && this.items.get(x).requestId !== id) this.#drop(x);
         const appId = this.#take(id);
         if (!appId) return;
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
         const name = m.name || e.name;
-        // Stopped, answered without changing anything, or watched to the end: nothing to come back for.
-        if (m.stopped || (!m.commit && !e.isNew) || this.onScreen(appId)) return this.#drop(appId);
+        // Stopped, answered without changing anything, removed, or watched to the end: nothing to come back for.
+        if (m.stopped || (!m.commit && !e.isNew) || gone.has(appId) || this.onScreen(appId)) return this.#drop(appId);
         this.#put(appId, { ...e, name, state: 'ready', why: null });
         return;
       }
@@ -165,6 +168,9 @@ export class AppStatus {
       case 'restored':
         // Go back to before the app existed: it is gone, and so is its line.
         if (m.removed && m.appId) this.#drop(m.appId);
+        return;
+      case 'appRemoved':
+        if (m.appId) this.#drop(m.appId);
         return;
       case 'needs': {
         this.#endAlso(id, []);

@@ -98,7 +98,9 @@ export function createLauncher() {
         return true;
       },
       delete: async (id: string) => {
-        const ok = await native().deleteMiniApp(id);
+        // Through hatchd first: the removal is a commit, so "Bring back" can undo it.
+        const viaEngine = await engine.removeApp(id).catch(() => null);
+        const ok = viaEngine?.ok ? true : await native().deleteMiniApp(id);
         emit(BUS.miniAppsChanged, id);
         // Its ready or needs line goes with it.
         if (ok) engine.dismissStatus(id);

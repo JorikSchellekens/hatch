@@ -191,3 +191,23 @@ test('a turn that changes other apps too: they show working, then ready (kept) o
   // The other app was put back with the failed turn: its line goes (vape needs you).
   expect(states(s)).toEqual({ vape: 'needs:failed' });
 });
+
+test('an app the turn removed gets no ready line and no notification; Remove from home clears its line', () => {
+  const { s, posts } = make();
+  s.observe(started('r1', 'gym', 'Gym'));
+  s.observe(done('r1', 'gym', 'abc123', { removedApps: ['gym'] }));
+  expect(states(s)).toEqual({});
+  expect(posts()).toEqual([]);
+  // Asked in water, removing gym (which had a ready line of its own) and changing third.
+  s.observe(started('r2', 'gym', 'Gym'));
+  s.observe(done('r2', 'gym'));
+  expect(states(s)).toEqual({ gym: 'ready' });
+  s.observe(started('r3', 'water', 'Water'));
+  s.observe({ type: 'touching', requestId: 'r3', appId: 'third', name: 'Third' });
+  s.observe(done('r3', 'water', 'def456', { apps: ['water', 'third', 'gym'], removedApps: ['gym'] }));
+  expect(states(s)).toEqual({ water: 'ready', third: 'ready' });
+  s.observe(started('r4', 'notes', 'Notes'));
+  s.observe(done('r4', 'notes'));
+  s.observe({ type: 'appRemoved', appId: 'notes' });
+  expect(states(s).notes).toBeUndefined();
+});

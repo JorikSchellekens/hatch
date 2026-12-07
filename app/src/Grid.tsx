@@ -115,7 +115,7 @@ export default function Grid() {
     const received = HatchShare.addListener('onAppsChanged', () => refresh());
     // New apps, changed names or icons, undo: redraw the grid.
     const off = engine.onMessage((m) => {
-      if (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || (m.type === 'error' && m.removed)) refresh();
+      if (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed)) refresh();
     });
     return () => {
       sub.remove();

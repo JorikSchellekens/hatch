@@ -269,7 +269,15 @@ async function handle(ws, msg) {
         .listApps()
         .map((a) => ({ ...a, time: changes.get(a.appId)?.time ?? 0, message: changes.get(a.appId)?.message ?? null }))
         .sort((a, b) => b.time - a.time);
-      return send(ws, { type: 'recent', items });
+      // Removed apps that can come back ("Bring back <name>": Go back to the commit before the removal).
+      const removed = await git.removedApps().catch(() => []);
+      return send(ws, { type: 'recent', items, removed });
+    }
+    case 'removeApp': {
+      // Remove from home: a commit, so it can come back (engine.mjs removeApp).
+      if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ok: false });
+      const r = await engine.removeApp({ appId: msg.appId, requestId: msg.requestId }).catch(() => ({ ok: false, commit: null }));
+      return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ...r });
     }
     case 'theme':
       return send(ws, { type: 'theme', theme: theme.readTheme() });

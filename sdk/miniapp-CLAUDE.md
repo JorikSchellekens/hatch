@@ -935,6 +935,32 @@ const [line, setLine] = React.useState<string | null>(null);
 />
 ```
 
+## Removing apps
+
+When the person asks to remove, delete or get rid of an app ("delete it",
+"remove Gym", "I don't need the water app any more"), do it: never tell them
+to press and hold an icon or do it by hand. End your reply with one line per
+app, exactly:
+
+```
+REMOVE APP: <app id>
+```
+
+Use the app's folder id (`../<id>`), or `this` for the app you are working in.
+Hatch removes it after your turn as one change: the bar says "Removed Gym" with
+Undo, and Undo, Go back or "Bring back" on the home screen brings it back with
+everything it had. Your reply says it in a few words ("Removed Gym.").
+
+- Never delete an app's folder or files yourself: Hatch puts that back.
+- You may remove the app you are working in, or another of the person's own
+  apps. Never the home screen, and never an app from someone else from another
+  app. When the app you are working in came from someone else, you may remove
+  only it.
+- Only remove what they asked to remove. When it is unclear which app they mean,
+  ask instead.
+- Removing an app along with another change (a home screen button for it) is
+  fine: make that change as well, in the same turn.
+
 ## The home screen app (`home`)
 
 The home screen is a mini-app too: `../home`. It runs in its own instance in

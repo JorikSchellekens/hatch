@@ -27,6 +27,9 @@
 //   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
 //   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
 //   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
+//   REMOVE[x]     answers "Removed it." and a "REMOVE APP: x" line (x: this, an id or a name);
+//                 with AND_EDIT it edits index.tsx first
+//   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
 // Automation prompts ("You manage Hatch automations") answer by the owner's words, see below.
 // Every other write keeps `export const actions` for the actions app.json declares.
 // A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
@@ -192,6 +195,22 @@ rl.on('line', async (line) => {
     else if (mode !== 'REVIEW_NOTHING') write('index.tsx', good('polished'));
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Tightened the spacing.' }] } });
     out({ type: 'result', is_error: false, result: 'Tightened the spacing.', session_id: sid });
+    return;
+  }
+  // REMOVE[<who>]: the owner asked to remove an app; the reply ends with REMOVE APP: <who> (sdk/miniapp-CLAUDE.md).
+  // RM_RF[<id>]: deletes another app's folder by hand instead (hatchd must put it back).
+  const removeAsk = !isFix && !overnight ? /REMOVE\[([^\]]+)\]/.exec(text) : null;
+  if (removeAsk || (!isFix && /RM_RF\[/.test(text))) {
+    const rmrf = /RM_RF\[([^\]]+)\]/.exec(text);
+    if (rmrf) {
+      const id = tool('Bash', { command: `rm -rf ../${rmrf[1]}` });
+      fs.rmSync(path.join('..', rmrf[1]), { recursive: true, force: true });
+      result(id);
+    }
+    if (/AND_EDIT/.test(text)) write('index.tsx', good('edited before removing'));
+    const said = removeAsk ? `Removed it.\nREMOVE APP: ${removeAsk[1]}` : 'Deleted it.';
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
+    out({ type: 'result', is_error: false, result: said, session_id: sid });
     return;
   }
   if (overnight) {
