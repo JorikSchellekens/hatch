@@ -1,6 +1,14 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: site/ examples and rules (owner: "more impressive examples and the rules stuff").
+  Branch site-examples-rules, held until feat/triggers lands. New sections: real apps the owner
+  made, each as said sentence and result (Wean Off, Tip Splitter receipt camera, Welcome Home,
+  the cyborg home and Undo, BLE Scanner, Trip Split, plus a list); "Use it without opening it"
+  (new phone scene `gym` in phone.js: "Log a set of squats", "Same again", SPEC 6.8); "Your phone
+  does things when things happen" (SPEC 6.9 rules as When/If/Do cards from the owner's examples,
+  the trigger and step kinds, rules in apps, the editable Automations app, per-app asks); the
+  rescue tile, self-update keeping changes and on-phone data under "Oops? Go back". Owner deploys.
 - 2026-12-07: Rules, Tasker for every app (SPEC 6.9 rebuilt from first principles, branch
   feat/triggers). A rule is data: when (one event) + if (states) + do (1 to 8 steps), run by
   Android with no screen.

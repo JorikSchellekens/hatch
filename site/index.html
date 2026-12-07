@@ -61,11 +61,14 @@
     padding: 0.55rem 1rem 0.6rem; border-radius: 999px;
     background: rgba(5, 107, 91, 0.1);
   }
+  .saids { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.6rem; }
+  .saids .said { margin-top: 0; }
   .paper { background: var(--paper); color: var(--ink); }
   .night { background: var(--night); color: #dee4e0; }
   .night .said { background: #252b29; color: var(--mint); }
   .skyb { background: var(--sky); color: #001e30; }
   .mintb { background: var(--mint); color: var(--deep); }
+  .navr { display: flex; gap: 0.5rem; }
   .pair { display: flex; gap: clamp(0.8rem, 2.5vw, 1.6rem); }
 
   .get {
@@ -86,6 +89,44 @@
   .qr svg { width: 100%; height: 100%; }
   footer.foot { background: var(--deep); color: #84d6c3; }
 
+
+  /* examples: what was said, and what came of it */
+  .made { padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
+  .made h2, .rules h2 { font-size: clamp(3rem, 7vw, 6.4rem); max-width: 11em; }
+  .ex { list-style: none; padding: 0; margin: clamp(2.2rem, 5vw, 3.5rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+  .ex li { background: #fff; border-radius: 28px; padding: 1.5rem 1.5rem 1.6rem; display: flex; flex-direction: column; gap: 0.9rem; box-shadow: 0 1px 0 #d6e2dd; }
+  .ex .who { display: flex; align-items: center; gap: 0.6rem; font-size: 0.95rem; font-weight: 650; color: var(--soft); }
+  .ex .who i { width: 1.6rem; height: 1.6rem; border-radius: 50%; flex: none; }
+  .ex q { quotes: "\201C" "\201D"; font-size: clamp(1.35rem, 1.9vw, 1.6rem); font-weight: 650; line-height: 1.2; letter-spacing: -0.015em; color: var(--ink); }
+  .ex p { margin: auto 0 0; font-size: 1.02rem; line-height: 1.45; color: var(--soft); padding-top: 0.9rem; border-top: 1px solid #e3ece8; }
+  .also { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1.6rem 0 0; padding: 0; list-style: none; font-size: 0.98rem; }
+  .also li { padding: 0.45rem 0.9rem; border-radius: 999px; background: rgba(5, 107, 91, 0.08); color: var(--deep); }
+  .also li:first-child { background: none; padding-left: 0; color: var(--soft); }
+
+  /* rules */
+  .rules { background: var(--night); color: #dee4e0; padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
+  .rules h2 { color: #fff; max-width: 12em; }
+  .rules .line { color: #bec9c5; max-width: 30em; }
+  .rl { list-style: none; padding: 0; margin: clamp(2.2rem, 5vw, 3.5rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+  .rl li { background: #1b211f; border-radius: 28px; padding: 1.4rem 1.5rem 1.5rem; }
+  .rl q { display: block; quotes: "\201C" "\201D"; font-size: 1.02rem; line-height: 1.4; color: #a0f2de; margin-bottom: 1.1rem; }
+  .rl dl { margin: 0; display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.55rem 0.8rem; align-items: baseline; }
+  .rl dt { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.09em; color: #84d6c3; }
+  .rl dd { margin: 0; font-size: 1.15rem; font-weight: 600; line-height: 1.3; color: #fff; }
+  .kinds { display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem 1.2rem; margin: 2.6rem 0 0; align-items: baseline; }
+  .kinds h3 { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #84d6c3; }
+  .kinds ul { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
+  .kinds li { font-size: 0.95rem; padding: 0.4rem 0.85rem; border-radius: 999px; border: 1px solid #3f4946; color: #dee4e0; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 3.2rem 0 0; padding: 2rem 0 0; border-top: 1px solid #2c3431; }
+  .facts h3, .safe b { display: block; margin: 0 0 0.35rem; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+  .facts h3 { color: #fff; }
+  .facts p { margin: 0; color: #bec9c5; line-height: 1.5; }
+  .rules .note { margin: 2rem 0 0; font-size: 0.95rem; color: #899390; max-width: 44em; }
+
+  /* safety */
+  .safe { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: 1.1rem; max-width: 30em; }
+  .safe li { font-size: 1.05rem; line-height: 1.45; padding-left: 1.1rem; border-left: 3px solid rgba(0, 30, 48, 0.25); }
+
   @media (max-width: 860px) {
     .hero { grid-template-columns: 1fr; padding-top: 5.2rem; gap: 0; min-height: 0; }
     .hero .words { display: contents; }
@@ -96,13 +137,18 @@
     .beat, .get { grid-template-columns: 1fr; }
     .beat.flip .words { order: 0; }
     .qr { display: none; }
+    .ex, .rl { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: 1fr; gap: 1.4rem; }
+    .kinds { grid-template-columns: 1fr; gap: 0.6rem; }
+    .kinds ul + h3 { margin-top: 0.8rem; }
   }
+  @media (min-width: 861px) and (max-width: 1180px) { .ex, .rl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
 <nav class="nav">
   <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <a class="small" href="#get">Get it</a>
+  <span class="navr"><a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
 </nav>
 
 <header class="hero">
@@ -116,7 +162,23 @@
 </header>
 
 <main>
-  <section class="beat paper">
+  <section class="made paper" id="made">
+    <h2>Every one of these was a sentence.</h2>
+    <p class="line">All made on one phone, by talking to it.</p>
+    <ul class="ex">
+      <li><span class="who"><i style="background:#1f4d1a"></i>Wean Off</span><q>Help me wean off vaping.</q><p>Logs cravings and sessions, and shows today in a panel on the home screen.</p></li>
+      <li><span class="who"><i style="background:#6e3800"></i>Tip Splitter</span><q>Split the bill from a photo of the receipt.</q><p>Reads the receipt with the camera, adds the tip, splits it.</p></li>
+      <li><span class="who"><i style="background:#004d61"></i>Welcome Home</span><q>When I shake the phone twice, say welcome home.</q><p>Shake, shake. It says &ldquo;Welcome home&rdquo; out loud.</p></li>
+      <li><span class="who"><i style="background:#3e4759"></i>Your home screen</span><q>Make my home screen look like a cyborg.</q><p>It did. One tap on Undo put it back.</p></li>
+      <li><span class="who"><i style="background:#33485c"></i>BLE Scanner</span><q>Show me every Bluetooth device around me.</q><p>Its own Bluetooth scanner. No app store involved.</p></li>
+      <li><span class="who"><i style="background:#5c4300"></i>Trip Split</span><q>Split costs on a trip with friends.</q><p>Who paid what, and who owes whom, on everyone&rsquo;s phone.</p></li>
+    </ul>
+    <ul class="also">
+      <li>Also made:</li><li>Deep Focus</li><li>Gym</li><li>Wi-Fi Map</li><li>Nearby Chat</li><li>Group Chat</li><li>Dogs &amp; Cats</li><li>Up Next</li><li>Which Model</li>
+    </ul>
+  </section>
+
+  <section class="beat skyb">
     <div class="words">
       <h2>Don't like it? Say&nbsp;so.</h2>
       <p class="line">It changes while you watch.</p>
@@ -134,15 +196,59 @@
     <div class="phone-wrap" data-scene="reshape" role="img" aria-label="The home screen's bar gets smaller and moves when asked."></div>
   </section>
 
-  <section class="beat skyb">
+  <section class="beat paper">
+    <div class="words">
+      <h2>Use it without opening&nbsp;it.</h2>
+      <p class="line">Apps can do things straight from the bar, from any screen.</p>
+      <div class="saids"><span class="said">&ldquo;Log a set of squats&rdquo;</span><span class="said">&ldquo;Same again&rdquo;</span></div>
+    </div>
+    <div class="phone-wrap" data-scene="gym" role="img" aria-label="Someone says log a set of squats. The bar answers: squats, set 3 logged. Then same again: set 4 logged."></div>
+  </section>
+
+  <section class="rules" id="rules">
+    <h2>Your phone does things when things happen.</h2>
+    <p class="line">Say a rule in the bar. Hatch sets it up, and Undo takes it back.</p>
+    <ul class="rl">
+      <li><q>When Uber says my driver is 2 minutes away, play my get-up song. Loud.</q>
+        <dl><dt>WHEN</dt><dd>Uber&rsquo;s notification says 2 min or less</dd><dt>DO</dt><dd>Play the song in your music app, volume 80%</dd></dl></li>
+      <li><q>At 9pm, if I&rsquo;ve had fewer than 6 glasses of water, nudge me.</q>
+        <dl><dt>WHEN</dt><dd>9:00 pm</dd><dt>IF</dt><dd>Fewer than 6 glasses today</dd><dt>DO</dt><dd>A nudge with an Add a glass button</dd></dl></li>
+      <li><q>When I get to the gym, open Gym.</q>
+        <dl><dt>WHEN</dt><dd>You arrive at the gym</dd><dt>DO</dt><dd>Gym, one tap away in a notification</dd></dl></li>
+      <li><q>When my headphones connect, start my focus playlist.</q>
+        <dl><dt>WHEN</dt><dd>Headphones connect</dd><dt>DO</dt><dd>Play your focus playlist</dd></dl></li>
+      <li><q>When I join the office Wi-Fi, put my phone on vibrate.</q>
+        <dl><dt>WHEN</dt><dd>You join the office Wi-Fi</dd><dt>DO</dt><dd>Ringer to vibrate</dd></dl></li>
+      <li><q>Every Sunday night, tidy my home screen.</q>
+        <dl><dt>WHEN</dt><dd>Sundays, 9:00 pm</dd><dt>DO</dt><dd>Claude tidies it, and tells you what changed, with Undo</dd></dl></li>
+    </ul>
+    <div class="kinds">
+      <h3>When</h3>
+      <ul><li>a time or a day</li><li>sunrise, sunset</li><li>arriving or leaving a place</li><li>Wi-Fi</li><li>Bluetooth</li><li>headphones</li><li>charging, battery</li><li>unlocking the phone</li><li>a notification from another app</li><li>a calendar event</li><li>something an app logs</li></ul>
+      <h3>Do</h3>
+      <ul><li>play music</li><li>speak</li><li>notify</li><li>open an app</li><li>run an app&rsquo;s action</li><li>Do Not Disturb, volume, torch</li><li>a timer or alarm</li><li>hand a job to Claude</li></ul>
+    </div>
+    <div class="facts">
+      <div><h3>Rules live in your apps.</h3><p>Any app can have its own, running in the background or only while it is open. Remove the app and its rules go with it.</p></div>
+      <div><h3>All of it is yours to change.</h3><p>The Automations app shows every rule with a switch. It is an app like any other, so ask it to look or work however you like.</p></div>
+      <div><h3>Asked, app by app.</h3><p>An app asks before it uses your places, calendar or another app&rsquo;s notifications. Apps someone sends you get nothing until you allow it.</p></div>
+    </div>
+  </section>
+
+  <section class="beat mintb">
     <div class="words">
       <h2>Oops? Go back.</h2>
       <p class="line">Every change is kept. Undo any of them.</p>
+      <ul class="safe">
+        <li><b>A way out that can&rsquo;t break.</b>The Hatch rescue tile in Quick Settings puts your home screen back, whatever you asked for.</li>
+        <li><b>Updates keep your changes.</b>Hatch updates itself, and your reshaped home screen comes along. If an update clashes with your changes, your version stays as it is.</li>
+        <li><b>Your data stays on your phone.</b>Your apps keep what they record on the phone, not on a Hatch server.</li>
+      </ul>
     </div>
     <div class="phone-wrap" data-scene="undo" role="img" aria-label="A list of changes. Tapping Go back to here returns the app to an earlier version."></div>
   </section>
 
-  <section class="beat mintb flip">
+  <section class="beat paper flip">
     <div class="words">
       <h2>Pass it on.</h2>
       <p class="line">Send an app to the phone next to you.</p>

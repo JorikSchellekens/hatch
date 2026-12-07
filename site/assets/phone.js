@@ -26,6 +26,9 @@
     music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
     notes: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
     globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.9 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z',
+    gym: 'M20.57 14.86 22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z',
+    leaf: 'M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z',
+    focus: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 10a4 4 0 1 1 0-8 4 4 0 0 1 0 8z',
     drop: 'M12 2.7c-.3 0-.5.1-.7.4C9.6 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-4.1-9.1-5.8-11.4-.2-.3-.4-.4-.7-.4Z'
   };
   // name, glyph (path key or a letter), background (tone 30), foreground (tone 90), made in Hatch
@@ -37,6 +40,9 @@
     clock: ['Clock', 'clock', '#4f3c63', '#f0dbff'],
     maps: ['Maps', 'place', '#5c4300', '#ffdf9e'],
     notes: ['Notes', 'notes', '#3a4a00', '#d8ec9a'],
+    gym: ['Gym', 'gym', '#5c2b00', '#ffdbc8', true],
+    wean: ['Wean Off', 'leaf', '#1f4d1a', '#c4efb4', true],
+    focus: ['Deep Focus', 'focus', '#2f3f73', '#dce1ff', true],
     tip: ['Tip Splitter', '<b>%</b>', '#6e3800', '#ffdcc2', true],
     call: ['Phone', 'call', '#00513f', '#8ff5d4'],
     chat: ['Messages', 'chat', '#004a77', '#cde5ff'],
@@ -280,6 +286,19 @@
         [4700, function () { app.classList.remove('big'); wash(app); }],
         [5200, function () { bar.done('Done', true); }],
         [7000, function () { bar.idle(true); }]
+      ];
+    } },
+    gym: { len: 12500, stillAt: 8000, build: function (p) {
+      p.home(['gym', 'wean', 'focus', 'tip', 'water', 'photos', 'camera', 'maps']);
+      var bar = new Bar(p);
+      return [
+        [700, function () { bar.listen('Log a set of squats', 1400); }],
+        [2600, function () { bar.work('Logging a set…'); }],
+        [3700, function () { bar.done('Squats, set 3 logged'); }],
+        [5600, function () { bar.listen('Same again', 700); }],
+        [6900, function () { bar.work('Logging a set…'); }],
+        [8000, function () { bar.done('Squats, set 4 logged'); }],
+        [10300, function () { bar.idle(true); }]
       ];
     } },
     sendA: { len: 10000, stillAt: 6500, pair: 'sendB', build: function (p, q) {
