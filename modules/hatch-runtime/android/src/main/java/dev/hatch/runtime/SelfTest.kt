@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.TypedValue
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -47,6 +48,16 @@ import java.io.FileOutputStream
  * a Presentation while no activity is resumed, and that JS timers run then.
  * If the host is not resumed this resumes it for the test (onHostResume(null))
  * and pauses it again afterwards when no mini-app is on screen.
+ *
+ * Theme: the Presentation gets the mini-app window's theme (Theme.Hatch.MiniApp,
+ * an AppCompat theme), the same as MiniAppActivity. Fabric creates every view of
+ * this surface from the Presentation's context, and the native controls are
+ * AppCompat views (Switch is a SwitchCompat, the kit Slider an AppCompatSeekBar)
+ * whose thumb and track drawables come from AppCompat theme attributes. With no
+ * theme given, a Presentation built on the Application context gets the platform
+ * presentation theme, those drawables are null, and the first Switch or Slider
+ * with a colour kills the whole process, home included (APK 219, S22 Ultra,
+ * 2026-12-07). The test does not start if the theme still lacks them.
  */
 object SelfTest {
   private const val TAG = "HatchSelfTest"
@@ -159,8 +170,10 @@ object SelfTest {
         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
       ) ?: throw IllegalStateException("no virtual display")
       r.vd = vd
-      val p = Presentation(app, vd.display)
+      val p = Presentation(app, vd.display, miniAppTheme(app))
       r.presentation = p
+      missingControlStyle(p.context)?.let { throw IllegalStateException("the hidden screen has no theme for native controls ($it)") }
+      Log.i(TAG, "test run $appId starting")
       val surface = host.createSurface(p.context, "HatchMiniApp", Bundle().apply {
         putString("appId", appId)
         putString("origin", "local")
@@ -176,6 +189,23 @@ object SelfTest {
       Log.w(TAG, "self-test could not start", e)
       finish(r, "could not start: ${e.message ?: e.javaClass.simpleName}")
     }
+  }
+
+  /** Theme.Hatch.MiniApp (app/plugins/withHatch.js), else the application's theme (AppTheme). */
+  private fun miniAppTheme(app: Application): Int {
+    val id = app.resources.getIdentifier("Theme.Hatch.MiniApp", "style", app.packageName)
+      .takeIf { it != 0 } ?: app.resources.getIdentifier("Theme_Hatch_MiniApp", "style", app.packageName)
+    return if (id != 0) id else app.applicationInfo.theme
+  }
+
+  /** The first AppCompat control style the context's theme does not resolve, or null when all do. */
+  private fun missingControlStyle(ctx: Context): String? {
+    val tv = TypedValue()
+    for (name in listOf("switchStyle", "seekBarStyle")) {
+      val attr = ctx.resources.getIdentifier(name, "attr", ctx.packageName)
+      if (attr == 0 || !ctx.theme.resolveAttribute(attr, tv, true)) return name
+    }
+    return null
   }
 
   private fun onFirstReady(r: Run, ready: JSONObject) {

@@ -11,5 +11,8 @@
     "check": "node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test hatchd/test/rules.test.mjs && bun test hatchd/test/defaults.test.mjs && bun test hatchd/test/ui.test.mjs && bun test hatchd/test/appStatus.test.mjs && bun test hatchd/test/sharedHome.test.mjs && bun test hatchd/test/glyph.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs && node hatchd/test/review.mjs && node --test packages/bare/test/*.test.js",
     "test:hatchd": "node hatchd/test/harness.mjs && node hatchd/test/review.mjs",
     "test:render": "node research/premium/render/emptyState.check.mjs"
+  },
+  "patchedDependencies": {
+    "@react-native-community/slider@5.2.1": "patches/@react-native-community%2Fslider@5.2.1.patch"
   }
 }

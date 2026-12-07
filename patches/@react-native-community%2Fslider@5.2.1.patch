@@ -1,0 +1,38 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/slider/ReactSliderManagerImpl.java b/android/src/main/java/com/reactnativecommunity/slider/ReactSliderManagerImpl.java
+index 4d76b98330cd40949e62f9ed871639da9aec73ba..84a2230a670a3d70c4778d71f10acc5ee67b6192 100644
+--- a/android/src/main/java/com/reactnativecommunity/slider/ReactSliderManagerImpl.java
++++ b/android/src/main/java/com/reactnativecommunity/slider/ReactSliderManagerImpl.java
+@@ -72,9 +72,18 @@ public class ReactSliderManagerImpl {
+         view.setThumbTintColor(color);
+     }
+ 
++    @Nullable
++    private static Drawable trackLayer(ReactSlider view, int id) {
++        Drawable progress = view.getProgressDrawable();
++        Drawable current = progress == null ? null : progress.getCurrent();
++        return current instanceof LayerDrawable ? ((LayerDrawable) current).findDrawableByLayerId(id) : null;
++    }
++
+     public static void setMinimumTrackTintColor(ReactSlider view, Integer color) {
+-        LayerDrawable drawable = (LayerDrawable) view.getProgressDrawable().getCurrent();
+-        Drawable progress = drawable.findDrawableByLayerId(android.R.id.progress);
++        // Hatch patch: no progress drawable when the view's context has no AppCompat
++        // theme; skip the tint instead of crashing the whole app.
++        Drawable progress = trackLayer(view, android.R.id.progress);
++        if (progress == null) return;
+         if (color == null) {
+             progress.clearColorFilter();
+         } else {
+@@ -100,8 +109,10 @@ public class ReactSliderManagerImpl {
+     }
+ 
+     public static void setMaximumTrackTintColor(ReactSlider view, Integer color) {
+-        LayerDrawable drawable = (LayerDrawable) view.getProgressDrawable().getCurrent();
+-        Drawable background = drawable.findDrawableByLayerId(android.R.id.background);
++        // Hatch patch: no progress drawable when the view's context has no AppCompat
++        // theme; skip the tint instead of crashing the whole app.
++        Drawable background = trackLayer(view, android.R.id.background);
++        if (background == null) return;
+         if (color == null) {
+             background.clearColorFilter();
+         } else {
