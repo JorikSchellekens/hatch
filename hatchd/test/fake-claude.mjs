@@ -30,7 +30,11 @@
 //   REMOVE[x]     answers "Removed it." and a "REMOVE APP: x" line (x: this, an id or a name);
 //                 with AND_EDIT it edits index.tsx first
 //   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
-// Automation prompts ("You manage Hatch automations") answer by the owner's words, see below.
+//   WITH_RULES    also writes rules.json with a valid rule that runs addGlass (SPEC 6.9)
+//   BAD_RULES     writes rules.json with a rule at "25:00"; the fix round writes a valid one
+// Rule prompts ("You manage Hatch rules") answer by the owner's words, see below. A rule's
+// background Claude task ("background task from the automation") changes index.tsx and ends
+// with a SUMMARY line.
 // Every other write keeps `export const actions` for the actions app.json declares.
 // A fix prompt ("checks failed" / "crashed" / "stopped working") writes a working index.tsx
 // (a broken one when the app has .hatch/fake-unfixable).
@@ -50,43 +54,54 @@ if (args[0] === 'auth' && args[1] === 'status') {
 if (args.includes('--json-schema')) {
   const prompt = args[args.length - 1];
   let structured;
-  if (/You manage Hatch automations/.test(prompt)) {
-    // Automations (SPEC 6.9): answers keyed on the owner's words.
+  if (/You manage Hatch rules/.test(prompt)) {
+    // Rules (SPEC 6.9): answers keyed on the owner's words.
     const said = /The owner said[^:]*:\n\n"([\s\S]*?)"\n\nNow:/.exec(prompt)?.[1] || '';
-    const items = JSON.parse(/Their automations \(JSON\):\n(.*)\n/.exec(prompt)?.[1] || '[]');
-    const recent = /The one they changed last \(what "it" means\): (\w+)/.exec(prompt)?.[1];
-    const firstAction = /\n- ([a-z0-9._-]+)\/([A-Za-z0-9_]+):/.exec(prompt);
+    const items = JSON.parse(/Their rules \(JSON\):\n(.*)\n/.exec(prompt)?.[1] || '[]');
+    const recent = /The one they changed last \(what "it" means\): (\S+)/.exec(prompt)?.[1];
+    const water = /\n- ([a-z0-9._-]+)\/(addGlass):/.exec(prompt);
     const byName = (w) => items.find((a) => a.name.toLowerCase().includes(w));
     const fixing = /Your last answer to this was not valid/.test(prompt);
     if (/what automations/i.test(said)) structured = { op: 'list' };
-    else if (/stop the water nudge/i.test(said)) structured = { op: 'pause', id: byName('water')?.id };
-    else if (/turn the water nudge back on/i.test(said)) structured = { op: 'resume', id: byName('water')?.id };
-    else if (/delete the water nudge/i.test(said)) structured = { op: 'delete', id: byName('water')?.id };
+    else if (/stop the water nudge/i.test(said)) structured = { op: 'pause', key: byName('water')?.key };
+    else if (/turn the water nudge back on/i.test(said)) structured = { op: 'resume', key: byName('water')?.key };
+    else if (/delete the water nudge/i.test(said)) structured = { op: 'delete', key: byName('water')?.key };
     else if (/change it to 10pm/i.test(said)) {
-      const a = items.find((x) => x.id === recent);
-      structured = a ? { op: 'update', id: a.id, automation: { ...a, trigger: { ...a.trigger, at: '22:00' } } } : { op: 'which' };
+      const a = items.find((x) => x.key === recent);
+      structured = a ? { op: 'update', key: a.key, rule: { name: a.name, when: { ...a.when, at: '22:00' }, if: a.if, do: a.do } } : { op: 'which' };
     } else if (/fewer than 6 glasses/i.test(said)) {
       structured = {
         op: 'create',
-        automation: {
+        rule: {
           name: 'Water nudge',
-          trigger: { type: 'time', at: '21:00' },
-          condition: { collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: 6 },
-          steps: [{ type: 'notify', body: 'Time for a glass of water', buttons: firstAction ? [{ label: 'Add a glass', appId: firstAction[1], action: firstAction[2] }] : [] }],
+          when: { type: 'time', at: '21:00' },
+          if: [{ type: 'data', collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: 6 }],
+          do: [{ type: 'notify', body: 'Time for a glass of water', buttons: water ? [{ label: 'Add a glass', app: water[1], action: water[2] }] : [] }],
         },
       };
+    } else if (/uber/i.test(said)) {
+      // The owner's example (2026-12-07): a number pulled out of another app's notification, then music.
+      structured = {
+        op: 'create',
+        rule: {
+          name: 'Uber wake-up',
+          when: { type: 'notification', package: 'com.ubercab', label: 'Uber', match: '(\\d+)\\s*min', number: { op: '<=', value: 2 } },
+          do: [{ type: 'play', query: 'get out of bed bitch go', package: 'com.spotify.music', volume: 80 }],
+        },
+      };
+    } else if (/get to the gym/i.test(said)) {
+      structured = { op: 'create', rule: { name: 'Gym log', when: { type: 'place', place: 'gym', on: 'arrive' }, do: [{ type: 'notify', body: 'Have a good one' }] } };
     } else if (/BOGUS_AUTOMATION/.test(said)) {
       structured = fixing
-        ? { op: 'create', automation: { name: 'Fixed one', trigger: { type: 'interval', minutes: 30 }, steps: [{ type: 'notify', body: 'ok' }] } }
-        : { op: 'create', automation: { name: 'Bad one', trigger: { type: 'interval', minutes: 2 }, steps: [{ type: 'action', appId: 'gift', action: 'zap' }] } };
+        ? { op: 'create', rule: { name: 'Fixed one', when: { type: 'interval', minutes: 30 }, do: [{ type: 'notify', body: 'ok' }] } }
+        : { op: 'create', rule: { name: 'Bad one', when: { type: 'interval', minutes: 2 }, do: [{ type: 'action', app: 'gift', action: 'zap' }] } };
     } else if (/uses the gift app/.test(said)) {
-      structured = { op: 'create', automation: { name: 'Gift run', trigger: { type: 'time', at: '08:00' }, steps: [{ type: 'action', appId: 'gift', action: 'zap' }] } };
+      structured = { op: 'create', rule: { name: 'Gift run', when: { type: 'time', at: '08:00' }, do: [{ type: 'action', app: 'gift', action: 'zap' }] } };
     } else if (/agenda/i.test(said)) {
-      // No app can read the agenda yet: make one first (its turn ends with AUTOMATION:).
       const agenda = /\n- ([a-z0-9._-]+)\/(readAgenda):/.exec(prompt);
       structured = agenda
-        ? { op: 'create', automation: { name: 'Morning agenda', trigger: { type: 'time', at: '08:00' }, steps: [{ type: 'action', appId: agenda[1], action: 'readAgenda' }, { type: 'notify', body: '{result}' }] } }
-        : { op: 'needsApp', appRequest: 'An agenda app that reads out today', appName: 'Agenda' };
+        ? { op: 'create', rule: { name: 'Morning agenda', when: { type: 'time', at: '08:00' }, do: [{ type: 'action', app: agenda[1], action: 'readAgenda' }, { type: 'notify', body: '{result}' }] } }
+        : { op: 'needsCode', request: 'An agenda app that reads out today', appName: 'Agenda' };
     } else if (/turn on wifi/i.test(said)) structured = { op: 'cant' };
     else structured = { op: 'none' };
   } else if (/app maker/.test(prompt)) {
@@ -182,7 +197,7 @@ rl.on('line', async (line) => {
   }
   if (isFix) fixPrompts.push(text);
   fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
-  const overnight = /overnight improvement pass/.test(text);
+  const overnight = /overnight improvement pass|background task from the automation/.test(text);
   if (/^Look over the app you just made/.test(text)) {
     // The look-over (engine.mjs #review). How it behaves was set by the request that made the app.
     let mode = '';
@@ -226,10 +241,14 @@ rl.on('line', async (line) => {
         ? [{ id: 'readAgenda', title: 'Read the agenda', phrases: ['read my agenda'] }]
         : undefined;
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
+    // A rule asked for with the app (needsCode, SPEC 6.9): Claude writes rules.json itself.
+    if (/agenda app/.test(text) && /rules\.json/.test(text))
+      write('rules.json', JSON.stringify({ rules: [{ id: 'morningAgenda', name: 'Morning agenda', when: { type: 'time', at: '08:00' }, do: [{ type: 'action', action: 'readAgenda' }, { type: 'notify', body: '{result}' }] }] }, null, 2));
     bundleAgain = /NEVER_BUILDS/.test(text);
     write('index.tsx', bundleAgain ? bundleBreak : good('v1'));
     fs.writeFileSync('.hatch/fake-review-mode', /REVIEW_(SLOW|BREAK|NOTHING)/.exec(text)?.[0] ?? '');
   } else if (isFix) {
+    if (fs.existsSync('rules.json') && fs.readFileSync('rules.json', 'utf8').includes('25:00')) write('rules.json', fs.readFileSync('rules.json', 'utf8').replace('25:00', '21:00'));
     // .hatch/fake-unfixable: every fix of this app breaks it again (the after-update tests).
     if (bundleAgain || fs.existsSync('.hatch/fake-unfixable')) write('index.tsx', bundleBreak);
     else if (typesAgain) write('index.tsx', typeBreak);
@@ -259,6 +278,9 @@ rl.on('line', async (line) => {
     write('index.tsx', good(label));
     const id = tool('Edit', { file_path: path.join(process.cwd(), 'index.tsx'), old_string: 'a', new_string: 'a' });
     result(id);
+  }
+  if (!isFix && /WITH_RULES|BAD_RULES/.test(text)) {
+    write('rules.json', JSON.stringify({ rules: [{ id: 'eveningGlass', name: 'Evening glass', when: { type: 'time', at: /BAD_RULES/.test(text) ? '25:00' : '20:00' }, do: [{ type: 'action', action: 'addGlass' }, { type: 'notify', body: '{result}' }] }] }, null, 2));
   }
   // A turn that changes the person's other apps too (owner 2026-12-07).
   if (!isFix && !overnight && /TOUCH_(HOME|THREE|GIFT)/.test(text)) {

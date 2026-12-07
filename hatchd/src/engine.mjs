@@ -19,7 +19,7 @@ import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
 import { dataContext, getCatalog } from './data.mjs';
 import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
-import * as automations from './automations.mjs';
+import * as rules from './rules.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -259,24 +259,26 @@ export class Engine {
     if (Date.now() < this.limitedUntil) {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
-    // Automations (SPEC 6.9): rules first; one Haiku call; "none" goes on as before.
+    // Rules (SPEC 6.9): the word rules first; one Haiku call; "none" goes on as before.
     // Never from inside an app from someone else, never for point-at or a picked target.
-    let automationAfter = null;
     let newName = null;
     // On home, "make me a timer that beeps at 5" is a new app (the rules say so) unless the
     // words are clearly an automation: one Haiku call fewer.
     const homeRules = appId == null ? classifyByRules(text) : null;
     // "what could I build to sleep better?": a conversation on home, never the theme or the bar's look.
     let talk = !pick && !pointTarget && homeRules?.target === 'talk';
-    if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text) && (!homeRules || homeRules.removal || automations.strongAutomation(text))) {
-      const r = await this.#automationTurn({ text, requestId, from: appId ?? null });
+    if (!pick && !pointTarget && rulesAllowed(appId) && rules.looksLikeRule(text) && (!homeRules || homeRules.removal || rules.strongRule(text))) {
+      const r = await this.#ruleTurn({ text, requestId, from: appId ?? null });
       if (r === true) return;
-      if (r?.needsApp) {
-        automationAfter = text;
-        text = needsAppText(r.needsApp, text);
-        appId = null;
-        pick = 'new';
-        newName = r.appName;
+      if (r?.needsCode) {
+        // Needs new behaviour: a normal turn writes the action and the rule (quick when it can be, a turn when it must).
+        const inApp = appId != null && appId !== 'home';
+        text = needsCodeText(r.request ?? text, text);
+        if (!inApp) {
+          appId = null;
+          pick = 'new';
+          newName = r.appName;
+        } else pick = 'app';
       }
     }
     // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
@@ -301,13 +303,10 @@ export class Engine {
       classifyMs = c.ms || 0;
       saidStyle = c.style ?? null;
       if (c.target === 'automation') {
-        // The classify step heard an automation the rules missed (SPEC 6.9).
-        const r = await this.#automationTurn({ text, requestId, from: null });
+        // The classify step heard a rule the word rules missed (SPEC 6.9).
+        const r = await this.#ruleTurn({ text, requestId, from: null });
         if (r === true) return;
-        if (r?.needsApp) {
-          automationAfter = text;
-          text = needsAppText(r.needsApp, text);
-        }
+        if (r?.needsCode) text = needsCodeText(r.request ?? text, text);
         c = { target: 'new', name: r?.appName || apps.guessName(text) };
       }
       if (c.target === 'action') return this.#sendAction({ ...c, appName: null }, requestId, reply, { via: 'classify', classifyMs });
@@ -353,7 +352,7 @@ export class Engine {
       apps.appendChat('home', { role: 'newConversation' });
       apps.newConversation('home');
     }
-    const turn = { requestId, appId: target, text, ui, talk, style, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
+    const turn = { requestId, appId: target, text, ui, talk, style, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -482,21 +481,25 @@ export class Engine {
         if (turn.cancelled) return this.#stopped(turn);
       }
 
-      // An automation the turn asked for (SPEC 6.9): `AUTOMATION: <request>` lines, or the
-      // request that made this app. Set up before Done, so the bar's line can say so.
+      // An old-style `AUTOMATION: <request>` line (SPEC 6.9, 2026-12-06 protocol): a quick rule
+      // in this app, written before the commit so it lands in the same change.
       let line;
       if (!turn.auto) {
-        const wanted = [...(turn.automationAfter ? [turn.automationAfter] : []), ...automations.requestsIn(answer)].slice(0, 2);
-        answer = automations.withoutRequests(answer);
+        const wanted = rules.requestsIn(turn.allText ?? answer);
+        answer = rules.withoutRequests(answer);
         for (const req of wanted) {
           this.emit({ type: 'tool', requestId, appId, summary: S.automation });
-          const r = await this.#setUpAutomation(req, appId).catch(() => null);
-          if (r?.line) line = r.line;
+          const r = await this.#planRule(req, appId).catch(() => null);
+          if (r?.kind === 'write' && r.app === appId) {
+            rules.writeApp(r.app, r.rules);
+            rules.touched(r.app, r.rule.id);
+            line = r.line;
+          } else if (r?.line) line = r.line;
         }
       }
 
       // 3. commit, with the prompt as the message; 4. Done.
-      let message = turn.automationAfter ?? turn.text;
+      let message = turn.text;
       if (turn.auto) {
         const landed = this.#landImprovement(turn, answer);
         message = landed.message;
@@ -858,10 +861,10 @@ export class Engine {
    * self-test that taps through the app (`taps`, pictures under
    * .hatch/selftest/after). Resolves {commit, answer, summary} or {error, needs}.
    */
-  async improve({ appId, text, claudeText, requestId, taps = 6 }) {
+  async improve({ appId, text, claudeText, requestId, taps = 6, landAs = 'overnight', rule = null }) {
     if (!apps.isApp(appId)) return { error: 'no such app' };
     if (Date.now() < this.limitedUntil) return { error: 'usage limit', needs: 'limit' };
-    const turn = { requestId, appId, text, claudeText, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: taps, selfTestTag: 'after' };
+    const turn = { requestId, appId, text, claudeText, auto: true, landAs, rule, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: taps, selfTestTag: 'after' };
     this.turns.set(requestId, turn);
     await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
     return { ...(turn.result || { error: 'stopped' }), summary: turn.summary ?? null, afterTest: turn.lastTest ?? null };
@@ -1011,6 +1014,9 @@ export class Engine {
     const why = (m?.[2] || '').slice(0, 120);
     turn.summary = { what, why };
     const shown = String(answer).replace(/^\s*SUMMARY:.*$/im, '').trim();
+    if (turn.landAs === 'rule') {
+      return { message: `${what}\n\nHatch-Auto: rule\nHatch-Rule: ${String(turn.rule || '').slice(0, 60)}${why ? `\nHatch-Why: ${why}` : ''}`, answer: what, shown };
+    }
     return {
       message: `${what}\n\nHatch-Auto: overnight${why ? `\nHatch-Why: ${why}` : ''}`,
       answer: why ? `${what}: ${why}` : what,
@@ -1019,36 +1025,73 @@ export class Engine {
   }
 
   /**
-   * Words about automations (SPEC 6.9): one Haiku call, then the change, shown
-   * in the bar like the theme (Done with the line, Undo by revision). Resolves
-   * true when handled, {needsApp} when an app must be made first, or false
-   * ("none": the words were not about automations; route them as before).
+   * Words about rules (SPEC 6.9): one Haiku call, then the change, written to the
+   * owning app's rules.json and committed there, so the bar's Done has the rule's
+   * line and Undo is a normal restore of that app. Resolves true when handled,
+   * {needsCode, request, appName} when a turn must write code first, or false
+   * ("none": not about rules; route the words as before).
    */
-  async #automationTurn({ text, requestId, from }) {
-    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: automations.isQuestion(text) ? S.automationCheck : S.automation, style: 'dispatch' });
-    const r = await this.#setUpAutomation(text, from);
-    if (r.kind === 'error') {
-      if (r.login) this.emit({ type: 'needs', requestId, kind: 'login' });
-      else this.emit({ type: 'error', requestId, appId: 'automations', message: S.couldntReach });
+  async #ruleTurn({ text, requestId, from }) {
+    const owner = rules.ownerFor(from);
+    this.emit({ type: 'started', requestId, appId: owner, from, isNew: false, name: apps.readManifest(owner)?.name ?? owner, summary: rules.isQuestion(text) ? S.automationCheck : S.automation, style: 'dispatch', quick: true });
+    const p = await this.#planRule(text, from);
+    if (p.kind === 'error') {
+      if (p.login) this.emit({ type: 'needs', requestId, kind: 'login' });
+      else this.emit({ type: 'error', requestId, appId: owner, message: S.couldntReach });
       return true;
     }
-    if (r.kind === 'none') return false;
-    if (r.kind === 'needsApp') return { needsApp: r.appRequest, appName: r.appName };
-    this.emit({ type: 'done', requestId, appId: 'automations', commit: r.rev ?? null, name: null, answer: r.line, line: r.line, kind: r.kind, automation: r.automation ? automations.summary(r.automation) : undefined, items: r.items });
+    if (p.kind === 'none') return false;
+    if (p.kind === 'needsCode') return { needsCode: true, request: p.request, appName: p.appName };
+    if (p.kind !== 'write') {
+      this.emit({ type: 'done', requestId, appId: owner, commit: null, name: null, answer: p.line, line: p.line, kind: p.kind, rule: true, items: p.items });
+      return true;
+    }
+    const commit = await this.queued(p.app, async () => {
+      rules.writeApp(p.app, p.rules);
+      const c = await git.commitPaths([`${p.app}/rules.json`], `${text}\n\nHatch-Summary: ${p.line}`);
+      rules.sync();
+      return c;
+    });
+    rules.touched(p.app, p.rule.id);
+    if (commit) {
+      apps.appendChat(p.app, { role: 'user', text, requestId });
+      apps.appendChat(p.app, { role: 'assistant', text: p.line, requestId, commit });
+    }
+    this.emit({ type: 'done', requestId, appId: p.app, commit, name: apps.readManifest(p.app)?.name ?? p.app, answer: p.line, line: p.line, kind: p.verb, rule: true });
     return true;
   }
 
-  /** Ask Claude and apply; one more try when its answer does not validate. */
-  async #setUpAutomation(text, from) {
-    const ctx = { actions: listActions(), collections: getCatalog(), appId: from && apps.ID_RE.test(from) ? from : null };
-    let a = await automations.ask(text, ctx);
+  /** Ask Claude and plan; one more try when its answer does not validate. */
+  async #planRule(text, from) {
+    const ctx = { actions: listActions(), collections: getCatalog(), appId: from && apps.ID_RE.test(from) ? from : null, owner: rules.ownerFor(from) };
+    let a = await rules.ask(text, ctx);
     if (a.op === 'error') return { kind: 'error', login: !!a.login };
-    let r = await automations.apply(a, text);
-    if (r.kind === 'invalid') {
-      a = await automations.ask(text, { ...ctx, note: r.errors.join('; ') });
-      if (a.op !== 'error') r = await automations.apply(a, text);
+    let p = rules.plan(a, { from });
+    if (p.kind === 'invalid') {
+      a = await rules.ask(text, { ...ctx, note: p.errors.join('; ') });
+      p = a.op === 'error' ? { kind: 'error', login: !!a.login } : rules.plan(a, { from });
+      if (p.kind === 'invalid') p = { kind: 'cant', line: rules.LINES.cant };
     }
-    return r;
+    return p;
+  }
+
+  /**
+   * A rule's `claude` step (SPEC 6.9): a background turn on one of the owner's
+   * apps, at most rules.CLAUDE_PER_DAY a day, committed with a Hatch-Rule
+   * trailer so Changes shows it and Undo works. Resolves {commit, line} or
+   * {skipped} / {error}.
+   */
+  async ruleTask({ appId, prompt, rule, requestId }) {
+    if (!apps.isApp(appId) || !rules.isLocalApp(appId)) return { skipped: 'not one of your apps' };
+    const take = rules.claudeTake({ app: appId, rule });
+    if (!take.ok) return { skipped: 'daily limit' };
+    const claudeText =
+      `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}\n\n` +
+      `Make only the change asked for. Never delete or reset the person's data. ` +
+      `End your reply with one line "SUMMARY: <what changed, under 8 plain words>: <why>".`;
+    const r = await this.improve({ appId, requestId, text: `Automation: ${rule}`, claudeText, taps: 0, landAs: 'rule', rule });
+    if (!r.commit) return { error: String(r.error || 'no change').slice(0, 200) };
+    return { commit: r.commit, line: r.summary?.what ?? 'Changed', left: take.left };
   }
 
   /** "Make everything rounder": a validated patch to theme.json, with its own Undo history. */
@@ -1264,6 +1307,12 @@ export class Engine {
             ? `A test run on the phone (tapping its buttons) found errors:\n${render.error}`
             : `The app could not be built:\n${render.error}`
       );
+    }
+    // rules.json (SPEC 6.9): the app's background rules must be valid, and name declared actions.
+    const ruleErrors = rules.checkApp(appId);
+    if (ruleErrors.length) {
+      stage = stage || 'rules';
+      fails.push(`rules.json (see "Rules" in CLAUDE.md):\n- ${ruleErrors.slice(0, 12).join('\n- ')}`);
     }
     if (stat.worklets && stat.worklets.ok === false) {
       stage = stage || 'worklets';
@@ -1628,8 +1677,8 @@ export function otherAppOf(file, appId) {
   return id !== appId && rel.includes(path.sep) && apps.ID_RE.test(id) ? id : null;
 }
 
-/** Automations come only from the owner's own bar: home, or one of their own apps (SPEC 6.9). */
-function automationsAllowed(appId) {
+/** Quick rules come only from the owner's own bar: home, or one of their own apps (SPEC 6.9). */
+function rulesAllowed(appId) {
   if (appId == null) return true;
   if (!apps.ID_RE.test(String(appId))) return false;
   if (appId === 'home') return true;
@@ -1637,7 +1686,7 @@ function automationsAllowed(appId) {
   return !!m && m.origin !== 'received';
 }
 
-/** A new app for an automation no app can do yet; its turn ends by setting the automation up. */
-function needsAppText(appRequest, original) {
-  return `${appRequest}\n\nThe owner wants this to happen on its own: "${original}". Give the app an action that does it (see Automations in CLAUDE.md); Hatch sets up the automation after this turn.`;
+/** A turn that needs new code for a rule: the app gets the action and the rule in rules.json (SPEC 6.9). */
+function needsCodeText(request, original) {
+  return `${request}\n\nThe owner wants this to happen on its own: "${original}". Add what it needs (usually an action, see Actions in CLAUDE.md) and the rule in rules.json (see Rules in CLAUDE.md).`;
 }

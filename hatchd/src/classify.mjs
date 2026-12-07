@@ -3,7 +3,7 @@
 //   home - change the home screen (layout, dock, icons, widgets, theme)
 //   ask  - unsure: the bar asks with two choices
 //   action - run one of the apps' actions (SPEC 6.8): {appId, action, params}
-//   automation - something to happen on its own (SPEC 6.9): automations.mjs takes it
+//   automation - something to happen on its own (SPEC 6.9): rules.mjs takes it
 //   talk - a conversation with Hatch, not a request to make or change something:
 //          a turn on home with style 'chat' ("what could I build to sleep better?")
 // Every routed request also gets a style: 'chat' (open a conversation) or

@@ -44,8 +44,8 @@ import * as git from './git.mjs';
 
 export const shippedRoot = () => path.join(config.root, '.shipped');
 
-/** Files that are the owner's data, never replaced. */
-const DATA = new Set(['layout.json']);
+/** Files that are the owner's data, never replaced: home's layout, and every app's rules (SPEC 6.9). */
+const DATA = new Set(['layout.json', 'rules.json']);
 /**
  * Shipped files the owner (through Claude) may change without that counting
  * as changed code: kept as they are, and they do not block the update.

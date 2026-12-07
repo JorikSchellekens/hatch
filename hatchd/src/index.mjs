@@ -65,9 +65,12 @@
 //   {type:"learns", appId} -> {type:"learns", appId, lines, enabled} (What Hatch learns, SPEC 4.4)
 //   {type:"learnsClear", appId}; {type:"improveSet", appId, enabled} -> learns
 //   {type:"improveSettings", patch?:{nightly?, autoApply?}} -> {type:"improveSettings", nightly, autoApply}
-//   {type:"automations"} -> {type:"automations", items:[{id, name, on, when, trigger}]} (SPEC 6.9, Settings' list)
-//   {type:"automationSet", id, on} -> automations (Settings' switch)
-//   restore with appId "automations", commit "<rev>^": the bar's Undo of an automation change
+//   {type:"automations"} -> {type:"automations", items:[{id, name, on, when, trigger, app}]} (SPEC 6.9: every
+//                                         rule; id is the rule's key "<app>/<id>". The switch is native now:
+//                                         hatch.automations.setEnabled; automationSet answers an error)
+//   {type:"rulesSync"} -> {type:"rulesSync", changed} (compile every app's rules.json again)
+//   {type:"ruleTask", requestId, appId, prompt, rule} -> {type:"ruleTaskDone", requestId, commit?, line?, skipped?, error?}
+//                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 a day)
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
 //   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
 //                                         clears its ready or needs line, appStatus.mjs)
@@ -102,7 +105,7 @@ import * as summary from './summary.mjs';
 import * as theme from './theme.mjs';
 import * as data from './data.mjs';
 import * as actions from './actions.mjs';
-import * as automations from './automations.mjs';
+import * as rules from './rules.mjs';
 import * as defaults from './defaults.mjs';
 import { applySharedHome } from './sharedHome.mjs';
 import { bundleApp } from '../bundler/bundle.mjs';
@@ -147,6 +150,8 @@ actions.attachRunner({
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (msg) => {
   for (const ws of clients) send(ws, msg);
+  // Rules live in the apps (SPEC 6.9): anything that changed the apps folder compiles them again.
+  if ((msg.type === 'done' && msg.commit) || msg.type === 'restored' || msg.type === 'defaultsUpdated') rules.scheduleSync();
 };
 
 // Apps being worked on, ready, or needing the owner, for when they moved away (appStatus.mjs).
@@ -330,6 +335,7 @@ async function handle(ws, msg) {
       // Remove from home: a commit, so it can come back (engine.mjs removeApp).
       if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ok: false });
       const r = await engine.removeApp({ appId: msg.appId, requestId: msg.requestId }).catch(() => ({ ok: false, commit: null }));
+      rules.scheduleSync(); // its rules leave with it (SPEC 6.9)
       return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ...r });
     }
     case 'theme':
@@ -339,12 +345,6 @@ async function handle(ws, msg) {
       engine.fix(msg).catch((e) => log('fix failed', e));
       return;
     case 'restore':
-      if (msg.appId === 'automations') {
-        // Undo of an automation change (SPEC 6.9): the revision before it, as a new revision.
-        const made = automations.restore(msg.commit);
-        if (!made) return send(ws, { type: 'error', requestId: msg.requestId, appId: 'automations', message: 'bad restore request' });
-        return broadcast({ type: 'restored', requestId: msg.requestId, appId: 'automations', commit: made, to: msg.commit, removed: false });
-      }
       if (!apps.ID_RE.test(msg.appId) || !/^[0-9a-f]{4,40}(\^|~\d+)?$/.test(String(msg.commit))) {
         return send(ws, { type: 'error', requestId: msg.requestId, message: 'bad restore request' });
       }
@@ -414,10 +414,18 @@ async function handle(ws, msg) {
       return send(ws, { type: 'nightlyDone', requestId: msg.requestId, ...r });
     }
     case 'automations':
-      return send(ws, { type: 'automations', items: automations.list() });
-    case 'automationSet': {
-      const items = await automations.setOn(msg.id, msg.on !== false);
-      return send(ws, items ? { type: 'automations', items } : { type: 'error', message: 'no such automation' });
+      return send(ws, { type: 'automations', items: rules.list() });
+    case 'automationSet':
+      // Switches are Android's now (Rules.kt state.json), so they work with the engine stopped.
+      return send(ws, { type: 'error', message: 'automation switches moved to hatch.automations.setEnabled' });
+    case 'rulesSync':
+      return send(ws, { type: 'rulesSync', changed: (rules.compile() && (rules.sync(), true)) || false });
+    case 'ruleTask': {
+      const r = await engine
+        .ruleTask({ appId: String(msg.appId || ''), prompt: String(msg.prompt || '').slice(0, 500), rule: String(msg.rule || '').slice(0, 60), requestId: msg.requestId || crypto.randomUUID() })
+        .catch((e) => ({ error: String(e?.message || e) }));
+      log('rule task', msg.appId, JSON.stringify(r));
+      return send(ws, { type: 'ruleTaskDone', requestId: msg.requestId, ...r });
     }
     case 'improveSettings':
       return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
@@ -435,9 +443,9 @@ async function handle(ws, msg) {
   }
 }
 
-// After every automation change: the v2 engine (EngineV2.kt) reads this line and
-// tells Hatch's app process to re-arm its alarm and receivers (SPEC 6.9).
-automations.onChanged(() => console.log('@@hatch:automations'));
+// After the rules registry changed: the v2 engine (EngineV2.kt) reads this line and
+// tells Hatch's app process to re-arm its alarm and watchers (SPEC 6.9).
+rules.onChanged(() => console.log('@@hatch:automations'));
 
 /**
  * Built-in apps (home first) follow the APK they came from (defaults.mjs): at
@@ -579,6 +587,12 @@ async function main() {
   await updateDefaults();
   // A home screen the owner chose to try while the engine was not running.
   await sharedHome();
+  // Rules (SPEC 6.9): the old automations move into the Automations app once; then every app's rules compile.
+  await rules
+    .migrate((appId, message) => engine.queued(appId, () => git.commitPaths([`${appId}/rules.json`], message)))
+    .then((n) => n != null && log(`moved ${n} automations into the Automations app`))
+    .catch((e) => log('automations migration failed', e?.message || e));
+  rules.sync();
   const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
   wss.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {

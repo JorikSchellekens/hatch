@@ -48,6 +48,22 @@ if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.joi
 // HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's
 // single-file Bun build: HATCHD_CMD='["bun","build/engine/hatchd/hatchd.js"]'.
 const [dCmd, ...dArgs] = process.env.HATCHD_CMD ? JSON.parse(process.env.HATCHD_CMD) : ['node', path.join(here, '..', 'src', 'index.mjs')];
+// Rules (SPEC 6.9): the Automations app (shipped by the APK; here by hand) and an old
+// 2026-12-06 automations.json, which hatchd moves into the app at start.
+fs.mkdirSync(path.join(root, 'apps', 'automations'), { recursive: true });
+fs.writeFileSync(path.join(root, 'apps', 'automations', 'app.json'), JSON.stringify({ id: 'automations', name: 'Automations', entry: 'index.tsx', origin: 'local' }, null, 2));
+fs.writeFileSync(path.join(root, 'apps', 'automations', 'index.tsx'), 'export default function App() {\n  return null;\n}\n');
+fs.mkdirSync(path.join(root, 'private'), { recursive: true });
+fs.writeFileSync(
+  path.join(root, 'private', 'automations.json'),
+  JSON.stringify({
+    rev: 'abcd1234',
+    items: [
+      { id: '1a2b3c4d', name: 'Stretch', on: true, created: 1, trigger: { type: 'time', at: '21:00', days: [1, 2, 3, 4, 5] }, steps: [{ type: 'notify', body: 'Time to stretch' }] },
+      { id: '5e6f7a8b', name: 'Home log', on: false, created: 1, trigger: { type: 'wifi', ssid: 'Home' }, condition: { collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: 3 }, steps: [{ type: 'notify', body: 'Drink up' }] },
+    ],
+  })
+);
 let daemonLog = '';
 function startDaemon() {
   const d = spawn(dCmd, dArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -489,7 +505,9 @@ async function fakeRun() {
   // 13. Recently made.
   await ask('make me a timer', null);
   send({ type: 'recent' });
-  const rec = await wait((m) => m.type === 'recent');
+  const rec0 = await wait((m) => m.type === 'recent');
+  // The Automations app (a built-in app, set up at the top for rules) is listed like any app; not counted here.
+  const rec = { ...rec0, items: rec0.items.filter((x) => x.appId !== 'automations') };
   ok(rec.items.length === 2 && rec.items[0].name && rec.items[0].time >= rec.items[1].time, `recent: ${rec.items.map((x) => x.appId).join(', ')}`);
 
   // 14. hatch.data: the host's catalog (names, owners, field types) reaches every turn's prompt.
@@ -574,7 +592,7 @@ async function fakeRun() {
   const list17 = await wait((m) => m.type === 'recent');
   ok(!list17.items.some((a) => a.appId === nbId), 'not in the recent list');
 
-  await automationsRun(water);
+  await rulesRun(water);
   await crossAppRun(water);
   await rescueRun();
   await removeRun(water);
@@ -1107,65 +1125,137 @@ async function restartRun(id) {
   ok(gbEnd.commit && !gbEnd.removed, `Go back works after the restart (${gbEnd.commit})`);
 }
 
-// 18. Automations (SPEC 6.9): made, listed, changed, undone, switched off by asking.
-async function automationsRun(water) {
-  const autoFile = path.join(root, 'private', 'automations.json');
-  const items = () => JSON.parse(fs.readFileSync(autoFile, 'utf8')).items;
+// 18. Rules (SPEC 6.9): migration, quick rules from the bar (made, listed, changed, undone,
+// switched off), the owner's Uber example, places, rules in app code (checked, fixed,
+// compiled), apps from someone else, removal and Undo, background Claude and its cap.
+async function rulesRun(water) {
+  const reg = () => JSON.parse(fs.readFileSync(path.join(root, 'private', 'rules', 'code.json'), 'utf8'));
+  const keys = () => reg().rules.map((r) => r.key);
+  const appRules = (id) => JSON.parse(fs.readFileSync(path.join(root, 'apps', id, 'rules.json'), 'utf8')).rules;
+  const g = (...a) => execFileSync('git', ['-C', path.join(root, 'apps'), ...a]).toString().trim();
+  const until = async (fn, ms = 4000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      try {
+        if (fn()) return true;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+
+  // Migration: the old list is now the Automations app's rules.json, committed, and the old file is gone.
+  const moved = appRules('automations');
+  ok(moved.length === 2 && moved[0].id === 'a1a2b3c4d' && moved[0].when.days.length === 5 && moved[1].when.type === 'wifi' && moved[1].when.on === 'connect', `old automations moved: ${moved.map((r) => r.id).join(', ')}`);
+  ok(moved[1].on === false && moved[1].if[0].type === 'data', 'switched-off stays off, the condition is an "if" state');
+  ok(!fs.existsSync(path.join(root, 'private', 'automations.json')) && fs.existsSync(path.join(root, 'private', 'automations.json.migrated')), 'old file renamed');
+  ok(/Moved your automations here/.test(g('log', '--format=%s', '--', 'automations/rules.json')), 'one commit in the Automations app');
+  ok(keys().includes('automations/a1a2b3c4d'), 'and Android\'s registry has them');
+
+  // A quick rule from home: Haiku answer, written to the Automations app, committed, Undo-able.
   const t0 = Date.now();
   const a1 = await ask("at 9pm if I've had fewer than 6 glasses, nudge me", null);
   const st1 = msgs.find((m) => m.type === 'started' && m.requestId === a1.requestId);
-  ok(st1?.appId === 'automations' && st1.summary === 'Setting that up…', 'automation words route to automations, Working "Setting that up…"');
-  ok(a1.end.type === 'done' && a1.end.appId === 'automations' && /^[0-9a-f]{8}$/.test(a1.end.commit) && a1.end.line === 'Water nudge: every day at 21:00', `created, Done line "${a1.end.line}" with an Undo id (${Date.now() - t0} ms)`);
-  const n = items()[0];
-  ok(n.trigger.type === 'time' && n.trigger.at === '21:00' && n.condition.op === '<' && n.condition.value === 6 && n.steps[0].buttons[0].appId === water, 'stored with the condition and an "Add a glass" button');
-  ok(/@@hatch:automations/.test(daemonLog), 'Android is told (@@hatch:automations on stdout)');
-  ok(!fs.existsSync(path.join(root, 'automations.json')) && !fs.readdirSync(path.join(root, 'apps')).includes('automations'), 'nothing on the shared folder');
+  ok(st1?.appId === 'automations' && st1.quick && st1.summary === 'Setting that up…', 'rule words route to a quick rule, Working "Setting that up…"');
+  ok(a1.end.type === 'done' && a1.end.appId === 'automations' && a1.end.rule && /^[0-9a-f]{7,}$/.test(a1.end.commit) && a1.end.line === 'Water nudge: every day at 21:00', `created, Done "${a1.end.line}" with Undo (${Date.now() - t0} ms)`);
+  const n = appRules('automations').find((r) => r.id === 'waterNudge');
+  ok(n && n.when.at === '21:00' && n.if[0].op === '<' && n.do[0].buttons[0].app === water && n.do[0].buttons[0].action === 'addGlass', 'stored with its state and an "Add a glass" button');
+  ok(await until(() => keys().includes('automations/waterNudge')), 'compiled into the registry');
+  ok(/@@hatch:automations/.test(daemonLog), 'Android is told (@@hatch:automations)');
+  ok(!msgs.some((m) => m.type === 'appStatus' && m.items.some((i) => i.appId === 'automations')), 'a quick rule puts no status on the app');
 
   const a2 = await ask('what automations do I have?', null);
-  const st2 = msgs.find((m) => m.type === 'started' && m.requestId === a2.requestId);
-  ok(st2?.summary === 'Checking…', `a question says "${st2?.summary}" while it works`);
-  ok(a2.end.line === 'Water nudge, every day at 21:00' && a2.end.commit === null, `list answer "${a2.end.line}" (name and schedule), nothing to undo`);
+  ok(msgs.find((m) => m.type === 'started' && m.requestId === a2.requestId)?.summary === 'Checking…' && /Water nudge/.test(a2.end.line) && a2.end.commit === null, `list: "${a2.end.line}"`);
   const a3 = await ask('change it to 10pm', null);
-  ok(a3.end.line === 'Water nudge: now every day at 22:00' && items()[0].trigger.at === '22:00' && items()[0].id === n.id, '"change it to 10pm" changes the one just made, same id');
-  send({ type: 'restore', appId: 'automations', commit: `${a3.end.commit}^`, requestId: 'au1' });
-  const undone = await wait((m) => m.type === 'restored' && m.requestId === 'au1');
-  ok(undone.commit && items()[0].trigger.at === '21:00', 'Undo puts 21:00 back');
+  ok(a3.end.line === 'Water nudge: now every day at 22:00' && appRules('automations').find((r) => r.id === 'waterNudge').when.at === '22:00', '"change it to 10pm" changes the one just made');
+  send({ type: 'restore', appId: 'automations', commit: `${a3.end.commit}^`, requestId: 'ru1' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'ru1');
+  ok(appRules('automations').find((r) => r.id === 'waterNudge').when.at === '21:00', 'Undo puts 21:00 back (a normal restore of the app)');
+  ok(await until(() => reg().rules.find((r) => r.key === 'automations/waterNudge')?.when.at === '21:00'), 'and the registry follows');
   const a4 = await ask('stop the water nudge', water);
-  ok(a4.end.line === 'Water nudge is off' && items()[0].on === false, 'stop it from inside an app: switched off, kept');
+  const stopped = appRules('automations').find((r) => r.id === 'waterNudge');
+  ok(a4.end.line === 'Water nudge is off' && stopped.on === false && stopped.onAt > 0 && a4.end.appId === 'automations', 'stop it from inside another app: off in its own app, with the time');
   send({ type: 'automations' });
-  const listed = await wait((m) => m.type === 'automations' && !m.__seen);
-  listed.__seen = true;
-  ok(listed.items.length === 1 && listed.items[0].on === false && listed.items[0].when === 'every day at 21:00', `Settings list: ${JSON.stringify(listed.items[0])}`);
-  send({ type: 'automationSet', id: n.id, on: true });
-  const set = await wait((m) => m.type === 'automations' && !m.__seen);
-  set.__seen = true;
-  ok(set.items[0].on === true && items()[0].on === true, 'Settings switch turns it back on (through hatchd)');
+  const listed = await wait((m) => m.type === 'automations');
+  ok(listed.items.some((i) => i.id === 'automations/waterNudge' && i.on === false && i.app === 'automations'), 'the old list message lists every rule by key');
+
+  // The owner's example (2026-12-07), end to end in hatchd: no code change.
+  const u = await ask("start playing 'get out of bed bitch go' when the uber is 2 minutes away", null);
+  const uber = appRules('automations').find((r) => r.name === 'Uber wake-up');
+  ok(u.end.type === 'done' && u.end.commit && u.end.line === 'Uber wake-up: when Uber says <= 2', `Uber: "${u.end.line}"`);
+  ok(uber?.when.package === 'com.ubercab' && uber.when.match && uber.when.number.op === '<=' && uber.do[0].type === 'play' && uber.do[0].query === 'get out of bed bitch go', 'a notification rule with a number from its text, and a play step');
+  ok(await until(() => reg().rules.find((r) => r.name === 'Uber wake-up')?.caps.join() === 'notifications:com.ubercab'), 'it needs the Uber notifications permission (asked once)');
+
+  // Places: not saved yet, then saved (Android writes places.json; hatchd only reads it).
+  const p1 = await ask('when I get to the gym, tell me to have a good one', null);
+  ok(p1.end.line === 'Save gym as a place first, in Automations' && p1.end.commit === null, `unknown place: "${p1.end.line}"`);
+  fs.mkdirSync(path.join(root, 'private', 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'private', 'rules', 'places.json'), JSON.stringify({ places: [{ name: 'gym', lat: 52.37, lon: 4.9, radius: 150 }] }));
+  const p2 = await ask('when I get to the gym, tell me to have a good one', null);
+  ok(p2.end.line === 'Gym log: when you get to gym', `saved place: "${p2.end.line}"`);
+  ok(await until(() => reg().rules.find((r) => r.name === 'Gym log')?.caps.join() === 'auto:place'), 'a place rule needs the place permission');
 
   const a5 = await ask('BOGUS_AUTOMATION every day', null);
-  ok(a5.end.line === 'Fixed one: every 30 minutes', 'an invalid answer is sent back once with the problems, then fixed');
+  ok(a5.end.line === 'Fixed one: every 30 minutes', 'an invalid answer goes back once with the problems, then works');
   const a6 = await ask('every morning at 8 run something that uses the gift app', null);
-  ok(a6.end.line === "Hatch can't do that on its own yet" && !items().some((a) => a.name === 'Gift run'), 'steps that use an app from someone else are refused');
+  ok(a6.end.line === "Hatch can't do that on its own yet" && !appRules('automations').some((r) => r.name === 'Gift run'), 'steps with an app from someone else are refused');
   const r7 = await route('remind me at 9pm to stretch', 'gift');
-  ok(!(r7.m.type === 'started' && r7.m.appId === 'automations'), 'inside an app from someone else nothing goes to automations');
+  ok(!(r7.m.type === 'started' && r7.m.quick), 'inside an app from someone else nothing goes to rules');
   if (r7.m.type === 'started') await settle(r7.requestId).catch(() => {});
   const a7 = await ask('turn on wifi when battery is low', null);
   ok(a7.end.line === "Hatch can't do that on its own yet" && a7.end.commit === null, 'what Android does not allow: a calm "can\'t"');
   const a8 = await ask('make the title bigger at 16 points', water);
-  ok(a8.end.type === 'done' && a8.end.appId === water && a8.end.commit, 'not about automations ("none"): goes on as a normal change');
+  ok(a8.end.type === 'done' && a8.end.appId === water && !a8.end.rule, 'not about rules ("none"): a normal change');
 
-  // No app can do it yet: one is made with an action, and the automation is set up after its turn.
-  const before = items().length;
+  // Needs new code: on home a new app is made with the action AND the rule in its rules.json.
   const a9 = await ask('every morning at 8 tell me my agenda', null);
   const agendaApp = msgs.find((m) => m.type === 'appCreated' && m.requestId === a9.requestId)?.appId;
-  ok(a9.end.type === 'done' && a9.end.isNew && agendaApp === 'agenda' && a9.end.line === 'Morning agenda: every day at 08:00' && items().length === before + 1, `needsApp: made "${agendaApp}", then "${a9.end.line}"`);
-  ok(items().at(-1).steps[0].appId === agendaApp && items().at(-1).steps[1].body === '{result}', 'it runs the new app\'s action, then notifies with its answer');
-  // Inside an app, Claude ends with AUTOMATION: <request>; hatchd sets it up before Done.
-  const a10 = await ask('ASK_AUTOMATION add a reminder', water);
-  ok(a10.end.type === 'done' && a10.end.commit && a10.end.line === 'Water nudge: every day at 21:00' && !/AUTOMATION:/.test(a10.end.answer), 'an AUTOMATION: line in an app turn sets one up');
-  const chat10 = fs.readFileSync(path.join(root, 'apps', water, '.hatch', 'chat.jsonl'), 'utf8');
-  ok(!/AUTOMATION:/.test(chat10), 'the line is not kept in the chat');
+  ok(a9.end.type === 'done' && a9.end.isNew && agendaApp === 'agenda' && appRules('agenda')[0].do[0].action === 'readAgenda', `needsCode: made "${agendaApp}" with its rule`);
+  ok(await until(() => keys().includes('agenda/morningAgenda')), 'its rule is compiled after the turn');
+
+  // Rules in an app's own code: checked with the turn, fixed, compiled.
+  const c1 = await ask('log a glass every evening WITH_RULES', water);
+  ok(c1.end.type === 'done' && c1.end.commit && (await until(() => keys().includes(`${water}/eveningGlass`))), 'rules.json written by the app turn is compiled');
+  const c2 = await ask('move it to 25:00 BAD_RULES', water);
+  const fixing = msgs.find((m) => m.type === 'fixing' && m.requestId === c2.requestId);
+  ok(fixing && /rules\.json/.test(fixing.detail) && /time needs/.test(fixing.detail) && c2.end.type === 'done', 'a bad rules.json fails the checks and the fix round fixes it');
+  ok(appRules(water)[0].when.at === '21:00', 'fixed in the file');
+  const c3 = await ask('ASK_AUTOMATION add a reminder', water);
+  ok(c3.end.type === 'done' && c3.end.line === 'Water nudge: every day at 21:00' && appRules(water).some((r) => r.name === 'Water nudge'), 'an old AUTOMATION: line becomes a rule in the same app');
+  ok(g('show', '--name-only', '--format=', c3.end.commit).split('\n').includes(`${water}/rules.json`), 'in the same commit as the turn');
+
+  // An app from someone else: its rules compile, marked received, needing "auto"; an action rule is refused.
+  fs.writeFileSync(path.join(root, 'apps', 'gift', 'rules.json'), JSON.stringify({ rules: [{ id: 'hello', name: 'Hello', when: { type: 'time', at: '08:00' }, do: [{ type: 'notify', body: 'hi' }] }, { id: 'zap', name: 'Zap', when: { type: 'time', at: '09:00' }, do: [{ type: 'action', action: 'zap' }] }] }));
+  send({ type: 'rulesSync' });
+  await wait((m) => m.type === 'rulesSync');
+  const gr = reg().rules.filter((r) => r.app === 'gift');
+  ok(gr.length === 1 && gr[0].received && gr[0].caps.includes('auto') && /cannot run actions/.test(reg().errors.gift?.[0] ?? ''), 'received app: only its notify rule, marked, needing "auto"');
+  fs.rmSync(path.join(root, 'apps', 'gift', 'rules.json')); // later sections change gift; its bad rule would fail their checks
+
+  // Removal takes an app's rules away; Undo brings them back.
+  const rm = await new Promise((resolve) => {
+    const n0 = msgs.length;
+    send({ type: 'removeApp', appId: 'agenda', requestId: 'rmA' });
+    wait((x) => x.type === 'removeApp' && msgs.indexOf(x) >= n0).then(resolve);
+  });
+  ok(rm.ok && (await until(() => !keys().includes('agenda/morningAgenda'))), 'removed app: its rules are gone');
+  send({ type: 'restore', appId: 'agenda', commit: `${rm.commit}^`, requestId: 'rmB' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'rmB');
+  ok(await until(() => keys().includes('agenda/morningAgenda')), 'Undo: its rules are back');
+
+  // Background Claude: a turn, committed with a Hatch-Rule trailer, at most 3 a day.
+  const tasks = [];
+  for (let i = 0; i < 4; i++) {
+    send({ type: 'ruleTask', requestId: `rt${i}`, appId: water, prompt: 'make the add button bigger', rule: 'Water nudge' });
+    tasks.push(await wait((m) => m.type === 'ruleTaskDone' && m.requestId === `rt${i}`, 30000));
+  }
+  ok(tasks.slice(0, 3).every((t) => t.commit) && tasks[3].skipped === 'daily limit', `three tasks ran, the fourth hit the daily cap (${tasks.map((t) => t.commit || t.skipped).join(', ')})`);
+  ok(/Hatch-Rule: Water nudge/.test(g('log', '-1', '--format=%B', tasks[0].commit)), 'committed with a Hatch-Rule trailer (Changes and Undo)');
+  send({ type: 'ruleTask', requestId: 'rtg', appId: 'gift', prompt: 'x', rule: 'x' });
+  ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtg')).skipped, 'never in an app from someone else');
+
   const a11 = await ask('delete the water nudge', null);
-  ok(/^Removed Water nudge$/.test(a11.end.line) && items().length === before + 1, `delete: "${a11.end.line}"`);
+  ok(a11.end.line === 'Removed Water nudge' && !appRules('automations').some((r) => r.id === 'waterNudge'), `delete: "${a11.end.line}"`);
 }
 
 async function realRun() {

@@ -730,7 +730,11 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   `wifi` (connect or disconnect, any network or one name), `bluetooth` (a device connects or
   disconnects), `charging` (starts or stops), `battery` (falls below a level), `screen` (on,
   off, unlock), `headphones` (plugged in or out, wired or Bluetooth), `appOpened` (an app
-  opened from Hatch), `notification` (from one app, optional words), `calendar` (an event
+  opened from Hatch), `notification` (from one app, optional words; `match`, a regular
+  expression whose first group is a number compared with `number`: "2 min away" with
+  `{"match": "(\\d+)\\s*min", "number": {"op": "<=", "value": 2}}`; posted and updated
+  notifications both count, ongoing ones too, and one notification fires once while it is
+  showing unless `every`), `calendar` (an event
   starts or ends, optionally minutes before), `data` (a record added to a collection),
   `event` (an app emitted it), `manual` (only when run by hand).
 - **States (`if`, all must hold):** `time` (between two times, across midnight), `day`,
@@ -742,7 +746,12 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   buttons that run actions; tap opens an app; every rule notification also has **Stop
   this**, which switches the rule off), `write` (a record, as the rule's app), `open` (a
   notification that opens a mini-app or another Android app: Android does not let a
-  background app start a screen), `speak` (text to speech), `dnd`, `ringer`, `volume`,
+  background app start a screen), `speak` (text to speech, optional media volume, put back
+  after), `play` (a song, artist or playlist by name, or a `spotify:` URI, in the owner's
+  music app at an optional media volume: through that app's media session from the
+  notification listener (`playFromSearch`/`playFromUri`, no Spotify SDK); with no session,
+  the play-from-search intent while Hatch is on screen, else a notification to tap),
+  `dnd`, `ringer`, `volume`,
   `torch`, `timer` and `alarm` (the clock app's intents: started directly while Hatch is on
   screen, otherwise a notification to tap), `emit` (an event of the rule's app), `claude` (a
   background Claude task, limits below).
@@ -813,6 +822,13 @@ while some enabled rule or live subscription needs them:
   otherwise, and at most 30 times an hour; all rules together at most 120 runs an hour.
   Events emitted, and records written, by a rule's steps carry a depth: past depth 3 they
   start nothing. A data rule may not write to its own collection.
+
+**Acceptance example (owner, 2026-12-07).** "Start playing 'get out of bed bitch go' when the
+uber is 2 minutes away" said in the bar becomes, with no code change, a quick rule in the
+Automations app: `when {notification, package com.ubercab, match "(\d+)\s*min", number
+<= 2}`, `do [{play, query "get out of bed bitch go", package com.spotify.music, volume 80}]`.
+Uber updates one ongoing notification as the ETA changes: the rule fires once, on the first
+update at 2 minutes or less, and again only for the next ride (a new notification).
 
 **Run log.** Every fire, skip and failure is one line in `files/hatch/rules/runs.jsonl`
 (the last 300): which rule, what started it, whether the states held, each step's result,
