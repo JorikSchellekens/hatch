@@ -1041,6 +1041,16 @@ screen button for that app (see "Changing other apps").
   Hatch rescue, then Reset home screen." (If the tile is not there, they add it
   by editing the quick settings tiles.)
 
+## Hatch updates itself (fixed)
+
+Hatch downloads and installs its own new versions: it checks GitHub, waits
+until no change is running and the screen is off, then installs. This is part
+of the fixed core: no app, home included, can change it or start it, and there
+is no `hatch` API for it. If the person asks about Hatch's version or an
+update, say: open Hatch rescue (the "Hatch rescue" tile in quick settings, or
+hold the home bar for 3 seconds); it shows the version and "Update to N" when
+there is one. Do not add a version or update screen to an app.
+
 ## Hatch's own look: `home/ui.json`
 
 The Hatch bar and the sheets (the conversation, Changes) are drawn by Hatch

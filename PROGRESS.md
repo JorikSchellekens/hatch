@@ -1,6 +1,28 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Hatch updates itself (owner: "auto updating ... the actual APK"). Branch
+  feat/self-update, not pushed. SPEC 10 "Self-update". Fixed core.
+  - CI: `version.json` (versionCode, versionName, commit, apk, sha256, size, builtAt) uploaded to
+    the `latest` release after hatch.apk (scripts/release/version-json.mjs). Asset names unchanged.
+  - Native (modules/hatch-engine): SelfUpdate.kt (check, download, verify, install, state),
+    UpdatePolicy.kt (pure rules), HatchUpdateModule (JS "HatchUpdate": status, checkNow, installNow,
+    openAllowSettings, takeUpdatedNote), UpdateWorker (WorkManager: already a dependency of this
+    module for Nightly), UpdateInstallReceiver. Manifest: UPDATE_PACKAGES_WITHOUT_USER_ACTION.
+  - Check every 4 h (any network) and on foreground at most hourly. Download only on unmetered
+    networks unless Update now (APK measured 177,449,605 bytes on 2026-12-07); resumable; refused
+    unless sha256, package, versionCode and signing cert all match. Install with a PackageInstaller
+    session asking for no user action, only when hatchd says not busy and the screen is off (Update
+    now skips the screen). hatchd status gained `busy` (HATCHD_VERSION 0.7.9).
+  - Rescue: a "Hatch version N" row with Up to date / Update to N / Allow. Bar: "Hatch updated"
+    once after an update. No UI in apps/home; miniapp-CLAUDE.md says the updater is fixed.
+  - Tests: app/src/runtime/test/selfUpdate.test.ts against modules/hatch-engine/selfUpdate.vectors.json
+    (the TS twin of UpdatePolicy.kt; the Kotlin is compiled by CI only), harness status.busy checks.
+  - Phone check (needs the S23): install this build over adb, allow "Install unknown apps" for
+    Hatch when the rescue row asks, push any later commit to main, then lock the phone: within
+    the next check (or open the rescue and tap Update to N) Hatch should update with no tap.
+    `adb logcat -s HatchUpdate` shows each step. Whether the first update needs a tap after an adb
+    install, and how long the 177 MB download takes, need measuring on the phone.
 - 2026-12-07: Claude removes an app when asked (owner: in "Gym", "Delete it please" got "press
   and hold its icon on your home screen and choose Remove"). Every removal can be undone.
   - Turn signal: one line `REMOVE APP: <app id | this | name>` at the end of the reply, like
