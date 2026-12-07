@@ -654,8 +654,8 @@ object EngineV2 {
               line == "@@hatch:ready" -> { gotReady.set(true); ready.countDown() }
               line == "@@hatch:wake:1" -> busy(true)
               line == "@@hatch:wake:0" -> busy(false)
-              // hatchd changed the automations (SPEC 6.9): the app process re-arms.
-              line == "@@hatch:automations" -> try { Automations.changed(app) } catch (e: Exception) { Log.w(TAG, "automations", e) }
+              // hatchd changed the rules registry (SPEC 6.9): the app process re-arms.
+              line == "@@hatch:automations" -> try { Rules.changed(app) } catch (e: Exception) { Log.w(TAG, "rules", e) }
               // An app is ready or needs the owner while they are away (hatchd appStatus.mjs).
               line.startsWith("@@hatch:notice ") -> try { AppNotices.handle(app, line.substring(15)) } catch (e: Exception) { Log.w(TAG, "notice", e) }
               else -> {

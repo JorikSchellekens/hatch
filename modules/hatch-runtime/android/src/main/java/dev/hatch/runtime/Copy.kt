@@ -76,6 +76,12 @@ object Copy {
     capability == Grants.CALENDAR_WRITE -> "your calendar to add events" // ask.thing.calendarWrite
     capability == Grants.PHOTOS -> "photos you pick" // ask.thing.photos
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications from ${source(ctx, capability)}" // ask.thing.notifications
+    capability == Grants.AUTO -> "running things in the background" // ask.thing.auto
+    capability == Grants.AUTO_PHONE -> "your sound, Do Not Disturb and torch" // ask.thing.autoPhone
+    capability == Grants.AUTO_PLACE -> "when you arrive or leave places" // ask.thing.autoPlace
+    capability == Grants.AUTO_APPS -> "which apps you open" // ask.thing.autoApps
+    capability == Grants.AUTO_CLAUDE -> "Claude, in the background" // ask.thing.autoClaude
+    capability == Grants.AUTO_MANAGE -> "all your automations" // ask.thing.autoManage
     else -> capability
   }
 
@@ -89,6 +95,10 @@ object Copy {
     capability == Grants.CONTACTS -> "Contacts" to "Names, numbers, emails and birthdays. It can only read them."
     capability == Grants.PHOTOS -> "Photos" to "Only the ones you pick."
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "Notifications from ${source(ctx, capability)}" to "What they say, as they arrive."
+    capability == Grants.AUTO_PLACE -> "Places" to "When you arrive or leave a place you saved." // ask.row.autoPlace
+    capability == Grants.AUTO_APPS -> "Apps you open" to "When you open an app from home." // ask.row.autoApps
+    capability == Grants.AUTO_CLAUDE -> "Claude in the background" to "Change your apps on its own, up to 3 times a day. You can undo it." // ask.row.autoClaude
+    capability == Grants.AUTO_MANAGE -> "Your automations" to "See every app's automations, turn them on or off, and run them." // ask.row.autoManage
     else -> null
   }
 
@@ -100,6 +110,10 @@ object Copy {
     capability == Grants.CONTACTS -> "contacts"
     capability == Grants.PHOTOS -> "photo_library"
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications"
+    capability == Grants.AUTO_PLACE -> "location_on"
+    capability == Grants.AUTO_APPS -> "apps"
+    capability == Grants.AUTO_CLAUDE -> "auto_awesome"
+    capability == Grants.AUTO_MANAGE -> "bolt"
     else -> "lock"
   }
 

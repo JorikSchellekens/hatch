@@ -29,6 +29,16 @@ import java.lang.ref.WeakReference
  */
 object Launcher {
   private const val TAG = "HatchLauncher"
+  /**
+   * Apps opened from Hatch's home (an Android package, or "hatch:<app id>" for a
+   * mini-app), for rules with an "appOpened" trigger (SPEC 6.9, Rules.kt). Hatch is
+   * the launcher, so this sees what the owner opens from home; not other launches.
+   */
+  val launchObservers = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+
+  fun launched(what: String) {
+    launchObservers.forEach { runCatching { it(what) } }
+  }
   private val modules = ArrayList<WeakReference<HatchLauncherModule>>()
   private val main = Handler(Looper.getMainLooper())
   private var initialised = false

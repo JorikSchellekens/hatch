@@ -1,0 +1,789 @@
+package dev.hatch.engine
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.facebook.react.ReactApplication
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import dev.hatch.runtime.DataStore
+import dev.hatch.runtime.Foreground
+import dev.hatch.runtime.Grants
+import dev.hatch.runtime.HatchDataModule
+import dev.hatch.runtime.HatchPaths
+import dev.hatch.runtime.Instances
+import dev.hatch.runtime.ReceivedApps
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Rules (SPEC 6.9): Tasker for every app, run by Android with no screen, in
+ * Hatch's app process.
+ *
+ * Where rules come from (every rule belongs to an app):
+ *  - code rules: each app's rules.json, checked and compiled by hatchd into
+ *    files/hatch/rules/code.json (hatchd/src/rules.mjs). Read only here.
+ *  - runtime rules: set by an app's code (hatch.automations.set), kept here in
+ *    files/hatch/rules/runtime/<app>.json.
+ * A rule's key is "<app>/<id>" (code) or "<app>/~<id>" (runtime).
+ *
+ * What this keeps (one writer: this process): rules/state.json (switches,
+ * last runs, what the watchers saw), rules/places.json, rules/runs.jsonl.
+ *
+ * Watchers (RuleWatchers.kt) arm only what the enabled rules and the live
+ * subscriptions need. A fire runs in RuleWorker (expedited WorkManager);
+ * states, notify, write, open and the phone steps are Kotlin; only `action`
+ * steps start React (the headless task "HatchAutomation").
+ */
+object Rules {
+  internal const val TAG = "HatchRules"
+  internal const val CHANNEL = "automations"
+  /** Time-like triggers: one alarm covers them all. */
+  internal val TIMED = setOf("time", "once", "interval", "sun", "calendar")
+  /** A missed time (phone off, process frozen) still runs up to this late. */
+  private const val LATE_LIMIT_MS = 30 * 60 * 1000L
+  private const val ACTION_WAIT_MS = 12_000L
+  private const val REACT_START_MS = 30_000L
+  /** Limits (SPEC 6.9 "Loops and limits"). */
+  const val PER_RULE_HOUR = 30
+  const val TOTAL_HOUR = 120
+  const val MAX_DEPTH = 3
+  const val DEFAULT_COOLDOWN_MIN = 1
+
+  internal val main = Handler(Looper.getMainLooper())
+  @Volatile internal var app: Context? = null
+  /** The enabled rules, as last synced. */
+  @Volatile internal var cache: List<JSONObject> = emptyList()
+  /** Runs in progress: data written meanwhile starts no data rule (no loops). */
+  internal val running = AtomicInteger(0)
+  private val results = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+  // ---- files -------------------------------------------------------------------
+
+  internal fun dir(ctx: Context) = File(ctx.filesDir, "hatch/rules").apply { mkdirs() }
+  private fun registryFile(ctx: Context) = File(dir(ctx), "code.json")
+  private fun runtimeDir(ctx: Context) = File(dir(ctx), "runtime").apply { mkdirs() }
+  private fun stateFile(ctx: Context) = File(dir(ctx), "state.json")
+  internal fun placesFile(ctx: Context) = File(dir(ctx), "places.json")
+  private fun runsFile(ctx: Context) = File(dir(ctx), "runs.jsonl")
+
+  internal fun readJson(f: File): JSONObject = try {
+    if (f.isFile) JSONObject(f.readText()) else JSONObject()
+  } catch (_: Exception) {
+    JSONObject()
+  }
+
+  internal fun writeJson(f: File, o: JSONObject) {
+    val tmp = File(f.parentFile, f.name + ".tmp")
+    tmp.writeText(o.toString())
+    if (!tmp.renameTo(f)) {
+      f.delete()
+      tmp.renameTo(f)
+    }
+  }
+
+  @Synchronized
+  internal fun state(ctx: Context): JSONObject = readJson(stateFile(ctx))
+
+  @Synchronized
+  internal fun updateState(ctx: Context, fn: (JSONObject) -> Unit) {
+    val s = state(ctx)
+    fn(s)
+    writeJson(stateFile(ctx), s)
+  }
+
+  internal fun obj(s: JSONObject, key: String): JSONObject = s.optJSONObject(key) ?: JSONObject().also { s.put(key, it) }
+
+  // ---- the rules ----------------------------------------------------------------
+
+  internal fun typeOf(r: JSONObject) = r.optJSONObject("when")?.optString("type") ?: ""
+  internal fun keyOf(r: JSONObject) = r.optString("key")
+  internal fun appOf(r: JSONObject) = r.optString("app")
+
+  /** Every rule on the phone, code and runtime, with key, app, source, received and caps. */
+  fun all(ctx: Context): List<JSONObject> {
+    val out = ArrayList<JSONObject>()
+    val reg = readJson(registryFile(ctx)).optJSONArray("rules") ?: JSONArray()
+    for (i in 0 until reg.length()) {
+      val r = reg.optJSONObject(i) ?: continue
+      if (r.optString("key").isEmpty() || !HatchPaths.isValidId(appOf(r))) continue
+      // An app from someone else counts as received here, whatever hatchd wrote.
+      if (ReceivedApps.isReceived(ctx, appOf(r))) r.put("received", true)
+      r.put("caps", JSONArray(capsOf(r, r.optBoolean("received"))))
+      out.add(r)
+    }
+    for (f in runtimeDir(ctx).listFiles().orEmpty()) {
+      val app = f.name.removeSuffix(".json")
+      if (!f.name.endsWith(".json") || !HatchPaths.isValidId(app) || !File(HatchPaths.appDir(app), "app.json").isFile) continue
+      val list = readJson(f).optJSONArray("rules") ?: continue
+      val received = isReceived(ctx, app)
+      for (i in 0 until list.length()) {
+        val r = list.optJSONObject(i) ?: continue
+        val id = r.optString("id")
+        if (id.isEmpty() || r.optJSONObject("when") == null) continue
+        r.put("key", "$app/~$id").put("app", app).put("source", "runtime")
+        if (received) r.put("received", true)
+        r.put("caps", JSONArray(capsOf(r, received)))
+        out.add(r)
+      }
+    }
+    return out
+  }
+
+  fun find(ctx: Context, key: String): JSONObject? = all(ctx).firstOrNull { keyOf(it) == key }
+
+  /** On: the newest of the rule's own on/onAt (rules.json, the bar) and the switch (Automations). */
+  fun isOn(r: JSONObject, overrides: JSONObject): Boolean {
+    val o = overrides.optJSONObject(keyOf(r))
+    if (o != null && o.has("on") && o.optLong("t") > r.optLong("onAt", 0L)) return o.optBoolean("on")
+    return r.optBoolean("on", true)
+  }
+
+  internal fun enabled(ctx: Context): List<JSONObject> {
+    val ov = state(ctx).optJSONObject("overrides") ?: JSONObject()
+    return all(ctx).filter { isOn(it, ov) }
+  }
+
+  /** The switch, from the Automations app or "Stop this" on a notification. */
+  fun setOn(ctx: Context, key: String, on: Boolean) {
+    updateState(ctx) { s -> obj(s, "overrides").put(key, JSONObject().put("on", on).put("t", System.currentTimeMillis())) }
+    sync(ctx)
+  }
+
+  /** An app's own rules from its code (hatch.automations.set): replaces them all. Validated by the host (core.mjs). */
+  fun setRuntime(ctx: Context, app: String, rules: JSONArray) {
+    val f = File(runtimeDir(ctx), "$app.json")
+    if (rules.length() == 0) f.delete() else writeJson(f, JSONObject().put("rules", rules).put("t", System.currentTimeMillis()))
+    sync(ctx)
+  }
+
+  internal fun isReceived(ctx: Context, app: String): Boolean {
+    if (ReceivedApps.isReceived(ctx, app)) return true
+    return try {
+      JSONObject(File(HatchPaths.appDir(app), "app.json").readText()).optString("origin") == "received"
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  internal fun isLocalApp(ctx: Context, app: String): Boolean =
+    HatchPaths.isValidId(app) && File(HatchPaths.appDir(app), "app.json").isFile && !isReceived(ctx, app)
+
+  /** Mirror of core.mjs capsOf: what a rule needs allowed. */
+  fun capsOf(r: JSONObject, received: Boolean): List<String> {
+    val caps = sortedSetOf<String>()
+    if (received) caps.add(Grants.AUTO)
+    val t = r.optJSONObject("when") ?: JSONObject()
+    when (t.optString("type")) {
+      "place" -> caps.add(Grants.AUTO_PLACE)
+      "appOpened" -> caps.add(Grants.AUTO_APPS)
+      "notification" -> caps.add(Grants.NOTIFICATIONS_PREFIX + t.optString("package"))
+      "calendar" -> caps.add(Grants.CALENDAR)
+    }
+    val ifs = r.optJSONArray("if") ?: JSONArray()
+    for (i in 0 until ifs.length()) if (ifs.optJSONObject(i)?.optString("type") == "place") caps.add(Grants.AUTO_PLACE)
+    val steps = r.optJSONArray("do") ?: JSONArray()
+    for (i in 0 until steps.length()) {
+      val s = steps.optJSONObject(i) ?: continue
+      val type = s.optString("type")
+      if (type == "claude") caps.add(Grants.AUTO_CLAUDE)
+      if (received && (type in setOf("dnd", "ringer", "volume", "torch", "play") || (type == "speak" && s.has("volume")))) caps.add(Grants.AUTO_PHONE)
+      if (received && (type == "timer" || type == "alarm" || (type == "open" && s.has("package")))) caps.add(Grants.OPEN_APPS)
+    }
+    return caps.toList()
+  }
+
+  private fun instanceFor(ctx: Context, app: String) = if (isReceived(ctx, app)) Instances.RECEIVED_PREFIX + app else Instances.LOCAL
+
+  /** The capabilities of a rule that are not allowed yet (no prompt; askPending asks). */
+  fun missing(ctx: Context, r: JSONObject): List<String> {
+    val app = appOf(r)
+    val inst = instanceFor(ctx, app)
+    val caps = r.optJSONArray("caps") ?: JSONArray(capsOf(r, isReceived(ctx, app)))
+    return (0 until caps.length()).map { caps.optString(it) }.filter { it.isNotEmpty() && !Grants.isGrantedFor(inst, app, it) }
+  }
+
+  // ---- process start and changes ------------------------------------------------
+
+  /** Hatch's app process started (HatchEnginePackage). Not in ":engine". */
+  fun init(application: Application) {
+    if (app != null) return
+    val ctx = application.applicationContext
+    app = ctx
+    RuleWatchers.install(ctx)
+    Thread({ sync(ctx) }, "hatch-rules-sync").start()
+  }
+
+  /** hatchd changed the registry (EngineV2 read "@@hatch:automations"); from any Hatch process. */
+  fun changed(ctx: Context) {
+    ctx.sendBroadcast(Intent(ctx, RuleReceiver::class.java).setAction(RuleWatchers.ACTION_CHANGED))
+  }
+
+  /** Re-arms everything: the alarm and every watcher the enabled rules and live subscriptions need. Idempotent. */
+  @Synchronized
+  fun sync(ctx: Context) {
+    val list = enabled(ctx)
+    cache = list
+    val types = (list.map { typeOf(it) } + Subs.types()).toSet()
+    try {
+      RuleWatchers.arm(ctx, list, types)
+    } catch (e: Exception) {
+      Log.w(TAG, "arming failed", e)
+    }
+    Log.i(TAG, "synced ${list.size} rules, ${Subs.count()} live: ${types.joinToString()}")
+  }
+
+  // ---- time ----------------------------------------------------------------------
+
+  internal val zone: ZoneId get() = ZoneId.systemDefault()
+
+  private fun daysOf(t: JSONObject): Set<Int> = t.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() } ?: emptySet()
+
+  /** The first fire time of a time-like trigger after [after] (ms), or null. */
+  fun nextFire(ctx: Context, r: JSONObject, after: Long): Long? {
+    val t = r.optJSONObject("when") ?: return null
+    return when (t.optString("type")) {
+      "time" -> {
+        val parts = t.optString("at").split(":")
+        val time = try { LocalTime.of(parts[0].toInt(), parts[1].toInt()) } catch (_: Exception) { return null }
+        val days = daysOf(t)
+        val start = Instant.ofEpochMilli(after).atZone(zone).toLocalDate()
+        for (i in 0..8) {
+          val d = start.plusDays(i.toLong())
+          if (days.isNotEmpty() && d.dayOfWeek.value !in days) continue
+          val ms = d.atTime(time).atZone(zone).toInstant().toEpochMilli()
+          if (ms > after) return ms
+        }
+        null
+      }
+      "once" -> {
+        val ms = try { LocalDateTime.parse(t.optString("at")).atZone(zone).toInstant().toEpochMilli() } catch (_: Exception) { return null }
+        if (ms > after) ms else null
+      }
+      "interval" -> {
+        val minutes = t.optLong("minutes", 0L)
+        if (minutes < 15) null else maxOf(after, System.currentTimeMillis() - minutes * 60_000L) + minutes * 60_000L
+      }
+      "sun" -> {
+        val where = RuleWatchers.where(ctx) ?: return null
+        Sun.next(t.optString("event"), t.optInt("offset", 0), daysOf(t), after, where.first, where.second, zone)
+      }
+      "calendar" -> RuleWatchers.nextCalendar(ctx, t, after)?.first
+      else -> null
+    }
+  }
+
+  internal fun lastRun(ctx: Context, key: String) = state(ctx).optJSONObject("last")?.optLong(key, 0L) ?: 0L
+
+  private fun setLastRun(ctx: Context, key: String, t: Long) = updateState(ctx) { s -> obj(s, "last").put(key, t) }
+
+  /** The alarm rang (or the process came back): run what is due, then re-arm. */
+  suspend fun runDue(ctx: Context, woke: Long) {
+    val now = System.currentTimeMillis()
+    for (r in enabled(ctx).filter { typeOf(it) in TIMED }) {
+      val key = keyOf(r)
+      val last = lastRun(ctx, key).takeIf { it > 0 } ?: (r.optLong("onAt", 0L).takeIf { it > 0 } ?: (now - 60_000L))
+      val slot = nextFire(ctx, r, last) ?: continue
+      if (slot > now + 5_000) continue
+      setLastRun(ctx, key, if (typeOf(r) == "interval") now else slot)
+      if (now - slot > LATE_LIMIT_MS) {
+        log(ctx, JSONObject().put("key", key).put("app", appOf(r)).put("name", r.optString("name")).put("skipped", "missed").put("due", slot))
+        continue
+      }
+      val vars = HashMap<String, String>()
+      if (typeOf(r) == "calendar") RuleWatchers.nextCalendar(ctx, r.optJSONObject("when") ?: JSONObject(), last)?.second?.let { vars["title"] = it; vars["event"] = it }
+      fire(ctx, r, vars, JSONObject().put("why", typeOf(r)).put("due", slot).put("woke", woke))
+    }
+    sync(ctx)
+  }
+
+  // ---- events: rules and live subscriptions ------------------------------------------
+
+  /**
+   * Something happened (a watcher saw it). [test] says whether a trigger of
+   * [type] matches, and with which values. Matching rules are queued; live
+   * subscriptions of open apps are told now.
+   */
+  fun signal(ctx: Context, type: String, vars: Map<String, String>, depth: Int = 0, test: (JSONObject) -> Map<String, String>?) {
+    for (r in cache) {
+      if (typeOf(r) != type) continue
+      val t = r.optJSONObject("when") ?: continue
+      val got = try { test(t) } catch (_: Exception) { null } ?: continue
+      fireLater(ctx, r, vars + got, type, depth)
+    }
+    Subs.signal(type, vars, test)
+  }
+
+  fun fireLater(ctx: Context, r: JSONObject, vars: Map<String, String>, why: String, depth: Int = 0) {
+    val data = workDataOf("mode" to "fire", "key" to keyOf(r), "vars" to JSONObject(vars).toString(), "why" to why, "depth" to depth)
+    enqueue(ctx, data, "hatch-rule-${keyOf(r)}")
+  }
+
+  /** "Run now" from Automations or the app itself: no trigger, states still checked. */
+  fun runNow(ctx: Context, key: String) =
+    enqueue(ctx, workDataOf("mode" to "fire", "key" to key, "vars" to "{}", "why" to "manual", "manual" to true), "hatch-rule-$key")
+
+  // ---- limits --------------------------------------------------------------------
+
+  /** Null when the rule may run now, else why not. Records the run when it may. */
+  @Synchronized
+  private fun take(ctx: Context, r: JSONObject, manual: Boolean): String? {
+    val key = keyOf(r)
+    val now = System.currentTimeMillis()
+    var why: String? = null
+    updateState(ctx) { s ->
+      val hist = obj(s, "hist")
+      val mine = hist.optJSONArray(key) ?: JSONArray()
+      val recent = (0 until mine.length()).map { mine.optLong(it) }.filter { now - it < 3_600_000L }
+      val total = hist.keys().asSequence().sumOf { k -> hist.optJSONArray(k)?.let { a -> (0 until a.length()).count { now - a.optLong(it) < 3_600_000L } } ?: 0 }
+      val cooldown = r.optInt("cooldown", if (typeOf(r) in TIMED) 0 else DEFAULT_COOLDOWN_MIN) * 60_000L
+      why = when {
+        !manual && cooldown > 0 && recent.isNotEmpty() && now - recent.max() < cooldown -> "cooldown"
+        recent.size >= PER_RULE_HOUR -> "too often"
+        total >= TOTAL_HOUR -> "too many this hour"
+        else -> null
+      }
+      if (why == null) hist.put(key, JSONArray(recent + now))
+      // Forget rules that have not run for an hour.
+      for (k in hist.keys().asSequence().toList()) {
+        val a = hist.optJSONArray(k) ?: continue
+        if ((0 until a.length()).none { now - a.optLong(it) < 3_600_000L }) hist.remove(k)
+      }
+    }
+    return why
+  }
+
+  // ---- running ---------------------------------------------------------------------
+
+  /** Runs one rule: permissions, limits, states, then its steps. `info` goes into the run log. */
+  suspend fun fire(ctx: Context, r: JSONObject, vars: MutableMap<String, String>, info: JSONObject = JSONObject(), depth: Int = 0, manual: Boolean = false) {
+    val t0 = SystemClock.elapsedRealtime()
+    val cpu0 = Process.getElapsedCpuTime()
+    val key = keyOf(r)
+    val app = appOf(r)
+    val rec = info.put("key", key).put("app", app).put("name", r.optString("name")).put("trigger", typeOf(r)).put("t", System.currentTimeMillis())
+    if (info.has("due")) rec.put("lateMs", System.currentTimeMillis() - info.optLong("due"))
+    if (depth > MAX_DEPTH) {
+      log(ctx, rec.put("skipped", "chain too long"))
+      return
+    }
+    val need = missing(ctx, r)
+    if (need.isNotEmpty()) {
+      // Asked when the app opens next (askPending), or with Allow in Automations.
+      updateState(ctx) { s -> obj(s, "asks").put(app, JSONArray(need)) }
+      log(ctx, rec.put("skipped", "needs permission").put("needs", JSONArray(need)))
+      return
+    }
+    take(ctx, r, manual)?.let {
+      log(ctx, rec.put("skipped", it))
+      return
+    }
+    running.incrementAndGet()
+    try {
+      val ifs = r.optJSONArray("if") ?: JSONArray()
+      for (i in 0 until ifs.length()) {
+        val c = ifs.optJSONObject(i) ?: continue
+        if (!RuleStates.holds(ctx, c)) {
+          rec.put("skipped", "state").put("state", RuleStates.line(c))
+          return
+        }
+      }
+      val steps = r.optJSONArray("do") ?: JSONArray()
+      val done = JSONArray()
+      var ok = true
+      for (i in 0 until steps.length()) {
+        val s = steps.optJSONObject(i) ?: continue
+        val res = try {
+          step(ctx, r, i, s, vars, rec, depth)
+        } catch (e: Exception) {
+          Log.w(TAG, "step ${s.optString("type")} of $key failed", e)
+          JSONObject().put("ok", false).put("error", e.toString().take(120))
+        }
+        res.put("type", s.optString("type"))
+        if (!res.optBoolean("ok", true)) ok = false
+        done.put(res)
+      }
+      rec.put("steps", done).put("ok", ok)
+    } catch (e: Exception) {
+      Log.w(TAG, "rule $key failed", e)
+      rec.put("ok", false).put("error", e.toString().take(200))
+    } finally {
+      running.decrementAndGet()
+      rec.put("ms", SystemClock.elapsedRealtime() - t0).put("cpuMs", Process.getElapsedCpuTime() - cpu0)
+      log(ctx, rec)
+    }
+  }
+
+  /** {result} {title} {text} {n} ...: the run's values; unknown names become empty (core.mjs fill). */
+  internal fun fill(text: String, vars: Map<String, String>) =
+    Regex("\\{([A-Za-z][A-Za-z0-9_]{0,30})\\}").replace(text) { vars[it.groupValues[1]] ?: "" }.replace(Regex("\\s+"), " ").trim()
+
+  private suspend fun step(ctx: Context, r: JSONObject, index: Int, s: JSONObject, vars: MutableMap<String, String>, rec: JSONObject, depth: Int): JSONObject {
+    val app = appOf(r)
+    val received = r.optBoolean("received") || isReceived(ctx, app)
+    return when (s.optString("type")) {
+      "action" -> {
+        if (received) return JSONObject().put("ok", false).put("error", "received")
+        val target = s.optString("app").ifEmpty { app }
+        val params = fillParams(s.optJSONObject("params") ?: JSONObject(), vars)
+        val res = runAction(ctx, target, s.optString("action"), params, rec, JSONObject(vars.toMap()), keyOf(r))
+        vars["result"] = res.optString("text", "")
+        JSONObject().put("ok", res.optBoolean("ok")).put("action", s.optString("action")).put("error", res.opt("error")).put("text", res.optString("text").take(80))
+      }
+      "notify" -> { postNotify(ctx, r, index, s, vars); JSONObject().put("ok", true) }
+      "write" -> write(ctx, app, received, s, vars)
+      "open" -> RulePhone.open(ctx, r, s)
+      "speak" -> RulePhone.speak(ctx, fill(s.optString("text"), vars), if (s.has("volume")) s.optInt("volume") else null)
+      "play" -> RulePhone.play(ctx, r, s, vars)
+      "dnd" -> RulePhone.dnd(ctx, s.optString("mode"))
+      "ringer" -> RulePhone.ringer(ctx, s.optString("mode"))
+      "volume" -> RulePhone.volume(ctx, s.optString("stream"), s.optInt("percent"))
+      "torch" -> RulePhone.torch(ctx, s.optBoolean("on", true))
+      "timer" -> RulePhone.timer(ctx, r, s.optInt("minutes"), s.optString("label").ifEmpty { null })
+      "alarm" -> RulePhone.alarm(ctx, r, s)
+      "emit" -> {
+        val data = HashMap<String, String>()
+        val d = s.optJSONObject("data") ?: JSONObject()
+        for (k in d.keys()) data[k] = d.opt(k).let { v -> if (v is String) fill(v, vars) else v.toString() }
+        emit(ctx, app, s.optString("name"), data, depth + 1)
+        JSONObject().put("ok", true)
+      }
+      "claude" -> {
+        if (received) return JSONObject().put("ok", false).put("error", "received")
+        RulePhone.claude(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars))
+      }
+      else -> JSONObject().put("ok", false).put("error", "unknown step")
+    }
+  }
+
+  /** String params may use the run's values ({result}, {n}, ...). */
+  private fun fillParams(p: JSONObject, vars: Map<String, String>): JSONObject {
+    val out = JSONObject()
+    for (k in p.keys()) {
+      val v = p.opt(k)
+      out.put(k, if (v is String) fill(v, vars) else v)
+    }
+    return out
+  }
+
+  /** An event from an app (hatch.automations.emit) or an emit step: rules with an "event" trigger, and live subscriptions. */
+  fun emit(ctx: Context, fromApp: String, name: String, data: Map<String, String>, depth: Int = 0) {
+    val vars = data + mapOf("event" to name, "app" to fromApp)
+    signal(ctx, "event", vars, depth) { t ->
+      val wantedApp = t.optString("app")
+      if (t.optString("name") == name && (if (wantedApp.isEmpty()) true else wantedApp == fromApp)) emptyMap() else null
+    }
+  }
+
+  // ---- data --------------------------------------------------------------------------
+
+  /** The number a data state compares: count or sum of a collection's records since a point in time. */
+  fun measure(ctx: Context, c: JSONObject, now: Long = System.currentTimeMillis()): Double {
+    val name = c.optString("collection")
+    if (!DataStore.isValidName(name)) return 0.0
+    val latest = LinkedHashMap<String, JSONObject?>()
+    for (l in DataStore.load(ctx, name)) {
+      try {
+        val o = JSONObject(l)
+        if (o.has("meta")) continue
+        val rid = o.optString("id")
+        if (rid.isEmpty()) continue
+        latest[rid] = if (o.optInt("del", 0) == 1) null else o
+      } catch (_: Exception) {
+      }
+    }
+    val since = sinceMs(c.optString("since", "today"), now)
+    val where = c.optJSONObject("where")
+    val m = c.optString("measure", "count")
+    val sumField = if (m.startsWith("sum:")) m.removePrefix("sum:") else null
+    var count = 0
+    var sum = 0.0
+    for (o in latest.values) {
+      if (o == null) continue
+      val at = o.optLong("at", 0L)
+      if (at < since || at > now + 60_000L) continue
+      val v = o.optJSONObject("v") ?: JSONObject()
+      if (where != null && where.keys().asSequence().any { k -> !same(v.opt(k), where.opt(k)) }) continue
+      count++
+      if (sumField != null) sum += v.optDouble(sumField, 0.0).let { if (it.isNaN()) 0.0 else it }
+    }
+    return if (sumField != null) sum else count.toDouble()
+  }
+
+  private fun same(a: Any?, b: Any?): Boolean = when {
+    a is Number && b is Number -> a.toDouble() == b.toDouble()
+    a == null || b == null -> false
+    else -> a.toString() == b.toString()
+  }
+
+  private fun sinceMs(since: String, now: Long): Long {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when (since) {
+      "hour" -> now - 3_600_000L
+      "24h" -> now - 86_400_000L
+      "7d" -> now - 7 * 86_400_000L
+      "week" -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(zone).toInstant().toEpochMilli()
+      else -> today.atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+  }
+
+  fun compare(v: Double, op: String, value: Double) = when (op) {
+    "<" -> v < value
+    "<=" -> v <= value
+    ">" -> v > value
+    ">=" -> v >= value
+    "==" -> v == value
+    "!=" -> v != value
+    else -> false
+  }
+
+  private fun newRecordId() = java.lang.Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().replace("-", "").take(6)
+
+  /** One record, appended as the rule's app, and sent to the open React instances. */
+  private fun write(ctx: Context, app: String, received: Boolean, s: JSONObject, vars: Map<String, String>): JSONObject {
+    val name = s.optString("collection")
+    if (!DataStore.isValidName(name) || !HatchPaths.isValidId(app)) return JSONObject().put("ok", false).put("error", "bad collection")
+    if (received && !Grants.isGranted(Instances.RECEIVED_PREFIX + app, Grants.DATA)) return JSONObject().put("ok", false).put("error", "needs data permission")
+    val fields = s.optJSONObject("fields") ?: JSONObject()
+    val v = JSONObject()
+    for (k in fields.keys()) {
+      val x = fields.opt(k)
+      v.put(k, if (x is String) fill(x, vars) else x)
+    }
+    val line = JSONObject().put("id", newRecordId()).put("at", System.currentTimeMillis()).put("app", app).put("v", v).toString()
+    val owner = DataStore.append(ctx, name, line, app)
+    HatchDataModule.appendedOutside(name, line, owner)
+    return JSONObject().put("ok", true)
+  }
+
+  // ---- actions (React) -------------------------------------------------------------------
+
+  /**
+   * Runs an app's action with no screen: the shared React instance (started
+   * if needed) runs the headless task "HatchAutomation". {ok, text?, error?}.
+   * The action gets (params, {event, rule}).
+   */
+  suspend fun runAction(ctx: Context, appId: String, action: String, params: JSONObject, rec: JSONObject? = null, event: JSONObject = JSONObject(), rule: String = ""): JSONObject {
+    // Checked here too: a received app's code never runs in the shared instance.
+    if (!isLocalApp(ctx, appId) || appId == "home") return JSONObject().put("ok", false).put("error", "not one of your apps")
+    val host = (ctx.applicationContext as? ReactApplication)?.reactHost ?: return JSONObject().put("ok", false).put("error", "no React host")
+    val t0 = SystemClock.elapsedRealtime()
+    var rc: ReactContext? = withContext(Dispatchers.Main) { host.currentReactContext?.takeIf { it.hasActiveReactInstance() } }
+    if (rc == null) {
+      withContext(Dispatchers.Main) { host.start() }
+      rc = withTimeoutOrNull(REACT_START_MS) {
+        var c: ReactContext? = null
+        // The context appears before its JS instance is ready ("CatalystInstance not available").
+        while (c == null) {
+          delay(50)
+          c = withContext(Dispatchers.Main) { host.currentReactContext?.takeIf { it.hasActiveReactInstance() } }
+        }
+        c
+      }
+      rec?.put("react", "cold")?.put("reactStartMs", SystemClock.elapsedRealtime() - t0)
+    } else rec?.put("react", "warm")
+    val context = rc ?: return JSONObject().put("ok", false).put("error", "React did not start")
+    for (attempt in 0..1) {
+      val callId = UUID.randomUUID().toString()
+      val wait = CompletableDeferred<String>()
+      results[callId] = wait
+      withContext(Dispatchers.Main) {
+        val data = Arguments.createMap().apply {
+          putString("callId", callId)
+          putString("appId", appId)
+          putString("action", action)
+          putString("params", params.toString())
+          putString("event", event.toString())
+          putString("rule", rule)
+        }
+        HeadlessJsTaskContext.getInstance(context).startTask(HeadlessJsTaskConfig("HatchAutomation", data, ACTION_WAIT_MS, true))
+      }
+      val json = withTimeoutOrNull(if (attempt == 0) 8_000L else ACTION_WAIT_MS) { wait.await() }
+      results.remove(callId)
+      if (json != null) {
+        rec?.put("actionMs", SystemClock.elapsedRealtime() - t0)
+        return try { JSONObject(json) } catch (_: Exception) { JSONObject().put("ok", false).put("error", "bad answer") }
+      }
+    }
+    return JSONObject().put("ok", false).put("error", "timeout")
+  }
+
+  /** From JS (HatchRules.result / HatchEngine.automationResult): the headless task finished. */
+  fun result(callId: String, json: String) {
+    results[callId]?.complete(json)
+  }
+
+  // ---- notifications ------------------------------------------------------------------------
+
+  internal fun notifyId(key: String) = 0x7A00_0000 or (key.hashCode() and 0x00FF_FFFF)
+
+  internal fun channel(nm: NotificationManager) {
+    if (nm.getNotificationChannel(CHANNEL) == null) {
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Automations", NotificationManager.IMPORTANCE_DEFAULT)) // notify.auto.channel
+    }
+  }
+
+  internal fun appName(app: String): String = try {
+    JSONObject(File(HatchPaths.appDir(app), "app.json").readText()).optString("name", app)
+  } catch (_: Exception) {
+    app
+  }
+
+  internal fun openIntent(ctx: Context, appId: String?, code: Int): PendingIntent? {
+    val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (appId != null && HatchPaths.isValidId(appId) && File(HatchPaths.appDir(appId), "app.json").isFile) intent.setAction("dev.hatch.OPEN").putExtra("id", appId)
+    return PendingIntent.getActivity(ctx, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  }
+
+  private fun stopIntent(ctx: Context, key: String, code: Int) = PendingIntent.getBroadcast(
+    ctx, code,
+    Intent(ctx, RuleReceiver::class.java).setAction(RuleWatchers.ACTION_STOP).putExtra("key", key),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+  )
+
+  /**
+   * A notification from a rule: titled with the rule's name (or the step's
+   * title) and the app it belongs to, with the step's buttons and "Stop this",
+   * so the owner always knows where it came from and can turn it off.
+   */
+  internal fun post(ctx: Context, r: JSONObject, body: String, title: String? = null, open: String? = null, buttons: List<Pair<String, PendingIntent>> = emptyList(), stop: Boolean = true, timeoutMs: Long = 0) {
+    val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+    channel(nm)
+    val key = keyOf(r)
+    val id = notifyId(key)
+    val b = Notification.Builder(ctx, CHANNEL)
+      .setSmallIcon(android.R.drawable.ic_popup_reminder)
+      .setContentTitle(title ?: r.optString("name"))
+      .setSubText(appName(appOf(r)))
+      .setContentText(body)
+      .setStyle(Notification.BigTextStyle().bigText(body))
+      .setAutoCancel(true)
+      .setContentIntent(openIntent(ctx, open ?: appOf(r), id))
+    if (timeoutMs > 0) b.setTimeoutAfter(timeoutMs)
+    for ((label, pi) in buttons.take(2)) b.addAction(Notification.Action.Builder(null, label, pi).build())
+    if (stop) b.addAction(Notification.Action.Builder(null, "Stop this", stopIntent(ctx, key, id + 3)).build()) // notify.auto.stop
+    try {
+      nm.notify(id, b.build())
+    } catch (e: SecurityException) {
+      Log.w(TAG, "no notification permission", e)
+    }
+  }
+
+  private fun postNotify(ctx: Context, r: JSONObject, stepIndex: Int, s: JSONObject, vars: Map<String, String>) {
+    val id = notifyId(keyOf(r))
+    val body = fill(s.optString("body"), vars).ifEmpty { "Done" } // bar.done
+    val title = s.optString("title").takeIf { it.isNotEmpty() }?.let { fill(it, vars) }
+    val btns = s.optJSONArray("buttons") ?: JSONArray()
+    val buttons = (0 until minOf(2, btns.length())).mapNotNull { i ->
+      val btn = btns.optJSONObject(i) ?: return@mapNotNull null
+      val pi = PendingIntent.getBroadcast(
+        ctx, id + 1 + i,
+        Intent(ctx, RuleReceiver::class.java).setAction(RuleWatchers.ACTION_BUTTON)
+          .putExtra("key", keyOf(r)).putExtra("step", stepIndex).putExtra("button", i),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+      )
+      btn.optString("label") to pi
+    }
+    post(ctx, r, body, title, s.optString("open").ifEmpty { null }, buttons)
+  }
+
+  /** A notification button ran: its action, then the notification shows the answer instead of buttons. */
+  suspend fun button(ctx: Context, key: String, stepIndex: Int, index: Int) {
+    val r = find(ctx, key) ?: return
+    if (r.optBoolean("received")) return
+    val btn = r.optJSONArray("do")?.optJSONObject(stepIndex)?.optJSONArray("buttons")?.optJSONObject(index) ?: return
+    val rec = JSONObject().put("key", key).put("app", appOf(r)).put("name", r.optString("name")).put("trigger", "button").put("why", "button").put("t", System.currentTimeMillis())
+    val t0 = SystemClock.elapsedRealtime()
+    val res = runAction(ctx, btn.optString("app").ifEmpty { appOf(r) }, btn.optString("action"), btn.optJSONObject("params") ?: JSONObject(), rec, JSONObject(), key)
+    val line = if (res.optBoolean("ok")) res.optString("text").ifEmpty { "Done" } else "That didn't work." // bar.done, bar.error.short
+    post(ctx, r, line, stop = false, timeoutMs = 10_000)
+    log(ctx, rec.put("ok", res.optBoolean("ok")).put("ms", SystemClock.elapsedRealtime() - t0))
+  }
+
+  // ---- plumbing -------------------------------------------------------------------------
+
+  fun enqueue(ctx: Context, data: Data, unique: String) {
+    val req = OneTimeWorkRequestBuilder<RuleWorker>()
+      .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+      .setInputData(data)
+      .build()
+    WorkManager.getInstance(ctx).enqueueUniqueWork(unique, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+  }
+
+  fun enqueueDue(ctx: Context) = enqueue(ctx, workDataOf("mode" to "due", "woke" to System.currentTimeMillis()), "hatch-rule-due")
+
+  /** Run log listeners (Automations, open apps): told after each line. */
+  val logListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
+
+  @Synchronized
+  internal fun log(ctx: Context, rec: JSONObject) {
+    if (!rec.has("t")) rec.put("t", System.currentTimeMillis())
+    Log.i(TAG, "run $rec")
+    try {
+      val f = runsFile(ctx)
+      val lines = if (f.isFile) f.readLines().takeLast(299) else emptyList()
+      f.writeText((lines + rec.toString()).joinToString("\n", postfix = "\n"))
+    } catch (_: Exception) {
+    }
+    logListeners.forEach { runCatching { it(rec) } }
+  }
+
+  fun runs(ctx: Context, limit: Int = 50, key: String? = null, app: String? = null): List<JSONObject> = try {
+    runsFile(ctx).readLines().mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }
+      .filter { (key == null || it.optString("key") == key) && (app == null || it.optString("app") == app) }
+      .takeLast(limit)
+  } catch (_: Exception) {
+    emptyList()
+  }
+
+  fun foregroundInfo(ctx: Context): ForegroundInfo {
+    val nm = ctx.getSystemService(NotificationManager::class.java)
+    channel(nm)
+    val n = Notification.Builder(ctx, CHANNEL)
+      .setSmallIcon(android.R.drawable.ic_popup_reminder)
+      .setContentTitle("Running an automation") // notify.auto.running
+      .setOngoing(true)
+      .build()
+    return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(0x7AFF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(0x7AFF, n)
+  }
+
+  /** True when a Hatch screen is in front (Android lets Hatch start other screens only then). */
+  internal fun inFront(): Boolean = Foreground.current() != null
+}

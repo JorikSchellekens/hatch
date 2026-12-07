@@ -63,13 +63,25 @@ object Grants {
   const val PHOTOS = "photos" // the system photo picker
   /** "notifications:<package>": notifications posted by one other app. */
   const val NOTIFICATIONS_PREFIX = "notifications:"
+  /** Rules (SPEC 6.9): an app from someone else runs things in the background. */
+  const val AUTO = "auto"
+  /** Rules that change the phone (Do Not Disturb, ringer, volume, torch, music). Received apps only. */
+  const val AUTO_PHONE = "auto:phone"
+  /** Rules on arriving at or leaving a saved place. Personal: asked per app. */
+  const val AUTO_PLACE = "auto:place"
+  /** Rules on opening another app. Personal: asked per app. */
+  const val AUTO_APPS = "auto:apps"
+  /** Rules that start Claude in the background (at most 3 a day). Personal; never for received apps. */
+  const val AUTO_CLAUDE = "auto:claude"
+  /** Seeing and switching every app's rules (the Automations app). Personal; never for received apps. */
+  const val AUTO_MANAGE = "auto:manage"
 
   /** Locked for received apps until allowed. */
-  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA, HEALTH, CALENDAR_WRITE, PHOTOS)
+  val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA, HEALTH, CALENDAR_WRITE, PHOTOS, AUTO, AUTO_PHONE)
   /** Never granted to a received app. */
-  val NEVER = setOf(SHELL)
+  val NEVER = setOf(SHELL, AUTO_CLAUDE, AUTO_MANAGE)
   /** Personal data: asked per app, for the owner's own apps too. */
-  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS)
+  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_APPS, AUTO_CLAUDE, AUTO_MANAGE)
 
   fun isPersonal(capability: String): Boolean =
     capability in PERSONAL ||

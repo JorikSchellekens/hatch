@@ -20,9 +20,11 @@ android {
 dependencies {
   // Reuses the engine token, the grants check and the Termux RUN_COMMAND helper (v1 fallback).
   implementation project(':hatch-runtime')
-  // Automations with a notification trigger use the listener Hatch has for dots.
+  // Rules with a notification trigger use the listener Hatch has for dots; appOpened uses its launch hook.
   implementation project(':hatch-launcher')
+  // Rules on arriving at or leaving a place (Geofencing). Same version expo-location already brings in.
+  implementation 'com.google.android.gms:play-services-location:21.0.1'
   implementation 'com.facebook.react:react-android'
-  // Overnight improvements (Nightly.kt). Same version expo-background-task uses.
+  // Overnight improvements (Nightly.kt) and rule runs (RuleWorker). Same version expo-background-task uses.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
 }

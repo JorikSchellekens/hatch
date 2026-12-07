@@ -75,6 +75,7 @@ class HatchLauncherModule : Module() {
       val (bounds, options) = transition(opts?.get("rect"))
       try {
         la.startMainActivity(info.componentName, user, bounds, options)
+        Launcher.launched(pkg)
         true
       } catch (e: Exception) {
         Log.w(TAG, "launch $pkg failed", e)
@@ -105,6 +106,7 @@ class HatchLauncherModule : Module() {
       val clip = (opts?.get("reveal") as? String ?: "clip") == "clip"
       val (_, options) = transition(opts?.get("rect"), clip)
       ctx.startActivity(intent, options)
+      Launcher.launched("hatch:$id")
       true
     }
 
