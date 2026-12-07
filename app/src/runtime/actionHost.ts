@@ -25,7 +25,7 @@ export function installActions() {
 
 // hatch.apps.action (a home screen button that runs another app's action) uses the same runner.
 setAppsDeps({
-  run: (appId, action, params) => actionRunner().run(appId, action, params),
+  run: (appId, action, params) => actionRunner().run(appId, action, params, { via: 'app' }),
   isReceived: (id) => {
     try {
       return HatchGrants.receivedInfo(id) != null;

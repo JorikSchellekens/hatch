@@ -107,7 +107,104 @@ declare module 'hatch' {
    * `export const actions: Actions = { addGlass: async ({ count = 1 }) => ... }`
    * from index.tsx. Each key must match an `actions[].id` in app.json.
    */
-  export type Actions = Record<string, (params: Record<string, any>) => ActionResult | Promise<ActionResult>>;
+  export type Actions = Record<string, (params: Record<string, any>, context: ActionContext) => ActionResult | Promise<ActionResult>>;
+  /** Who runs an action: the bar, a rule (with the rule's key and its event's values), or another app. */
+  export type ActionContext = { via: 'bar' | 'rule' | 'app'; rule?: string; event?: Record<string, string> };
+
+  // ---- hatch.automations: rules, Tasker for every app (SPEC 6.9) ----
+
+  /**
+   * A rule: when an event happens (`when`), and every state in `if` holds, do the
+   * steps in `do` (1 to 8), in Android, with no screen. The same shape as in rules.json.
+   * Triggers: time {at "HH:MM", days?}, once {at "YYYY-MM-DDTHH:MM"}, interval {minutes >= 15},
+   * sun {event "sunrise"|"sunset", offset?}, place {place, on "arrive"|"leave"},
+   * wifi {on "connect"|"disconnect", ssid?}, bluetooth {on, device?}, charging {on: boolean},
+   * battery {below}, screen {on "on"|"off"|"unlock"}, headphones {on "connect"|"disconnect"},
+   * appOpened {package | app}, notification {package, contains?, match?, number? {op, value}, every?},
+   * calendar {on "start"|"end", before?, contains?}, data {collection}, event {name, app?}, manual.
+   * States: time {from, to}, day {days}, place {place, at}, wifi {ssid?, on}, bluetooth {device?, on},
+   * charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on},
+   * data {collection, since, where?, measure "count"|"sum:<field>", op, value}.
+   * Steps: action {action, app?, params?}, notify {body, title?, buttons?, open?}, write {collection, fields},
+   * open {app | package}, speak {text, volume?}, play {query | uri, package?, volume?},
+   * dnd {mode}, ringer {mode}, volume {stream, percent}, torch {on}, timer {minutes, label?},
+   * alarm {at, label?, days?}, emit {name, data?}, claude {prompt, app?}.
+   * Text may use {result} {title} {text} {n} {level} {ssid} {device} {place} {event}.
+   */
+  export type RuleTrigger = { type: string; [k: string]: unknown };
+  export type RuleState = { type: string; [k: string]: unknown };
+  export type RuleStep = { type: string; [k: string]: unknown };
+  export type Rule = { id: string; name: string; when: RuleTrigger; if?: RuleState[]; do: RuleStep[]; on?: boolean; cooldown?: number };
+  /** A rule as the engine has it: key "<app>/<id>" (rules.json) or "<app>/~<id>" (set from code). */
+  export type RuleInfo = Rule & {
+    key: string;
+    app: string;
+    appName: string;
+    source: 'code' | 'runtime';
+    on: boolean;
+    /** Permissions it still needs; askPending asks for them. */
+    missing: string[];
+    /** Next run (time-like triggers), ms. */
+    next?: number;
+    /** "every day at 21:00". */
+    whenText: string;
+  };
+  /** One line of the run log. `skipped`: why it did not run ("state", "cooldown", "needs permission", "missed"). */
+  export type RuleRun = {
+    t: number;
+    key: string;
+    app: string;
+    name?: string;
+    why?: string;
+    ok?: boolean;
+    skipped?: string;
+    state?: string;
+    needs?: string[];
+    switched?: 'on' | 'off';
+    steps?: { type: string; ok: boolean; error?: string; route?: string }[];
+    error?: string;
+    ms?: number;
+  };
+  export type PhoneState = { charging: boolean; battery: number | null; wifi: string | null; bluetooth: string[]; headphones: boolean; screen: boolean; dnd: boolean; places?: string[]; time: string };
+  /** Android settings rules may need. Hatch never turns them on itself: openSettings shows the owner the switch. */
+  export type RuleNeed = 'notifications' | 'notificationAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
+  export type HatchAutomations = {
+    /** Replaces this app's rules from code (rules.json ones stay). Throws with the problems if one is invalid. */
+    set(rules: Rule[]): Promise<void>;
+    /** This app's rules (rules.json and set). */
+    list(): Promise<RuleInfo[]>;
+    /** Every app's rules. Asks the owner once ("auto:manage"); apps from someone else never get it. */
+    listAll(): Promise<RuleInfo[]>;
+    /** Turns a rule on or off (this app's, or any with auto:manage). */
+    setEnabled(key: string, on: boolean): Promise<void>;
+    /** Runs a rule now; its `if` states still apply. */
+    runNow(key: string): Promise<void>;
+    /** The run log, newest last: one rule, this app's, or every app's (`all`, auto:manage). */
+    runs(opts?: { key?: string; all?: boolean; limit?: number }): Promise<RuleRun[]>;
+    /** Called after each run while this app is open. Returns an unsubscribe function. */
+    onRun(fn: (run: RuleRun) => void): () => void;
+    /** A live trigger while this app is open (events, not times: use a timer for those). Returns an unsubscribe function. */
+    on(trigger: RuleTrigger, fn: (event: Record<string, string>) => void): () => void;
+    /** An event other rules can start on ({type: "event", name, app}). */
+    emit(name: string, data?: Record<string, string | number | boolean>): void;
+    /** What is true now. */
+    state(): Promise<PhoneState>;
+    /** Saved place names, for place triggers and states. */
+    places(): Promise<string[]>;
+    /** Saved places with where they are (auto:manage). */
+    placesFull(): Promise<{ name: string; lat: number; lon: number; radius: number }[]>;
+    /** Saves a place (auto:manage). Radius in meters, 100 to 2000 (default 150). */
+    savePlace(name: string, where: { lat: number; lon: number; radius?: number }): Promise<void>;
+    removePlace(name: string): Promise<void>;
+    /** Asks now for what this app's rules (or one rule) need. Resolves what is still missing. */
+    askPending(key?: string): Promise<string[]>;
+    /** Android settings the rules on the phone need and Hatch does not have yet. */
+    needs(): RuleNeed[];
+    /** Shows the owner the Android switch or prompt for one need. */
+    openSettings(need: RuleNeed): boolean;
+    /** "every day at 21:00" for a trigger. */
+    describe(trigger: RuleTrigger): string;
+  };
 
   // ---- hatch.apps: the person's other apps, without opening them (owner 2026-12-07) ----
 
@@ -440,12 +537,12 @@ declare module 'hatch' {
       improveOvernight(): Promise<boolean>;
       setImproveOvernight(on: boolean): Promise<boolean>;
       /**
-       * The owner's automations (read only: they are made and changed by asking in the
-       * Hatch bar). `when` is a plain line like "every day at 21:00". Home screen only.
+       * Every app's automations, short (the Automations app and hatch.automations have
+       * more). `id` is the rule's key, `when` a plain line like "every day at 21:00". Home screen only.
        */
-      automations(): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string }[]>;
+      automations(): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string; app: string }[]>;
       /** Settings' switch for one automation. Resolves the new list. */
-      setAutomationOn(id: string, on: boolean): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string }[]>;
+      setAutomationOn(id: string, on: boolean): Promise<{ id: string; name: string; on: boolean; when: string; trigger: string; app: string }[]>;
       /** Shows what the app may use (health, calendar, ...); untick to take back. Home screen only. */
       permissions(id: string): Promise<boolean>;
     };
@@ -904,6 +1001,8 @@ declare module 'hatch' {
     net: HatchNet;
     group: HatchGroups;
     worker: HatchWorker;
+    /** Rules: run things on events and conditions, in the background (SPEC 6.9). */
+    automations: HatchAutomations;
     fs: NotYet;
     shell: NotYet;
   };

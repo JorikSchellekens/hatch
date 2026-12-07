@@ -12,6 +12,7 @@ import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
+import { appRules } from '../../../packages/kit/src/rules';
 
 export type MiniApp = {
   id: string;
@@ -76,6 +77,11 @@ async function listMiniApps(): Promise<MiniApp[]> {
     });
 }
 
+async function automationItems() {
+  const list = await appRules('home').listAll();
+  return list.map((r) => ({ id: r.key, name: r.name, on: r.on, when: r.whenText, trigger: r.when.type, app: r.app }));
+}
+
 export function createLauncher() {
   return {
     apps: {
@@ -123,9 +129,15 @@ export function createLauncher() {
       /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
       improveOvernight: async () => (await engine.improveSettings())?.nightly ?? true,
       setImproveOvernight: async (on: boolean) => (await engine.improveSettings({ nightly: on }))?.nightly ?? on,
-      /** Automations (SPEC 6.9), read only: changed by asking in the bar; Settings can only switch one off or on. */
-      automations: async () => (await engine.automations()) ?? [],
-      setAutomationOn: async (id: string, on: boolean) => (await engine.setAutomationOn(id, on)) ?? (await engine.automations()) ?? [],
+      /**
+       * Every app's rules (SPEC 6.9), from Android (works with the engine stopped). The
+       * Automations app has the full view (hatch.automations); this is the short list.
+       */
+      automations: async () => automationItems(),
+      setAutomationOn: async (id: string, on: boolean) => {
+        await appRules('home').setEnabled(id, on);
+        return automationItems();
+      },
       /** "Permissions": what the app may use (health, calendar, ...); untick to take back. Hatch's own screens only. */
       permissions: (id: string) => HatchGrants.manage(id),
     },

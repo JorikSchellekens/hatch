@@ -40,6 +40,9 @@ const clip = (s: string) => {
   return one.length > MAX_TEXT ? `${one.slice(0, MAX_TEXT - 1)}…` : one;
 };
 
+/** The second argument of an action: who asked. */
+export type ActionContext = { via: 'bar' | 'rule' | 'app'; rule?: string; event?: Record<string, string> };
+
 export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT_MS) {
   // appId -> the bundle text it was evaluated from, and its exports.
   const cache = new Map<string, { code: string; exports: any }>();
@@ -53,7 +56,12 @@ export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT
     return exports;
   }
 
-  async function run(appId: string, actionId: string, params: Record<string, unknown> = {}): Promise<ActionOutcome> {
+  /**
+   * `context`: why it runs, for an action a rule started (SPEC 6.9): the
+   * rule's key and the event's values ({title, text, n, ...}). The action gets
+   * it as its second argument; from the bar it is {via: "bar"}.
+   */
+  async function run(appId: string, actionId: string, params: Record<string, unknown> = {}, context: ActionContext = { via: 'bar' }): Promise<ActionOutcome> {
     const t0 = Date.now();
     const ms = () => Date.now() - t0;
     // Checked here too, not only in hatchd: a received app's code must never run in this instance.
@@ -70,7 +78,7 @@ export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       const result = await Promise.race([
-        Promise.resolve().then(() => (fn as (p: Record<string, unknown>) => unknown)(params)),
+        Promise.resolve().then(() => (fn as (p: Record<string, unknown>, c: ActionContext) => unknown)(params, context)),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new TimeoutError()), limitMs);
         }),

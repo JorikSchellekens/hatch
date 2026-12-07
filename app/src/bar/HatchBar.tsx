@@ -68,12 +68,12 @@ import HatchUpdate from '../../../modules/hatch-engine/update';
 const B = tokens.bar;
 const R = tokens.wave.resting;
 const DN = tokens.wave.done;
-/** Done lines that must be read (an automation answer, or one on two lines) hold 80 ms a character, up to 7 s. */
+/** Done lines that must be read (a rule's answer, or one on two lines) hold 80 ms a character, up to 7 s. */
 const READ_MS_PER_CHAR = 80;
 const READ_HOLD_MAX = 7000;
-function readHold(tn: { appId: string | null; doneText: string | null }): number {
+function readHold(tn: { appId: string | null; doneText: string | null; rule?: boolean }): number {
   const text = tn.doneText ?? '';
-  if (tn.appId !== 'automations' && text.length <= tokens.bar.statusMaxChars) return DN.hold;
+  if (!tn.rule && text.length <= tokens.bar.statusMaxChars) return DN.hold;
   return Math.max(DN.hold, Math.min(READ_HOLD_MAX, text.length * READ_MS_PER_CHAR));
 }
 const M = tokens.motion;

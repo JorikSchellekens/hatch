@@ -276,6 +276,14 @@ declare module '@hatch/kit' {
     remove: Collection<T>['remove'];
   };
 
+  // ---- rules (SPEC 6.9): hatch.automations as hooks ----
+  type RuleTrigger = import('hatch').RuleTrigger;
+  type RuleInfo = import('hatch').RuleInfo;
+  /** Calls `fn` on a live trigger while the component is shown: useTrigger({ type: 'charging', on: true }, () => ...). */
+  export function useTrigger(trigger: RuleTrigger, fn: (event: Record<string, string>) => void): void;
+  /** This app's rules (or every app's with `all`, which asks once), fresh after each run. */
+  export function useRules(opts?: { all?: boolean }): { rules: RuleInfo[]; ready: boolean; error: string | null; reload(): void };
+
   // ---- groups (SPEC 6.10): the same API as hatch.group, as hooks ----
   type Group = import('hatch').Group;
   type GroupInfo = import('hatch').GroupInfo;

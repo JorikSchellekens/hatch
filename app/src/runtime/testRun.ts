@@ -351,6 +351,29 @@ export function testRunApi<T extends Record<string, any>>(api: T, log: Log = noo
     contacts: sampleContacts(),
     photos: samplePhotos(log),
     notifications: sampleNotifications(),
+    // Rules (SPEC 6.9) would change what runs on the real phone: reads answer empty,
+    // set/switch/run do nothing, live triggers never fire.
+    ...(api.automations
+      ? {
+          automations: keep('automations', api.automations, ['describe'], {
+            set: [undefined, true],
+            list: [[], true],
+            listAll: [[], true],
+            setEnabled: [undefined, true],
+            runNow: [undefined, true],
+            runs: [[], true],
+            emit: [undefined, false],
+            state: [{ charging: false, battery: 80, wifi: null, bluetooth: [], headphones: false, screen: true, dnd: false, time: '12:00' }, true],
+            places: [[], true],
+            placesFull: [[], true],
+            savePlace: [undefined, true],
+            removePlace: [undefined, true],
+            askPending: [[], true],
+            needs: [[], false],
+            openSettings: [false, false],
+          }),
+        }
+      : {}),
     // Hardware and other phones: refused, asynchronously.
     ble: refuseAll('ble', api.ble),
     nearby: refuseAll('nearby', api.nearby),

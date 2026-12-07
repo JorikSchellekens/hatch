@@ -50,6 +50,8 @@ export type Turn = {
   style: TurnStyle | null;
   /** Apps this turn removed (hatchd: a `REMOVE APP:` line). The bar's own app among them: its window closes after Undo's time. */
   removedApps?: string[];
+  /** A rule said in the bar (SPEC 6.9): its Done line is read, and Undo restores the app that owns the rule. */
+  rule?: boolean;
   t: number;
 };
 
@@ -409,9 +411,11 @@ function handle(m: any) {
           } catch {}
         }
       }
-      // `line`: hatchd's own Done line (an automation set up, SPEC 6.9), shown as is.
+      // `line`: hatchd's own Done line (a rule made or changed, SPEC 6.9), shown as is.
+      // A rule's Undo restores the app that owns it, which can differ from the one it was said in.
       return updateTurn(id, (t) => ({
         phase: 'done',
+        ...(m.rule ? { rule: true, ...(m.appId ? { appId: String(m.appId) } : {}) } : {}),
         commit: m.commit ?? null,
         name: m.name ?? t.name,
         answer: m.answer || '',
@@ -796,17 +800,12 @@ export async function improveSettings(patch?: Partial<ImproveSettings>): Promise
   return request<ImproveSettings>({ type: 'improveSettings', patch }, (m) => m.type === 'improveSettings');
 }
 
-/** An automation as Settings lists it (SPEC 6.9): changed by asking, only switched here. */
-export type AutomationItem = { id: string; name: string; on: boolean; when: string; trigger: string };
+/** A rule as hatchd lists it (SPEC 6.9; id is "<app>/<id>"). Switches are native: hatch.automations.setEnabled. */
+export type AutomationItem = { id: string; name: string; on: boolean; when: string; trigger: string; app: string };
 
 export async function automations(): Promise<AutomationItem[] | null> {
   const r = await request<{ items: AutomationItem[] }>({ type: 'automations' }, (m) => m.type === 'automations');
   return r ? r.items : null;
-}
-
-export async function setAutomationOn(id: string, on: boolean): Promise<AutomationItem[] | null> {
-  const r = await request<{ items: AutomationItem[] }>({ type: 'automationSet', id, on }, (m) => m.type === 'automations' || (m.type === 'error' && /automation/.test(m.message)));
-  return r?.items ?? null;
 }
 
 export async function newConversation(appId: string): Promise<boolean> {

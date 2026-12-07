@@ -12,7 +12,7 @@ import { installGlobalErrorHandler } from './src/runtime/errors';
 import { registerAutomationTask } from './src/runtime/automationTask';
 
 installGlobalErrorHandler();
-// Automations run apps' actions here with no screen (SPEC 6.9, native Automations.kt).
+// Rules run apps' actions here with no screen (SPEC 6.9, native Rules.kt).
 registerAutomationTask();
 
 function Main() {

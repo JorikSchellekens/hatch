@@ -64,6 +64,7 @@ export {
 } from './shared';
 export type { SharedList } from './shared';
 export { useCollection } from './data';
+export { useTrigger, useRules } from './rules';
 export type { DataRecord, DataQuery, Collection } from './data';
 export {
   AppIcon,

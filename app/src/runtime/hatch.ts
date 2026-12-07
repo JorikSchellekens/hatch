@@ -1,6 +1,6 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, apps, device, store, shared, data, net, ble, launcher, nearby, share, group, worker, and the
+// Implemented: app, apps, device, store, shared, data, net, ble, launcher, nearby, share, group, worker, automations, and the
 // phone data modules health, calendar, contacts, photos, notifications. The rest
 // arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
@@ -18,6 +18,7 @@ import { createNearby, createShare } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { createLauncher, type Launcher } from './launcher';
 import { appData } from '../../../packages/kit/src/data';
+import { appRules } from '../../../packages/kit/src/rules';
 import { createPersonal } from './personal';
 import * as PersonalNative from '../../../modules/hatch-personal';
 import { testRunApi } from './testRun';
@@ -141,6 +142,9 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     } catch {}
   });
 
+  // Rules (SPEC 6.9): live triggers end when the app closes or reloads (resources.ts).
+  const automations = appRules(appId, { release: (fn) => onRelease(appId, fn) });
+
   const api = {
     app,
     apps: createApps(appId),
@@ -161,6 +165,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     net: createNetFor(appId),
     group: appGroups(appId),
     worker,
+    automations,
     fs: notYet('fs'),
     shell: notYet('shell'),
   };

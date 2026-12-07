@@ -37,6 +37,7 @@ import * as usage from './usage';
 import { trackAppVisible } from './appVisibility';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
+import { appRules } from '../../../packages/kit/src/rules';
 
 /**
  * Groups (SPEC 6.10): the creator's changes reach everyone in the app's groups.
@@ -297,6 +298,20 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     engine.appOpened(appId);
     return () => engine.appClosed(appId);
   }, [appId, received]);
+
+  // Rules (SPEC 6.9): what this app's rules need is asked when it opens (never in the
+  // background), with the app on screen, so the ask makes sense. A few seconds in.
+  React.useEffect(() => {
+    if (selfTest) return;
+    const t = setTimeout(() => {
+      try {
+        void appRules(appId)
+          .askPending()
+          .catch(() => {});
+      } catch {}
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [appId, selfTest]);
 
   // Sessions for "What Hatch learns" (SPEC 4.4): this app's window in front = a session.
   // Not AppState: home and every local app share one process, so AppState stays
