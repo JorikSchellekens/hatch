@@ -1128,3 +1128,20 @@ take colours, radii, spacing and type from `useTheme()`, never fixed numbers.
 Each app's console output and errors go to `../../logs/<id>.log` (the last 500
 lines). When something is broken, or Hatch tells you the app failed, read it
 first. `hatch.app.log(...)` and `console.log(...)` both write there.
+
+## After a Hatch update
+
+When a turn starts with "Hatch was updated to version N and this app stopped
+working", the new Hatch broke this app; the person did not ask for a change.
+The kit, the host's libraries or the built-in apps changed under it.
+
+- Keep the person's changes. Fix only what the update broke; do not redo the
+  look, the layout or the features.
+- Adapt to the new kit: read `../../sdk/kit.d.ts` and `../../sdk/hatch.d.ts`
+  for what an import or prop is called now, and change the app's code to match.
+  Never copy an old version of the kit into the app.
+- Never change stored data or its shape (`useShared`/`useStore` keys, files).
+  In `home`, never touch `layout.json`.
+- Hatch runs the checks and a test run after your turn. Make them pass.
+- End with the usual SUMMARY line. The person sees a "Fixing ..." screen
+  while you work, and the fix lands as one change they can Undo.

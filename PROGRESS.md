@@ -1,6 +1,49 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Getting fixed after a Hatch update (owner: "malleable front end ... we could easily
+  break stuff that someone else has coded on top, so you should have a fallback to just like open
+  a Claude and fix it with a very clear screen that getting fixed"). Branch feat/getting-fixed.
+  SPEC 3.3 "Getting fixed after a Hatch update". HATCHD_VERSION 0.7.9.
+  - Detection: EngineV2.kt now passes HATCH_APK_VERSION (versionCode) and HATCH_APK_STAMP
+    (lastUpdateTime); hatchd/src/afterUpdate.mjs compares them with
+    $HATCH_PRIVATE/after-update.json (Termux engine: hatchd VERSION). New APK: every app's commit
+    is noted before updateDefaults (for "Go back to before the update"), then, after the login
+    check, every app is built and checked again (engine.checkApp: the normal #checks with a
+    render-only self-test; waits up to 20 s for the phone to offer self-tests, needs measuring on
+    the S23), home first. Received apps and apps with no index.tsx are skipped.
+  - Fix: engine.fixAfterUpdate, one turn in the app's session (prompt names the version and the
+    errors, keeps the owner's changes, home: not layout.json), queued with #enqueue (home's first
+    in line), normal checks and fix rounds, commit "Fix after the Hatch update" with Undo. One
+    automatic fix per app per update (attempts persisted; a fix cut off by a restart counts and
+    shows "stopped before it was done"). Crash on screen within 24 h (appCrashed from the hosts,
+    or a failed `rendered` with no turn waiting; reports about an older bundle seq and apps the
+    run has not checked yet are ignored) starts the same fix once; after that the screen says it
+    failed. Signed out or out of usage: state needs, the attempt is not used.
+  - Go back to before the update: only when the noted commit differs from now (git diff) and
+    still builds (bundled from git in <root>/.goback/<id>, removed after); then a normal
+    engine.restore (Go back with Undo), state reverted.
+  - Screen: app/src/fixing/GettingFixed.tsx (ThemeProvider fixed, nothing from home/ui.json/
+    theme.json). HomeHost shows it instead of SafeHome while home's item is checking, fixing,
+    failed or needs; MiniAppHost instead of the crash screen. Live status from hatchd's
+    updateFix items (the fix turn's tool lines). Home: Use the shipped home for now (cancels the
+    fix, then rescue.resetHome), Rescue, Open an app (plain A to Z rows). App: Close. Failed:
+    Try again, Go back to before the update, Rescue (and Sign in to Claude when signed out).
+    Hosts reload when the item turns fixed or reverted.
+  - Protocol: checkAfterUpdate -> checkedAfterUpdate (also broadcast with requestId null when the
+    start-up run ends: the updater can wait for it), updateFix (request, broadcast, hello),
+    retryUpdateFix, undoUpdate, appCrashed. client.ts: reportCrash, retryUpdateFix, undoUpdate,
+    checkAfterUpdate, updateFixOf; useEngine.ts useUpdateFix.
+  - Tests: harness section 23 (afterUpdateRun): version change with broken home and app, fixes
+    home first, passing apps get none, restart starts no second fix, crash within the window fixes
+    once then fails (no loop), received app never fixed, failed fix with Try again and Go back,
+    checkAfterUpdate. client.test.ts "getting fixed". sdk/miniapp-CLAUDE.md "After a Hatch update".
+  - Not done / unsure: the APK updater itself (another agent) should call checkAfterUpdate or
+    just let the new hatchd detect the version; the start-up run rebuilds and typechecks every
+    app (time on the S23 with many apps needs measuring); no phone test yet.
+  - Phone check: install a build with a changed versionCode while home has an import the new kit
+    lacks: home shows "Fixing your home screen" with live steps, then reloads by itself; Changes
+    has "Fix after the Hatch update" with Undo.
 - 2026-12-07: Hatch updates itself (owner: "auto updating ... the actual APK"). Branch
   feat/self-update, not pushed. SPEC 10 "Self-update". Fixed core.
   - CI: `version.json` (versionCode, versionName, commit, apk, sha256, size, builtAt) uploaded to
