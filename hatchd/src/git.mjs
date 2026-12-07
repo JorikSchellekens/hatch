@@ -73,7 +73,17 @@ export async function history(appId, limit = 100) {
     .map((rec) => {
       const [commit, ts, message, body = ''] = rec.split('\x1f');
       const trailer = (k) => body.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim() ?? null;
-      return { commit: commit.trim(), time: Number(ts) * 1000, message, auto: trailer('Hatch-Auto') === 'overnight', why: trailer('Hatch-Why'), summary: trailer('Hatch-Summary') };
+      // Hatch-Apps: a change that touched several apps at once (one request, one Go back).
+      const linked = trailer('Hatch-Apps');
+      return {
+        commit: commit.trim(),
+        time: Number(ts) * 1000,
+        message,
+        auto: trailer('Hatch-Auto') === 'overnight',
+        why: trailer('Hatch-Why'),
+        summary: trailer('Hatch-Summary'),
+        ...(linked ? { apps: linked.split(/[,\s]+/).filter(Boolean) } : {}),
+      };
     });
   const lines = await changedLines(appId, Math.min(limit, LINES_FOR));
   // Card lines written after the commit (summary.mjs), when Claude gave none.
@@ -178,4 +188,102 @@ export async function lastChanges(limit = 400) {
     }
   }
   return out;
+}
+
+// ---- changes across apps (one request may change several apps) -------------
+
+/**
+ * Every uncommitted file in the apps repo (git status, untracked included) and
+ * its content now: Map<path, Buffer|null> (null: deleted). Taken before a turn,
+ * so the turn's changes to other apps can be told apart from what was already
+ * uncommitted (home/layout.json, saved by home as the owner drags).
+ */
+export async function dirtyFiles() {
+  const r = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], { allowFail: true });
+  const out = new Map();
+  if (!r.ok) return out;
+  for (const rec of r.stdout.split('\0')) {
+    if (rec.length < 4) continue;
+    const f = rec.slice(3);
+    let data = null;
+    try {
+      data = fs.readFileSync(path.join(config.apps, f));
+    } catch {}
+    out.set(f, data);
+  }
+  return out;
+}
+
+/** App folders whose files differ between two dirtyFiles() maps (top-level files such as PREFERENCES.md are not apps). */
+export function appsChangedBetween(before, after) {
+  const ids = new Set();
+  const note = (f) => {
+    const i = f.indexOf('/');
+    if (i > 0) ids.add(f.slice(0, i));
+  };
+  for (const [f, b] of after) {
+    const a = before.get(f);
+    if (a === undefined || (a === null) !== (b === null) || (a && b && !a.equals(b))) note(f);
+  }
+  for (const f of before.keys()) if (!after.has(f)) note(f);
+  return ids;
+}
+
+/**
+ * Puts one app folder back exactly as it was when `before` (dirtyFiles) was
+ * taken: committed files from HEAD, then the files that were uncommitted then.
+ * Ignored files (.hatch/, dist/) stay. A folder that did not exist then is removed.
+ */
+export async function revertToDirty(appId, before, existed = true) {
+  const dir = path.join(config.apps, appId);
+  if (!existed) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  await git(['checkout', '-q', 'HEAD', '--', `${appId}/`], { allowFail: true });
+  await git(['clean', '-fdq', '--', `${appId}/`], { allowFail: true });
+  for (const [f, data] of before) {
+    if (!f.startsWith(`${appId}/`)) continue;
+    const file = path.join(config.apps, f);
+    if (data === null) fs.rmSync(file, { force: true });
+    else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, data);
+    }
+  }
+}
+
+/** {commit (short), apps: [ids from its Hatch-Apps trailer], parent} for each commit in `range` that touched appId/. */
+export async function linkedCommits(appId, range) {
+  const r = await git(['log', '--format=%x1e%h%x1f%b', range, '--', `${appId}/`], { allowFail: true });
+  if (!r.ok) return [];
+  return r.stdout
+    .split('\x1e')
+    .filter((x) => x.trim())
+    .map((rec) => {
+      const [commit, body = ''] = rec.split('\x1f');
+      const m = body.match(/^Hatch-Apps:\s*(.+)$/m);
+      return { commit: commit.trim(), apps: m ? m[1].trim().split(/[,\s]+/).filter(Boolean) : [] };
+    });
+}
+
+/** Short hashes of commits in `range` that touched appId/, newest first. */
+export async function commitsIn(appId, range) {
+  const r = await git(['log', '--format=%h', range, '--', `${appId}/`], { allowFail: true });
+  return r.ok ? r.stdout.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+}
+
+/** Undoes one commit's changes to appId/ only (a reverse patch). False when it no longer applies. */
+export async function reverseCommit(appId, commit) {
+  const d = await git(['diff', '--binary', `${commit}^`, commit, '--', `${appId}/`], { allowFail: true });
+  if (!d.ok) return false;
+  if (!d.stdout.trim()) return true;
+  const tmp = path.join(config.apps, '.git', `hatch-reverse-${process.pid}.patch`);
+  fs.writeFileSync(tmp, d.stdout);
+  try {
+    const r = await git(['apply', '-R', '--whitespace=nowarn', tmp], { allowFail: true });
+    return r.ok;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }

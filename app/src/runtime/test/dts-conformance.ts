@@ -7,6 +7,7 @@ import type { HatchBle } from '../ble';
 import type { createNearby, createShare } from '../nearby';
 import type * as Personal from '../personal';
 import type * as Groups from '../../../../packages/kit/src/groups';
+import type { HatchApps } from '../appsApi';
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -22,4 +23,5 @@ export const notificationsMatches: Same<Personal.HatchNotifications, Sdk.HatchNo
 export const dataMatches: Same<ReturnType<typeof Personal.createPersonal>['health'], Sdk.HatchHealth> = true;
 export const groupsMatch: Same<Groups.HatchGroups, Sdk.HatchGroups> = true;
 export const groupMatches: Same<Groups.Group, Sdk.Group> = true;
+export const appsMatches: Same<HatchApps, Sdk.HatchApps> = true;
 export const workerMatches: Same<Groups.HatchWorker, Sdk.HatchWorker> = true;

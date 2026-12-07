@@ -333,6 +333,8 @@ export function testRunApi<T extends Record<string, any>>(api: T, log: Log = noo
     ...api,
     // onMessage stays: messages come from this test copy only (other apps do not run in a test).
     app: keep('app', api.app, ['log', 'onMessage', 'ask']),
+    // Another app's action would change the person's real data: a test tap does nothing.
+    ...(api.apps ? { apps: keep('apps', api.apps, [], { action: [{ ok: true, text: '', undo: null }, true] }) } : {}),
     device: keep('device', api.device, ['info'], {
       notify: [false, true],
       keepAwake: [undefined, true],

@@ -1,6 +1,6 @@
 // The `hatch` API facade (SPEC section 7), built once per mini-app so that
 // hatch.app.id and logging are scoped to the app that imports it.
-// Implemented: app, device, store, shared, data, net, ble, launcher, nearby, share, group, worker, and the
+// Implemented: app, apps, device, store, shared, data, net, ble, launcher, nearby, share, group, worker, and the
 // phone data modules health, calendar, contacts, photos, notifications. The rest
 // arrive in later steps and throw until then. sdk/hatch.d.ts must match this file exactly.
 import { Linking, Platform, Share } from 'react-native';
@@ -21,6 +21,7 @@ import { appData } from '../../../packages/kit/src/data';
 import { createPersonal } from './personal';
 import * as PersonalNative from '../../../modules/hatch-personal';
 import { testRunApi } from './testRun';
+import { createApps } from './appsApi';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
 let launcherApi: Launcher | null = null;
@@ -142,6 +143,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
 
   const api = {
     app,
+    apps: createApps(appId),
     device,
     store,
     shared,

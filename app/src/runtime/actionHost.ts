@@ -5,6 +5,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import { setActionRunner } from '../engine/client';
 import { createActionRunner } from './actions';
+import { setAppsDeps } from './appsApi';
 import { evaluateHeadless, makeAppConsole } from './loader';
 
 let installed = false;
@@ -21,6 +22,18 @@ export function installActions() {
   installed = true;
   setActionRunner(actionRunner().run);
 }
+
+// hatch.apps.action (a home screen button that runs another app's action) uses the same runner.
+setAppsDeps({
+  run: (appId, action, params) => actionRunner().run(appId, action, params),
+  isReceived: (id) => {
+    try {
+      return HatchGrants.receivedInfo(id) != null;
+    } catch {
+      return true; // unsure: refuse
+    }
+  },
+});
 
 function makeRunner() {
   return createActionRunner({

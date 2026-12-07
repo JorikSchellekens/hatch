@@ -22,6 +22,11 @@
 //   WITH_ACTIONS  a new app that declares the action addGlass in app.json (SPEC 6.8)
 //   DROP_ACTION   writes index.tsx without its actions export (the turn check must catch it)
 //   ASK_AUTOMATION ends the answer with an AUTOMATION: line (SPEC 6.9)
+//   TOUCH_HOME    also adds a button to ../home that runs this app's addGlass action
+//                 (hatch.apps.action) and shows its water.glasses (a turn that changes two apps)
+//   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
+//   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
+//   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
 // Automation prompts ("You manage Hatch automations") answer by the owner's words, see below.
 // Every other write keeps `export const actions` for the actions app.json declares.
 // A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
@@ -232,6 +237,22 @@ rl.on('line', async (line) => {
     write('index.tsx', good(label));
     const id = tool('Edit', { file_path: path.join(process.cwd(), 'index.tsx'), old_string: 'a', new_string: 'a' });
     result(id);
+  }
+  // A turn that changes the person's other apps too (owner 2026-12-07).
+  if (!isFix && !overnight && /TOUCH_(HOME|THREE|GIFT)/.test(text)) {
+    const me = path.basename(process.cwd());
+    const homeButton =
+      `import { Button, Screen, Text, useCollection } from '@hatch/kit';\nimport hatch from 'hatch';\n` +
+      `export default function Home() {\n  const today = useCollection<{ ml: number }>('water.glasses', { since: hatch.data.today() });\n` +
+      `  return (\n    <Screen>\n      <Text>{\`\${today.records.length} glasses today\`}</Text>\n` +
+      `      <Button title="Add a glass" onPress={() => { void hatch.apps.action('${me}', 'addGlass', { count: 1 }).then((r) => r.ok && hatch.app.log(r.text)); }} />\n` +
+      `    </Screen>\n  );\n}\n`;
+    if (/TOUCH_HOME|TOUCH_THREE/.test(text)) {
+      write('../home/index.tsx', /TOUCH_HOME_BREAK/.test(text) ? renderBreak : homeButton);
+      write('../home/NOTES.md', `# Home\n\n- A button for ${me}'s addGlass action.\n`);
+    }
+    if (/TOUCH_THREE/.test(text)) write('../third/index.tsx', good('third changed too'));
+    if (/TOUCH_GIFT/.test(text)) write('../gift/index.tsx', good('gift changed by another app'));
   }
   if (talky) say('Good. Now the notes.');
   write('NOTES.md', `notes ${Date.now()}\n`);

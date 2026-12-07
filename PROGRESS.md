@@ -1,6 +1,33 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: One request may change several apps (owner, after "Wean Off" declined to add
+  home screen buttons because the guide said home requests are turns on home). No widget
+  system: any turn may edit the owner's other apps in `../<id>/`, home included.
+  - Guide: sdk/miniapp-CLAUDE.md "Changing other apps" (minimal changes, follow and update the
+    other app's NOTES.md, layout.json only to place what was asked, never touch received apps;
+    a received app's turn changes only itself). claude.mjs's system line says the same, per app.
+  - Engine (engine.mjs): git status + content snapshot before Claude (git.dirtyFiles), changed
+    app folders after (appsChangedBetween), each checked like the app (#checksAll: bundle,
+    render or self-test, typecheck), fix rounds name the failing app, a final failure reverts
+    all of them exactly (revertToDirty keeps home's uncommitted layout.json). One commit with
+    `Hatch-Apps:`; history items carry `apps`; done/restored carry `apps`; the other apps' chats
+    get the turn. Go back/Undo from any of them takes all back (#linkedRestore: restoreTo when
+    nothing else changed the app since, else a reverse patch, else left alone). Changes refused
+    and put back: from or to a received app, a folder that was not an app, an app another turn
+    is changing. Watchers of touched apps wait for the checks (no half-written home reloads).
+    appStatus: `touching` marks other apps working; ready when kept, cleared when put back.
+  - API: `hatch.apps.action(appId, action, params)` (runtime/appsApi.ts, same headless runner
+    as the bar; received callers and targets refused; a no-op in test runs). Home reads the
+    owner's own apps' collections without the ask (HatchDataModule.kt, needs the APK build).
+  - Tests: harness section 20 (home button with action + data, both commit and rebuild; failing
+    home reverts both and keeps the dragged layout; Undo and Go back revert all; received app
+    cannot touch home or be touched; three apps), appsApi.test.ts, appStatus touching test.
+  - Known gap: a turn cut off by a hatchd restart puts its own app back, but changes it made to
+    other apps stay uncommitted until the next turn or Go back on them (the snapshot is not kept
+    across restarts).
+  - Phone check: in Wean Off, ask again for buttons on the home screen; expect home to change
+    with the buttons, both in Changes, and one Undo removing both.
 - 2026-12-06: The site deploys itself from GitHub main (pull-based; GitHub holds no server credentials).
   - apps-box runs `hatch-site-deploy.timer` every 2 minutes as user op. It starts
     `hatch-site-deploy.service`, which runs `/usr/local/bin/deploy-hatch-site deploy`.

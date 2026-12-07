@@ -236,6 +236,10 @@ export default function HomeHost() {
       if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || (m.type === 'error' && m.removed))) {
         emit('home:miniAppsChanged', m.appId ?? null);
       }
+      // One request changed several apps (apps: [...]): the others changed too.
+      if ((m.type === 'done' || m.type === 'restored') && Array.isArray(m.apps)) {
+        for (const other of m.apps) if (other !== m.appId && other !== HOME) emit('home:miniAppsChanged', other);
+      }
     });
     if (HatchRuntime.hasAllFilesAccess()) {
       HatchRuntime.installEngineFiles().catch(() => {});
@@ -351,7 +355,8 @@ function useSafeActions(reload: () => void): SafeActions {
   React.useEffect(() => {
     refresh();
     const off = engine.onMessage((m) => {
-      if (m.appId === HOME && (m.type === 'done' || m.type === 'restored' || m.type === 'error')) {
+      const touchedHome = m.appId === HOME || (Array.isArray(m.apps) && m.apps.includes(HOME));
+      if (touchedHome && (m.type === 'done' || m.type === 'restored' || m.type === 'error')) {
         setBusy(false);
         refresh();
       }

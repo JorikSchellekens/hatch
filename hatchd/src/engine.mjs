@@ -378,13 +378,21 @@ export class Engine {
     apps.appendChat(appId, { role: 'user', text: turn.text, requestId });
     const t0 = Date.now();
     let answer = '';
+    // What was uncommitted before Claude ran (home/layout.json, a received app's
+    // files), so the turn's changes to other apps can be found and, if needed,
+    // put back exactly (owner 2026-12-07: one request may change several apps).
+    turn.before = await git.dirtyFiles().catch(() => new Map());
+    turn.existed = appFolders();
+    turn.extras = [];
     try {
       // Every turn sees the phone's hatch.data collections (SPEC 6.7).
       answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
       if (turn.cancelled) return this.#stopped(turn);
 
-      // 1. the checks; 2. up to MAX_FIX_ROUNDS fix rounds in the same session (SPEC 4.2, 4.4).
-      let check = await this.#checks(turn);
+      // 1. the checks, for every app the turn changed; 2. up to MAX_FIX_ROUNDS
+      // fix rounds in the same session (SPEC 4.2, 4.4).
+      await this.#findExtras(turn);
+      let check = await this.#checksAll(turn);
       while (!check.ok && turn.rounds < MAX_FIX_ROUNDS && !turn.cancelled) {
         // The bar stays calm Working: "Fixing a small problem…" (INTERACTION 4.12).
         turn.rounds++;
@@ -393,7 +401,8 @@ export class Engine {
         this.#step(turn, { kind: 'fixed' });
         await this.#claudeTurn(turn, this.#checksFailedPrompt(appId, check));
         if (turn.cancelled) return this.#stopped(turn);
-        check = await this.#checks(turn);
+        await this.#findExtras(turn);
+        check = await this.#checksAll(turn);
       }
       if (turn.cancelled) return this.#stopped(turn);
       if (!check.ok && check.soft) {
@@ -407,6 +416,8 @@ export class Engine {
         // Back to the last committed version (a new app that never worked is
         // removed), and rebuild it: a bundle that built but failed to render
         // may already be on disk, and it must not stay there (SPEC 6.2).
+        // Every other app the turn changed goes back with it (all or nothing).
+        await this.#revertExtras(turn);
         const removed = await this.#discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         apps.appendChat(appId, { role: 'error', text: check.error, requestId });
@@ -447,10 +458,27 @@ export class Engine {
         if (turn.summaryLine) message = `${turn.text}\n\nHatch-Summary: ${turn.summaryLine}`;
         answer = stripSummary(answer);
       }
-      const commit = await git.commitPaths([`${appId}/`, 'PREFERENCES.md'], message);
+      // One commit for every app the turn changed: it shows in each app's
+      // Changes, and one Undo or Go back takes all of them back (restore).
+      // A change to yet another app after the checks (the look-over) was never checked: put it back.
+      const checked = new Set(turn.extras);
+      await this.#findExtras(turn);
+      const unchecked = turn.extras.filter((x) => !checked.has(x));
+      if (unchecked.length) {
+        await this.#revertExtras({ ...turn, extras: unchecked });
+        turn.extras = turn.extras.filter((x) => checked.has(x));
+      }
+      const extras = turn.extras;
+      if (extras.length) message += `${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-Apps: ${[appId, ...extras].join(', ')}`;
+      const commit = await git.commitPaths([`${appId}/`, ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message);
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
+      for (const x of extras) {
+        // The other app's conversation shows the change too, marked as asked from this app.
+        apps.appendChat(x, { role: 'user', text: turn.text, requestId, via: appId });
+        apps.appendChat(x, { role: 'assistant', text: answer, requestId, commit, via: appId });
+      }
       // The app was not on screen: the test run's opening picture is this change's history picture.
       if (commit && !turn.auto && turn.lastTest) keepPictures(appId, commit, null, turn.lastTest);
       // No SUMMARY line from Claude: a small call writes the card line from the diff, after Done.
@@ -473,14 +501,112 @@ export class Engine {
         timing: turn.timing ?? null,
         typeProblems: turn.typeProblems || 0,
         auto: turn.auto || undefined,
+        ...(extras.length ? { apps: [appId, ...extras] } : {}),
       });
     } catch (e) {
       if (turn.cancelled) return this.#stopped(turn);
+      await this.#findExtras(turn).catch(() => {});
+      await this.#revertExtras(turn).catch(() => {});
       turn.result = { error: String(e?.message || e), needs: e?.needs };
       apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId });
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
       this.emit({ type: 'error', requestId, appId, message: S.couldntReach, detail: String(e?.message || e) });
     }
+  }
+
+  // ---- turns that change other apps too (owner 2026-12-07) ---------------
+
+  /** Marks another app as being changed by this turn (once): its status ring, and no live reloads of half-written files. */
+  #touching(turn, otherId) {
+    turn.touched ??= new Set();
+    if (turn.touched.has(otherId)) return;
+    turn.touched.add(otherId);
+    // A change Hatch will put back (an app from someone else on either side) is not shown as one.
+    if (turn.auto || isReceived(turn.appId) || isReceived(otherId)) return;
+    this.emit({ type: 'touching', requestId: turn.requestId, appId: otherId, from: turn.appId, name: apps.readManifest(otherId)?.name ?? otherId });
+  }
+
+  /**
+   * Which other app folders this turn changed (git status against the snapshot
+   * taken before Claude ran), into turn.extras. Changes it may not keep are put
+   * back at once: any change by a turn for an app from someone else (it keeps
+   * its locks and changes only itself), changes to an app from someone else,
+   * to a folder that was not an app before the turn, or to an app another turn
+   * is changing right now.
+   */
+  async #findExtras(turn) {
+    if (!turn.before) return;
+    const now = await git.dirtyFiles().catch(() => null);
+    if (!now) return;
+    const changed = git.appsChangedBetween(turn.before, now);
+    changed.delete(turn.appId);
+    const ownReceived = isReceived(turn.appId);
+    const busy = new Set();
+    for (const t of this.turns.values()) {
+      if (t === turn) continue;
+      busy.add(t.appId);
+      for (const x of t.extras ?? []) busy.add(x);
+    }
+    const keep = [];
+    for (const id of [...changed].sort()) {
+      if (!apps.ID_RE.test(id) || (apps.RESERVED.has(id) && id !== 'home')) continue;
+      if (busy.has(id)) continue; // another turn's work, not ours
+      const allowed = !ownReceived && turn.existed?.has(id) && apps.readManifest(id) != null && !isReceived(id);
+      if (!allowed) {
+        await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
+        appLog(turn.appId, `put back a change to "${id}": ${ownReceived ? 'an app from someone else changes only itself' : 'that app may not be changed from here'}`);
+        if (turn.existed?.has(id) && apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
+        continue;
+      }
+      keep.push(id);
+      this.#touching(turn, id);
+    }
+    turn.extras = keep;
+  }
+
+  /** Puts every other app this turn changed back as it was before the turn, and rebuilds it. */
+  async #revertExtras(turn) {
+    for (const id of turn.extras ?? []) {
+      await git.revertToDirty(id, turn.before, true).catch(() => {});
+      try {
+        refreshGlyph(apps.appDir(id), config.root);
+      } catch {}
+      if (apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
+    }
+    turn.extras = [];
+  }
+
+  /**
+   * The checks for the turn's app and every other app it changed. The others
+   * are built, rendered (home on screen) or test-run like the app itself.
+   * {ok} or {ok:false, stage, error, soft, typeErrors, failedApps}.
+   */
+  async #checksAll(turn) {
+    const main = await this.#checks(turn);
+    if (!turn.extras?.length) return main.ok ? main : { ...main, failedApps: [turn.appId] };
+    const results = [[turn.appId, main]];
+    for (const id of turn.extras) {
+      turn.subs ??= new Map();
+      let sub = turn.subs.get(id);
+      if (!sub) {
+        sub = { requestId: turn.requestId, appId: id, isNew: false, auto: turn.auto, steps: [], rounds: 0, firstBundle: false, final: false, parent: turn };
+        turn.subs.set(id, sub);
+      }
+      sub.rounds = turn.rounds;
+      sub.selfTestTaps = turn.auto ? 0 : undefined;
+      results.push([id, await this.#checks(sub)]);
+    }
+    const failed = results.filter(([, r]) => !r.ok);
+    if (!failed.length) return { ok: true };
+    const label = (id) => (id === turn.appId ? '' : `In ../${id} (${id === 'home' ? 'the home screen app' : `the app "${apps.readManifest(id)?.name ?? id}"`}), which this turn also changed:\n`);
+    return {
+      ok: false,
+      stage: failed[0][1].stage,
+      error: failed.map(([id, r]) => label(id) + r.error).join('\n\n').slice(0, 6000),
+      soft: failed.every(([, r]) => r.soft),
+      typeErrors: failed.reduce((n, [, r]) => n + (r.typeErrors || 0), 0),
+      failedApps: failed.map(([id]) => id),
+    };
   }
 
   /**
@@ -736,6 +862,10 @@ export class Engine {
   }
 
   async #stopped(turn) {
+    if (turn.before) {
+      await this.#findExtras(turn).catch(() => {});
+      await this.#revertExtras(turn).catch(() => {});
+    }
     const removed = await this.#discard(turn.appId).catch(() => false);
     if (!removed) await this.#bundle(turn.appId).catch(() => {});
     apps.appendChat(turn.appId, { role: 'stopped', requestId: turn.requestId });
@@ -770,12 +900,15 @@ export class Engine {
   }
 
 
-  /** The follow-up after failed checks (SPEC 4.4): same session, every failure at once. */
+  /** The follow-up after failed checks (SPEC 4.4): same session, every failure at once, for every app the turn changed. */
   #checksFailedPrompt(appId, check) {
-    const log = check.stage === 'render' || check.stage === 'test' ? apps.logTail(appId, 40) : '';
+    const failed = check.failedApps?.length ? check.failedApps : [appId];
+    const logs = check.stage === 'render' || check.stage === 'test'
+      ? failed.map((id) => [id, apps.logTail(id, 40)]).filter(([, l]) => l)
+      : [];
     return (
       `The checks failed:\n\n${check.error}\n\n` +
-      (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
+      logs.map(([id, log]) => `Last lines of /sdcard/Hatch/logs/${id}.log:\n${log}\n\n`).join('') +
       `Fix them with the smallest change that keeps what the person asked for. ` +
       `"${TEST_RUN_BLOCKED}: ..." is never an error: the test run leaves that phone feature out on purpose, so keep code that uses it. ` +
       `UI-thread code (worklets, useAnimatedStyle, gesture callbacks) may only call functions marked 'worklet'; use scheduleOnRN for anything else. ` +
@@ -787,7 +920,7 @@ export class Engine {
   async #claudeTurn(turn, text) {
     const { appId, requestId } = turn;
     const s = apps.session(appId);
-    const proc = this.pool.get(appId, apps.appDir(appId), s);
+    const proc = this.pool.get(appId, apps.appDir(appId), s, { received: isReceived(appId) });
     turn.proc = proc;
     turn.final = false;
     let lastLine = '';
@@ -818,6 +951,10 @@ export class Engine {
         pending.delete(ev.id);
         if (tool && /^(Write|Edit|MultiEdit|Bash)$/.test(tool.name) && !ev.isError) {
           writes.add(tool.input?.file_path);
+          // A write into another app's folder (a home screen button for this app):
+          // that app shows as being changed, and its watcher waits for the checks.
+          const other = otherAppOf(tool.input?.file_path, appId);
+          if (other) this.#touching(turn, other);
           this.#scheduleLiveBundle(turn);
         }
       } else if (ev.kind === 'login') {
@@ -1020,7 +1157,7 @@ export class Engine {
         const f = String(file || '');
         if (!f || /^(dist|\.hatch|node_modules)(\/|$)/.test(f) || f.startsWith('.')) return;
         if (!/\.(tsx?|jsx?|json)$/.test(f)) return;
-        if ([...this.turns.values()].some((t) => t.appId === appId)) return; // the turn bundles
+        if ([...this.turns.values()].some((t) => t.appId === appId || t.touched?.has(appId))) return; // the turn bundles
         clearTimeout(timer);
         timer = setTimeout(async () => {
           try {
@@ -1059,6 +1196,8 @@ export class Engine {
       });
     }
     return this.#enqueue(appId, requestId, async () => {
+      // Changes made by one request across several apps (Hatch-Apps) go back together.
+      const others = await this.#linkedRestore(appId, commit);
       const { existed } = await git.restoreTo(appId, commit);
       if (existed) {
         try {
@@ -1068,11 +1207,66 @@ export class Engine {
       } else {
         this.pool.drop(appId);
       }
-      const label = existed ? `Go back to ${commit}` : `Remove ${appId}`;
-      const made = await git.commitPaths([`${appId}/`], label);
+      for (const id of others) {
+        if (!fs.existsSync(apps.appDir(id))) {
+          this.pool.drop(id);
+          continue;
+        }
+        try {
+          refreshGlyph(apps.appDir(id), config.root);
+        } catch {}
+        if (apps.hasEntry(id)) await this.#bundle(id).catch((e) => this.emit({ type: 'bundleError', appId: id, message: String(e?.message || e) }));
+      }
+      let label = existed ? `Go back to ${commit}` : `Remove ${appId}`;
+      if (others.length) label += `\n\nHatch-Apps: ${[appId, ...others].join(', ')}`;
+      const made = await git.commitPaths([`${appId}/`, ...others.map((x) => `${x}/`)], label);
       if (existed) apps.appendChat(appId, { role: 'restore', commit: made, to: commit });
-      this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: !existed });
+      for (const id of others) apps.appendChat(id, { role: 'restore', commit: made, to: commit, via: appId });
+      this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: !existed, ...(others.length ? { apps: [appId, ...others] } : {}) });
     });
+  }
+
+  /**
+   * Going back in appId to `commit` undoes the changes after it. Those that
+   * also changed other apps (one request, several apps: Hatch-Apps) are undone
+   * in those apps too: the app goes back to `commit` when nothing else changed
+   * it since, otherwise just those changes are taken out (a reverse patch; an
+   * app where that no longer applies is left as it is). Returns the other apps
+   * it changed. Apps another turn is changing right now are left alone.
+   */
+  async #linkedRestore(appId, commit) {
+    const undone = (await git.linkedCommits(appId, `${commit}..HEAD`)).filter((c) => c.apps.length > 1);
+    if (!undone.length) return [];
+    const busy = new Set([...this.turns.values()].flatMap((t) => [t.appId, ...(t.extras ?? [])]));
+    const ids = [...new Set(undone.flatMap((c) => c.apps))].filter((id) => id !== appId && apps.ID_RE.test(id) && !busy.has(id) && !isReceived(id));
+    const before = await git.dirtyFiles().catch(() => new Map());
+    const done = [];
+    for (const id of ids) {
+      const linked = new Set(undone.filter((c) => c.apps.includes(id)).map((c) => c.commit));
+      const since = await git.commitsIn(id, `${commit}..HEAD`);
+      try {
+        if (since.every((c) => linked.has(c))) {
+          await git.restoreTo(id, commit);
+          done.push(id);
+          continue;
+        }
+        let okAll = true;
+        for (const c of since.filter((x) => linked.has(x))) {
+          if (!(await git.reverseCommit(id, c))) {
+            okAll = false;
+            break;
+          }
+        }
+        if (okAll) done.push(id);
+        else {
+          await git.revertToDirty(id, before);
+          appLog(appId, `going back: "${id}" changed since, so its part of the change stays`);
+        }
+      } catch (e) {
+        appLog(appId, `going back: could not take "${id}" back: ${String(e?.message || e).slice(0, 200)}`);
+      }
+    }
+    return done;
   }
 
   /** A fresh session id; NOTES.md stays, so Claude keeps what it knows about the app (SPEC 4.2). */
@@ -1187,6 +1381,30 @@ export function pointedAt(target) {
     : '';
   const comp = clip(target.component || 'element', 60);
   return `\n\n(While saying this, the person pointed at "${clip(target.label || 'this part', 40)}" on screen: <${comp}${props ? ' ' + props : ''}>${src}. "This" means that element.)`;
+}
+
+/** Every folder in the apps repo now (app or not). */
+function appFolders() {
+  try {
+    return new Set(fs.readdirSync(config.apps, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name));
+  } catch {
+    return new Set();
+  }
+}
+
+/** An app from someone else (SPEC 13): it runs locked, and only its own turns change it, and only it. */
+function isReceived(appId) {
+  return apps.readManifest(appId)?.origin === 'received';
+}
+
+/** The id of another app folder a written file belongs to ("../home/index.tsx" from a turn on "vaping"), or null. */
+export function otherAppOf(file, appId) {
+  if (typeof file !== 'string' || !file) return null;
+  const abs = path.resolve(apps.appDir(appId), file);
+  const rel = path.relative(config.apps, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  const id = rel.split(path.sep)[0];
+  return id !== appId && rel.includes(path.sep) && apps.ID_RE.test(id) ? id : null;
 }
 
 /** Automations come only from the owner's own bar: home, or one of their own apps (SPEC 6.9). */

@@ -268,7 +268,7 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
 - **Usage limits:** when `claude` reports a limit, the bar shows a calm message with the reset time. To stay within limits:
   - at most 2 apps can be working at once;
   - auto-fix runs at most 2 fix rounds per turn (§4.4);
-  - Claude's context is limited to the target app's folder.
+  - Claude works in the target app's folder (its other apps only when a request needs them, §4.2).
 - **The model is Hatch's choice, not the CLI's** (owner 2026-12-06): app turns run with
   `--model opus` (config.mjs `model`), Claude Code's alias for the latest Opus, which is also
   the CLI default on every subscription plan today; pinning it means a CLI update cannot
@@ -313,6 +313,23 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 2. runs the checks (§4.4); if any fails, sends the errors back to Claude to fix, at most 2 rounds ("auto-fix");
 3. commits to git, with the prompt as the commit message;
 4. reports Done.
+
+**One request, several apps** (owner 2026-12-07). "Some buttons on the homescreen of my launcher",
+asked inside the quit-vaping app, needs a change to `home` too. There is no special widget system:
+any turn may change the owner's other apps (`../<id>/`, home included) when the request needs it
+(miniapp-CLAUDE.md "Changing other apps"). hatchd notes what was uncommitted before Claude runs
+(git status and content, e.g. home's dragged `layout.json`), and after the turn finds every other
+app folder that changed (`touching` marks each as being changed). Each of them is bundled, checked
+and self-tested like the app itself; a failure in any goes to the same fix rounds (the prompt names
+the app, "In ../home ..."); if it still fails, all of them go back to exactly how they were before
+the turn. Every app reloads from its new bundle (home live). One commit covers all of them, with a
+`Hatch-Apps: <id>, <id>` trailer: it shows in each app's Changes and conversation, `done` and
+`restored` carry `apps`, and Undo or Go back from any of them takes all of them back (an app
+changed again since gets just that change reversed, or is left as it is if that no longer
+applies). Locks hold: an app from someone else is never changed by another app's turn, and a turn
+for an app from someone else changes only its own folder; hatchd puts any such change back.
+`hatch.apps.action(appId, action, params)` lets home run an app's action without opening it (as
+the bar does), and home reads the owner's own apps' `hatch.data` collections without asking.
 
 ### 4.3 hatchd protocol
 - **Where it runs:** hatchd is a Node daemon shipped in the APK (`assets/hatchd/`). Setup copies it into Termux.

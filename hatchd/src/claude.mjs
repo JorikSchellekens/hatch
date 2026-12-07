@@ -7,9 +7,15 @@
 import { spawn } from 'node:child_process';
 import { config, claudeArgv, claudeEnv, turnModel } from './config.mjs';
 
-const SYSTEM_APPEND = (appId) =>
+const SYSTEM_APPEND = (appId, { received = false } = {}) =>
   `You are building and changing the Hatch mini-app "${appId}". Your working directory is its folder. ` +
-  `Follow ../CLAUDE.md exactly. Never write outside this folder except ../PREFERENCES.md and ../../theme.json. ` +
+  `Follow ../CLAUDE.md exactly. ` +
+  // Owner 2026-12-07: a request may change the owner's other apps too (a home
+  // screen button for this app); hatchd checks, commits and undoes them together.
+  // An app from someone else stays locked to its own folder.
+  (received
+    ? `This app came from someone else: never write outside this folder except ../PREFERENCES.md and ../../theme.json. `
+    : `Never write outside this folder except ../PREFERENCES.md, ../../theme.json, and the person's other apps in ../<id>/ when the request needs them (see "Changing other apps" in ../CLAUDE.md). `) +
   // The visual history shows this line on the change's card (SPEC 4.4).
   `When you changed the app, end your reply with one last line "SUMMARY: <what changed, in under 8 plain words>", e.g. "SUMMARY: Weekly chart of your glasses".`;
 
@@ -38,8 +44,9 @@ export function interpret(m) {
 
 /** A warm streaming claude process for one app. */
 export class ClaudeProcess {
-  constructor({ appId, dir, sessionId, resume }) {
+  constructor({ appId, dir, sessionId, resume, received = false }) {
     this.appId = appId;
+    this.received = received;
     this.dir = dir;
     this.sessionId = sessionId;
     this.resume = resume;
@@ -64,7 +71,7 @@ export class ClaudeProcess {
       '--verbose',
       this.resume ? '--resume' : '--session-id', this.sessionId,
       '--dangerously-skip-permissions',
-      '--append-system-prompt', SYSTEM_APPEND(this.appId),
+      '--append-system-prompt', SYSTEM_APPEND(this.appId, { received: this.received }),
     ];
     const { model, effort } = turnModel();
     this.asked = model;
@@ -161,14 +168,14 @@ export class WarmPool {
     this.timer.unref();
   }
 
-  get(appId, dir, session) {
+  get(appId, dir, session, { received = false } = {}) {
     let p = this.procs.get(appId);
-    if (p && (p.sessionId !== session.sessionId || !p.alive)) {
+    if (p && (p.sessionId !== session.sessionId || !p.alive || p.received !== received)) {
       p.stop();
       p = null;
     }
     if (!p) {
-      p = new ClaudeProcess({ appId, dir, sessionId: session.sessionId, resume: session.started });
+      p = new ClaudeProcess({ appId, dir, sessionId: session.sessionId, resume: session.started, received });
       this.procs.set(appId, p);
     }
     this.trim(appId);

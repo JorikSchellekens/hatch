@@ -552,7 +552,85 @@ async function fakeRun() {
   ok(!list17.items.some((a) => a.appId === nbId), 'not in the recent list');
 
   await automationsRun(water);
+  await crossAppRun(water);
   await restartRun(id);
+}
+
+// 20. One request changes several apps (owner 2026-12-07): "some buttons on the
+// homescreen of my launcher" asked inside an app. Every app it touched is
+// checked, committed in one commit and reloaded; a failure in any of them puts
+// all of them back; one Go back takes all of them back; an app from someone
+// else neither changes others nor is changed by them.
+async function crossAppRun(water) {
+  const apps = path.join(root, 'apps');
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const file = (id, f) => fs.readFileSync(path.join(apps, id, f), 'utf8');
+  const mkApp = (id, name, label) => {
+    fs.mkdirSync(path.join(apps, id), { recursive: true });
+    fs.writeFileSync(path.join(apps, id, 'app.json'), JSON.stringify({ id, name, entry: 'index.tsx', origin: 'local' }, null, 2));
+    fs.writeFileSync(path.join(apps, id, 'index.tsx'), `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`);
+  };
+  mkApp('home', 'Home', 'home v1');
+  fs.writeFileSync(path.join(apps, 'home', 'layout.json'), '{"version":1,"pages":[]}\n');
+  mkApp('third', 'Third', 'third v1');
+  g('add', '--', 'home/', 'third/');
+  g('commit', '-q', '-m', 'home and third');
+  const homeV1 = file('home', 'index.tsx');
+  const thirdV1 = file('third', 'index.tsx');
+
+  // A turn in the water app adds a home button that runs its action and shows its data.
+  const n0 = msgs.length;
+  const a = await ask('TOUCH_HOME put a log button on my home screen', water);
+  const after = msgs.slice(n0);
+  ok(a.end.type === 'done' && a.end.commit && JSON.stringify(a.end.apps) === JSON.stringify([water, 'home']), `a turn in ${water} changed home too: done ${a.end.commit} apps ${JSON.stringify(a.end.apps)}`);
+  const files = g('show', '--name-only', '--format=', a.end.commit).split('\n');
+  ok(files.includes('home/index.tsx') && files.some((f) => f.startsWith(`${water}/`)), `one commit for both apps: ${files.join(', ')}`);
+  ok(/hatch\.apps\.action\('/.test(file('home', 'index.tsx')) && file('home', 'index.tsx').includes(`'${water}', 'addGlass'`), 'home calls the app\'s action');
+  ok(after.some((m) => m.type === 'touching' && m.requestId === a.requestId && m.appId === 'home' && m.from === water), 'home was marked as being changed while the turn ran');
+  ok(after.some((m) => m.type === 'bundled' && m.appId === 'home') && after.some((m) => m.type === 'bundled' && m.appId === water), 'both apps were rebuilt (they reload)');
+  ok((distOf('home') ?? '').includes('addGlass'), 'home\'s new bundle has the button');
+  ok(!after.some((m) => m.type === 'fixing' && m.requestId === a.requestId), 'home typechecks against hatch.apps and useCollection (no fix round)');
+  send({ type: 'history', appId: 'home' });
+  const hh = await wait((m) => m.type === 'history' && m.appId === 'home' && m.items[0]?.commit === a.end.commit);
+  ok(JSON.stringify(hh.items[0].apps) === JSON.stringify([water, 'home']), `home's Changes shows the change, linked: ${JSON.stringify(hh.items[0].apps)}`);
+  send({ type: 'chat', appId: 'home' });
+  const hc = await wait((m) => m.type === 'chat' && m.appId === 'home' && m.turns.some((t) => t.requestId === a.requestId));
+  ok(hc.turns.find((t) => t.requestId === a.requestId).commit === a.end.commit, 'home\'s conversation shows the change too');
+
+  // One Undo (in the app it was asked in) takes both apps back.
+  send({ type: 'restore', appId: water, commit: `${a.end.commit}^`, requestId: 'x1' });
+  const u = await wait((m) => m.type === 'restored' && m.requestId === 'x1');
+  ok(file('home', 'index.tsx') === homeV1 && !/hatch\.apps/.test(distOf('home') ?? ''), 'Undo took home back too, and rebuilt it');
+  ok(JSON.stringify(u.apps) === JSON.stringify([water, 'home']) && g('show', '--name-only', '--format=', u.commit).includes('home/index.tsx'), `one Go back commit for both: ${JSON.stringify(u.apps)}`);
+
+  // Home's own check fails and keeps failing: both apps go back, and home's unsaved layout stays.
+  fs.writeFileSync(path.join(apps, 'home', 'layout.json'), '{"version":1,"pages":[],"dragged":true}\n');
+  const waterBefore = src(water);
+  const headBefore = g('rev-parse', 'HEAD');
+  const b = await ask('TOUCH_HOME_BREAK a broken home button', water);
+  ok(b.end.type === 'error', `a home that fails its checks fails the turn (${b.end.type})`);
+  const fx = msgs.find((m) => m.type === 'fixing' && m.requestId === b.requestId);
+  ok(fx && /\.\.\/home/.test(fx.detail), 'the fix round was told the failure is in ../home');
+  ok(file('home', 'index.tsx') === homeV1 && src(water) === waterBefore && g('rev-parse', 'HEAD') === headBefore, 'both apps are back as they were, nothing committed');
+  ok(file('home', 'layout.json').includes('"dragged":true'), 'home\'s layout the owner dragged (not committed) is kept');
+  ok(!(distOf('home') ?? '').includes('BREAK_RENDER'), 'home\'s bundle is the last good one');
+
+  // An app from someone else changes only itself; nothing else changes it.
+  const c = await ask('TOUCH_HOME from the gift', 'gift');
+  ok(c.end.type === 'done' && !c.end.apps && file('home', 'index.tsx') === homeV1, `a received app's turn cannot touch home (${c.end.type}, apps ${JSON.stringify(c.end.apps)})`);
+  const giftNow = file('gift', 'index.tsx');
+  const d = await ask('TOUCH_GIFT reach into the gift', water);
+  ok(d.end.type === 'done' && !d.end.apps && file('gift', 'index.tsx') === giftNow, 'another app\'s turn cannot change a received app');
+
+  // Three apps at once, and one Go back for all three.
+  const e = await ask('TOUCH_THREE home and third too', water);
+  ok(e.end.type === 'done' && JSON.stringify(e.end.apps) === JSON.stringify([water, 'home', 'third']), `three apps in one turn: ${JSON.stringify(e.end.apps)}`);
+  ok(file('third', 'index.tsx').includes('third changed too') && /hatch\.apps\.action/.test(file('home', 'index.tsx')), 'all three changed');
+  // Go back from home's Changes (not the app it was asked in) takes all three back.
+  send({ type: 'restore', appId: 'home', commit: `${e.end.commit}^`, requestId: 'x2' });
+  const u2 = await wait((m) => m.type === 'restored' && m.requestId === 'x2');
+  ok(file('home', 'index.tsx') === homeV1 && file('third', 'index.tsx') === thirdV1 && !src(water).includes('TOUCHTHREE'), 'one Go back from home took all three back');
+  ok(u2.apps?.length === 3, `restored names all three: ${JSON.stringify(u2.apps)}`);
 }
 
 // 19. hatchd stops mid-turn (Hatch updated, the engine killed): at the next

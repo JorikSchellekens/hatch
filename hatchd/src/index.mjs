@@ -52,6 +52,9 @@
 //   needs, started, appCreated, appReady, choose, restored,
 //   appStatus {items:[{appId, name, state:"working"|"ready"|"needs", isNew, why, removed, text, t}]}
 //   (also in hello: apps being worked on, ready, or needing the owner; appStatus.mjs).
+//   A turn may change the owner's other apps too (owner 2026-12-07): touching {requestId, appId, from, name}
+//   says another app is being changed; done and restored then carry apps:[the turn's app, ...others]
+//   (one commit with a "Hatch-Apps" trailer, in each app's history as items[].apps).
 // hatchd -> one client: action {requestId, appId, name, action, title, params, status, via} (run it, show the
 //   result: SPEC 6.8), runAction {requestId, appId, action, params, title} (run it, no bar; reply actionResult).
 import fs from 'node:fs';

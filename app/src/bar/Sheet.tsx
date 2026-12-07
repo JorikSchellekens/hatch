@@ -110,7 +110,7 @@ export default function Sheet({
     () =>
       engine.onMessage((m) => {
         if (m.type === 'defaultRetried' && m.appId === appId) setTrying(false);
-        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || mode === 'recent')) {
+        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || (Array.isArray(m.apps) && m.apps.includes(appId)) || mode === 'recent')) {
           setTimeout(refresh, 100);
         }
       }),

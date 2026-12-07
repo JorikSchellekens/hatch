@@ -76,6 +76,10 @@ class HatchDataModule : Module() {
       val owner = DataStore.owner(ctx, name)
       if (owner == null || owner == who) return@Coroutine true
       if (DataStore.isGranted(ctx, who, name)) return@Coroutine true
+      // The home screen is trusted with the owner's own apps' data (owner 2026-12-07):
+      // a home button for an app shows that app's numbers without asking. Data of an
+      // app from someone else still asks.
+      if (!locked && who == "home" && !ReceivedApps.isReceived(ctx, owner)) return@Coroutine true
       val key = "$instanceId|$who|$name"
       synchronized(session) { session[key] }?.let { return@Coroutine it }
       val (deferred, mine) = synchronized(session) {

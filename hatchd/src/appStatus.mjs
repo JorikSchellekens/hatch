@@ -46,6 +46,8 @@ export class AppStatus {
     this.items = new Map();
     /** requestId -> appId, for turns this tracks */
     this.reqs = new Map();
+    /** requestId -> Set of other apps the turn is changing too (a home button for the app asked in) */
+    this.also = new Map();
     /** window -> Set of appIds on screen */
     this.views = new Map();
     this.workingText = null;
@@ -122,6 +124,16 @@ export class AppStatus {
         this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: !!m.isNew, why: null, removed: false, text: clip(m.text), requestId: id });
         return;
       }
+      case 'touching': {
+        // The turn changes another app too: it shows as being changed until the turn ends.
+        if (!id || !m.appId || NOT_APPS.has(m.appId)) return;
+        let set = this.also.get(id);
+        if (!set) this.also.set(id, (set = new Set()));
+        if (set.has(m.appId)) return;
+        set.add(m.appId);
+        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: false, why: null, removed: false, text: clip(m.text), requestId: id });
+        return;
+      }
       case 'appCreated': {
         const appId = this.reqs.get(id);
         const e = appId && this.items.get(appId);
@@ -129,6 +141,7 @@ export class AppStatus {
         return;
       }
       case 'done': {
+        this.#endAlso(id, m.stopped ? [] : m.apps);
         const appId = this.#take(id);
         if (!appId) return;
         const e = this.items.get(appId);
@@ -140,6 +153,7 @@ export class AppStatus {
         return;
       }
       case 'error': {
+        this.#endAlso(id, []);
         const appId = this.#take(id);
         if (!appId) return;
         const e = this.items.get(appId);
@@ -153,6 +167,7 @@ export class AppStatus {
         if (m.removed && m.appId) this.#drop(m.appId);
         return;
       case 'needs': {
+        this.#endAlso(id, []);
         const appId = this.#take(id);
         if (!appId) return;
         const e = this.items.get(appId);
@@ -187,6 +202,24 @@ export class AppStatus {
   }
 
   // ---- internals ----------------------------------------------------------
+
+  /**
+   * The turn ended: each other app it changed is ready (kept in `kept`, the
+   * done message's apps) unless it is on screen; the others were put back, so
+   * their line goes.
+   */
+  #endAlso(requestId, kept) {
+    const set = requestId ? this.also.get(requestId) : null;
+    if (!set) return;
+    this.also.delete(requestId);
+    const keep = new Set(Array.isArray(kept) ? kept : []);
+    for (const appId of set) {
+      const e = this.items.get(appId);
+      if (!e || e.requestId !== requestId) continue;
+      if (!keep.has(appId) || this.onScreen(appId)) this.#drop(appId);
+      else this.#put(appId, { ...e, state: 'ready', why: null });
+    }
+  }
 
   #take(requestId) {
     if (!requestId) return null;

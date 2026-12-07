@@ -174,3 +174,20 @@ test('a broken or missing file starts empty', () => {
   fs.writeFileSync(file, '{not json');
   expect(make({ file }).s.load().list()).toEqual([]);
 });
+
+test('a turn that changes other apps too: they show working, then ready (kept) or nothing (put back)', () => {
+  const { s } = make();
+  s.observe(started('r1', 'vape', 'Wean Off'));
+  s.observe({ type: 'touching', requestId: 'r1', appId: 'report', from: 'vape', name: 'Report' });
+  s.observe({ type: 'touching', requestId: 'r1', appId: 'home', from: 'vape', name: 'Home' });
+  // Home is not an app on the grid: no entry for it.
+  expect(states(s)).toEqual({ vape: 'working', report: 'working' });
+  s.observe(done('r1', 'vape', 'abc123', { apps: ['vape', 'report', 'home'] }));
+  expect(states(s)).toEqual({ vape: 'ready', report: 'ready' });
+
+  s.observe(started('r2', 'vape', 'Wean Off'));
+  s.observe({ type: 'touching', requestId: 'r2', appId: 'report', from: 'vape', name: 'Report' });
+  s.observe({ type: 'error', requestId: 'r2', appId: 'vape' });
+  // The other app was put back with the failed turn: its line goes (vape needs you).
+  expect(states(s)).toEqual({ vape: 'needs:failed' });
+});

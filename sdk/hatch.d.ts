@@ -109,6 +109,21 @@ declare module 'hatch' {
    */
   export type Actions = Record<string, (params: Record<string, any>) => ActionResult | Promise<ActionResult>>;
 
+  // ---- hatch.apps: the person's other apps, without opening them (owner 2026-12-07) ----
+
+  export type AppActionResult =
+    | { ok: true; text: string; undo: (() => Promise<void>) | null }
+    | { ok: false; error: 'received' | 'missing' | 'timeout' | 'failed' | 'notAllowed'; detail?: string };
+  export type HatchApps = {
+    /**
+     * Runs one of another app's actions (its `export const actions`) without
+     * opening it, as the Hatch bar's "add a glass" does: a home screen button
+     * that logs a puff. Resolves with the line the action returned and its undo.
+     * Apps from someone else are refused, and cannot call this.
+     */
+    action(appId: string, action: string, params?: Record<string, unknown>): Promise<AppActionResult>;
+  };
+
   export type HatchShared = {
     /** The app's own Y.Doc (the one useShared, useSharedList and useSharedText use). */
     doc(): Y.Doc;
@@ -871,6 +886,7 @@ declare module 'hatch' {
 
   export type Hatch = {
     app: HatchApp;
+    apps: HatchApps;
     device: HatchDevice;
     store: HatchStore;
     shared: HatchShared;
@@ -895,6 +911,7 @@ declare module 'hatch' {
   const hatch: Hatch;
   export default hatch;
   export const app: HatchApp;
+  export const apps: HatchApps;
   export const device: HatchDevice;
   export const store: HatchStore;
   export const shared: HatchShared;
