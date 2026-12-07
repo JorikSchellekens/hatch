@@ -1208,6 +1208,18 @@ async function rulesRun(water) {
   send({ type: 'automations' });
   const listed = await wait((m) => m.type === 'automations');
   ok(listed.items.some((i) => i.id === 'automations/waterNudge' && i.app === 'automations'), 'the old list message lists every rule by key');
+  // A rule the agent kept in home's own rules.json is armed too (device 2026-12-07: listApps() leaves home out).
+  const homeRulesFile = path.join(root, 'apps', 'home', 'rules.json');
+  const homeDirMade = !fs.existsSync(path.dirname(homeRulesFile));
+  fs.mkdirSync(path.dirname(homeRulesFile), { recursive: true });
+  const homeRulesBefore = fs.existsSync(homeRulesFile) ? fs.readFileSync(homeRulesFile, 'utf8') : null;
+  fs.writeFileSync(homeRulesFile, JSON.stringify({ rules: [{ id: 'stretchReminder', name: 'Stretch reminder', when: { type: 'time', at: '21:00' }, do: [{ type: 'notify', title: 'Time to stretch', body: 'Stretch.' }] }] }));
+  { const n = msgs.length; send({ type: 'rulesSync' }); await wait((m) => m.type === 'rulesSync' && msgs.indexOf(m) >= n); }
+  ok(await until(() => keys().includes('home/stretchReminder')), "home's rules.json is compiled into the registry");
+  if (homeDirMade) fs.rmSync(path.dirname(homeRulesFile), { recursive: true });
+  else if (homeRulesBefore === null) fs.rmSync(homeRulesFile);
+  else fs.writeFileSync(homeRulesFile, homeRulesBefore);
+  { const n = msgs.length; send({ type: 'rulesSync' }); await wait((m) => m.type === 'rulesSync' && msgs.indexOf(m) >= n); }
 
   // A rule that needs new code: the agent makes a new app with the action AND the rule in its rules.json.
   const a9 = await ask('every morning at 8 tell me my agenda', null);
@@ -1228,8 +1240,7 @@ async function rulesRun(water) {
 
   // An app from someone else: its rules compile, marked received, needing "auto"; an action rule is refused.
   fs.writeFileSync(path.join(root, 'apps', 'gift', 'rules.json'), JSON.stringify({ rules: [{ id: 'hello', name: 'Hello', when: { type: 'time', at: '08:00' }, do: [{ type: 'notify', body: 'hi' }] }, { id: 'zap', name: 'Zap', when: { type: 'time', at: '09:00' }, do: [{ type: 'action', action: 'zap' }] }] }));
-  send({ type: 'rulesSync' });
-  await wait((m) => m.type === 'rulesSync');
+  { const n = msgs.length; send({ type: 'rulesSync' }); await wait((m) => m.type === 'rulesSync' && msgs.indexOf(m) >= n); }
   const gr = reg().rules.filter((r) => r.app === 'gift');
   ok(gr.length === 1 && gr[0].received && gr[0].caps.includes('auto') && /cannot run actions/.test(reg().errors.gift?.[0] ?? ''), 'received app: only its notify rule, marked, needing "auto"');
   fs.rmSync(path.join(root, 'apps', 'gift', 'rules.json')); // later sections change gift; its bad rule would fail their checks

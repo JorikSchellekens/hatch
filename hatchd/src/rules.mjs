@@ -122,7 +122,9 @@ export function onChanged(fn) {
 export function compile() {
   const rules = [];
   const errors = {};
-  for (const { appId } of apps.listApps()) {
+  // Home too: listApps() leaves home out, but a rule said on home lives in home/rules.json
+  // (device 2026-12-07: "every evening at 9..." from the home bar never armed).
+  for (const appId of ['home', ...apps.listApps().map((x) => x.appId)]) {
     const r = readApp(appId);
     if (!r.present) continue;
     if (r.errors.length) errors[appId] = r.errors.slice(0, 10);
