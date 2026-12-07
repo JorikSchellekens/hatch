@@ -205,6 +205,16 @@ class HatchVoiceModule : Module() {
      */
     Function("touch") {
       val w = watch
+      // The watch must be on the window shown now. Each app is its own activity, and a watch left
+      // on another window reported "lifted" for a finger still down: holds became silent taps
+      // (device 2026-12-07, Deep Focus). Unknown instead, and watch this window for next time.
+      val current = appContext.currentActivity?.window
+      val ours = current?.callback?.let { cb -> Proxy.isProxyClass(cb.javaClass) && Proxy.getInvocationHandler(cb) === w } ?: false
+      if (w != null && current != null && (w.window !== current || !ours)) {
+        Log.i(TAG, "touch: watch was on another window; rewatching")
+        main.post { watchTouches() }
+        return@Function mapOf("known" to false, "down" to false, "heldMs" to 0)
+      }
       if (w == null || !w.known || w.downTime == 0L) {
         mapOf("known" to false, "down" to false, "heldMs" to 0)
       } else {
@@ -231,7 +241,7 @@ class HatchVoiceModule : Module() {
   // --- Touches at the window ---
 
   /** Reads each touch's action at the window and passes the call on unchanged. */
-  private inner class TouchWatch(val original: Window.Callback) : InvocationHandler {
+  private inner class TouchWatch(val original: Window.Callback, val window: Window) : InvocationHandler {
     @Volatile var fingers = 0
     /** False until the first ACTION_DOWN seen (installed mid-touch: unknown). */
     @Volatile var known = false
@@ -268,7 +278,7 @@ class HatchVoiceModule : Module() {
           return
         }
       }
-      val h = TouchWatch(cb)
+      val h = TouchWatch(cb, window)
       window.callback = Proxy.newProxyInstance(Window.Callback::class.java.classLoader, arrayOf(Window.Callback::class.java), h) as Window.Callback
       watch = h
     } catch (e: Exception) {
