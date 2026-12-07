@@ -255,6 +255,12 @@ export default function Sheet({
     setTimeout(close, 250);
   };
 
+  // A list opens at its top: the same scroll view kept the last chat's offset, so the
+  // home list opened past its conversations (device 2026-12-07).
+  React.useEffect(() => {
+    if (mode !== 'chat') scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [mode, winId]);
+
   // Opened from the morning notification: scroll to last night's changes.
   const [nightY, setNightY] = React.useState<number | null>(null);
   React.useEffect(() => {
