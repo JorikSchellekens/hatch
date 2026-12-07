@@ -8,6 +8,7 @@ const {
   withAppBuildGradle,
   withGradleProperties,
   withDangerousMod,
+  withAndroidStyles,
   AndroidConfig,
 } = require('expo/config-plugins');
 
@@ -108,8 +109,9 @@ function withManifest(config) {
           'android:name': name,
           'android:exported': 'false',
           'android:documentLaunchMode': 'intoExisting',
-          // Not the splash theme MainActivity starts with: mini-apps open straight to content.
-          'android:theme': '@style/AppTheme',
+          // Not the splash theme MainActivity starts with: mini-apps open straight to content,
+          // on a starting window the colour of the app's own surface (withMiniAppTheme).
+          'android:theme': `@style/${MINI_THEME}`,
           'android:configChanges': main
             ? main.$['android:configChanges']
             : 'keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|smallestScreenSize',
@@ -239,6 +241,45 @@ function withEngineFiles(config) {
   ]);
 }
 
+// The mini-app window's first frame. AppTheme's DayNight default is grey
+// #2E2E2E in dark mode: on device (build 206) every app opened on 16 frames of
+// flat grey before its own surface (#121318) drew. Android 14+ has the same
+// Material You surface the kit paints with; older phones get its neutral tones.
+const MINI_THEME = 'Theme.Hatch.MiniApp';
+const MINI_BG = 'hatch_miniapp_background';
+const MINI_BG_VALUES = {
+  values: '#FAF9FD',
+  'values-night': '#121318',
+  'values-v34': '@android:color/system_surface_light',
+  'values-night-v34': '@android:color/system_surface_dark',
+};
+
+function withMiniAppTheme(config) {
+  config = withAndroidStyles(config, (cfg) => {
+    const res = cfg.modResults.resources;
+    res.style = (res.style || []).filter((s) => s.$.name !== MINI_THEME);
+    res.style.push({
+      $: { name: MINI_THEME, parent: 'AppTheme' },
+      item: [{ $: { name: 'android:windowBackground' }, _: `@color/${MINI_BG}` }],
+    });
+    return cfg;
+  });
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const res = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res');
+      for (const [dir, value] of Object.entries(MINI_BG_VALUES)) {
+        fs.mkdirSync(path.join(res, dir), { recursive: true });
+        fs.writeFileSync(
+          path.join(res, dir, `${MINI_BG}.xml`),
+          `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="${MINI_BG}">${value}</color>\n</resources>\n`,
+        );
+      }
+      return cfg;
+    },
+  ]);
+}
+
 module.exports = function withHatch(config) {
-  return withEngineFiles(withDefaultApps(withAbi(withSigning(withManifest(config)))));
+  return withMiniAppTheme(withEngineFiles(withDefaultApps(withAbi(withSigning(withManifest(config))))));
 };
