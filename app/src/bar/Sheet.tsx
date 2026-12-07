@@ -18,6 +18,7 @@ import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, 
 import { beforeUri, hasBefore, hasSnap, snapInfo, snapUri } from './snaps';
 import { cardText, focusFor, placeCrop, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { S } from '../strings';
@@ -166,14 +167,19 @@ export default function Sheet({
   React.useEffect(refresh, [refresh]);
 
   // Open a conversation from the home list, and back to the list.
+  // Back returns to the list only from a chat the person opened from it; a sheet that
+  // opened straight into a chat (an answer, a running turn) closes on Back (device 2026-12-07).
+  const fromList = React.useRef(false);
   const openConversation = (c: engine.ConversationItem) => {
     h.tap();
+    fromList.current = true;
     setChat(null);
     setFocus({ appId: c.appId, name: c.name });
     setWin(windowFor(c));
     setMode('chat');
   };
   const backToList = () => {
+    fromList.current = false;
     setChat(null);
     setFocus(null);
     setWin(null);
@@ -218,11 +224,19 @@ export default function Sheet({
   React.useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (mode === 'history' && appId) setMode('chat');
-      else if (canList) backToList();
+      else if (canList && fromList.current) backToList();
       else close();
       return true;
     });
-    return () => sub.remove();
+    // Home pressed while the sheet is open (on home): close it, like any launcher's overlays.
+    let home: { remove(): void } | undefined;
+    try {
+      home = HatchLauncher?.addListener('onHomePressed', () => close());
+    } catch {}
+    return () => {
+      sub.remove();
+      home?.remove();
+    };
   }, [appId, close, mode, canList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Drag the handle down to close; release springs back otherwise (DESIGN 4: spatial).
