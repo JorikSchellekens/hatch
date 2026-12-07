@@ -15,6 +15,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
 import type { SnapInfo, SnapTag } from './historyFocus';
 import { hatchFileExists, logOnce, readHatchFile, writeHatchFile } from '../runtime/hatchFiles';
+import * as engine from '../engine/client';
 
 const TAG = 'HatchSnaps';
 
@@ -112,4 +113,23 @@ export async function takeSnap(appId: string, commit: string): Promise<void> {
 /** Whether a picture exists for this commit. */
 export function hasSnap(appId: string, commit: string): boolean {
   return hatchFileExists(appId, `snaps/${commit}.jpg`);
+}
+
+/**
+ * A change that finished while the owner was elsewhere has no picture: the bar
+ * only takes one when the turn ends with the app open, so the sheet's "Now"
+ * showed an empty frame (device, build 206). MiniAppHost calls this once the
+ * app has rendered without an error: if the latest thing in the chat is a
+ * finished change without a picture, take it now (the app shows that change).
+ */
+export async function catchUpSnap(appId: string): Promise<void> {
+  try {
+    const items = await engine.chat(appId);
+    const last = items?.[items.length - 1];
+    if (!last || last.kind !== 'turn' || last.status !== 'done' || !last.commit) return;
+    if (hasSnap(appId, last.commit)) return;
+    await takeSnap(appId, last.commit);
+  } catch (e) {
+    logOnce(TAG, appId, 'catch up picture', e);
+  }
 }

@@ -25,7 +25,7 @@ import { releaseApp } from './resources';
 import { S } from '../strings';
 import HatchBar from '../bar/HatchBar';
 import Reveal from '../bar/Reveal';
-import { registerSnapView } from '../bar/snaps';
+import { catchUpSnap, registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
 import { markScratch } from '../../../packages/kit/src/shared';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
@@ -203,6 +203,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
         lastGood.current = app;
         reportRender(received, appId, true, undefined, app.seq);
         if (selfTest) reportReady(appId, true);
+        else if (!received) catchUpSnap(appId);
       }, RENDER_SETTLE_MS);
     },
     [appId, showApp, received, selfTest]
