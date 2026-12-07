@@ -47,6 +47,10 @@ export const S = {
   noticeInterrupted: 'It stopped before it was done. Ask again to finish it.', // notify.needs.interrupted
   noticeSignIn: 'Sign in to Claude to finish it.', // notify.needs.signin
   noticeLimit: 'Claude needs a break. Ask again a bit later.', // notify.needs.limit
+  // After a Hatch update (COPY.md "Getting fixed", SPEC 3.3)
+  updateFixText: 'Fix after the Hatch update', // fixing.request (the request shown in the chat and History)
+  updateFixing: 'Fixing it after the update…', // fixing.status.start
+  updateChecking: 'Checking it after the update…', // fixing.status.checking
 };
 
 /** A sheet step for a tool call: {kind, part?} or null (SPEC 4.2: steps collapsed into plain lines). */

@@ -40,6 +40,20 @@
 //                                         or {type:"error", requestId, appId:"home", reset:true} to that client
 //                                         (the rescue, SPEC 3.3: home exactly as the APK shipped it, one
 //                                         change with Go back; defaults.resetToShipped)
+//   {type:"checkAfterUpdate", requestId?} -> {type:"checkedAfterUpdate", requestId, results:[{appId, ok, stage?, fixing?}]}
+//                                         (also broadcast with requestId null when the run at start ends)
+//                                         (Getting fixed, SPEC 3.3, afterUpdate.mjs: every app built and checked
+//                                         again, home first; one that fails gets a fix turn. Also run by itself
+//                                         at the first start of a new APK. The updater may call it after an install.)
+//   {type:"updateFix"}                 -> {type:"updateFix", version, previous, at, items:[{appId, name, state:
+//                                         "checking"|"fixing"|"fixed"|"failed"|"needs"|"reverted", why, status,
+//                                         requestId, attempts, canGoBack, resetsAt, commit}]} (also broadcast on
+//                                         every change and sent in hello as updateFix)
+//   {type:"appCrashed", appId, error, seq?} (a host shows its crash screen or safe mode; within a day of an
+//                                         update this starts one fix, afterUpdate.crashed)
+//   {type:"retryUpdateFix", appId}     (the Getting fixed screen's Try again: one more fix turn)
+//   {type:"undoUpdate", appId, requestId?} -> {type:"restored", ...} (broadcast) or {type:"error", requestId,
+//                                         appId, undoUpdate:true, message} (Go back to before the update)
 //   {type:"resetTheme", requestId?}    -> {type:"restored", appId:"theme", requestId, commit, to:null, reset:true, theme}
 //                                         (broadcast; theme.json back to no overrides, with its own Undo)
 //   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
@@ -94,6 +108,7 @@ import { applySharedHome } from './sharedHome.mjs';
 import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
 import { AppStatus } from './appStatus.mjs';
+import { AfterUpdate } from './afterUpdate.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -157,8 +172,17 @@ const engine = new Engine((msg) => {
   if (msg.type === 'needs' && msg.kind === 'login') state.loggedIn = false;
   broadcast(msg);
   status.observe(msg);
+  afterUpdate.observe(msg);
 });
 const state = { loggedIn: null, authMethod: null, login: null };
+// Getting fixed (SPEC 3.3): apps a Hatch update broke get a fix turn (afterUpdate.mjs).
+const afterUpdate = new AfterUpdate({
+  engine,
+  file: path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'after-update.json'),
+  onChange: (m) => broadcast(m),
+  log: (line) => log(line),
+  blocked: () => (state.loggedIn === false ? 'login' : Date.now() < engine.limitedUntil ? 'limit' : null),
+});
 // Self-tests go to the newest client that can run them (SPEC 4.4).
 engine.useTester(() => {
   const ws = [...clients].reverse().find((c) => caps.get(c)?.selfTest && c.readyState === 1);
@@ -230,6 +254,26 @@ async function handle(ws, msg) {
       return void resetHome(ws, msg.requestId || crypto.randomUUID());
     case 'resetTheme':
       return void resetTheme(msg.requestId || crypto.randomUUID());
+    case 'checkAfterUpdate': {
+      await afterUpdate.detect();
+      const results = await afterUpdate.run({ waitTesterMs: 0 });
+      return send(ws, { type: 'checkedAfterUpdate', requestId: msg.requestId ?? null, results });
+    }
+    case 'updateFix':
+      return send(ws, afterUpdate.message());
+    case 'appCrashed':
+      if (apps.ID_RE.test(String(msg.appId))) await afterUpdate.crashed(msg.appId, String(msg.error || '').slice(0, 4000), Number.isFinite(msg.seq) ? msg.seq : null);
+      return;
+    case 'retryUpdateFix':
+      if (apps.ID_RE.test(String(msg.appId))) await afterUpdate.retry(msg.appId);
+      return;
+    case 'undoUpdate': {
+      const requestId = msg.requestId || crypto.randomUUID();
+      if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', requestId, undoUpdate: true, message: 'bad appId' });
+      const r = await afterUpdate.goBack(msg.appId, requestId);
+      if (!r.ok) send(ws, { type: 'error', requestId, appId: msg.appId, undoUpdate: true, message: r.reason });
+      return;
+    }
     case 'retryDefault':
       if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', message: 'bad appId' });
       return void retryDefault(msg.appId);
@@ -336,7 +380,10 @@ async function handle(ws, msg) {
     case 'close':
       return engine.closeApp(msg.appId);
     case 'rendered':
-      return engine.rendered(msg);
+      engine.rendered(msg);
+      // A new build that failed to open with no turn waiting for it (after an update: one fix, afterUpdate.mjs).
+      if (msg.ok === false && apps.ID_RE.test(String(msg.appId))) await afterUpdate.crashed(msg.appId, String(msg.error || '').slice(0, 4000), Number.isFinite(msg.seq) ? msg.seq : null);
+      return;
     case 'data':
       data.setCatalog(msg.collections);
       // The window that reports data can run actions; home is preferred (actions.runAction).
@@ -527,6 +574,8 @@ async function main() {
   engine.useInflightFile(path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'turns-running.json'));
   const ended = await engine.recoverInterrupted();
   if (ended.length) log(`turns cut off by a restart: ${ended.map((e) => `${e.appId} ${e.commit ? `kept ${e.commit}` : e.removed ? 'removed' : 'thrown away'}`).join(', ')}`);
+  // The first start of a new APK: note every app's commit before the built-in apps update (afterUpdate.mjs).
+  const updated = await afterUpdate.detect().catch((e) => (log('after-update detect failed', e), false));
   await updateDefaults();
   // A home screen the owner chose to try while the engine was not running.
   await sharedHome();
@@ -561,7 +610,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');
@@ -581,7 +630,19 @@ async function main() {
       status.dropWindow(ws);
     });
   });
-  checkLogin().catch((e) => log('login check failed', e));
+  // After the login check (a signed-out phone gets "Sign in" on the screen, not a failed turn), check every app.
+  const login = checkLogin().catch((e) => log('login check failed', e));
+  if (updated) {
+    login.finally(() =>
+      afterUpdate.run().then(
+        (results) => {
+          log('after update:', JSON.stringify(results));
+          broadcast({ type: 'checkedAfterUpdate', requestId: null, results });
+        },
+        (e) => log('after-update run failed', e)
+      )
+    );
+  }
   const stop = () => {
     engine.shutdown();
     process.exit(0);

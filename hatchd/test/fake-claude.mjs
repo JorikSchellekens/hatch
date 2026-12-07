@@ -32,7 +32,8 @@
 //   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
 // Automation prompts ("You manage Hatch automations") answer by the owner's words, see below.
 // Every other write keeps `export const actions` for the actions app.json declares.
-// A fix prompt ("checks failed" / "crashed") writes a working index.tsx.
+// A fix prompt ("checks failed" / "crashed" / "stopped working") writes a working index.tsx
+// (a broken one when the app has .hatch/fake-unfixable).
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -171,7 +172,8 @@ rl.on('line', async (line) => {
   const talky = /TALKY/.test(text);
   if (talky) say('Let me look at the app first.');
   result(tool('Read', { file_path: path.join(process.cwd(), 'NOTES.md') }));
-  const isFix = /checks failed|crashed/.test(text);
+  // "stopped working": the fix turn after a Hatch update (afterUpdate.mjs).
+  const isFix = /checks failed|crashed|stopped working/.test(text);
   if (!isFix) {
     bundleAgain = false;
     breakAgain = false;
@@ -228,7 +230,8 @@ rl.on('line', async (line) => {
     write('index.tsx', bundleAgain ? bundleBreak : good('v1'));
     fs.writeFileSync('.hatch/fake-review-mode', /REVIEW_(SLOW|BREAK|NOTHING)/.exec(text)?.[0] ?? '');
   } else if (isFix) {
-    if (bundleAgain) write('index.tsx', bundleBreak);
+    // .hatch/fake-unfixable: every fix of this app breaks it again (the after-update tests).
+    if (bundleAgain || fs.existsSync('.hatch/fake-unfixable')) write('index.tsx', bundleBreak);
     else if (typesAgain) write('index.tsx', typeBreak);
     else if (breakAgain || breaksLeft-- > 0) write('index.tsx', renderBreak);
     else write('index.tsx', good(`fixed ${++fixes}`));

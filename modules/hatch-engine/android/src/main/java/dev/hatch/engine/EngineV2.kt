@@ -314,7 +314,19 @@ object EngineV2 {
     "HATCH_ROOT" to HatchPaths.root.path,
     // Hatch's private storage for hatchd's own files Android reads too (automations.json, SPEC 6.9).
     "HATCH_PRIVATE" to File(files, "hatch").path,
-  )
+  ) + apkEnv()
+
+  /**
+   * Which APK this is, so hatchd can tell the first start after a Hatch update
+   * (hatchd/src/afterUpdate.mjs, SPEC 3.3 "Getting fixed"): the build number
+   * (CI run number) and the install time (local builds all use code 1).
+   */
+  private fun apkEnv(): Map<String, String> = try {
+    val info = app.packageManager.getPackageInfo(app.packageName, 0)
+    mapOf("HATCH_APK_VERSION" to info.longVersionCode.toString(), "HATCH_APK_STAMP" to info.lastUpdateTime.toString())
+  } catch (_: Exception) {
+    emptyMap()
+  }
 
   /**
    * TEST ONLY: `adb shell setprop debug.hatch.mock_api http://10.0.2.2:47123` points

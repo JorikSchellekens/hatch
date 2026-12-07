@@ -580,6 +580,124 @@ async function fakeRun() {
   await removeRun(water);
   await restartRun(id);
   await conversationsRun(id);
+  await afterUpdateRun(id, water);
+}
+
+// 23. Getting fixed (owner 2026-12-07, SPEC 3.3): the first start of a new APK
+// builds and checks every app again, home first; an app that fails gets one fix
+// turn (a normal change with Undo), an app that passes gets none, and a restart
+// does not start another. A crash on screen within a day starts one fix, once.
+// A fix that fails offers Try again and Go back to before the update.
+async function afterUpdateRun(id, water) {
+  const apps = path.join(root, 'apps');
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const broken = "import { gone } from './gone-in-the-new-kit';\nexport default function App() {\n  return gone;\n}\n";
+  const goodOldie = "import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>old but fine</Text></Screen>;\n}\n";
+  // What the new APK breaks: home's (owner-edited) code and one mini-app no longer build.
+  fs.writeFileSync(path.join(apps, 'home', 'index.tsx'), broken);
+  fs.writeFileSync(path.join(apps, id, 'index.tsx'), broken);
+  // An app that will break later (after the check), for the crash, Try again and Go back paths.
+  fs.mkdirSync(path.join(apps, 'oldie', '.hatch'), { recursive: true });
+  fs.writeFileSync(path.join(apps, 'oldie', 'app.json'), JSON.stringify({ id: 'oldie', name: 'Oldie', entry: 'index.tsx', origin: 'local' }, null, 2) + '\n');
+  fs.writeFileSync(path.join(apps, 'oldie', 'index.tsx'), goodOldie);
+  g('add', '--', 'home/', `${id}/`, 'oldie/');
+  g('commit', '-q', '-m', 'before the update');
+  const oldieBefore = g('log', '-n1', '--format=%h', '--', 'oldie/');
+
+  // The new APK: hatchd restarts with another build number.
+  env.HATCH_APK_VERSION = '500';
+  env.HATCH_APK_STAMP = '1765000000000';
+  daemon.kill('SIGTERM');
+  await new Promise((res) => daemon.once('exit', res));
+  ws.removeAllListeners();
+  ws.terminate();
+  const t0 = Date.now();
+  daemon = startDaemon();
+  const n0 = msgs.length;
+  await connect();
+  const hello = msgs.slice(n0).find((m) => m.type === 'hello');
+  ok(hello?.updateFix?.version === '500', `hello carries the update status (version ${hello?.updateFix?.version})`);
+  await wait((m) => msgs.indexOf(m) >= n0 && m.type === 'updateFix' && ['home', id].every((a) => m.items.find((x) => x.appId === a)?.state === 'fixed'), 90000);
+  const since = msgs.slice(n0);
+  const starts = since.filter((m) => m.type === 'started' && m.afterUpdate);
+  ok(starts.length === 2 && starts[0].appId === 'home' && starts[1].appId === id, `a fix turn for home first, then ${id}: ${starts.map((m) => m.appId).join(', ')} (${Date.now() - t0} ms to both fixed)`);
+  ok(since.some((m) => m.type === 'updateFix' && m.items.some((x) => x.appId === 'home' && x.state === 'fixing' && x.status === 'Changing the main screen…')), 'the status says home is being fixed, with the live step line');
+  const subject = (a) => g('log', '-n1', '--format=%s', '--', `${a}/`);
+  ok(subject('home') === 'Fix after the Hatch update' && subject(id) === 'Fix after the Hatch update', 'each fix is a recorded change ("Fix after the Hatch update")');
+  ok(!src(id).includes('gone-in-the-new-kit') && !(distOf('home') ?? '').includes('gone-in-the-new-kit'), 'the fixed apps build again');
+  const prompts = fs.readFileSync(path.join(root, 'prompts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((p) => /Hatch was updated to version 500/.test(p.text));
+  ok(prompts.length === 2 && /keep the owner's changes/.test(prompts[0].text) && /could not be built/.test(prompts[0].text) && /layout\.json/.test(prompts.find((p) => p.cwd === 'home')?.text ?? ''), 'the fix prompt names the version, the errors, keeps the owner\'s changes (home: not layout.json)');
+  send({ type: 'history', appId: id });
+  const h = await wait((m) => m.type === 'history' && m.appId === id && msgs.indexOf(m) >= n0);
+  ok(h.items[0].message.startsWith('Fix after the Hatch update') && h.items.length >= 2, 'Changes shows the fix, with Undo (Go back) to before it');
+  const ran = await wait((m) => msgs.indexOf(m) >= n0 && m.type === 'checkedAfterUpdate' && m.requestId === null, 90000);
+  const statusNow = msgs.filter((m) => m.type === 'updateFix').at(-1);
+  ok(!msgs.slice(n0).some((m) => m.type === 'started' && m.afterUpdate && (m.appId === water || m.appId === 'oldie')) && !statusNow.items.some((x) => x.appId === water || x.appId === 'oldie'), 'apps that still work get no fix and are not listed');
+  ok(ran.results[0].appId === 'home' && ran.results.find((r) => r.appId === water)?.ok && !ran.results.some((r) => r.appId === 'convtest' || r.appId === 'gift'), `the run checked every app, home first (${ran.results.length} apps, ${Date.now() - t0} ms; never-finished and received apps skipped)`);
+
+  // A restart of the same APK: no second check run and no new fix.
+  daemon.kill('SIGTERM');
+  await new Promise((res) => daemon.once('exit', res));
+  ws.removeAllListeners();
+  ws.terminate();
+  daemon = startDaemon();
+  const n1 = msgs.length;
+  await connect();
+  await new Promise((res) => setTimeout(res, 1500));
+  ok(!msgs.slice(n1).some((m) => m.type === 'started' && m.afterUpdate), 'a restart of the same version starts no fix');
+  const hello2 = msgs.slice(n1).find((m) => m.type === 'hello');
+  ok(hello2?.updateFix?.items.find((x) => x.appId === 'home')?.state === 'fixed', 'the status survives the restart');
+
+  // A crash on screen within a day: one fix (water had none yet), then no more.
+  const n2 = msgs.length;
+  send({ type: 'appCrashed', appId: water, error: 'TypeError: kit.Gone is not a function' });
+  const wStart = await wait((m) => msgs.indexOf(m) >= n2 && m.type === 'started' && m.afterUpdate && m.appId === water);
+  await settle(wStart.requestId);
+  ok(fs.readFileSync(path.join(apps, water, '.hatch', 'last-fix-prompt.txt'), 'utf8').includes('kit.Gone is not a function'), 'a crash after the update starts a fix with the error');
+  const n3 = msgs.length;
+  send({ type: 'appCrashed', appId: water, error: 'TypeError: again' });
+  const failedW = await wait((m) => msgs.indexOf(m) >= n3 && m.type === 'updateFix' && m.items.find((x) => x.appId === water)?.state === 'failed');
+  await new Promise((res) => setTimeout(res, 500));
+  ok(failedW && !msgs.slice(n3).some((m) => m.type === 'started' && m.afterUpdate), 'a second crash starts no second fix (no loop): the screen says it failed');
+  // A crash of an app from someone else is never fixed by itself.
+  send({ type: 'appCrashed', appId: 'gift', error: 'Error: boom' });
+
+  // Oldie breaks after the check (as a built-in app's update would), and its fix fails.
+  fs.writeFileSync(path.join(apps, 'oldie', '.hatch', 'fake-unfixable'), '1');
+  fs.writeFileSync(path.join(apps, 'oldie', 'index.tsx'), broken);
+  g('add', '--', 'oldie/');
+  g('commit', '-q', '-m', 'Hatch updated Oldie');
+  const n4 = msgs.length;
+  send({ type: 'appCrashed', appId: 'oldie', error: 'Error: could not load' });
+  const oFail = await wait((m) => msgs.indexOf(m) >= n4 && m.type === 'updateFix' && m.items.find((x) => x.appId === 'oldie')?.state === 'failed', 60000);
+  const oItem = oFail.items.find((x) => x.appId === 'oldie');
+  ok(oItem.why === 'failed' && oItem.canGoBack === true && oItem.attempts === 1, `a fix that fails says so, with Go back (${JSON.stringify(oItem)})`);
+  ok(src('oldie') === broken, 'the failed fix leaves the app as it was (no half-fixed code)');
+  ok(!msgs.some((m) => m.type === 'started' && m.afterUpdate && m.appId === 'gift'), 'an app from someone else is never fixed by itself');
+  // Try again: one more turn, asked by the owner.
+  const n5 = msgs.length;
+  send({ type: 'retryUpdateFix', appId: 'oldie' });
+  const again = await wait((m) => msgs.indexOf(m) >= n5 && m.type === 'started' && m.afterUpdate && m.appId === 'oldie');
+  await wait((m) => msgs.indexOf(m) >= n5 && m.type === 'updateFix' && m.items.find((x) => x.appId === 'oldie')?.state === 'failed' && m.items.find((x) => x.appId === 'oldie').attempts === 2, 60000);
+  ok(!!again, 'Try again runs one more fix turn');
+  // Go back to before the update: the commit before it, which still builds.
+  send({ type: 'undoUpdate', appId: 'oldie', requestId: 'uu1' });
+  const back = await wait((m) => m.requestId === 'uu1' && (m.type === 'restored' || m.type === 'error'), 30000);
+  ok(back.type === 'restored' && src('oldie') === goodOldie, `Go back to before the update: ${back.type} ${back.message ?? back.commit}`);
+  const reverted = await wait((m) => m.type === 'updateFix' && m.items.find((x) => x.appId === 'oldie')?.state === 'reverted');
+  ok(!!reverted && g('log', '-n1', '--format=%s', '--', 'oldie/').startsWith(`Go back to ${oldieBefore}`), 'it is a normal Go back (Undo works) and the status says reverted');
+  send({ type: 'undoUpdate', appId: 'oldie', requestId: 'uu2' });
+  const back2 = await wait((m) => m.requestId === 'uu2' && m.type === 'error');
+  ok(back2.undoUpdate && /already/.test(back2.message), `nothing more to go back to: "${back2.message}"`);
+
+  // The updater's request: everything checked again now; no new automatic fix for apps that had one.
+  const n6 = msgs.length;
+  send({ type: 'checkAfterUpdate', requestId: 'cu1' });
+  const cu = await wait((m) => m.type === 'checkedAfterUpdate' && m.requestId === 'cu1', 90000);
+  ok(cu.results[0]?.appId === 'home' && cu.results.find((r) => r.appId === 'home')?.ok && cu.results.find((r) => r.appId === 'oldie')?.ok, `checkAfterUpdate checks every app, home first (${cu.results.length} apps)`);
+  ok(!msgs.slice(n6).some((m) => m.type === 'started' && m.afterUpdate), 'and starts no fix when they work');
+  delete env.HATCH_APK_VERSION;
+  delete env.HATCH_APK_STAMP;
 }
 
 // 21. Chat or dispatch, decided at the start (owner 2026-12-07); a talk with Hatch

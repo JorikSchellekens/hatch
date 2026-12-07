@@ -75,6 +75,7 @@ export class Engine {
     // sends that seq back with its render report, so a late report about an
     // older build can never pass or fail a newer one.
     this.bundleSeq = 0;
+    this.lastSeq = new Map(); // appId -> seq of the last bundle written
     this.tester = new SelfTester(() => null);
     // Turns that were running when hatchd last stopped, and how each ended
     // (recoverInterrupted). Sent in hello so a bar still waiting on one ends.
@@ -941,6 +942,62 @@ export class Engine {
     return this.#bundle(appId);
   }
 
+  /** The build number of the last bundle hatchd wrote for appId this run, or null. */
+  bundleSeqOf(appId) {
+    return this.lastSeq.get(appId) ?? null;
+  }
+
+  /**
+   * After a Hatch update (afterUpdate.mjs, SPEC 3.3 "Getting fixed"): build
+   * the app again against the new host and run the normal checks, with a
+   * render-only self-test when a client offers one. Queued behind any turn on
+   * the app, no working slot, no Claude. Type errors alone (and an icon glyph)
+   * do not count as broken, as in every turn (SPEC 4.4). Resolves {ok:true}
+   * or {ok:false, stage, error}.
+   */
+  checkApp(appId) {
+    return this.queued(appId, async () => {
+      if (!apps.hasEntry(appId)) return { ok: false, stage: 'bundle', error: 'app.json or index.tsx is missing' };
+      const turn = { requestId: `check-${appId}-${Date.now()}`, appId, auto: true, isNew: false, steps: [], rounds: 0, firstBundle: true, selfTestTaps: 0, selfTestTag: 'update' };
+      const r = await this.#checks(turn);
+      if (r.ok || r.soft) return { ok: true, typeErrors: r.typeErrors || 0 };
+      return { ok: false, stage: r.stage, error: r.error };
+    });
+  }
+
+  /**
+   * The fix turn after a Hatch update broke an app (afterUpdate.mjs): one turn
+   * in the app's own session, queued like any turn (one at a time per app, at
+   * most 2 apps working), recorded as a normal change with Undo ("Fix after
+   * the Hatch update"). Announced with 'started', so the bar and the Getting
+   * fixed screen show its steps. Resolves {commit, answer} or {error, needs?}.
+   */
+  async fixAfterUpdate({ appId, requestId, error, version }) {
+    if (!apps.isApp(appId)) return { error: 'no such app' };
+    if (Date.now() < this.limitedUntil) return { error: 'usage limit', needs: 'limit', detail: { resetsAt: this.limitedUntil } };
+    const name = apps.readManifest(appId)?.name ?? appId;
+    const turn = { requestId, appId, text: S.updateFixText, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], afterUpdate: true, selfTestTaps: 0, selfTestTag: 'update' };
+    turn.claudeText = this.#afterUpdatePrompt(appId, String(error || 'the app stopped working').slice(0, 4000), version);
+    this.turns.set(requestId, turn);
+    this.emit({ type: 'started', requestId, appId, isNew: false, name, summary: S.updateFixing, style: 'dispatch', afterUpdate: true });
+    await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    return turn.result || { error: 'stopped' };
+  }
+
+  #afterUpdatePrompt(appId, error, version) {
+    const log = apps.logTail(appId, 40);
+    return (
+      `Hatch was updated to version ${version} and this app stopped working:\n\n${error}\n\n` +
+      (log ? `Last lines of /sdcard/Hatch/logs/${appId}.log:\n${log}\n\n` : '') +
+      `Fix it so it works as before; keep the owner's changes. Follow "After a Hatch update" in CLAUDE.md: ` +
+      `the kit and the host's libraries may have changed (../../sdk/kit.d.ts, ../../sdk/hatch.d.ts), so adapt this app's code to them with the smallest change. ` +
+      `Keep how it looks and works, never change stored data or its shape` +
+      (appId === 'home' ? `, and do not touch layout.json (the owner's icons and pages)` : '') +
+      `. Do not reply about the error; say what the app does now.` +
+      SUMMARY_ASK
+    );
+  }
+
   /**
    * Where a finished overnight change lands (SPEC 4.4). Today: at once, as a
    * normal history entry marked "Hatch-Auto: overnight" (autoApply true;
@@ -1138,6 +1195,7 @@ export class Engine {
     const { actions: decl, errors } = readDeclared(apps.readManifest(appId));
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
     const r = await bundleApp(apps.appDir(appId), { verify: (code) => smokeCheck(code, declared), banner: `// hatch-bundle ${seq}` });
+    this.lastSeq.set(appId, seq);
     this.emit({ type: 'bundled', appId, ms: r.ms, bytes: r.bytes, seq, ...extra });
     return r;
   }
