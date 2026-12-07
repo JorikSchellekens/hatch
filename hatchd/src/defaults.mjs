@@ -276,6 +276,52 @@ export async function retryOne(id, opts = {}) {
   return updateOne(id, v, { ...opts, retry: true });
 }
 
+/** Folders a reset never touches: Hatch's own state, and installed packages. */
+const RESET_KEEP = new Set(['.hatch', 'node_modules']);
+
+/**
+ * "Reset home screen" (the rescue, SPEC 3.3): the app exactly as this APK
+ * shipped it, as one change with Go back. Every file goes back or goes away,
+ * layout.json too (a broken layout is one of the things a reset is for), except
+ * .hatch/ (sessions, chat, stamp) and node_modules/. The owner's last layout is
+ * committed first when it was not, so Go back brings it back exactly. dist/ is
+ * overwritten in place (app.js last), never emptied, so the running home never
+ * sees a missing bundle. Other apps and their data are not touched.
+ * Returns {appId, result: 'reset'|'current'|'unavailable', commit?, reason?}.
+ */
+export async function resetToShipped(id, { log = () => {}, message = id === 'home' ? 'Reset your home screen' : `Reset ${id}` } = {}) {
+  const v = shippedVersion(id);
+  const shippedDir = path.join(shippedRoot(), id);
+  if (!v) return { appId: id, result: 'unavailable', reason: 'nothing shipped' };
+  for (const [f, hash] of Object.entries(v.files || {})) {
+    let got = null;
+    try {
+      got = blobHash(fs.readFileSync(path.join(shippedDir, f)));
+    } catch {}
+    if (got !== hash) return { appId: id, result: 'unavailable', reason: `shipped copy incomplete (${f})` };
+  }
+  if (!fs.existsSync(path.join(shippedDir, 'dist', 'app.js'))) return { appId: id, result: 'unavailable', reason: 'shipped copy has no bundle' };
+  const appDir = path.join(config.apps, id);
+  fs.mkdirSync(appDir, { recursive: true });
+  await git.ensureRepo();
+  // Never-committed app: keep its state first, so Go back has something to go back to.
+  if (!(await tracked(id))) await git.commitPaths([`${id}/`], `${id === 'home' ? 'Your home screen' : id} before the reset`);
+  // The layout as the owner left it (the home app saves it without a commit).
+  else if (id === 'home') await git.commitPaths(['home/layout.json'], 'Your home layout\n\nHatch-Summary: Your home layout as it was');
+  for (const e of fs.readdirSync(appDir)) {
+    if (RESET_KEEP.has(e) || e === 'dist') continue;
+    fs.rmSync(path.join(appDir, e), { recursive: true, force: true });
+  }
+  for (const f of listFiles(shippedDir)) writeAtomic(path.join(appDir, f), fs.readFileSync(path.join(shippedDir, f)));
+  copyDist(shippedDir, appDir);
+  const keepDist = new Set(listFiles(path.join(shippedDir, 'dist')));
+  for (const f of listFiles(path.join(appDir, 'dist'))) if (!keepDist.has(f)) fs.rmSync(path.join(appDir, 'dist', f), { force: true });
+  writeStamp(id, { version: v.version });
+  const commit = await git.commitPaths([`${id}/`], `${message}\n\nHatch-Summary: ${id === 'home' ? 'Home screen back to how Hatch shipped it' : message}\nHatch-Reset: ${v.version}`);
+  log(id, `reset to the shipped version ${v.version.slice(0, 8)}${commit ? `, commit ${commit}` : ', nothing to change'}`);
+  return { appId: id, result: commit ? 'reset' : 'current', commit };
+}
+
 // ---- three-way merge ------------------------------------------------------
 
 /** Lines git merge-file leaves around a conflict. */

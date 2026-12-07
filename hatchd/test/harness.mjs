@@ -12,7 +12,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { createRequire } from 'node:module';
 import { describeGrants, grantsNote } from '../src/grants.mjs';
+
+const { appVersion } = createRequire(import.meta.url)('../../app/plugins/shippedVersions.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-a3-'));
@@ -553,6 +556,7 @@ async function fakeRun() {
 
   await automationsRun(water);
   await crossAppRun(water);
+  await rescueRun();
   await restartRun(id);
   await conversationsRun(id);
 }
@@ -733,6 +737,78 @@ async function crossAppRun(water) {
   const u2 = await wait((m) => m.type === 'restored' && m.requestId === 'x2');
   ok(file('home', 'index.tsx') === homeV1 && file('third', 'index.tsx') === thirdV1 && !src(water).includes('TOUCHTHREE'), 'one Go back from home took all three back');
   ok(u2.apps?.length === 3, `restored names all three: ${JSON.stringify(u2.apps)}`);
+}
+
+// 21. The rescue's "Reset home screen" (SPEC 3.3): home as the APK shipped it,
+// as one change; .hatch/ and other apps stay; one Go back undoes it, layout too.
+async function rescueRun() {
+  const apps = path.join(root, 'apps');
+  const home = path.join(apps, 'home');
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const file = (f) => fs.readFileSync(path.join(home, f), 'utf8');
+  // Staged by DefaultApps.kt: the APK's copy of home, dist included, then versions.json.
+  const shipped = path.join(root, '.shipped', 'home');
+  fs.mkdirSync(path.join(shipped, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(shipped, 'app.json'), JSON.stringify({ id: 'home', name: 'Home', entry: 'index.tsx', origin: 'local' }, null, 2) + '\n');
+  fs.writeFileSync(path.join(shipped, 'index.tsx'), 'export default function Home() { return null; } // shipped home\n');
+  fs.writeFileSync(path.join(shipped, 'ui.json'), '{"bar":{"shape":"pill"}}\n');
+  fs.writeFileSync(path.join(shipped, 'dist', 'app.js'), '// shipped bundle\n');
+  const versions = path.join(root, '.shipped', 'versions.json');
+  const hadVersions = fs.existsSync(versions);
+  const before = hadVersions ? JSON.parse(fs.readFileSync(versions, 'utf8')) : {};
+  fs.writeFileSync(versions, JSON.stringify({ ...before, home: appVersion(shipped, null, null) }));
+
+  // Home as the owner has it now: their own code, a hidden bar, an extra file, a layout not committed yet.
+  fs.writeFileSync(path.join(home, 'extra.tsx'), 'export const extra = 1;\n');
+  fs.writeFileSync(path.join(home, 'ui.json'), '{"bar":{"hidden":true}}\n');
+  g('add', '--', 'home/');
+  g('commit', '-q', '-m', 'owner home');
+  fs.writeFileSync(path.join(home, 'layout.json'), '{"version":1,"pages":[],"moved":true}\n');
+  fs.mkdirSync(path.join(home, '.hatch'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.hatch', 'session.json'), '{"keep":"me"}\n');
+  const ownerIndex = file('index.tsx');
+  const otherApps = g('ls-files', '--', '.').split('\n').filter((f) => !f.startsWith('home/')).length;
+  const head0 = g('rev-parse', '--short', 'HEAD');
+
+  send({ type: 'resetHome', requestId: 'rs1' });
+  const r = await wait((m) => m.requestId === 'rs1' && (m.type === 'restored' || m.type === 'error'));
+  ok(r.type === 'restored' && r.appId === 'home' && r.reset && r.commit, `resetHome: ${r.type} ${r.commit ?? r.message}`);
+  ok(file('index.tsx') === fs.readFileSync(path.join(shipped, 'index.tsx'), 'utf8') && file('ui.json') === '{"bar":{"shape":"pill"}}\n' && file('dist/app.js') === '// shipped bundle\n', 'reset: the shipped files and bundle are back');
+  ok(!fs.existsSync(path.join(home, 'extra.tsx')) && !fs.existsSync(path.join(home, 'layout.json')), 'reset: the owner\'s extra file and layout are gone');
+  ok(fs.readFileSync(path.join(home, '.hatch', 'session.json'), 'utf8') === '{"keep":"me"}\n', 'reset: .hatch is kept');
+  const made = g('log', '--format=%h', `${head0}..HEAD`).split('\n').filter(Boolean);
+  const resetCommits = made.filter((c) => /^Reset your home screen$/.test(g('log', '-n1', '--format=%s', c)));
+  ok(resetCommits.length === 1 && resetCommits[0] === r.commit, `reset is one commit (${made.length} new: layout snapshot + reset)`);
+  ok(g('show', '--format=%B', '-s', r.commit).includes('Hatch-Summary: Home screen back to how Hatch shipped it'), 'reset commit has a card line');
+  ok(g('show', '--name-only', '--format=', r.commit).split('\n').every((f) => f.startsWith('home/')), 'reset commit touches home only');
+  ok(g('ls-files', '--', '.').split('\n').filter((f) => !f.startsWith('home/')).length === otherApps, 'other apps are untouched');
+  ok(JSON.parse(file('.hatch/default.json')).version === appVersion(shipped, null, null).version, 'reset stamps the shipped version (no update over it)');
+
+  // The rescue's Undo: Go back to the change before the reset.
+  send({ type: 'history', appId: 'home' });
+  const h = await wait((m) => m.type === 'history' && m.appId === 'home' && m.items[0]?.commit === r.commit);
+  ok(h.items[0].summary === 'Home screen back to how Hatch shipped it', `home's Changes shows the reset: ${h.items[0].summary}`);
+  send({ type: 'restore', appId: 'home', commit: h.items[1].commit, requestId: 'rs2' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'rs2');
+  ok(file('index.tsx') === ownerIndex && file('extra.tsx') === 'export const extra = 1;\n' && file('ui.json') === '{"bar":{"hidden":true}}\n', 'Undo brings the owner\'s home back');
+  ok(file('layout.json') === '{"version":1,"pages":[],"moved":true}\n', 'Undo brings the layout back as it was, uncommitted moves included');
+  ok(fs.readFileSync(path.join(home, '.hatch', 'session.json'), 'utf8') === '{"keep":"me"}\n', 'Undo keeps .hatch');
+
+  // The rescue's "Reset the look": theme.json with no overrides, undoable.
+  const look = fs.readFileSync(path.join(root, 'theme.json'), 'utf8');
+  send({ type: 'resetTheme', requestId: 'rs3' });
+  const rt = await wait((m) => m.type === 'restored' && m.requestId === 'rs3');
+  ok(rt.appId === 'theme' && rt.commit && JSON.stringify(JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'))) === '{}', `resetTheme: theme.json is empty (change ${rt.commit})`);
+  send({ type: 'restore', appId: 'theme', commit: `${rt.commit}^`, requestId: 'rs4' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'rs4');
+  ok(fs.readFileSync(path.join(root, 'theme.json'), 'utf8') === look, 'Undo of resetTheme brings the look back');
+
+  // No shipped copy: an error to the asking client (Hatch then resets natively).
+  fs.writeFileSync(versions, JSON.stringify(before));
+  send({ type: 'resetHome', requestId: 'rs5' });
+  const r5 = await wait((m) => m.requestId === 'rs5' && (m.type === 'restored' || m.type === 'error'));
+  ok(r5.type === 'error' && r5.reset && file('index.tsx') === ownerIndex, `no shipped copy: error, home untouched (${r5.detail})`);
+  if (!hadVersions) fs.rmSync(versions, { force: true });
 }
 
 // 19. hatchd stops mid-turn (Hatch updated, the engine killed): at the next

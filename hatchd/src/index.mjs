@@ -36,6 +36,12 @@
 //                                         Hatch update that waits in Changes, defaults.mjs)
 //   {type:"applySharedHome"}           -> {type:"restored", appId:"home", commit, shared:{from}} (broadcast; a home
 //                                         screen the owner chose to try, sharedHome.mjs; also after defaults)
+//   {type:"resetHome", requestId?}     -> {type:"restored", appId:"home", requestId, commit, to:null, reset:true} (broadcast)
+//                                         or {type:"error", requestId, appId:"home", reset:true} to that client
+//                                         (the rescue, SPEC 3.3: home exactly as the APK shipped it, one
+//                                         change with Go back; defaults.resetToShipped)
+//   {type:"resetTheme", requestId?}    -> {type:"restored", appId:"theme", requestId, commit, to:null, reset:true, theme}
+//                                         (broadcast; theme.json back to no overrides, with its own Undo)
 //   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
 //                                         field types, never values; the window can then run actions)
 //   {type:"actionResult", requestId, ok, text?, error?, ms?} (the host ran an action)
@@ -220,6 +226,10 @@ async function handle(ws, msg) {
       return void updateDefaults();
     case 'applySharedHome':
       return void sharedHome();
+    case 'resetHome':
+      return void resetHome(ws, msg.requestId || crypto.randomUUID());
+    case 'resetTheme':
+      return void resetTheme(msg.requestId || crypto.randomUUID());
     case 'retryDefault':
       if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', message: 'bad appId' });
       return void retryDefault(msg.appId);
@@ -430,6 +440,45 @@ function retryDefault(appId) {
       log('built-in app retry failed', e);
       broadcast({ type: 'defaultRetried', appId, result: 'kept' });
     });
+}
+
+/**
+ * The rescue's "Reset home screen" (SPEC 3.3): home as this APK shipped it, as
+ * one change, queued behind home's turns. The shipped bundle is the APK's own
+ * build, so it is copied, not rebuilt. When the shipped copy is missing the
+ * asking client gets an error and resets natively instead (not undoable).
+ */
+function resetHome(ws, requestId) {
+  return engine
+    .queued('home', () =>
+      defaults.resetToShipped('home', {
+        log: (id, line) => {
+          log(`${id}: ${line}`);
+          appLog(id, line);
+        },
+      })
+    )
+    .then((r) => {
+      if (r.result === 'unavailable') {
+        log('reset home: not possible here:', r.reason);
+        return send(ws, { type: 'error', requestId, appId: 'home', reset: true, message: 'The shipped home screen is not here', detail: r.reason });
+      }
+      broadcast({ type: 'restored', requestId, appId: 'home', commit: r.commit ?? null, to: null, removed: false, reset: true });
+    })
+    .catch((e) => {
+      log('reset home failed', e);
+      send(ws, { type: 'error', requestId, appId: 'home', reset: true, message: String(e?.message || e) });
+    });
+}
+
+/** The rescue's "Reset the look": theme.json with no overrides, recorded like any theme change (Undo works). */
+function resetTheme(requestId) {
+  return engine.queued('theme', async () => {
+    const commit = theme.applyTheme({}, 'Reset the look');
+    // Nothing recorded changed, but the file may hold things the kit ignores: write it clean.
+    if (!commit) theme.writeTheme({});
+    broadcast({ type: 'restored', requestId, appId: 'theme', commit, to: null, removed: false, reset: true, theme: theme.readTheme() });
+  });
 }
 
 /** A home screen someone sent, once the owner said Try it (sharedHome.mjs). Queued behind home's turns. */
