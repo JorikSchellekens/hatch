@@ -1,6 +1,23 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: The rescue, a protected core (owner: "if things go really skew, there should be a
+  reset somewhere... a protected core that can definitely be used to get out of jail free").
+  Branch feat/rescue, not pushed. SPEC 3.3.
+  - Ways in: Quick Settings tile "Hatch rescue" (RescueTileService, declared in
+    modules/hatch-launcher's own manifest, vector icon in its res/), the silent 3 s hold on the
+    home bar (now opens the rescue; the old in-home menu only if openRescue is missing), and
+    "Rescue" in the fallback home and its menu. No compiled settings screen exists (settings live
+    in apps/home), so there is no settings entry. The screen offers to add the tile (Android 13+
+    system prompt; older: a one-line how-to).
+  - Screen: RescueActivity (declared by withHatchLauncher.js, own task, not in Recents) shows
+    "HatchRescue" (app/src/rescue/Rescue.tsx) in the shared instance with ThemeProvider `fixed`
+    (ignores theme.json and the wallpaper). Undo, Reset home screen, Reset the look, Android's
+    home screen, Close. Actions in app/src/rescue/actions.ts: engine first, native fallback.
+  - hatchd 0.7.8: `resetHome` (defaults.resetToShipped) and `resetTheme`; harness section 21.
+  - Phone check (needs a CI build): add the tile, break home (hide the bar in ui.json), tap the
+    tile, Reset home screen, then Undo; Reset the look and its Undo; Android's home screen.
+    Measure how long the tile takes to show the screen on a cold process.
 - 2026-12-07: Conversations on home, chat or dispatch (owner: "I can't see past conversations
   on the main screen... The agent should decide at the start of the conversation whether to
   open an interactive chat or to just dispatch"). App side only; hatchd adds the contract in

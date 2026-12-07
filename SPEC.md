@@ -200,7 +200,13 @@ This module gives the home screen everything it needs, as JS APIs and native vie
   - **Undo last change**: a git restore of `home/`;
   - **Fix it**: sends the error to Claude;
   - **Reset home**: restores the shipped default.
-- **Manual escape:** long-pressing the Hatch bar for 3 s on any home screen opens the same menu. This covers the case where the home works fine but the user hates the change.
+- **Manual escape:** long-pressing the Hatch bar for 3 s on any home screen opens the rescue (below). This covers the case where the home works fine but the user hates the change.
+- **The rescue (protected core, owner 2026-12-07: "a protected core that can definitely be used to get out of jail free"):** a screen compiled into the APK (`RescueActivity`, surface `HatchRescue`, app/src/rescue/), in the shared React instance, not home's. It reads nothing from `apps/home`, `ui.json` or `theme.json` (kit default tokens, Hatch's seed), so nothing Claude changes can hide, break or restyle it. Ways in: the Quick Settings tile "Hatch rescue" (works with a blank home, a hidden bar, a crash loop), the 3 s hold, and Rescue in the fallback home. Options, each with one line saying what it keeps, no confirm dialogs:
+  - **Undo the last home change**: Go back to the commit before home's newest change;
+  - **Reset home screen**: hatchd `resetHome` puts `home/` back exactly as this APK shipped it (`.shipped/home`), `.hatch/` kept, one commit with Go back (the uncommitted layout is saved first). Without the engine: the native reset (not undoable);
+  - **Reset the look**: hatchd `resetTheme`, theme.json with no overrides, in the look's own history (Undo). Without the engine: written natively;
+  - **Use Android's home screen for now**: the system's default home picker.
+  Claude must never remove or imitate the rescue (sdk/miniapp-CLAUDE.md).
 - **Every mini-app too:** the same error boundary wraps every mini-app. A crash shows a friendly screen with Undo and Fix it, never a red error box.
 
 ---
@@ -247,7 +253,7 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
 - **Swipe up on the bar:** opens this app's conversation sheet (§4.2). On home, it shows recent builds.
 - **Long-press, then drag onto the screen:** point-at mode. The finger becomes a crosshair. Release on an element to select it (it gets outlined), then speak or type ("make *this* green"). The prompt carries the component's name, key props and source location. The bundler adds `__source` data, and the kit tags its components with a `hatchId`.
 - **Two-finger long-press anywhere in a mini-app:** same as tap. This is the backup if the bar is hidden.
-- **Long-press for 3 s on home:** opens the safe-mode menu (§3.3).
+- **Long-press for 3 s on home:** opens the rescue (§3.3).
 
 **Rules**
 - **Where requests go:**

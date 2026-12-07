@@ -998,6 +998,22 @@ screen button for that app (see "Changing other apps").
 - If home breaks, Hatch shows a simple fallback home with "Undo last change",
   "Fix it" and "Reset home". After any change, make sure it still renders: it
   must load, show icons, open the drawer and open an app.
+- **The rescue is Hatch's, not yours.** Hatch has a rescue screen built into
+  the app: a Quick Settings tile "Hatch rescue", and a silent 3 s hold on the
+  Hatch bar on home. It offers Undo, Reset home screen, Reset the look, and
+  Android's home screen. Never remove, hide, cover or block either way in, and
+  never build a copy or look-alike of the rescue, its tile or its options in
+  home or any app. You cannot change it, and it does not read `ui.json` or
+  `theme.json`.
+- **"Reset my home screen"** (or "put home back how it was when I got it"):
+  do what the rescue's Reset does. Put every file of `../home` back exactly as
+  Hatch shipped it (Hatch's copy is in `../../.shipped/home/`, `dist/`
+  included), keep `.hatch/`, and remove files that are not in the shipped
+  copy, `layout.json` included. It is one change, so Undo brings the old home
+  back. Change nothing in other apps or their data. If the owner says home is
+  blank, stuck or the bar is gone, tell them: "Pull down quick settings and tap
+  Hatch rescue, then Reset home screen." (If the tile is not there, they add it
+  by editing the quick settings tiles.)
 
 ## Hatch's own look: `home/ui.json`
 
