@@ -26,6 +26,9 @@ import { clearUsage, setRecording } from '../runtime/usage';
 import InviteSheet, { usesGroups } from '../groups/InviteSheet';
 import { conversationSub, runningConversation, updateWindow, windowFor, windowRange, type ChatWindow } from './conversations';
 
+/** Days of chat an app's sheet shows (the engine's conversations list uses the same 7). */
+const CHAT_DAYS = 7;
+
 export type SheetMode = 'chat' | 'history' | 'recent';
 
 function clock(ms: number) {
@@ -142,7 +145,10 @@ export default function Sheet({
           return engine.chat(appId, windowRange(w, Date.now()));
         })
         .then((r) => r && g === gen.current && setChat(r));
-    } else if (appId && mode === 'chat') engine.chat(appId).then((r) => r && g === gen.current && setChat(r));
+    } else if (appId && mode === 'chat') {
+      // Old chats do not linger (owner 2026-12-07): an app's sheet shows the last week; changes stay in History.
+      engine.chat(appId, { start: Date.now() - CHAT_DAYS * 24 * 3600_000, end: Date.now() + 24 * 3600_000 }).then((r) => r && g === gen.current && setChat(r));
+    }
     else if (appId && mode === 'history')
       engine.historyFull(appId).then((r) => {
         if (!r) return;

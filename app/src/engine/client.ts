@@ -674,7 +674,8 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
 /** The app's chat; with a window, only that conversation's turns (start..end, ms). */
 export async function chat(appId: string, window?: { start: number; end: number }): Promise<ChatItem[] | null> {
   const msg = window ? { type: 'chat', appId, start: window.start, end: window.end } : { type: 'chat', appId };
-  const r = await request<{ turns?: ChatItem[] }>(msg, (m) => m.type === 'chat' && m.appId === appId);
+  // The engine echoes start/end for a window: match on them so two windows for one app never cross.
+  const r = await request<{ turns?: ChatItem[] }>(msg, (m) => m.type === 'chat' && m.appId === appId && (window ? m.start === window.start && m.end === window.end : m.start === undefined));
   return r ? r.turns ?? [] : null;
 }
 

@@ -398,7 +398,8 @@ export class Engine {
     const { appId, requestId } = turn;
     const dir = apps.appDir(appId);
     fs.mkdirSync(dir, { recursive: true });
-    apps.appendChat(appId, { role: 'user', text: turn.text, requestId });
+    // auto: an overnight pass or a Hatch update; the main screen's conversations skip it.
+    apps.appendChat(appId, { role: 'user', text: turn.text, requestId, ...(turn.auto ? { auto: true } : null) });
     const t0 = Date.now();
     let answer = '';
     // What was uncommitted before Claude ran (home/layout.json, a received app's

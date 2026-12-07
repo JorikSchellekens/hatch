@@ -137,8 +137,10 @@ export function groupConversations(lines, { appId, name }) {
     if (cur && cur.turns > 0) out.push(cur);
     cur = null;
   };
+  // Overnight passes and Hatch updates are not the owner's conversations: every line of their request is skipped.
+  const auto = new Set(lines.filter((e) => e?.auto && e.requestId).map((e) => e.requestId));
   for (const e of lines) {
-    if (!e || typeof e.t !== 'number' || e.via) continue;
+    if (!e || typeof e.t !== 'number' || e.via || e.auto || (e.requestId && auto.has(e.requestId))) continue;
     if (e.role === 'newConversation') {
       close();
       continue;
