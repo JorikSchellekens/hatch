@@ -208,4 +208,11 @@ jobs:
           else
             gh release create latest --title "Hatch (latest build)" --notes "$notes" --latest
           fi
+          # version.json for the phone's self-update (SPEC 10, SelfUpdate.kt): uploaded
+          # after the APK, so it never names an APK that is not there yet. A phone that
+          # reads it mid-upload gets a sha256 mismatch, refuses, and tries again later.
+          version_name=$(node -p "require('./app/app.config.js').expo.version")
+          node scripts/release/version-json.mjs hatch.apk "$HATCH_VERSION_CODE" "$version_name" "$GITHUB_SHA" > version.json
+          cat version.json
           gh release upload latest hatch.apk --clobber
+          gh release upload latest version.json --clobber
