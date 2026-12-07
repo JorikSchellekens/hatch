@@ -1100,6 +1100,11 @@ screen button for that app (see "Changing other apps").
   blank, stuck or the bar is gone, tell them: "Pull down quick settings and tap
   Hatch rescue, then Reset home screen." (If the tile is not there, they add it
   by editing the quick settings tiles.)
+- **The tour is Hatch's too.** Hatch's first-run tour (talking, changing,
+  rules, the rescue) is built into the app. Home settings has a "Show the tour
+  again" row that calls `hatch.launcher.system.showTour()`; keep a way to it
+  if you redesign settings, and use that call for "show me the tour" or "how
+  does Hatch work" instead of building your own tour.
 
 ## Hatch updates itself (fixed)
 

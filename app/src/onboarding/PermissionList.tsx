@@ -18,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Text, tokens, useTheme } from '@hatch/kit';
-import { PERM_ITEMS, splitLabel, type PermId } from './permissions';
+import { PERM_ITEMS, splitLabel, type PermId, type PermItem } from './permissions';
 import { O } from './strings';
 
 type State = 'todo' | 'working' | 'done';
@@ -28,7 +28,7 @@ const M = tokens.motion;
 const TILE = 36;
 const MARK = 24;
 
-export default function PermissionList({ ticks, current }: { ticks: Partial<Record<PermId, boolean>>; current: PermId[] }) {
+export default function PermissionList({ ticks, current, items = PERM_ITEMS }: { ticks: Partial<Record<PermId, boolean>>; current: PermId[]; items?: PermItem[] }) {
   const t = useTheme();
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const rowY = React.useRef<Partial<Record<PermId, number>>>({});
@@ -48,7 +48,7 @@ export default function PermissionList({ ticks, current }: { ticks: Partial<Reco
       fadingEdgeLength={t.space.xl}
       showsVerticalScrollIndicator={false}
     >
-      {PERM_ITEMS.map((p) => {
+      {items.map((p) => {
         const state: State = ticks[p.id] ? 'done' : current.includes(p.id) ? 'working' : 'todo';
         return (
           <View key={p.id} onLayout={(e) => (rowY.current[p.id] = e.nativeEvent.layout.y)}>

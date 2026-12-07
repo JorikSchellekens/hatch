@@ -15,6 +15,8 @@ import HatchUpdate from '../../../modules/hatch-engine/update';
 import { S } from '../strings';
 import * as rescue from './actions';
 import { updateRow, type UpdateStatus } from './update';
+import { showTour } from '../onboarding/tour';
+import { O } from '../onboarding/strings';
 
 type Status = { text: string; error?: boolean; undoLook?: string | null } | null;
 
@@ -172,6 +174,16 @@ function RescueScreen() {
         <Option title={S.rescueResetLook} line={S.rescueResetLookKeeps} disabled={busy} onPress={resetLook} />
         <Option title={S.rescueAndroidHome} line={S.rescueAndroidHomeKeeps} disabled={busy} onPress={() => rescue.openAndroidHome()} />
         {!tile ? <Option title={S.rescueAddTile} line={tileHint ? S.rescueAddTileHint : S.rescueAddTileKeeps} onPress={addTile} variant="text" /> : null}
+
+        <Option
+          title={O.showTour}
+          line={O.showTourLine}
+          variant="text"
+          disabled={busy}
+          onPress={() => {
+            if (showTour()) close();
+          }}
+        />
 
         {update ? <VersionRow status={update} /> : null}
 

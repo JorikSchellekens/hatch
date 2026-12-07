@@ -15,7 +15,8 @@ import EngineSetup, { useEngineStage } from './engine/EngineSetup';
 import * as engine from './engine/client';
 import { HatchGrants, HatchShare } from '../../modules/hatch-runtime/sharing';
 import Onboarding from './onboarding/Onboarding';
-import { isOnboarded } from './onboarding/store';
+import { decideStart, ownAppCount, type Start } from './onboarding/flow';
+import { isOnboarded, savedStep, setOnboarded, setTourOffered, setTourRequested, tourRequested } from './onboarding/store';
 
 type Tile = { id: string; name: string; color: string; ready: boolean; icon: string | null };
 
@@ -45,6 +46,26 @@ function shareMenu(tile: Tile) {
     { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
     permissions,
   ], { cancelable: true });
+}
+
+/** Sync answer when there is one (onboarded or the tour asked for); null: count the apps first. */
+function quickStart(): Start | null {
+  if (tourRequested()) return { show: 'tour' };
+  if (isOnboarded()) return { show: 'home', markOnboarded: false, offerTour: false };
+  const saved = savedStep();
+  if (saved) return decideStart({ onboarded: false, tourRequested: false, savedStep: saved, ownApps: null });
+  return null;
+}
+
+/** The owner's own apps (not the shipped ones); null when Hatch cannot read its folder yet. */
+async function countOwnApps(): Promise<number | null> {
+  try {
+    if (!HatchRuntime.hasAllFilesAccess()) return null;
+    const apps = await HatchRuntime.listApps();
+    return ownAppCount(apps.map((a) => a.id));
+  } catch {
+    return null;
+  }
 }
 
 async function loadTiles(): Promise<Tile[]> {
@@ -98,7 +119,37 @@ export default function Grid() {
   const { stage } = useEngineStage();
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [setupSkipped, setSetupSkipped] = React.useState(false);
-  const [onboarded, setOnboardedState] = React.useState(isOnboarded);
+  // First run, the tour again, or straight home (onboarding/flow.ts decideStart).
+  const [start, setStart] = React.useState<Start | null>(() => quickStart());
+  React.useEffect(() => {
+    if (start) return;
+    let live = true;
+    countOwnApps().then((ownApps) => {
+      if (!live) return;
+      const s = decideStart({ onboarded: isOnboarded(), tourRequested: tourRequested(), savedStep: savedStep(), ownApps });
+      if (s.show === 'home' && s.markOnboarded) {
+        // Apps of their own but no flag: an existing user. Nothing is reset; they get the "See what's new" card.
+        setOnboarded(true);
+        if (!s.offerTour) setTourOffered();
+      }
+      setStart(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [start]);
+  // "Show the tour again" opens this activity again: look at the flag each time it comes to the front.
+  React.useEffect(() => {
+    const sub = AppState.addEventListener('change', (a) => {
+      if (a === 'active' && tourRequested()) setStart({ show: 'tour' });
+    });
+    return () => sub.remove();
+  }, []);
+  // The request is used up once the tour is on screen (leaving it with Home does not bring it back next time).
+  React.useEffect(() => {
+    if (start?.show === 'tour') setTourRequested(false);
+  }, [start]);
+  const onboarded = start?.show === 'home';
 
   const refresh = React.useCallback(async () => {
     const ok = HatchRuntime.hasAllFilesAccess();
@@ -141,13 +192,19 @@ export default function Grid() {
       live = false;
     };
   }, [wantHome]);
-  // First run: onboarding (SPEC 5). It asks for files access itself.
-  if (!onboarded) {
+  // Deciding (only on a phone without the onboarded flag): a plain surface for a moment.
+  if (!start) return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
+  // First run, or the tour again (SPEC 5). It asks for files access itself.
+  if (start.show !== 'home') {
     return (
       <Onboarding
+        key={start.show}
+        tour={start.show === 'tour'}
+        startAt={start.show === 'onboarding' ? start.step : null}
         onFinish={() => {
-          setOnboardedState(true);
+          setStart({ show: 'home', markOnboarded: false, offerTour: false });
           setSetupSkipped(true);
+          setHandOver(HatchLauncher?.showHome ? 'trying' : 'failed');
           refresh();
         }}
       />

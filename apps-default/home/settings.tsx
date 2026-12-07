@@ -50,6 +50,8 @@ const T = {
   shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
   shareNearby: 'Send to nearby phone', // home.menu.send
   shareFile: 'Share as file', // home.menu.shareFile
+  tour: 'Show the tour again', // onboarding.showTour
+  tourBody: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
 };
 
 type Automation = { id: string; name: string; on: boolean; when: string };
@@ -222,6 +224,16 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               <Button title={T.shareFile} variant="tonal" onPress={() => void hatch.share.shareFile('home').catch(() => {})} />
             </View>
           </Section>
+
+          {/* Hatch's own tour, compiled into the APK (SPEC 5). */}
+          <ListItem
+            title={T.tour}
+            supporting={T.tourBody}
+            icon="compass-outline"
+            onPress={() => {
+              if (L.system.showTour?.()) onClose();
+            }}
+          />
 
           <Section title={T.developer}>
             <ListItem

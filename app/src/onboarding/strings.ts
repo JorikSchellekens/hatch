@@ -67,5 +67,130 @@ export const O = {
   // Only the everyday and silly chips are live. The phone-to-phone chips
   // (onboarding.first.chip.nearby, .pong) stay hidden until the owner confirms
   // Nearby works on the S23.
-  chips: ['Count my glasses of water today', 'A magic 8-ball I can shake'], // onboarding.first.chip.everyday, .silly
+  chips: ['Count my glasses of water today', 'A magic 8-ball I can shake', 'A packing list for my next trip'], // onboarding.first.chip.everyday, .silly, .list
+  firstBodyBar: 'Tap one, or hold the bar and say your own.', // onboarding.first.bodyBar
+  firstNeedsSignIn: 'Sign in to Claude first. Then make your first app.', // onboarding.first.needsSignIn
+  firstSignIn: 'Sign in', // onboarding.first.signIn
+  firstLater: 'Not now', // onboarding.first.later
+  firstTourDone: 'Done', // onboarding.first.tourDone
+
+  // The tour (SPEC 5, COPY.md 1 "The tour"). Keys as comments.
+  helloTiles: ['Water', '8-ball', 'Packing'], // onboarding.hello.tiles (the finale's three ideas)
+  skip: 'Skip', // onboarding.skip
+  helloSkip: 'Skip the tour', // onboarding.hello.skip
+  close: 'Close', // onboarding.close
+
+  // The wave at the top fills while Hatch gets ready.
+  engineLine: 'Getting Hatch ready…', // onboarding.engine.line
+  engineReadyLine: 'Hatch is ready ✓', // onboarding.engine.readyLine
+  engineStuckLine: 'Setup got stuck. Tap to try again.', // onboarding.engine.stuckLine
+  signinWaiting: 'Getting Hatch ready first…', // onboarding.signin.waiting
+
+  filesTitle: 'Your apps live on this phone', // onboarding.files.title
+  filesBody: 'Hatch keeps them in a folder here. Allow it on the next screen, then come back.', // onboarding.files.body
+  filesButton: 'Allow', // onboarding.files.button
+
+  // The practice bar (talk, change, first).
+  barHold: 'Hold to talk', // onboarding.bar.hold
+  barOrType: 'or tap to type', // onboarding.bar.orType
+  barListening: 'Listening', // onboarding.bar.listening
+  barLetGo: 'Let go when done', // onboarding.bar.letGo
+  barTapDone: 'Tap when done', // onboarding.bar.tapDone
+  barTalkNow: 'Talk now', // onboarding.bar.talkNow
+  barPlaceholder: 'Type anything…', // onboarding.bar.placeholder
+  barAskingMic: 'Allow the microphone so Hatch can hear you.', // onboarding.bar.askingMic
+  barMicNeeded: 'Hatch needs the microphone to hear you. You can type instead.', // onboarding.bar.micNeeded
+  barUnavailable: "Talking isn't available on this phone. Tap to type.", // onboarding.bar.unavailable
+  barNothing: "Didn't catch that. Try again.", // onboarding.bar.nothing
+  barDone: 'Done', // onboarding.bar.done
+
+  talkTitle: 'Hold the bar and talk', // onboarding.talk.title
+  talkBody: 'Say anything. Let go when you are done. Nothing is sent.', // onboarding.talk.body
+  talkHeard: "That's all it takes. Say what you need, and Hatch makes it.", // onboarding.talk.heard
+  talkAgain: 'Try again, or go on.', // onboarding.talk.again
+
+  changeTitle: 'Change anything by asking', // onboarding.change.title
+  changeBody: 'Try it on this little app. Tap a change, or hold the bar and say one.', // onboarding.change.body
+  changeChips: { blue: 'Make it blue', bigger: 'Bigger buttons', round: 'Rounder', dark: 'Dark mode', sunset: 'Warmer colours' }, // onboarding.change.chip.*
+  changeWorking: 'Changing it…', // onboarding.change.working
+  changeUndo: 'Undo', // onboarding.change.undo
+  changeUndone: 'Back as it was.', // onboarding.change.undone
+  changeGuessed: 'Here, this one only knows a few changes. Hatch itself does what you ask.', // onboarding.change.guessed
+  cardName: 'Water', // onboarding.change.card.name
+  cardUnit: (n: number) => (n === 1 ? 'glass today' : 'glasses today'), // onboarding.change.card.unit
+  cardAdd: 'Add a glass', // onboarding.change.card.add
+
+  actionsTitle: 'Use apps without opening them', // onboarding.actions.title
+  actionsBody: 'Apps can do things right from the bar, on any screen.', // onboarding.actions.body
+  actionsSay: 'Log a glass of water', // onboarding.actions.say
+  actionsWorking: 'Logging it…', // onboarding.actions.working
+  actionsDone: (n: number) => `Water: ${n} ${n === 1 ? 'glass' : 'glasses'} today ✓`, // onboarding.actions.done
+  actionsTry: 'Try it', // onboarding.actions.try
+  actionsAgain: 'Again', // onboarding.actions.again
+
+  rulesTitle: 'When this happens, do that', // onboarding.rules.title
+  rulesBody: 'Say a rule in the bar. Your phone does it, even with Hatch closed. Undo takes it back.', // onboarding.rules.body
+  rulesWhen: 'When', // onboarding.rules.when
+  rulesIf: 'If', // onboarding.rules.if
+  rulesDo: 'Do', // onboarding.rules.do
+  rules: {
+    water: {
+      chip: 'Water nudge',
+      said: "At 9 pm, if I've had fewer than 6 glasses, nudge me.",
+      when: '9:00 pm',
+      if: 'Fewer than 6 glasses today',
+      do: 'A nudge with an Add a glass button',
+      note: 'Time for a glass? You are at 4 of 6.',
+      app: 'Water',
+    },
+    headphones: {
+      chip: 'Headphones',
+      said: 'When my headphones connect, start my focus playlist.',
+      when: 'Headphones connect',
+      if: null,
+      do: 'Play your focus playlist',
+      note: 'Playing your focus playlist',
+      app: 'Music',
+    },
+    gym: {
+      chip: 'The gym',
+      said: 'When I get to the gym, open Gym.',
+      when: 'You arrive at the gym',
+      if: null,
+      do: 'Gym, one tap away in a notification',
+      note: 'You are at the gym. Tap to open.',
+      app: 'Gym',
+    },
+  }, // onboarding.rules.example.*
+  rulesDots: "Rules about other apps' notifications, and the dots on icons, need notification access.", // onboarding.rules.dots
+  rulesDotsButton: 'Allow', // onboarding.rules.dots.button
+  rulesDotsDone: 'Notification access is on ✓', // onboarding.rules.dots.done
+
+  rescueTitle: 'Nothing can lock you out', // onboarding.rescue.title
+  rescueBody: 'Every change can be undone. And the rescue tile always gets your home screen back.', // onboarding.rescue.body
+  rescueTile: 'Hatch rescue', // onboarding.rescue.tile
+  qsTiles: ['Wi-Fi', 'Bluetooth', 'Torch'], // onboarding.rescue.qsTiles (the pretend Quick Settings)
+  rescueTapTile: 'Tap the tile', // onboarding.rescue.tapTile
+  rescueAdd: 'Add the tile', // onboarding.rescue.add
+  rescueAdded: 'The rescue tile is in Quick Settings ✓', // onboarding.rescue.added
+  rescueNotNow: 'Not now', // onboarding.rescue.notNow
+
+  yoursTitle: 'Yours, on your phone', // onboarding.yours.title
+  yoursData: 'Your apps keep what they record on this phone, not on a Hatch server.', // onboarding.yours.data
+  yoursSend: 'Send an app to the phone next to you.', // onboarding.yours.send
+  yoursUpdates: 'Hatch updates itself, and your changes come along.', // onboarding.yours.updates
+  yoursAsk: 'Apps ask before they use your places, calendar or notifications.', // onboarding.yours.ask
+  yoursBackup: 'Back up to Google', // onboarding.yours.backup
+
+  extrasTitle: 'A few more things', // onboarding.extras.title
+  extrasBody: "Each one opens Android's own screen. Skip any you like.", // onboarding.extras.body
+  extrasButton: 'Allow these', // onboarding.extras.button
+
+  // Home: the one-time card for people who had Hatch before the tour existed.
+  whatsNewTitle: 'New: a tour of Hatch', // onboarding.whatsNew.title
+  whatsNewBody: 'A short, hands-on look at talking, changing, rules and the rescue.', // onboarding.whatsNew.body
+  whatsNewShow: 'Show me', // onboarding.whatsNew.show
+  whatsNewLater: 'Not now', // onboarding.whatsNew.later
+  showTour: 'Show the tour again', // onboarding.showTour
+  showTourLine: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
 };

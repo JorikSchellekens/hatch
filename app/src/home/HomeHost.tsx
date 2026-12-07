@@ -38,6 +38,7 @@ import SafeHome, { SafeMenu, type SafeReason } from './SafeHome';
 import * as rescue from '../rescue/actions';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
+import WhatsNew from '../onboarding/WhatsNew';
 
 const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
@@ -356,6 +357,8 @@ export default function HomeHost() {
             <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
+          {/* Once, for people who had Hatch before the tour: "See what's new" (onboarding/WhatsNew.tsx). */}
+          {state.kind === 'ready' ? <WhatsNew /> : null}
         </LiveTheme>
       </SafeAreaProvider>
     </GestureHandlerRootView>

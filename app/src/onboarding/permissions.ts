@@ -29,6 +29,16 @@ export const PERM_ITEMS: PermItem[] = [
   { id: 'sleep', label: O.permsSleep, glyph: 'battery-heart-variant' },
 ];
 
+/**
+ * The tour's extras step (SPEC 5): only what Hatch itself needs and cannot ask
+ * for at the moment it is needed. The microphone is asked on the first hold
+ * (the practice bar), files before the engine starts, notification access in
+ * the rules scene; camera, location and contacts are asked by the app that
+ * uses them.
+ */
+export const EXTRA_IDS: PermId[] = ['notifications', 'nearby', 'install', 'sleep'];
+export const EXTRA_ITEMS: PermItem[] = PERM_ITEMS.filter((p) => EXTRA_IDS.includes(p.id));
+
 /** "Microphone: so you can talk to Hatch" -> name "Microphone", reason "So you can talk to Hatch". */
 export function splitLabel(label: string): { name: string; reason: string } {
   const at = label.indexOf(': ');
@@ -117,12 +127,21 @@ export type WalkHooks = {
   refresh: () => Promise<Record<PermId, boolean>>;
   /** The items whose system screen or dialog is up now (empty when none). */
   current?: (ids: PermId[]) => void;
+  /** Only these (default: every item). */
+  only?: PermId[];
 };
 
 /** "Allow everything": walks every missing item, one system screen after another. */
-export async function allowEverything({ hint, refresh, current = () => {} }: WalkHooks): Promise<void> {
+export async function allowEverything({ hint, refresh, current = () => {}, only }: WalkHooks): Promise<void> {
+  const want = new Set<PermId>(only ?? PERM_ITEMS.map((p) => p.id));
+  const wrapped = async () => {
+    const r = { ...(await refresh()) };
+    // Items not wanted count as done, so the walk passes them by.
+    for (const id of Object.keys(r) as PermId[]) if (!want.has(id)) r[id] = true;
+    return r;
+  };
   try {
-    await walk(hint, refresh, current);
+    await walk(hint, wrapped, current);
   } finally {
     current([]);
   }
@@ -206,6 +225,25 @@ async function walk(hint: WalkHooks['hint'], refresh: WalkHooks['refresh'], curr
     visited.add('sleep');
     await refresh();
   }
+}
+
+/**
+ * Notification access on its own (the rules scene): Android's own settings
+ * screen, after "Allow restricted settings" on Android 13+ for a sideloaded app.
+ * Resolves with whether access is on when the person comes back.
+ */
+export async function askNotificationAccess(hint: (text: string | null) => void): Promise<boolean> {
+  if (!HatchLauncher) return false;
+  if (safe(() => HatchLauncher!.hasNotificationAccess(), false)) return true;
+  if (api >= 33) {
+    hint(O.permsRestricted);
+    safe(() => HatchLauncher!.openHatchAppInfo(), false);
+    await untilBack();
+  }
+  hint(null);
+  safe(() => HatchLauncher!.openNotificationAccess(), false);
+  await untilBack();
+  return safe(() => HatchLauncher!.hasNotificationAccess(), false);
 }
 
 function isSamsung(): boolean {

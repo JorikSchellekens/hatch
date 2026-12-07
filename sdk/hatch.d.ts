@@ -602,6 +602,8 @@ declare module 'hatch' {
       profiles(): { user: number; work: boolean; paused: boolean }[];
       setProfilePaused(user: number, paused: boolean): boolean;
       restartHome(): void;
+      /** Opens Hatch's own tour again (talking, changing, rules, the rescue). False if it could not open. */
+      showTour(): boolean;
     };
     iconPacks: {
       list(): Promise<{ package: string; label: string }[]>;
