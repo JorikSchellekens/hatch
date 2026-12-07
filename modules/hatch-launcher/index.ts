@@ -177,6 +177,16 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   homeInstance(): 'separate' | 'shared';
   setHomeInstanceSeparate(separate: boolean): void;
   resetHome(): Promise<boolean>;
+  /** The rescue screen (RescueActivity, SPEC 3.3). Missing on builds before the rescue. */
+  openRescue?(): boolean;
+  /** Closes the rescue screen (its own task). */
+  closeRescue?(): void;
+  /** True once "Hatch rescue" is in Quick Settings. */
+  rescueTileAdded?(): boolean;
+  /** Android 13+: the system prompt to add the rescue tile. False when declined or not possible. */
+  addRescueTile?(): Promise<boolean>;
+  /** theme.json with no overrides, without the engine (not undoable). */
+  resetTheme?(): Promise<boolean>;
   deleteMiniApp(id: string): Promise<boolean>;
   readHomeFile(name: string): Promise<string | null>;
   writeHomeFile(name: string, text: string): Promise<boolean>;

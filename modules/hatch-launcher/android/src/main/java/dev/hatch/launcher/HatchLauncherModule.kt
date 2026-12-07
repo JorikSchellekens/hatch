@@ -339,6 +339,67 @@ class HatchLauncherModule : Module() {
     Function("setHomeInstanceSeparate") { separate: Boolean -> SafeState.setSeparateInstance(context, separate) }
     /** Reset home: the shipped default comes back from the APK; .hatch (session, chat) is kept. */
     AsyncFunction("resetHome") { resetHome() }
+    // ---- the rescue (SPEC 3.3, the protected core) --------------------------
+    /** Opens the rescue screen (RescueActivity), in its own task. */
+    Function("openRescue") {
+      try {
+        context.startActivity(RescueActivity.intent(context))
+        true
+      } catch (e: Exception) {
+        Log.w(TAG, "could not open the rescue", e)
+        false
+      }
+    }
+    Function("closeRescue") { RescueActivity.close() }
+    /** True once the owner put "Hatch rescue" in Quick Settings (the tile reports it). */
+    Function("rescueTileAdded") { RescueTileService.isAdded(context) }
+    /**
+     * Asks Android to add the rescue tile to Quick Settings (Android 13+, the
+     * system's own prompt). Resolves true when it is there; false when it was
+     * declined, or on older Android, where the owner adds it by editing the tiles.
+     */
+    AsyncFunction("addRescueTile") { promise: Promise ->
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      val sbm = context.getSystemService(android.app.StatusBarManager::class.java)
+      if (sbm == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      try {
+        sbm.requestAddTileService(
+          ComponentName(context, RescueTileService::class.java),
+          context.getString(R.string.hatch_rescue_tile),
+          android.graphics.drawable.Icon.createWithResource(context, R.drawable.hatch_rescue_tile),
+          context.mainExecutor,
+        ) { result ->
+          promise.resolve(
+            result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+              result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+          )
+        }
+      } catch (e: Exception) {
+        Log.w(TAG, "could not ask to add the rescue tile", e)
+        promise.resolve(false)
+      }
+    }
+    /**
+     * The rescue's "Reset the look" when the engine cannot be reached: theme.json
+     * with no overrides (atomic). Not in the look's history; the engine's resetTheme is.
+     */
+    AsyncFunction("resetTheme") {
+      val f = File(Environment.getExternalStorageDirectory(), "Hatch/theme.json")
+      if (!f.exists()) return@AsyncFunction true
+      val tmp = File(f.parentFile, ".theme.json.rescue")
+      tmp.writeText("{}\n")
+      if (!tmp.renameTo(f)) {
+        f.writeText("{}\n")
+        tmp.delete()
+      }
+      true
+    }
     /** layout.json and other files of the home app (apps/home/<name>, no folders). Null if missing. */
     AsyncFunction("readHomeFile") { name: String ->
       val f = homeFile(name)

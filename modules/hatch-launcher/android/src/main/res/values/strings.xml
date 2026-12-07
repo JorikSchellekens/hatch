@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="hatch_accessibility_description">Lets Hatch turn the screen off when you double tap the home screen, and pull down your notifications. Hatch does not read what is on your screen.</string>
+  <!-- Quick Settings tile label (design/COPY.md rescue.tile). -->
+  <string name="hatch_rescue_tile">Hatch rescue</string>
 </resources>

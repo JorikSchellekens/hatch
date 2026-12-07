@@ -5,12 +5,17 @@
 //     through the transparent React root.
 //   - Its own task (taskAffinity), never in Recents, never recreated on config
 //     changes (palette, dark mode, rotation, font scale).
-// The services and the pin-request activity are declared in the module's own
-// AndroidManifest.xml and merged in by Gradle.
+// The rescue screen (RescueActivity, SPEC 3.3): its own task, never in Recents,
+// on the mini-app theme (withHatch.js), so it opens on a plain surface.
+// The services (the rescue tile too) and the pin-request activity are declared
+// in the module's own AndroidManifest.xml and merged in by Gradle.
 const { withAndroidManifest, withAndroidStyles, AndroidConfig } = require('expo/config-plugins');
 
 const HOME = 'dev.hatch.launcher.HomeActivity';
 const THEME = 'Theme.Hatch.Home';
+const RESCUE = 'dev.hatch.launcher.RescueActivity';
+// Defined by withHatch.js (withMiniAppTheme): AppTheme with an opaque surface background.
+const RESCUE_THEME = 'Theme.Hatch.MiniApp';
 
 const CONFIG_CHANGES = [
   'keyboard', 'keyboardHidden', 'orientation', 'screenSize', 'screenLayout', 'smallestScreenSize',
@@ -47,6 +52,21 @@ function withHomeActivity(config) {
           ],
         },
       ],
+    });
+    app.activity = app.activity.filter((a) => a.$['android:name'] !== RESCUE);
+    app.activity.push({
+      $: {
+        'android:name': RESCUE,
+        // Opened only by Hatch itself: the tile, the home bar hold, safe mode.
+        'android:exported': 'false',
+        'android:launchMode': 'singleTask',
+        'android:taskAffinity': 'dev.hatch.rescue',
+        'android:excludeFromRecents': 'true',
+        'android:theme': `@style/${RESCUE_THEME}`,
+        'android:configChanges': CONFIG_CHANGES,
+        'android:windowSoftInputMode': 'adjustResize',
+        'android:screenOrientation': 'portrait',
+      },
     });
     return cfg;
   });

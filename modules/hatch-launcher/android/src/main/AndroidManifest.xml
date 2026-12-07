@@ -47,6 +47,23 @@
       </intent-filter>
     </activity>
 
+    <!-- The rescue (SPEC 3.3): a Quick Settings tile that opens RescueActivity even when the
+         home screen is blank, hidden or crashing. RescueActivity itself is declared by
+         app/plugins/withHatchLauncher.js (it needs the app's theme). -->
+    <service
+        android:name="dev.hatch.launcher.RescueTileService"
+        android:exported="true"
+        android:icon="@drawable/hatch_rescue_tile"
+        android:label="@string/hatch_rescue_tile"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+      <meta-data
+          android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+          android:value="false" />
+    </service>
+
     <!-- Widget ids remapped after a backup restore. -->
     <receiver
         android:name="dev.hatch.launcher.WidgetsRestoredReceiver"

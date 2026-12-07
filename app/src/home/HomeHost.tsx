@@ -31,6 +31,7 @@ import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
 import HatchEngine from '../../../modules/hatch-engine';
 import SafeHome, { SafeMenu, type SafeReason } from './SafeHome';
+import * as rescue from '../rescue/actions';
 
 const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
@@ -327,8 +328,9 @@ export default function HomeHost() {
           </View>
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
-            // A silent 3 s hold on the bar opens home options (owner decision 4).
-            <HatchBar appId={null} onHomeOptions={() => setMenu(true)} />
+            // A silent 3 s hold on the bar opens the rescue (owner decision 4, SPEC 3.3);
+            // the in-home menu only if this shell has no rescue screen.
+            <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
         </LiveTheme>
@@ -344,6 +346,8 @@ export type SafeActions = {
   undo(): void;
   fix(error: string | null): void;
   reset(): void;
+  /** Opens the rescue screen (false on a shell without it). */
+  rescue(): boolean;
 };
 
 function useSafeActions(reload: () => void): SafeActions {
@@ -375,15 +379,15 @@ function useSafeActions(reload: () => void): SafeActions {
       setBusy(true);
       engine.fixApp(HOME, error ?? 'The home screen does not look or work right. Check index.tsx and layout.json.');
     },
+    // The rescue's reset: one change with Undo through the engine, natively when it is not there.
     reset: () => {
       setBusy(true);
-      HatchLauncher?.resetHome()
-        .then(() => {
-          HatchLauncher?.clearHomeCrashes();
-          reload();
-        })
+      rescue
+        .resetHome()
+        .then(() => reload())
         .finally(() => setBusy(false));
     },
+    rescue: () => rescue.openRescue(),
   };
 }
 

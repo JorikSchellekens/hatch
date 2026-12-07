@@ -251,19 +251,25 @@ export function buildTheme(seed: string, dark: boolean, o: ThemeOverrides = {}):
   };
 }
 
+const NO_OVERRIDES: ThemeOverrides = {};
+
 /**
  * Colours and tokens for everything inside. Order of precedence for the seed:
  * the `seed` prop (one app in its own colour), then theme.json `seed`, then the
  * wallpaper. theme.json is watched: every open app restyles when it changes.
+ * `fixed`: Hatch's protected screens (the rescue, SPEC 3.3) ignore theme.json
+ * and the wallpaper and always look the same (default tokens, Hatch's seed;
+ * only the system's light or dark follows).
  */
-export function ThemeProvider({ children, seed: seedOverride }: { children: React.ReactNode; seed?: string }) {
+export function ThemeProvider({ children, seed: seedOverride, fixed = false }: { children: React.ReactNode; seed?: string; fixed?: boolean }) {
   const scheme = useColorScheme();
-  const o = useThemeOverrides();
+  const live = useThemeOverrides();
+  const o = fixed ? NO_OVERRIDES : live;
   const dark = o.mode === 'dark' ? true : o.mode === 'light' ? false : scheme === 'dark';
   // Re-read the wallpaper palette when the colour scheme flips; the system
   // recreates its palette on wallpaper change and usually fires this too.
   const [wallSeed, setSeed] = useState(wallpaperSeed);
-  const seed = seedOverride ?? o.seed ?? wallSeed;
+  const seed = fixed ? seedOverride ?? tokens.seed : seedOverride ?? o.seed ?? wallSeed;
   useEffect(() => {
     const sub = Appearance.addChangeListener(() => setSeed(wallpaperSeed()));
     return () => sub.remove();

@@ -7,6 +7,7 @@ import { ThemeProvider } from '@hatch/kit';
 import Grid from './src/Grid';
 import MiniAppHost from './src/runtime/MiniAppHost';
 import HomeHost from './src/home/HomeHost';
+import Rescue from './src/rescue/Rescue';
 import { installGlobalErrorHandler } from './src/runtime/errors';
 import { registerAutomationTask } from './src/runtime/automationTask';
 
@@ -29,3 +30,6 @@ AppRegistry.registerComponent('HatchMiniApp', () => MiniAppHost);
 // "HatchHome" is the HOME activity (Hatch as the default home app), in its own
 // React instance (modules/hatch-launcher HomeHost.kt).
 AppRegistry.registerComponent('HatchHome', () => HomeHost);
+// "HatchRescue" is the rescue screen (RescueActivity, SPEC 3.3): compiled in, in
+// this shared instance, so a home that crashes in a loop cannot reach it.
+AppRegistry.registerComponent('HatchRescue', () => Rescue);

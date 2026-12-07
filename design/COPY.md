@@ -515,6 +515,41 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `safe.reset.confirm.body` | It goes back to how Hatch first looked. Your apps stay. |
 | `safe.reset.confirm.yes` | Reset |
 | `safe.reset.confirm.no` | Cancel |
+| `safe.rescue` | Rescue |
+
+### Rescue (SPEC 3.3, the protected core)
+
+Compiled into the APK and never restyled: it reads nothing from the home app,
+ui.json or theme.json. Reached from the Quick Settings tile "Hatch rescue", the
+silent 3 s hold on the home bar, and Rescue in safe mode. Each option has one
+line saying what it keeps. No confirm dialogs: Undo covers them.
+
+| Key | String |
+|---|---|
+| `rescue.tile` | Hatch rescue |
+| `rescue.title` | Hatch rescue |
+| `rescue.body` | Get back to a home screen that works. Your apps and their data always stay. |
+| `rescue.undo` | Undo the last home change |
+| `rescue.undo.keeps` | Takes back: {change} |
+| `rescue.undo.none` | No home changes to undo. |
+| `rescue.resetHome` | Reset home screen |
+| `rescue.resetHome.keeps` | Back to how Hatch shipped it. Your apps and their data stay. Undo brings yours back. |
+| `rescue.resetLook` | Reset the look |
+| `rescue.resetLook.keeps` | Colours, corners and text size back to normal. Your apps stay as they are. |
+| `rescue.androidHome` | Use Android's home screen for now |
+| `rescue.androidHome.keeps` | Hatch and your apps stay. Pick Hatch there again when you want it back. |
+| `rescue.addTile` | Put Hatch rescue in quick settings |
+| `rescue.addTile.keeps` | Opens this screen from the pull-down, even if home goes blank. |
+| `rescue.addTile.hint` | Pull down twice, tap the pencil, then drag Hatch rescue in. |
+| `rescue.close` | Close |
+| `rescue.working` | Working… |
+| `rescue.done.undo` | Your home screen is back. |
+| `rescue.done.resetHome` | Home is reset. Undo is at the top if you want yours back. |
+| `rescue.done.resetHomeOffline` | Home is reset. The engine was off, so this reset can't be undone. |
+| `rescue.done.resetLook` | The look is back to normal. |
+| `rescue.done.resetLookOffline` | The look is back to normal. The engine was off, so this can't be undone. |
+| `rescue.undoLook` | Undo |
+| `rescue.failed` | That didn't work. Try again, or use Android's home screen for now. |
 
 ---
 

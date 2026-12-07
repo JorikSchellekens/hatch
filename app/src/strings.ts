@@ -209,4 +209,30 @@ export const S = {
   safeResetBody: 'It goes back to how Hatch first looked. Your apps stay.', // safe.reset.confirm.body
   safeResetYes: 'Reset', // safe.reset.confirm.yes
   safeResetNo: 'Cancel', // safe.reset.confirm.no
+  safeRescue: 'Rescue', // safe.rescue
+
+  // The rescue (COPY.md "Rescue"): compiled in, always looks the same (SPEC 3.3).
+  rescueTitle: 'Hatch rescue', // rescue.title
+  rescueBody: 'Get back to a home screen that works. Your apps and their data always stay.', // rescue.body
+  rescueUndo: 'Undo the last home change', // rescue.undo
+  rescueUndoKeeps: (change: string) => `Takes back: ${change}`, // rescue.undo.keeps
+  rescueUndoNone: 'No home changes to undo.', // rescue.undo.none
+  rescueResetHome: 'Reset home screen', // rescue.resetHome
+  rescueResetHomeKeeps: 'Back to how Hatch shipped it. Your apps and their data stay. Undo brings yours back.', // rescue.resetHome.keeps
+  rescueResetLook: 'Reset the look', // rescue.resetLook
+  rescueResetLookKeeps: 'Colours, corners and text size back to normal. Your apps stay as they are.', // rescue.resetLook.keeps
+  rescueAndroidHome: "Use Android's home screen for now", // rescue.androidHome
+  rescueAndroidHomeKeeps: 'Hatch and your apps stay. Pick Hatch there again when you want it back.', // rescue.androidHome.keeps
+  rescueAddTile: 'Put Hatch rescue in quick settings', // rescue.addTile
+  rescueAddTileKeeps: 'Opens this screen from the pull-down, even if home goes blank.', // rescue.addTile.keeps
+  rescueAddTileHint: 'Pull down twice, tap the pencil, then drag Hatch rescue in.', // rescue.addTile.hint
+  rescueClose: 'Close', // rescue.close
+  rescueWorking: 'Working…', // rescue.working
+  rescueUndone: 'Your home screen is back.', // rescue.done.undo
+  rescueHomeReset: 'Home is reset. Undo is at the top if you want yours back.', // rescue.done.resetHome
+  rescueHomeResetOffline: "Home is reset. The engine was off, so this reset can't be undone.", // rescue.done.resetHomeOffline
+  rescueLookReset: 'The look is back to normal.', // rescue.done.resetLook
+  rescueLookResetOffline: "The look is back to normal. The engine was off, so this can't be undone.", // rescue.done.resetLookOffline
+  rescueUndoLook: 'Undo', // rescue.undoLook
+  rescueFailed: "That didn't work. Try again, or use Android's home screen for now.", // rescue.failed
 };

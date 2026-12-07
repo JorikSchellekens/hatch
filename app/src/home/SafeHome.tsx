@@ -1,7 +1,8 @@
 // The fallback home (SPEC 3.3): compiled into the APK, so it cannot be edited
 // and cannot break. A plain A-Z grid of every Android app and mini-app over
 // the wallpaper, plus the safe-mode banner (DESIGN 6): filled "Undo last
-// change", tonal "Fix it", text "Reset home". Nothing here reads layout.json.
+// change", tonal "Fix it", text "Reset home" and "Rescue" (the rescue screen,
+// SPEC 3.3). Nothing here reads layout.json.
 import React from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -81,6 +82,7 @@ export default function SafeHome({ reason, error, actions, hasAccess }: { reason
           {actions.undoTo ? <Button title={S.safeUndo} variant="filled" disabled={actions.busy} onPress={actions.undo} /> : null}
           <Button title={S.safeFix} variant={actions.undoTo ? 'tonal' : 'filled'} disabled={actions.busy} onPress={() => actions.fix(error)} />
           <Button title={S.safeReset} variant="text" disabled={actions.busy} onPress={() => setConfirmReset(true)} />
+          <Button title={S.safeRescue} variant="text" onPress={actions.rescue} />
         </View>
       </Card>
     );
@@ -149,6 +151,14 @@ export function SafeMenu({ open, onClose, actions }: { open: boolean; onClose: (
               }}
             />
             <Button title={S.safeReset} variant="tonal" disabled={actions.busy} onPress={() => setConfirmReset(true)} />
+            <Button
+              title={S.safeRescue}
+              variant="text"
+              onPress={() => {
+                onClose();
+                actions.rescue();
+              }}
+            />
             <Button title={S.safeMenuClose} variant="text" onPress={onClose} />
           </View>
         </View>
