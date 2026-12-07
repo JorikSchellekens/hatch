@@ -238,4 +238,21 @@ export const S = {
   rescueLookResetOffline: "The look is back to normal. The engine was off, so this can't be undone.", // rescue.done.resetLookOffline
   rescueUndoLook: 'Undo', // rescue.undoLook
   rescueFailed: "That didn't work. Try again, or use Android's home screen for now.", // rescue.failed
+  // Hatch's own version and self-update (COPY.md "Rescue", SPEC 10).
+  rescueVersion: (n: number) => `Hatch version ${n}`, // rescue.version
+  rescueVersionUpToDate: 'Up to date.', // rescue.version.upToDate
+  rescueVersionCheck: 'Check for an update', // rescue.version.check
+  rescueVersionChecking: 'Checking for an update…', // rescue.version.checking
+  rescueVersionCheckFailed: "Couldn't check for an update. Try again later.", // rescue.version.checkFailed
+  rescueVersionOut: (n: number) => `Version ${n} is out.`, // rescue.version.out
+  rescueVersionUpdate: (n: number) => `Update to ${n}`, // rescue.version.update
+  rescueVersionDownloading: (n: number, pct: number) => `Getting version ${n}… ${pct}%`, // rescue.version.downloading
+  rescueVersionWaiting: (n: number) => `Version ${n} is ready. It installs when Claude is done and your screen is off.`, // rescue.version.waiting
+  rescueVersionTap: (n: number) => `Version ${n} is ready. Tap the notification to install it.`, // rescue.version.tap
+  rescueVersionInstalling: (n: number) => `Installing version ${n}…`, // rescue.version.installing
+  rescueVersionAllow: 'To update itself, Hatch needs "Install unknown apps".', // rescue.version.allow
+  rescueVersionAllowButton: 'Allow', // rescue.version.allowButton
+  rescueVersionFailed: "The update didn't work. Try again.", // rescue.version.failed
+  // The bar, once after Hatch updated itself.
+  barUpdated: 'Hatch updated', // bar.updated
 };

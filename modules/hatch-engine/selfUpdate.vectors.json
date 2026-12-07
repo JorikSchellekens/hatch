@@ -1,0 +1,38 @@
+{
+  "_": "Shared cases for UpdatePolicy.kt and app/src/rescue/update.ts (SPEC 10). Run by app/src/runtime/test/selfUpdate.test.ts.",
+  "isNewer": [
+    { "available": 210, "installed": 207, "want": true },
+    { "available": 207, "installed": 207, "want": false },
+    { "available": 150, "installed": 207, "want": false },
+    { "available": null, "installed": 207, "want": false }
+  ],
+  "decide": [
+    { "busy": false, "screenOn": false, "manual": false, "want": "install" },
+    { "busy": false, "screenOn": true, "manual": false, "want": "wait-screen" },
+    { "busy": false, "screenOn": true, "manual": true, "want": "install" },
+    { "busy": true, "screenOn": false, "manual": false, "want": "wait-busy" },
+    { "busy": true, "screenOn": true, "manual": true, "want": "wait-busy" },
+    { "busy": null, "screenOn": false, "manual": false, "want": "wait-busy" },
+    { "busy": null, "screenOn": true, "manual": true, "want": "wait-busy" }
+  ],
+  "foregroundCheckDue": [
+    { "lastCheckAt": 0, "now": 1000, "want": true },
+    { "lastCheckAt": 1000, "now": 1000, "want": false },
+    { "lastCheckAt": 1000, "now": 3599999, "want": false },
+    { "lastCheckAt": 1000, "now": 3601000, "want": true },
+    { "lastCheckAt": 5000000, "now": 1000, "want": true }
+  ],
+  "mayDownload": [
+    { "metered": false, "manual": false, "want": true },
+    { "metered": true, "manual": false, "want": false },
+    { "metered": true, "manual": true, "want": true }
+  ],
+  "parse": [
+    { "text": "{\"versionCode\":210,\"versionName\":\"0.1.0\",\"commit\":\"aeeae9d\",\"apk\":\"hatch.apk\",\"sha256\":\"D351C79F50183F07F2D733F2BCB24AD3545454DCE9632A66454134CD204444E4\",\"size\":177449605,\"builtAt\":\"2026-12-07T15:49:18Z\"}", "want": { "versionCode": 210, "apk": "hatch.apk", "sha256": "d351c79f50183f07f2d733f2bcb24ad3545454dce9632a66454134cd204444e4", "size": 177449605 } },
+    { "text": "{\"versionCode\":0,\"apk\":\"hatch.apk\",\"sha256\":\"d351c79f50183f07f2d733f2bcb24ad3545454dce9632a66454134cd204444e4\",\"size\":1}", "want": null },
+    { "text": "{\"versionCode\":210,\"apk\":\"../evil.apk\",\"sha256\":\"d351c79f50183f07f2d733f2bcb24ad3545454dce9632a66454134cd204444e4\",\"size\":1}", "want": null },
+    { "text": "{\"versionCode\":210,\"apk\":\"hatch.apk\",\"sha256\":\"abc\",\"size\":1}", "want": null },
+    { "text": "{\"versionCode\":210,\"apk\":\"hatch.apk\",\"sha256\":\"d351c79f50183f07f2d733f2bcb24ad3545454dce9632a66454134cd204444e4\"}", "want": null },
+    { "text": "not json", "want": null }
+  ]
+}

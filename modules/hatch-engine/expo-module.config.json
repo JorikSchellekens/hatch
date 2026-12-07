@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["dev.hatch.engine.HatchEngineModule"]
+    "modules": ["dev.hatch.engine.HatchEngineModule", "dev.hatch.engine.HatchUpdateModule"]
   }
 }

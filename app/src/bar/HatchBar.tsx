@@ -63,6 +63,7 @@ import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import HatchUpdate from '../../../modules/hatch-engine/update';
 
 const B = tokens.bar;
 const R = tokens.wave.resting;
@@ -273,6 +274,17 @@ export default function HatchBar({
     noteTimer.current = null;
     setNote(null);
   };
+  // Hatch just updated itself (SPEC 10): one quiet note, once, in the first bar that opens.
+  React.useEffect(() => {
+    let v: number | null = null;
+    try {
+      v = HatchUpdate?.takeUpdatedNote() ?? null;
+    } catch {}
+    if (!v) return;
+    setNote({ text: S.barUpdated });
+    noteTimer.current = setTimeout(() => setNote(null), VL.timings.noteFor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const send = (q: string, target?: engine.PointTarget | null) => {
     setHeard(q);

@@ -11,8 +11,10 @@ import { AppState, BackHandler, ScrollView, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Text, ThemeProvider, useTheme } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
+import HatchUpdate from '../../../modules/hatch-engine/update';
 import { S } from '../strings';
 import * as rescue from './actions';
+import { updateRow, type UpdateStatus } from './update';
 
 type Status = { text: string; error?: boolean; undoLook?: string | null } | null;
 
@@ -35,6 +37,36 @@ function Option({ title, line, onPress, disabled, variant = 'tonal' }: { title: 
   );
 }
 
+function readUpdate(): UpdateStatus | null {
+  try {
+    return HatchUpdate?.status() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hatch's version and its self-update (SPEC 10): one quiet row, Update now when there is one. */
+function VersionRow({ status }: { status: UpdateStatus }) {
+  const t = useTheme();
+  const row = updateRow(status);
+  const press = () => {
+    try {
+      if (row.action === 'update') HatchUpdate?.installNow();
+      else if (row.action === 'check') HatchUpdate?.checkNow();
+      else if (row.action === 'allow') HatchUpdate?.openAllowSettings();
+    } catch {}
+  };
+  return (
+    <View style={{ gap: t.space.xs, paddingHorizontal: t.space.sm }}>
+      <Text variant="label">{row.title}</Text>
+      <Text variant="label" color="onSurfaceVariant" accessibilityLiveRegion="polite">
+        {row.line}
+      </Text>
+      {row.actionLabel ? <Button title={row.actionLabel} variant="text" onPress={press} style={{ alignSelf: 'flex-start' }} /> : null}
+    </View>
+  );
+}
+
 function RescueScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -43,16 +75,19 @@ function RescueScreen() {
   const [status, setStatus] = React.useState<Status>(null);
   const [tile, setTile] = React.useState<boolean>(() => HatchLauncher?.rescueTileAdded?.() ?? true);
   const [tileHint, setTileHint] = React.useState(false);
+  const [update, setUpdate] = React.useState<UpdateStatus | null>(readUpdate);
 
   const refresh = React.useCallback(() => {
     rescue.lastHomeChange().then(setLast, () => setLast(null));
     setTile(HatchLauncher?.rescueTileAdded?.() ?? true);
+    setUpdate(readUpdate());
   }, []);
 
   React.useEffect(() => {
     refresh();
     // The activity is reused (singleTask): back in front means read things again.
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    const upd = HatchUpdate?.addListener('onStatus', setUpdate);
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       close();
       return true;
@@ -60,6 +95,7 @@ function RescueScreen() {
     return () => {
       sub.remove();
       back.remove();
+      upd?.remove();
     };
   }, [refresh]);
 
@@ -136,6 +172,8 @@ function RescueScreen() {
         <Option title={S.rescueResetLook} line={S.rescueResetLookKeeps} disabled={busy} onPress={resetLook} />
         <Option title={S.rescueAndroidHome} line={S.rescueAndroidHomeKeeps} disabled={busy} onPress={() => rescue.openAndroidHome()} />
         {!tile ? <Option title={S.rescueAddTile} line={tileHint ? S.rescueAddTileHint : S.rescueAddTileKeeps} onPress={addTile} variant="text" /> : null}
+
+        {update ? <VersionRow status={update} /> : null}
 
         <Button title={S.rescueClose} variant="text" onPress={close} style={{ alignSelf: 'center' }} />
       </ScrollView>

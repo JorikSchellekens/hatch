@@ -556,6 +556,25 @@ line saying what it keeps. No confirm dialogs: Undo covers them.
 | `rescue.undoLook` | Undo |
 | `rescue.failed` | That didn't work. Try again, or use Android's home screen for now. |
 
+Hatch's version and its self-update (SPEC 10): one quiet row under the options.
+
+| Key | String |
+|---|---|
+| `rescue.version` | Hatch version {n} |
+| `rescue.version.upToDate` | Up to date. |
+| `rescue.version.check` | Check for an update |
+| `rescue.version.checking` | Checking for an update… |
+| `rescue.version.checkFailed` | Couldn't check for an update. Try again later. |
+| `rescue.version.out` | Version {n} is out. |
+| `rescue.version.update` | Update to {n} |
+| `rescue.version.downloading` | Getting version {n}… {pct}% |
+| `rescue.version.waiting` | Version {n} is ready. It installs when Claude is done and your screen is off. |
+| `rescue.version.tap` | Version {n} is ready. Tap the notification to install it. |
+| `rescue.version.installing` | Installing version {n}… |
+| `rescue.version.allow` | To update itself, Hatch needs "Install unknown apps". |
+| `rescue.version.allowButton` | Allow |
+| `rescue.version.failed` | The update didn't work. Try again. |
+
 ---
 
 ## 5. Home screen
@@ -870,6 +889,13 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.background.body` | {names} |
 | `notify.background.stop` | Stop |
 | `notify.updated` | Hatch updated. Getting your apps ready… |
+| `update.channel` | Hatch updates |
+| `update.ready.title` | Hatch update ready |
+| `update.ready.body` | Tap to install it. |
+| `update.allow.title` | Let Hatch update itself |
+| `update.allow.body` | Tap, then turn on Allow from this source. |
+| `update.downloading` | Getting a Hatch update (silent, while Update now downloads) |
+| `bar.updated` | Hatch updated (a one-time note in the bar after Hatch updated itself) |
 | `notify.overnight.title` | Better this morning |
 | `notify.overnight.line` | {name}: {change} |
 | `notify.overnight.channel` | Overnight changes |

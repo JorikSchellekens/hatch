@@ -6,6 +6,10 @@
   <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <!-- Self-update (SelfUpdate.kt, SPEC 10): with this, Android 12+ installs Hatch's own
+       update without a tap once "Install unknown apps" is on for Hatch. REQUEST_INSTALL_PACKAGES
+       comes from app/plugins/withHatch.js. -->
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
   <application>
     <!-- v2 engine: hatchd, Bun and claude run in their own process, so closing a
          Hatch window in Recents ("remove task") does not kill them. Started while
@@ -30,6 +34,8 @@
         <action android:name="dev.hatch.IMPROVE_NOW" />
       </intent-filter>
     </receiver>
+    <!-- Self-update: PackageInstaller's answer to a commit (explicit PendingIntent only). -->
+    <receiver android:name="dev.hatch.engine.UpdateInstallReceiver" android:exported="false" />
     <!-- Automations: the alarm, list changes, notification buttons and Wi-Fi (explicit intents only). -->
     <receiver android:name="dev.hatch.engine.AutomationReceiver" android:exported="false" />
     <!-- Re-arm after boot, an update, a clock or time-zone change. Protected system broadcasts only. -->
