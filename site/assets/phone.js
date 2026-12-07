@@ -294,10 +294,10 @@
       return [
         [700, function () { bar.listen('Log a set of squats', 1400); }],
         [2600, function () { bar.work('Logging a set…'); }],
-        [3700, function () { bar.done('Squats, set 3 logged'); }],
+        [3700, function () { bar.done('Squats 60 kg \u00d7 8, set 3'); }],
         [5600, function () { bar.listen('Same again', 700); }],
         [6900, function () { bar.work('Logging a set…'); }],
-        [8000, function () { bar.done('Squats, set 4 logged'); }],
+        [8000, function () { bar.done('Squats 60 kg \u00d7 8, set 4'); }],
         [10300, function () { bar.idle(true); }]
       ];
     } },
