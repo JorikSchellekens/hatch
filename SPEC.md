@@ -697,7 +697,7 @@ The owner says "add a glass" in the bar anywhere; Hatch runs the water app's act
 - **Declared** in `app.json` `actions: [{id, title, phrases, params?}]` (phrases may hold `{param}` slots: "add {count} glasses"), **implemented** as `export const actions = { addGlass: async (params) => '6 glasses today' }` in `index.tsx`. A result is a string or `{text, undo}`. hatchd checks after every turn that each declared action is exported, so changes keep them working.
 - **Routing in hatchd:** phrase rules first, everywhere (microseconds). On home, when the rules decide nothing, the existing Haiku classification also gets the list of actions and may answer "action" with parameters. Inside an app only the rules run, so changes to the app do not wait for an extra Claude call.
 - **Running:** hatchd sends `action` to the window that asked. Its host evaluates the app's bundle without mounting it (cached per build), calls the function with a 5 s limit, and the bar shows a short Working, then Done with the result line and Undo for 10 s when the action returns one. Nothing is committed to git: actions change data, not the app.
-- **Without the UI:** hatchd's `runAction(appId, action, params)` (also the `runAction` message) asks one connected Hatch window, home first, to run it and resolves with the result. Automations build on this.
+- **Without the UI:** hatchd's `runAction(appId, action, params)` (also the `runAction` message) asks one connected Hatch window, home first, to run it and resolves with the result. Rules (6.9) build on this.
 - Received apps' actions are not offered: they would run in the trusted instance.
 
 **Rejected**
@@ -705,84 +705,170 @@ The owner says "add a glass" in the bar anywhere; Hatch runs the water app's act
 - A Claude call for every request inside an app: it would add seconds to every change.
 - Mounting the app off screen to run an action: slower, and it runs the app's effects.
 
-### 6.9 Automations: Tasker without a screen (owner decision 2026-12-06)
+### 6.9 Rules: Tasker for every app (owner decisions 2026-12-06, rebuilt 2026-12-07)
 
-"An amazing Tasker-like background process that has no UI, all managed by AI." The owner says
-"at 9pm if I've had fewer than 6 glasses, nudge me", "every morning at 8 tell me today's
-calendar", "when I get home, log it", "stop the water nudge", "change it to 10pm", "what
-automations do I have?" in the bar. Answers and changes show in the bar with the drawn check
-and Undo.
+"Like Tasker: schedule anything to happen when any conditions are true. A general thing with
+access to almost everything. Every app can subscribe to triggers, in the background or only
+while it is open. Hatch ships a default app to manage them, and that app is not sacred.
+While keeping security." The 2026-12-06 automations (one central list made by Haiku) are
+replaced by this; their items are moved over (Migration below).
 
-**An automation** is `{id, name, on, trigger, condition?, steps}`:
-- **trigger:** `time` (`at` "21:00", optional `days` 1 to 7, Monday is 1), `once` (a local date
-  and time), `interval` (`minutes`, at least 15), `charging` (`on` true or false), `battery`
-  (`below` a percent), `wifi` (joins the network `ssid`), `notification` (from `package`,
-  optional `contains`), `data` (a record is added to `collection`).
-- **condition** (optional): one number from the data store compared with a value:
-  `{collection, since: hour|today|24h|week|7d, where?: {field: value}, measure: count | sum:<field>, op, value}`.
-- **steps** (at most 5): `action` (an app's declared action, SPEC 6.8), `notify` (the title is
-  always the automation's name; the body may use `{result}`, the last action's line, and the
-  trigger's `{title}`, `{text}`, `{level}`, `{ssid}`; up to 2 buttons that each run an action;
-  `open` an app on tap), `write` (one record to a collection, as an app), `open` (a
-  notification that opens an app when tapped: Android does not let a background app start a
-  screen).
+**One model.** A **rule** is *when* an **event** happens, *if* some **states** are true, *do*
+some **steps**. Events happen at an instant (21:00, joined Wi-Fi, a notification came);
+states are true for a while (on Wi-Fi, charging, at the gym, between 22:00 and 07:00).
+Most kinds come as a pair: an event when it starts or stops, a state while it lasts.
 
-**Decisions**
-- **hatchd owns them.** `hatchd/src/automations.mjs` validates, stores and keeps a revision
-  history in Hatch's private storage (`files/hatch/automations.json`, `$HATCH_PRIVATE`), never
-  on /sdcard. Each change is a revision with a hex id, so the bar's Undo is
-  `restore {appId:"automations", commit:"<rev>^"}`, like the theme. After a change hatchd
-  prints `@@hatch:automations`; EngineV2 tells the app process, which re-arms. Android never
-  writes the file; the read-only list's switch goes through hatchd too.
-- **Android runs them** in Hatch's app process, with no screen (`Automations.kt`,
-  modules/hatch-engine). Not the `:engine` process: the data store's lock and the React host
-  live in the app process, and a fire must not start hatchd (Bun) at all.
-  - Time, once and interval: **one** alarm, at the earliest next fire time of all of them
-    (`setExactAndAllowWhileIdle`; `setAndAllowWhileIdle` if exact alarms are not allowed).
-    Android 13+: `USE_EXACT_ALARM` (granted at install; Hatch is sideloaded, so the Play policy
-    on it does not apply); `SCHEDULE_EXACT_ALARM` up to Android 12. Re-armed after boot, time
-    and time-zone changes, and app updates.
-  - The alarm's receiver hands the run to an expedited WorkManager job (`AutomationWorker`).
-  - Charging and battery: receivers registered in the app process while such an automation
-    exists (Android 8+ sends these only to running apps; as the home app Hatch's process
-    normally runs), plus a WorkManager job with the charging constraint that brings the
-    process back when charging starts. Fires on the change only (charging starts, the level
-    falls below the line).
-  - Wi-Fi: `registerNetworkCallback` with a PendingIntent, which Android keeps across process
-    deaths; reading the SSID needs location permission.
-  - Notifications: the notification listener Hatch already has for dots.
-  - Data: `DataStore` appends call a hook; runs are debounced 2 s. An automation triggered by
-    a collection may not write to it or run actions (no loops).
-- **Conditions and notify, write and open steps run in Kotlin**, so most nudges never start
-  React. Only `action` steps start the shared React instance (if it is not running) and run
-  the action as a headless task (`HatchAutomation`, `HeadlessJsTaskContext`, so timers run with
-  no screen), with the same runner and 5 s limit as the bar.
-- **Claude makes them.** Words that sound like an automation ("every", "at 9pm", "when I get
-  home", "remind me", "nudge", "automation", or the name of one) go to one tool-less Haiku call
-  with a JSON schema, given the automations, the actions and the collections (names and field
-  types only). It answers create, update, delete, pause, resume, list, `none` (not about
-  automations: route as before) or `needsApp` (no app can do it yet: a new app is made with an
-  action for it, and its turn ends `AUTOMATION: <request>`, which hatchd then sets up). The
-  rules run on home and in apps; on home the classify step may also answer "automation".
-  Inside an app session Claude ends its reply with `AUTOMATION: <request>` when the owner asks
-  for something on a schedule (sdk/miniapp-CLAUDE.md).
-- **Safety.** Steps can only run declared actions of local apps, write to collections and post
-  notifications; Kotlin checks again at run time that the app is not from someone else.
-  Received apps cannot create or change automations: a bar request inside one never routes to
-  automations, and hatchd refuses steps that name one. Every notification is titled with the
-  automation's name.
-- **Read-only list:** Home settings, "Automations": each with its name, one line on when it
-  runs, and a switch. Nothing else; changes are made by asking.
+```json
+{ "id": "waterNudge", "name": "Water nudge",
+  "when": { "type": "time", "at": "21:00" },
+  "if": [ { "type": "data", "collection": "water.glasses", "since": "today", "measure": "count", "op": "<", "value": 6 } ],
+  "do": [ { "type": "notify", "body": "Time for water", "buttons": [ { "label": "Add a glass", "action": "addGlass" } ] } ] }
+```
+
+- **Events (`when`):** `time` (at, days), `once` (date and time), `interval` (15 minutes or
+  more), `sun` (sunrise or sunset, offset, days), `place` (arrive or leave a saved place),
+  `wifi` (connect or disconnect, any network or one name), `bluetooth` (a device connects or
+  disconnects), `charging` (starts or stops), `battery` (falls below a level), `screen` (on,
+  off, unlock), `headphones` (plugged in or out, wired or Bluetooth), `appOpened` (an app
+  opened from Hatch), `notification` (from one app, optional words), `calendar` (an event
+  starts or ends, optionally minutes before), `data` (a record added to a collection),
+  `event` (an app emitted it), `manual` (only when run by hand).
+- **States (`if`, all must hold):** `time` (between two times, across midnight), `day`,
+  `place` (at or away), `wifi`, `bluetooth`, `charging`, `battery` (compared with a level),
+  `screen`, `dnd`, `headphones`, `data` (a count or sum of a collection's records since a
+  point in time, compared with a number).
+- **Steps (`do`, at most 8):** `action` (an app's declared action, SPEC 6.8; the rule's own
+  app unless it names another), `notify` (title = the rule's name unless set; up to 2
+  buttons that run actions; tap opens an app; every rule notification also has **Stop
+  this**, which switches the rule off), `write` (a record, as the rule's app), `open` (a
+  notification that opens a mini-app or another Android app: Android does not let a
+  background app start a screen), `speak` (text to speech), `dnd`, `ringer`, `volume`,
+  `torch`, `timer` and `alarm` (the clock app's intents: started directly while Hatch is on
+  screen, otherwise a notification to tap), `emit` (an event of the rule's app), `claude` (a
+  background Claude task, limits below).
+- Text in steps may use `{result}` (the last action's answer) and the event's values:
+  `{title}` `{text}` (notification), `{level}`, `{ssid}`, `{device}`, `{place}`, `{event}`
+  (calendar title), `{package}`, and an emitted event's top-level fields.
+- `cooldown` (minutes, default 1 for anything that is not a time) stops flapping triggers
+  (Wi-Fi reconnects) from firing twice.
+
+**Where rules live: in the apps.** Every rule belongs to one app. Three ways to have one:
+1. **In the app's code** (background rules): `<app>/rules.json`, `{"rules": [...]}`, next to
+   app.json. Claude writes it when it changes the app; handlers are the app's `export const
+   actions` (an action step's function also gets the event: `actions.x(params, {event,
+   rule})`). After every turn's checks hatchd validates it (errors go to the fix rounds like
+   any check), and after every change to the apps folder (a turn, Undo, Go back, a removal,
+   a Hatch update) it compiles every app's rules into one registry in Hatch's private
+   storage (`files/hatch/rules/code.json`) and tells Android (`@@hatch:automations`). So
+   rules survive edits, leave with their app when it is removed, and come back with Undo.
+   Built-in app updates never touch `rules.json` (it is the owner's data, like layout.json).
+2. **Made by the app at runtime** (`hatch.automations.set(rule)`): an alarm-clock app sets
+   alarms the owner picks in its screen, with no Claude turn. Stored natively per app
+   (`files/hatch/rules/runtime/<app>.json`), validated by the host first.
+3. **Said in the bar** (quick rules): "every morning at 8 tell me today's agenda". One Haiku
+   call turns the words into a rule; hatchd writes it to the owning app's `rules.json` and
+   commits it, so the bar shows Done with the rule's line and **Undo**, and the app's
+   Changes shows it. Owner: the app the bar is in (one of the owner's own apps), else the
+   **Automations** app. When the rule needs something no app can do yet, hatchd does a normal
+   turn instead: inside an app, that app's turn (Claude adds the action and the rule); on
+   home, a new app made with both. Quick when it can be (seconds, no code change), a turn
+   when new behaviour is needed (a minute, checked like any change).
+
+**Live subscriptions (only while the app is open).** `hatch.automations.on(trigger, fn)` and
+the kit hook `useTrigger(trigger, fn)` call back on the same events while the app's screen
+is alive; `hatch.automations.state()` reads the current states (battery, charging, Wi-Fi,
+screen, Do Not Disturb, headphones, places). They stop when the app closes. `emit(name,
+data)` sends the app's own event to every rule and live subscriber (`{type: "event", app,
+name}`).
+
+**Android runs it (`Rules.kt`, modules/hatch-engine), in Hatch's app process, with no
+screen.** Not in `:engine` (the data store's lock and the React host are in the app
+process) and never through hatchd (Bun would start on every fire). Watchers are armed only
+while some enabled rule or live subscription needs them:
+- Time, once, interval, sun and calendar: **one** exact alarm at the earliest next fire
+  (`setExactAndAllowWhileIdle`, `USE_EXACT_ALARM`), re-armed after boot, clock and time-zone
+  changes and updates. Sun times come from the last known location (no extra fix); calendar
+  starts are read for the next 24 hours, and a calendar change re-arms.
+- Place: Google Play services geofencing (`GeofencingClient`). Play services location is
+  already in the APK (expo-location depends on it) and the S23 has it; geofences are
+  batched by the system, cheap on battery and kept while the process sleeps.
+  `LocationManager.addProximityAlert` was the fallback considered: it keeps requesting location
+  updates itself (more battery) and needs the same re-arming after a reboot. Arrive or leave needs background
+  location ("Allow all the time"); Hatch asks for it the first time a rule or the owner
+  saves a place (Android's own prompt, then Settings), never on its own.
+- Wi-Fi: `registerNetworkCallback` with a PendingIntent (kept by Android across process
+  deaths); the network name needs location permission. Bluetooth: a manifest receiver for
+  `ACL_CONNECTED`/`ACL_DISCONNECTED` (allowed as implicit broadcasts), enabled only while a
+  rule needs it. Charging, battery, screen, unlock and headphones: receivers and an audio
+  device callback in the app process (Android sends these only to running apps; as the
+  home app Hatch's process normally runs), plus the charging WorkManager backstop.
+- Notifications: the listener Hatch has for dots. App opened: Hatch's own launches (home,
+  drawer, search); Hatch does not poll usage stats. Data: the DataStore append hook,
+  debounced 2 s. Events: `emit`.
+- A fire runs as an expedited WorkManager job. States and every step except `action` run in
+  Kotlin, so most rules never start React. `action` steps start the shared React instance
+  if needed and run the action as the headless task `HatchAutomation` (5 s limit, the same
+  runner as the bar).
+- **Loops and limits:** a rule runs at most once a minute unless its cooldown says
+  otherwise, and at most 30 times an hour; all rules together at most 120 runs an hour.
+  Events emitted, and records written, by a rule's steps carry a depth: past depth 3 they
+  start nothing. A data rule may not write to its own collection.
+
+**Run log.** Every fire, skip and failure is one line in `files/hatch/rules/runs.jsonl`
+(the last 300): which rule, what started it, whether the states held, each step's result,
+how late and how long, whether React had to start. Apps with the manage permission read it
+(`hatch.automations.log()`); every app reads its own rules' lines.
+
+**Permissions (fixed core).** Each kind of trigger, state and step maps to a capability,
+asked once per app in the data-grant style (Always / Allow once / No), checked natively at
+the time it is used and again at every fire:
+- The owner's own apps: free for time, Wi-Fi, Bluetooth, power, screen, headphones, data,
+  events and the phone steps. Asked once: places (`auto:place`), which apps you open
+  (`auto:apps`), calendar (`calendar`), another app's notifications
+  (`notifications:<package>`), background Claude (`auto:claude`), and seeing and switching
+  every app's rules (`auto:manage`). `home` is trusted with manage, as it is with data.
+- Apps from someone else: nothing until the owner allows `auto` (rules at all), and then
+  each capability above plus `auto:phone` (Do Not Disturb, ringer, volume, torch) and
+  `openApps`. They never get `auto:claude` or `auto:manage`, never run actions (their code
+  must not run in the trusted instance), only see their own rules, and only reach their
+  own collections unless allowed.
+- A rule whose capability is not allowed yet does not run; its log line says what it needs.
+  The app asks when it is next opened, and the Automations app has an Allow button. Location
+  needs both Hatch's grant and Android's background location; nothing is granted for the
+  owner, only asked.
+
+**Background Claude (`claude` step), limited.** Only in the owner's own apps, with
+`auto:claude` allowed. hatchd runs it as a turn on the rule's app (or the app it names), the
+same checks as any change, at most 3 a day across all rules (`files/hatch/rules/claude.json`,
+written by hatchd only), logged, committed with a `Hatch-Rule` trailer so Changes shows it
+and Undo works, and a notification says what changed, with Undo.
+
+**The Automations app** (`apps-default/automations`, a normal editable app like home): every
+rule grouped by app, a switch each, Run now, the recent runs with why, what each needs, the
+saved places, and an empty state that suggests saying a rule in the bar. It uses only
+`hatch.automations` (with `auto:manage`), so Claude can rebuild it completely. Switching a
+rule on or off is kept natively (`state.json`, newest wins against the rule's own `on`
+and `onAt`), so the switch works with the engine stopped.
+
+**Migration.** At start, hatchd moves the items of the old `files/hatch/automations.json`
+into the Automations app's `rules.json` (same triggers, condition and steps, ids prefixed
+`a`), commits "Moved your automations here", and renames the old file. The bar's old
+`AUTOMATION:` line still works for a while: hatchd treats it as a quick rule.
 
 **Rejected**
-- One alarm per automation, or a periodic job that checks every 15 minutes: more wake-ups for
-  nothing; one alarm for the next due one is enough.
-- Firing through hatchd: every fire would start Bun, hatchd and a WebSocket.
-- Running automations in the `:engine` process: two processes would write the data store.
-- Geofences: they need Google Play services location and background location, for little more
-  than the Wi-Fi trigger gives ("when I get home"). Decision for the owner.
-- A screen to build automations: the owner asked for none.
-- Claude writing an automations file itself: no validation and no Undo.
+- One central list owned by hatchd (the 2026-12-06 design): rules did not belong to apps,
+  apps could not make or watch their own, and the manager screen was fixed code.
+- Rules as JavaScript functions evaluated in the background: every fire would start React;
+  declarative rules run in Kotlin in milliseconds.
+- Running JS for states: same reason. Apps that need logic use an `action` step.
+- Storing rules only natively: Claude could not edit them with the code, and Undo and
+  removal would need a second history.
+- Polling usage stats for "app opened" and a 15-minute check loop for everything: wake-ups
+  for nothing.
+- Starting screens or setting timers silently from the background: Android blocks
+  background activity starts; a notification to tap is the honest version.
+- Turning Wi-Fi or Bluetooth on or off, mobile data, airplane mode: Android does not let a
+  normal app do it.
 
 ### 6.10 Groups and workers: apps with friends, and real networking (owner decisions 2026-12-06)
 

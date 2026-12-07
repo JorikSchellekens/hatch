@@ -20,8 +20,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { S } from './strings.mjs';
 
-/** Turns for these are not apps on the grid: no entry. */
-export const NOT_APPS = new Set(['home', 'theme', 'automations']);
+/** Turns for these are not apps on the grid: no entry. Quick rules from the bar (started.quick, SPEC 6.9) neither. */
+export const NOT_APPS = new Set(['home', 'theme']);
 
 const MAX = 40;
 
@@ -119,7 +119,7 @@ export class AppStatus {
     const id = m.requestId;
     switch (m.type) {
       case 'started': {
-        if (!id || !m.appId || NOT_APPS.has(m.appId)) return;
+        if (!id || !m.appId || NOT_APPS.has(m.appId) || m.quick) return;
         this.reqs.set(id, m.appId);
         this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: !!m.isNew, why: null, removed: false, text: clip(m.text), requestId: id });
         return;

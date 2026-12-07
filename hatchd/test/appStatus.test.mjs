@@ -102,11 +102,11 @@ test('several apps at once, and seen never clears one still working', () => {
   expect(states(s)).toEqual({ a: 'working' });
 });
 
-test('home, theme and automation turns, and turns nobody announced, are not tracked', () => {
+test('home, theme and quick rule turns, and turns nobody announced, are not tracked', () => {
   const { s, changes } = make();
   s.observe(started('r1', 'home', 'Home'));
   s.observe(started('r2', 'theme', null));
-  s.observe(started('r3', 'automations', null));
+  s.observe({ ...started('r3', 'automations', null), quick: true });
   s.observe(done('nightly', 'tip', 'abc', { auto: true }));
   expect(states(s)).toEqual({});
   expect(changes).toEqual([]);
