@@ -183,10 +183,30 @@ function grantsChecks() {
   ok(kinds.length === 1 && /steps/.test(kinds[0]), `grants note names health kinds one by one: ${JSON.stringify(kinds)}`);
 }
 
+/** status.busy (SPEC 10): Hatch's self-update installs only when no change runs. */
+async function busyStatus() {
+  const t0 = msgs.length;
+  send({ type: 'status' });
+  const m = await wait((x) => x.type === 'status' && msgs.indexOf(x) >= t0);
+  m.__seen = true;
+  return m.busy;
+}
+
 async function fakeRun() {
   grantsChecks();
+  ok((await busyStatus()) === false, 'status: not busy before any change');
   // 1. A new app from home opens on its first bundle and commits.
-  const a = await ask('make me a counter', null);
+  const aId = rid();
+  send({ type: 'prompt', appId: null, text: 'make me a counter', requestId: aId });
+  await wait((x) => x.requestId === aId && x.type === 'started');
+  ok((await busyStatus()) === true, 'status: busy while a turn runs');
+  const a = { requestId: aId, end: await settle(aId) };
+  let idleAgain = false;
+  for (let i = 0; i < 20 && !idleAgain; i++) {
+    idleAgain = (await busyStatus()) === false;
+    if (!idleAgain) await new Promise((r) => setTimeout(r, 100));
+  }
+  ok(idleAgain, 'status: not busy again once the turn is done');
   const started = msgs.find((m) => m.type === 'started' && m.requestId === a.requestId);
   const id = started.appId;
   ok(a.end.type === 'done' && a.end.commit && a.end.isNew, `new app "${id}" done with commit ${a.end.commit}`);

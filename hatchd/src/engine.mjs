@@ -149,6 +149,14 @@ export class Engine {
     return ended;
   }
 
+  /**
+   * Any change running or waiting: a turn, a queued turn, or a built-in app
+   * update. Hatch's self-update never installs while this is true (SPEC 10).
+   */
+  get busy() {
+    return this.working > 0 || this.waiters.length > 0 || this.appQueues.size > 0;
+  }
+
   /** index.mjs: how to reach a client that runs self-tests (SPEC 4.4). */
   useTester(pick) {
     this.tester.pick = pick;
@@ -1435,6 +1443,11 @@ export class Engine {
     this.pool.stopAll();
     for (const id of [...this.open.keys()]) this.closeApp(id);
   }
+}
+
+/** Work holding the wake lock that is not a turn (a sign-in waiting for its code). */
+export function otherWork() {
+  return otherHolds;
 }
 
 /**

@@ -79,7 +79,7 @@ import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
 import { authStatus } from './claude.mjs';
-import { Engine, holdWake } from './engine.mjs';
+import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
 import { runNightly } from './nightly.mjs';
@@ -234,7 +234,16 @@ async function handle(ws, msg) {
       if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', message: 'bad appId' });
       return void retryDefault(msg.appId);
     case 'status':
-      return send(ws, { type: 'status', version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, authMethod: state.authMethod, working: engine.working });
+      // busy: Hatch's self-update (SelfUpdate.kt) installs only when this is false (SPEC 10).
+      return send(ws, {
+        type: 'status',
+        version: VERSION,
+        engine: ENGINE,
+        loggedIn: state.loggedIn,
+        authMethod: state.authMethod,
+        working: engine.working,
+        busy: engine.busy || otherWork() > 0 || !!state.nightly || !!(state.login && state.login.proc.exitCode === null),
+      });
     case 'prompt':
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
       // "add a glass": an app's action by its phrases, answered to this window only (SPEC 6.8).
