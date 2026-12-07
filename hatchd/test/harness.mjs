@@ -743,10 +743,23 @@ async function conversationsRun(id) {
 
   // A talk on home: a turn of the Hatch agent on home; it answers, so it ends as a chat.
   const lastPromptIn = (cwd) => fs.readFileSync(path.join(root, 'prompts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd).at(-1);
+  // The owner dragged icons since the last commit: home/layout.json is uncommitted (build 222:
+  // an answer-only talk committed it, so the bar showed Undo and the sheet never opened).
+  const appsDir = path.join(root, 'apps');
+  const layoutFile = path.join(appsDir, 'home', 'layout.json');
+  const layoutBefore = fs.existsSync(layoutFile) ? fs.readFileSync(layoutFile, 'utf8') : null;
+  fs.writeFileSync(layoutFile, '{"version":1,"pages":[],"draggedBeforeTalk":true}\n');
+  const headBeforeTalk = execFileSync('git', ['-C', appsDir, 'rev-parse', 'HEAD']).toString().trim();
   const tk = await route('what could I build to sleep better?', null);
   ok(tk.m.type === 'started' && tk.m.appId === 'home' && tk.m.style === null && tk.m.summary === 'Thinking…', `a talk on home: ${JSON.stringify({ appId: tk.m.appId, style: tk.m.style, summary: tk.m.summary })}`);
   const tkEnd = await settle(tk.requestId);
   ok(tkEnd.type === 'done' && tkEnd.style === 'chat' && tkEnd.commit === null, `the talk ended as a chat (${tkEnd.type}, ${tkEnd.style})`);
+  const homeStatus = execFileSync('git', ['-C', appsDir, 'status', '--porcelain', '--', 'home/layout.json']).toString().trim();
+  ok(execFileSync('git', ['-C', appsDir, 'rev-parse', 'HEAD']).toString().trim() === headBeforeTalk && homeStatus !== '', `an uncommitted layout is not this talk's change: no commit, layout still uncommitted (${homeStatus})`);
+  const talkLine = fs.readFileSync(path.join(appsDir, 'home', '.hatch', 'chat.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.requestId === tk.requestId && x.role === 'assistant').at(-1);
+  ok(talkLine && !talkLine.commit, `and its conversation line carries no commit (${talkLine?.commit})`);
+  if (layoutBefore === null) fs.rmSync(layoutFile, { force: true });
+  else fs.writeFileSync(layoutFile, layoutBefore);
   const tkPrompt = lastPromptIn('home')?.text ?? '';
   ok(/^You are Hatch/.test(tkPrompt) && /Change nothing/.test(tkPrompt) && tkPrompt.includes('The person said, on their home screen:\n\nwhat could I build to sleep better?'), 'the Hatch agent gets the words as they were said');
   // A follow-up typed in the chat stays a chat.

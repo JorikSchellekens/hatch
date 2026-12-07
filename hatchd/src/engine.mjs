@@ -502,7 +502,15 @@ export class Engine {
       else if (turn.removing.refused.length) line = S.couldntRemove(turn.removing.refused[0]);
       const extras = [...new Set([...turn.extras, ...removed.map((r) => r.id).filter((x) => x !== appId)])];
       if (extras.length) message += `${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-Apps: ${[appId, ...extras].join(', ')}`;
-      const commit = await git.commitPaths([`${appId}/`, ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message);
+      // Only what this turn changed (build 222: an answer-only turn on home committed the layout
+      // the owner had dragged, so it showed as a change with Undo and no conversation opened).
+      // The turn's own folder goes in only when the turn changed it; then it takes along whatever
+      // else was uncommitted there (an app copied in by hand), so Undo has all of it. Home's
+      // layout.json (saved as the owner drags, never committed with a turn) and PREFERENCES.md
+      // stay out when the turn left them as they were.
+      const ownChanged = turn.auto || turn.isNew || turn.mainChanged !== false || removed.some((r) => r.id === appId);
+      const leaveOut = git.unchangedSince(turn.before ?? new Map(), await git.dirtyFiles().catch(() => new Map())).filter((f) => f === 'home/layout.json' || f === 'PREFERENCES.md');
+      const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message, { leaveOut });
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });

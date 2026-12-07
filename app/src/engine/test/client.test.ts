@@ -334,3 +334,20 @@ test('a window mounted behind another app is not on screen until it resumes', ()
     expect(seen3).toEqual([true, false]);
   });
 });
+
+test('a turn that ends as a chat is only an answer: no commit, so no Undo (build 222)', () => {
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  const id = client.ask('whats happening tomorrow', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'started', requestId: id, appId: 'home', name: 'Home', summary: 'Thinking…', style: null }) });
+  s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id, appId: 'home', style: 'chat', commit: '28d9a3b', answer: 'Two things tomorrow.' }) });
+  const t = client.getState().turns.find((x) => x.requestId === id)!;
+  expect([t.phase, t.style, t.commit, t.undoable, t.answer]).toEqual(['done', 'chat', null, false, 'Two things tomorrow.']);
+  // A change still keeps its commit.
+  const id2 = client.ask('make the clock bigger', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id2, appId: 'home', style: 'dispatch', commit: 'abc1234' }) });
+  expect(client.getState().turns.find((x) => x.requestId === id2)!.commit).toBe('abc1234');
+});

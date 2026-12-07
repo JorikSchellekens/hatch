@@ -1,6 +1,23 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Build 222 fixes (owner phone, APK 222). Branch fix/build222-nits.
+  - "whats happening tomorrow" on home answered as a chat but showed Undo and no sheet: the
+    turn committed home/ with `git add -A home/`, which swept in home/layout.json (uncommitted
+    by design, saved as the owner drags). A commit made done.style "dispatch", so the bar showed
+    Undo and opensChat never fired. Now a turn commits its own folder only when it changed it,
+    and leaves home/layout.json and PREFERENCES.md out when it left them as they were
+    (git.unchangedSince, commitPaths leaveOut). The client also drops any commit on a
+    done.style "chat". Tests: harness conversations section (dirty layout, no commit, no commit
+    in chat.jsonl), client.test.ts.
+  - Home squashed into the top half by the "New: a tour of Hatch" card: WhatsNew's kit
+    ThemeProvider renders paper's PortalHost, a flex: 1 View, as a flex sibling of home in
+    HomeHost, so home got half the height. The card is now its own full-screen touch-through
+    overlay (absoluteFill, box-none) outside the provider, floating just above the bar with its
+    own shadow, drawn before the bar so the bar and sheet sit above it. Answering (Not now or
+    Show me) is final in storage and in the JS instance (onboarding/offer.ts); it also hides on
+    return to the front if answered in another window. Tests: runtime/test/whatsNew.test.ts.
+    Needs a look on the S23.
 - 2026-12-07: The agent decides, nothing guesses before it (owner bug: "whats happening tomorrow"
   in voice mode started building an app; owner rule: "just hand the question off to the agent and
   let it decide what to do"). Branch fix/questions-chat.

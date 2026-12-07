@@ -435,7 +435,8 @@ function handle(m: any) {
         // Only the look changed: Undo is the theme's.
         ...(m.appId === 'theme' ? { appId: 'theme' } : {}),
         ...(m.style === 'chat' || m.style === 'dispatch' ? { style: m.style } : {}),
-        commit: m.commit ?? null,
+        // A chat is only an answer: never a change with Undo, whatever commit came with it (build 222).
+        commit: m.style === 'chat' ? null : m.commit ?? null,
         name: m.name ?? t.name,
         answer: m.answer || '',
         doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText),

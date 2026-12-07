@@ -45,11 +45,16 @@ export async function ensureRepo() {
   }
 }
 
-/** Commits changes under the given paths. Returns the short hash, or null when nothing changed. */
-export async function commitPaths(paths, message) {
+/**
+ * Commits changes under the given paths. Returns the short hash, or null when nothing changed.
+ * `leaveOut`: files under those paths that stay uncommitted (unchangedSince: what was already
+ * uncommitted before a turn and the turn left as it was, such as home/layout.json).
+ */
+export async function commitPaths(paths, message, { leaveOut = [] } = {}) {
   // One add per path: a path that matches nothing (never existed) must not
   // stop the others; deleted tracked files are staged as deletions.
   for (const p of paths) await git(['add', '-A', '--', p], { allowFail: true });
+  if (leaveOut.length) await git(['reset', '-q', '--', ...leaveOut], { allowFail: true });
   const staged = await git(['diff', '--cached', '--quiet'], { allowFail: true });
   if (staged.ok) return null;
   await git(['commit', '-q', '-m', message || '(no message)']);
@@ -210,6 +215,21 @@ export async function dirtyFiles() {
       data = fs.readFileSync(path.join(config.apps, f));
     } catch {}
     out.set(f, data);
+  }
+  return out;
+}
+
+/**
+ * Files that were uncommitted in `before` (dirtyFiles) and are exactly the same in `now`:
+ * not this turn's change, so its commit leaves them out (an answer-only turn on home must
+ * not commit the layout the owner dragged, build 222).
+ */
+export function unchangedSince(before, now) {
+  const out = [];
+  for (const [f, b] of before) {
+    if (!now.has(f)) continue;
+    const a = now.get(f);
+    if ((a === null && b === null) || (a && b && a.equals(b))) out.push(f);
   }
   return out;
 }

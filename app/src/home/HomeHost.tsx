@@ -350,6 +350,10 @@ export default function HomeHost() {
               <HatchBarProvider hidden={false}>{body}</HatchBarProvider>
             </HatchAppProvider>
           </View>
+          {/* Once, for people who had Hatch before the tour: "See what's new" (onboarding/WhatsNew.tsx).
+              A full-screen, touch-through overlay of its own, never in home's layout (build 222);
+              before the bar, so the bar and its sheet draw above it. */}
+          {state.kind === 'ready' ? <WhatsNew /> : null}
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
             // A silent 3 s hold on the bar opens the rescue (owner decision 4, SPEC 3.3);
@@ -357,8 +361,6 @@ export default function HomeHost() {
             <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
-          {/* Once, for people who had Hatch before the tour: "See what's new" (onboarding/WhatsNew.tsx). */}
-          {state.kind === 'ready' ? <WhatsNew /> : null}
         </LiveTheme>
       </SafeAreaProvider>
     </GestureHandlerRootView>
