@@ -156,8 +156,108 @@ filled tick.
 | `onboarding.first.chip.silly` | A magic 8-ball I can shake |
 | `onboarding.first.chip.nearby` | Rock paper scissors with the phone next to me |
 | `onboarding.first.chip.pong` | Pong across two phones, side by side |
+| `onboarding.first.chip.list` | A packing list for my next trip |
+| `onboarding.first.bodyBar` | Tap one, or hold the bar and say your own. |
+| `onboarding.first.needsSignIn` | Sign in to Claude first. Then make your first app. |
+| `onboarding.first.signIn` | Sign in |
+| `onboarding.first.later` | Not now |
+| `onboarding.first.tourDone` | Done |
 
 The two phone-to-phone chips stay hidden until sending to nearby phones works.
+The finale shows three: everyday, silly, list.
+
+### The tour (SPEC 5: teach by doing)
+
+The tour runs between Hello and the setup steps. Every scene has one display
+line, at most two lines of body, and something to do. "Skip" (top right) jumps
+to the next setup step. "Close" ends the tour again from Settings.
+
+| Key | String |
+|---|---|
+| `onboarding.skip` | Skip |
+| `onboarding.hello.skip` | Skip the tour |
+| `onboarding.hello.tiles` | Water / 8-ball / Packing |
+| `onboarding.close` | Close |
+| `onboarding.engine.line` | Getting Hatch ready… |
+| `onboarding.engine.readyLine` | Hatch is ready ✓ |
+| `onboarding.engine.stuckLine` | Setup got stuck. Tap to try again. |
+| `onboarding.signin.waiting` | Getting Hatch ready first… |
+| `onboarding.files.title` | Your apps live on this phone |
+| `onboarding.files.body` | Hatch keeps them in a folder here. Allow it on the next screen, then come back. |
+| `onboarding.files.button` | Allow |
+| `onboarding.bar.hold` | Hold to talk |
+| `onboarding.bar.orType` | or tap to type |
+| `onboarding.bar.listening` | Listening |
+| `onboarding.bar.letGo` | Let go when done |
+| `onboarding.bar.tapDone` | Tap when done |
+| `onboarding.bar.talkNow` | Talk now |
+| `onboarding.bar.placeholder` | Type anything… |
+| `onboarding.bar.askingMic` | Allow the microphone so Hatch can hear you. |
+| `onboarding.bar.micNeeded` | Hatch needs the microphone to hear you. You can type instead. |
+| `onboarding.bar.unavailable` | Talking isn't available on this phone. Tap to type. |
+| `onboarding.bar.nothing` | Didn't catch that. Try again. |
+| `onboarding.bar.done` | Done |
+| `onboarding.talk.title` | Hold the bar and talk |
+| `onboarding.talk.body` | Say anything. Let go when you are done. Nothing is sent. |
+| `onboarding.talk.heard` | That's all it takes. Say what you need, and Hatch makes it. |
+| `onboarding.change.title` | Change anything by asking |
+| `onboarding.change.body` | Try it on this little app. Tap a change, or hold the bar and say one. |
+| `onboarding.change.chip.blue` | Make it blue |
+| `onboarding.change.chip.bigger` | Bigger buttons |
+| `onboarding.change.chip.round` | Rounder |
+| `onboarding.change.chip.dark` | Dark mode |
+| `onboarding.change.chip.sunset` | Warmer colours (said only) |
+| `onboarding.change.working` | Changing it… |
+| `onboarding.change.undo` | Undo |
+| `onboarding.change.undone` | Back as it was. |
+| `onboarding.change.guessed` | Here, this one only knows a few changes. Hatch itself does what you ask. |
+| `onboarding.change.card.name` | Water |
+| `onboarding.change.card.unit` | glass today / glasses today |
+| `onboarding.change.card.add` | Add a glass |
+| `onboarding.actions.title` | Use apps without opening them |
+| `onboarding.actions.body` | Apps can do things right from the bar, on any screen. |
+| `onboarding.actions.say` | Log a glass of water |
+| `onboarding.actions.working` | Logging it… |
+| `onboarding.actions.done` | Water: {count} glasses today ✓ |
+| `onboarding.actions.try` | Try it |
+| `onboarding.actions.again` | Again |
+| `onboarding.rules.title` | When this happens, do that |
+| `onboarding.rules.body` | Say a rule in the bar. Your phone does it, even with Hatch closed. Undo takes it back. |
+| `onboarding.rules.when` / `.if` / `.do` | When / If / Do |
+| `onboarding.rules.example.water` | Water nudge: "At 9 pm, if I've had fewer than 6 glasses, nudge me." When 9:00 pm, If Fewer than 6 glasses today, Do A nudge with an Add a glass button; notification "Time for a glass? You are at 4 of 6." |
+| `onboarding.rules.example.headphones` | Headphones: "When my headphones connect, start my focus playlist." When Headphones connect, Do Play your focus playlist; notification "Playing your focus playlist" |
+| `onboarding.rules.example.gym` | The gym: "When I get to the gym, open Gym." When You arrive at the gym, Do Gym, one tap away in a notification; notification "You are at the gym. Tap to open." |
+| `onboarding.rules.dots` | Rules about other apps' notifications, and the dots on icons, need notification access. |
+| `onboarding.rules.dots.button` | Allow |
+| `onboarding.rules.dots.done` | Notification access is on ✓ |
+| `onboarding.rescue.title` | Nothing can lock you out |
+| `onboarding.rescue.body` | Every change can be undone. And the rescue tile always gets your home screen back. |
+| `onboarding.rescue.tile` | Hatch rescue |
+| `onboarding.rescue.qsTiles` | Wi-Fi / Bluetooth / Torch |
+| `onboarding.rescue.tapTile` | Tap the tile |
+| `onboarding.rescue.add` | Add the tile |
+| `onboarding.rescue.added` | The rescue tile is in Quick Settings ✓ |
+| `onboarding.rescue.notNow` | Not now |
+| `onboarding.yours.title` | Yours, on your phone |
+| `onboarding.yours.data` | Your apps keep what they record on this phone, not on a Hatch server. |
+| `onboarding.yours.ask` | Apps ask before they use your places, calendar or notifications. |
+| `onboarding.yours.send` | Send an app to the phone next to you. |
+| `onboarding.yours.updates` | Hatch updates itself, and your changes come along. |
+| `onboarding.yours.backup` | Back up to Google |
+| `onboarding.extras.title` | A few more things |
+| `onboarding.extras.body` | Each one opens Android's own screen. Skip any you like. |
+| `onboarding.extras.button` | Allow these |
+| `onboarding.whatsNew.title` | New: a tour of Hatch |
+| `onboarding.whatsNew.body` | A short, hands-on look at talking, changing, rules and the rescue. |
+| `onboarding.whatsNew.show` | Show me |
+| `onboarding.whatsNew.later` | Not now |
+| `onboarding.showTour` | Show the tour again |
+| `onboarding.showTour.line` | A short, hands-on tour. Nothing on your phone changes. |
+
+The rescue scene's options reuse `rescue.undo`, `rescue.resetHome` and
+`rescue.androidHome`; its tile hint reuses `rescue.addTile.hint`. The extras
+step reuses the `onboarding.perms.*` lines for notifications, nearby devices,
+install apps and never sleeping apps.
 
 ### Welcome back (restored from Google)
 

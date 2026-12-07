@@ -8,6 +8,64 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## The tour: onboarding that teaches by doing (APK after the feat/onboarding merge, 2026-12-07)
+A fresh install is needed for the first run: uninstall Hatch (this clears its private flags,
+not /sdcard/Hatch), move /sdcard/Hatch/apps aside if it holds apps of your own (with apps there
+the tour is skipped on purpose), install, open Hatch. Put /sdcard/Hatch/apps back afterwards.
+1. [ ] Hello: three app tiles rise out of the wave and float. Big type, a soft coloured glow
+       behind that drifts slowly. "Skip the tour" top right.
+2. [ ] Your apps live on this phone: Allow opens Android's all files screen; turning it on and
+       coming back moves on by itself. The wave lifts to the top and starts filling from the left
+       with "Getting Hatch ready…" under it.
+3. [ ] Hold the bar and talk: a ring breathes around the bar. Hold it: the charge grows from your
+       finger, Android asks for the microphone (first time only). After allowing, it listens
+       (tap to finish). Next time: hold, talk, the bar turns tinted with your words and the wave
+       follows your voice; let go: your words appear word by word. Tap the bar instead: a text
+       field; Enter does the same. Nothing is sent (no new app appears later).
+4. [ ] Change anything by asking: tap "Make it blue": the bar works, the card glides to blue
+       with a band of light crossing it, Done, and Undo in the bar with a draining line. Undo:
+       the wave runs backwards and the card goes back. Hold the bar and say "make it dark" or
+       "rounder": the matching change happens. Say something odd: something changes and a line
+       says Hatch itself does what you ask. Add a glass works on the card.
+5. [ ] Use apps without opening them: the little phone's bar types "Log a glass of water", the
+       wave works, a notification drops in with the count one higher than the card's. Again
+       repeats it.
+6. [ ] When this happens, do that: the rule card's When / If / Do click in, then the
+       notification drops in; the three chips switch examples (they also take turns by
+       themselves until touched). Allow under it opens Android's notification access (Android
+       13+: first the restricted settings hint and App info). Coming back with it on shows
+       "Notification access is on ✓".
+7. [ ] Nothing can lock you out: tap the Hatch rescue tile in the pretend Quick Settings: the
+       three rescue options come up. Add the tile: Android's own "Add tile" prompt; after adding,
+       the button becomes Next and the line says it is in Quick Settings.
+8. [ ] Yours, on your phone: four lines rise in. Back up to Google opens the backup screen.
+9. [ ] Somewhere around here the wave at the top fills, pulses once with a buzz and says
+       "Hatch is ready ✓". Sign in: if the engine is still getting ready, the button waits with
+       "Getting Hatch ready first…". Sign in works as before; "You're in ✓" pulses the big wave.
+10. [ ] A few more things: four rows; Allow these walks only those four Android screens. Not now
+       skips. Camera, location and contacts are not asked here.
+11. [ ] Make Hatch your home screen: a little phone fills in; the system picker. Picking Hatch
+       moves on by itself.
+12. [ ] Make your first app: three ideas. Tap one: it fills, the big wave shrinks into the bar,
+       you land on home and the app is being made there. Also try (on another fresh install, or
+       via Show the tour again) holding the bar and saying your own idea.
+13. [ ] Skip on any scene jumps to the next setup step still needed. The back gesture goes one
+       step back and never leaves the tour.
+14. [ ] Resume: on the change scene, swipe Hatch away from Recents and open it again: it is back
+       on the change scene. During the files screen, the same.
+15. [ ] "Remove animations" in Android's developer options: everything still works, nothing
+       moves, nothing is stuck invisible.
+16. [ ] Show the tour again: from the rescue (pull down Quick Settings, Hatch rescue, "Show the
+       tour again") and from Home settings (last row before Developer). The tour opens with only
+       the scenes and the finale (no files, sign in, permissions or home steps when done). Close
+       (top right) or Not now on the finale goes home. Nothing on the phone changed.
+17. [ ] Updating over an existing install (no uninstall): no tour. Home shows a "New: a tour of
+       Hatch" card once, after a moment, at the top. Show me opens the tour; Not now hides it for
+       good (it does not come back after a restart).
+Measure (needs the S23): frame times while the scenes play (adb shell dumpsys gfxinfo
+dev.hatch framestats on the tour, especially the change scene's card and the backdrop); whether
+the 3 long chips and the bar fit the finale on screen without overlap.
+
 ## Rules: Tasker for every app (APK after the feat/triggers merge, 2026-12-07)
 Allow once on the phone (Hatch never switches these on itself; the Automations app's setup card
 has a button for each): Notification access for Hatch (already on for dots), Location "Allow all

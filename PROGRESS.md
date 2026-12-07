@@ -1,6 +1,34 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: The tour, onboarding that teaches by doing (owner: "a beautiful onboarding process,
+  explaining the features etc. Should be visual and interactive. Real premium experience").
+  Branch feat/onboarding. SPEC 5 rewritten; COPY.md 1 "The tour"; phone checks in TESTING.md.
+  - Flow (app/src/onboarding/flow.ts, pure, tests in app/src/runtime/test/onboardingFlow.test.ts):
+    hello, files, talk, change, actions, rules, rescue, yours, signin, extras, home, first. Setup
+    steps hide themselves once done; Skip jumps past the scenes to the next setup step; the step
+    is saved (SecureStore) and resumed; back goes one step back.
+  - Interactive: the practice bar (PracticeBar.tsx: the real bar's wave, hold charge, Listening
+    tint, Done sweep and Undo chip, on the real recognizer; mic asked on the first hold; tap to
+    type; nothing sent), a live Water card whose look changes by chip or by voice with a version
+    wash and Undo (scenes/change.tsx), an action run from a pretend phone's bar, When/If/Do rule
+    cards with the notification they cause, a tappable rescue tile, a home that fills in, and the
+    finale's three ideas or your own words (a real `ask(..., 'new')`).
+  - Real setup folded in: files (required, before the engine), the engine downloads during the
+    scenes with its progress in the lifted wave, sign in waits for the engine, notification access
+    in the rules scene (optional), Add the rescue tile (optional), extras = notifications, nearby,
+    install apps, never sleeping (camera, location, contacts dropped: apps ask when they need
+    them), set as home. Every grant is the system's own prompt or screen.
+  - Look: ThemeProvider fixed (like the rescue), Backdrop.tsx (three drifting radial colour fields
+    in one Skia canvas), the one HeroWave, rising/floating pieces, pill progress dots.
+  - Fresh install = no onboarded flag and no apps of the owner's own (shipped apps do not count).
+    No flag but own apps: marked onboarded, straight home. Existing users (flag set) are never
+    walked through it; they get one "New: a tour of Hatch" card on home (WhatsNew.tsx, HomeHost).
+  - Show the tour again: rescue screen, home Settings row, `hatch.launcher.system.showTour()`
+    (sdk/hatch.d.ts, miniapp-CLAUDE.md). It sets a flag and opens MainActivity via LauncherApps
+    (no native change); Grid shows the tour, with done setup steps and the extras hidden.
+  - Not run on a device or emulator (no Gradle here); no Kotlin changed. Needs measuring on the
+    S23: frame times of the scenes and the backdrop; the finale's fit on smaller screens.
 - 2026-12-07: site/ examples and rules (owner: "more impressive examples and the rules stuff").
   Branch site-examples-rules, held until feat/triggers lands. New sections: real apps the owner
   made, each as said sentence and result (Wean Off, Tip Splitter receipt camera, Welcome Home,
@@ -1600,6 +1628,15 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A3: no "Synced" indicator in the sheet yet (sync is later, SPEC 6.6).
 
 ## Decisions not in the spec
+- The tour (2026-12-07): it lives in MainActivity (Grid), not in home's instance, so a broken
+  home cannot stop it and it needs no native change; "Show the tour again" opens MainActivity
+  with a flag (used up when the tour shows). The Google backup screen became an optional button
+  in the "Yours" scene instead of its own step. The finale's third idea is "A packing list for my
+  next trip" (everyday, silly, list; the phone-to-phone chips stay hidden). Words said to the
+  practice card that match no demo change still change something (the next untried one), with a
+  line that Hatch itself does what you ask, so talking always gets a visible answer. The
+  practice bar is 56 dp tall (the expanded height) at the real bar's position, so the finale's
+  wave lands exactly where home's bar will be.
 - Working away (2026-12-06): no ongoing notification of its own while Claude works; the engine's
   required foreground notification already exists and now carries the working line, so one
   silent notification, not two. Ready and needs-you notifications are low importance (no sound,
