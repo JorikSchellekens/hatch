@@ -574,6 +574,36 @@ Hatch's version and its self-update (SPEC 10): one quiet row under the options.
 | `rescue.version.allow` | To update itself, Hatch needs "Install unknown apps". |
 | `rescue.version.allowButton` | Allow |
 | `rescue.version.failed` | The update didn't work. Try again. |
+### Getting fixed (SPEC 3.3, after a Hatch update)
+
+Shown instead of a home screen or app that a Hatch update broke, while Claude
+fixes it. Compiled into the APK with a fixed look, like the rescue. The status
+line is the fix turn's own live line (bar.status.*). Hatch's request in the
+chat and History is `fixing.request`.
+
+| Key | String |
+|---|---|
+| `fixing.home.title` | Fixing your home screen |
+| `fixing.home.body` | Hatch updated and your home screen needs a small fix. Claude is on it. |
+| `fixing.app.title` | Fixing {name} |
+| `fixing.app.body` | Hatch updated and {name} needs a small fix. Claude is on it. |
+| `fixing.status.checking` | Checking it after the update… |
+| `fixing.status.start` | Fixing it after the update… |
+| `fixing.request` | Fix after the Hatch update |
+| `fixing.home.stuck` | Your home screen still needs a fix |
+| `fixing.app.stuck` | {name} still needs a fix |
+| `fixing.failed` | Claude tried, but it still doesn't work. Your changes are safe. |
+| `fixing.interrupted` | The fix stopped before it was done. Your changes are safe. |
+| `fixing.signin` | Sign in to Claude so it can fix this. Your changes are safe. |
+| `fixing.limit` | Claude has reached its usage limit. Try again after {time}. (no time: "Try again a bit later.") |
+| `fixing.signinButton` | Sign in to Claude |
+| `fixing.tryAgain` | Try again |
+| `fixing.goBack` | Go back to before the update |
+| `fixing.actionFailed` | That didn't work. Try again, or open Rescue. |
+| `fixing.shippedHome` | Use the shipped home for now |
+| `fixing.rescue` | Rescue |
+| `fixing.openApp` | Open an app |
+| `fixing.close` | Close |
 
 ---
 

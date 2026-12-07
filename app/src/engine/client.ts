@@ -115,6 +115,28 @@ export type AppStatusItem = {
   t: number;
 };
 
+/**
+ * Getting fixed (SPEC 3.3, hatchd afterUpdate.mjs): an app a Hatch update
+ * broke. `state`: checking (built and checked again), fixing (Claude is on it,
+ * `status` is the live line), fixed, failed (the fix did not work; `why`
+ * failed or interrupted), needs (`why` login or limit), reverted (went back to
+ * before the update). `canGoBack`: its version from before the update exists
+ * and still builds.
+ */
+export type UpdateFixItem = {
+  appId: string;
+  name: string;
+  state: 'checking' | 'fixing' | 'fixed' | 'failed' | 'needs' | 'reverted';
+  why: 'failed' | 'interrupted' | 'login' | 'limit' | null;
+  status: string | null;
+  requestId: string | null;
+  attempts: number;
+  canGoBack: boolean;
+  resetsAt: number | null;
+  commit: string | null;
+};
+export type UpdateFix = { version: string | null; previous: string | null; at: number; items: UpdateFixItem[] };
+
 export type EngineState = {
   connected: boolean;
   loggedIn: boolean | null;
@@ -124,6 +146,8 @@ export type EngineState = {
   turns: Turn[];
   /** Apps being worked on, ready, or needing the owner (survives restarts: hatchd keeps it). */
   appStatus: AppStatusItem[];
+  /** Apps being fixed after a Hatch update (the Getting fixed screen), or null before hatchd said. */
+  updateFix: UpdateFix | null;
 };
 
 type Listener = () => void;
@@ -154,7 +178,7 @@ const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
 
 let ws: WebSocket | null = null;
-let state: EngineState = { connected: false, loggedIn: null, down: false, login: { stage: 'idle', url: null }, turns: [], appStatus: [] };
+let state: EngineState = { connected: false, loggedIn: null, down: false, login: { stage: 'idle', url: null }, turns: [], appStatus: [], updateFix: null };
 const listeners = new Set<Listener>();
 const msgListeners = new Set<MsgListener>();
 const queue: object[] = [];
@@ -315,6 +339,7 @@ function handle(m: any) {
       // hatchd restarted (Hatch updated, the engine was killed) while this bar waited.
       endCutOffTurns(m);
       if (Array.isArray(m.appStatus)) set({ appStatus: m.appStatus });
+      if (m.updateFix && Array.isArray(m.updateFix.items)) set({ updateFix: pickUpdateFix(m.updateFix) });
       // After a Hatch update the old hatchd keeps running (start.sh only syncs
       // the new files when it starts). Copy the files, then restart it once.
       if (m.version !== HATCHD_VERSION && !upgradeTried) {
@@ -333,6 +358,9 @@ function handle(m: any) {
       return;
     case 'appStatus':
       if (Array.isArray(m.items)) set({ appStatus: m.items });
+      return;
+    case 'updateFix':
+      if (Array.isArray(m.items)) set({ updateFix: pickUpdateFix(m) });
       return;
     case 'selfTest':
       // hatchd asks for an off-screen test run of an app (SPEC 4.4).
@@ -877,6 +905,42 @@ export function appClosed(appId: string) {
  */
 export function reportRender(appId: string, ok: boolean, error?: string, seq?: number | null) {
   if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined }));
+}
+
+function pickUpdateFix(m: any): UpdateFix {
+  return { version: m.version ?? null, previous: m.previous ?? null, at: Number(m.at) || 0, items: m.items };
+}
+
+/** The Getting fixed item for one app, or null. */
+export function updateFixOf(appId: string, s: EngineState = state): UpdateFixItem | null {
+  return s.updateFix?.items.find((x) => x.appId === appId) ?? null;
+}
+
+/**
+ * The app's host shows its crash screen (or home its safe mode). Within a day
+ * of a Hatch update hatchd starts one fix for it (afterUpdate.mjs); otherwise
+ * it does nothing. Queued until hatchd answers, so a crash at start counts.
+ */
+export function reportCrash(appId: string, error: string, seq?: number | null) {
+  send({ type: 'appCrashed', appId, error: String(error).slice(0, 4000), seq: seq ?? undefined });
+}
+
+/** Getting fixed: "Try again", one more fix turn. */
+export function retryUpdateFix(appId: string) {
+  send({ type: 'retryUpdateFix', appId });
+}
+
+/** Getting fixed: "Go back to before the update". Resolves true when it went back. */
+export async function undoUpdate(appId: string): Promise<boolean> {
+  const requestId = newRequestId();
+  const r = await request<{ type: string }>({ type: 'undoUpdate', appId, requestId }, (m) => m.requestId === requestId && (m.type === 'restored' || m.type === 'error'), 90_000);
+  return r?.type === 'restored';
+}
+
+/** For the updater: check every app now, as at the first start of a new APK (hatchd checkAfterUpdate). */
+export function checkAfterUpdate(): Promise<{ results: { appId: string; ok: boolean; stage?: string; fixing?: boolean }[] } | null> {
+  const requestId = newRequestId();
+  return request({ type: 'checkAfterUpdate', requestId }, (m) => m.type === 'checkedAfterUpdate' && m.requestId === requestId, 10 * 60_000);
 }
 
 /** True while a turn is running for this app (the sheet's live view, the crash screen). */

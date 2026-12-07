@@ -255,4 +255,25 @@ export const S = {
   rescueVersionFailed: "The update didn't work. Try again.", // rescue.version.failed
   // The bar, once after Hatch updated itself.
   barUpdated: 'Hatch updated', // bar.updated
+
+  // Getting fixed (COPY.md "Getting fixed"): compiled in, fixed look (SPEC 3.3).
+  fixingHomeTitle: 'Fixing your home screen', // fixing.home.title
+  fixingHomeBody: 'Hatch updated and your home screen needs a small fix. Claude is on it.', // fixing.home.body
+  fixingAppTitle: (name: string) => `Fixing ${name}`, // fixing.app.title
+  fixingAppBody: (name: string) => `Hatch updated and ${name} needs a small fix. Claude is on it.`, // fixing.app.body
+  fixingStatusStart: 'Checking it after the update…', // fixing.status.checking
+  fixingHomeStuckTitle: 'Your home screen still needs a fix', // fixing.home.stuck
+  fixingAppStuckTitle: (name: string) => `${name} still needs a fix`, // fixing.app.stuck
+  fixingFailedBody: "Claude tried, but it still doesn't work. Your changes are safe.", // fixing.failed
+  fixingInterruptedBody: 'The fix stopped before it was done. Your changes are safe.', // fixing.interrupted
+  fixingSignInBody: 'Sign in to Claude so it can fix this. Your changes are safe.', // fixing.signin
+  fixingLimitBody: (time: string | null) => (time ? `Claude has reached its usage limit. Try again after ${time}.` : 'Claude has reached its usage limit. Try again a bit later.'), // fixing.limit
+  fixingSignIn: 'Sign in to Claude', // fixing.signinButton
+  fixingTryAgain: 'Try again', // fixing.tryAgain
+  fixingGoBack: 'Go back to before the update', // fixing.goBack
+  fixingGoBackFailed: "That didn't work. Try again, or open Rescue.", // fixing.actionFailed
+  fixingShippedHome: 'Use the shipped home for now', // fixing.shippedHome
+  fixingRescue: 'Rescue', // fixing.rescue
+  fixingOpenApp: 'Open an app', // fixing.openApp
+  fixingClose: 'Close', // fixing.close
 };

@@ -176,6 +176,34 @@ test('app status: hello and appStatus fill it, visibility is told and sent again
   expect(sent().at(-1)).toEqual({ type: 'visible', appId: 'home', visible: false });
 });
 
+test('getting fixed: hello and updateFix fill it, a crash is sent once connected, Try again and Go back ask hatchd', async () => {
+  sockets.at(-1)?.close(1006);
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  // Sent before hatchd answered hello: queued, not lost (a crash at start counts).
+  client.reportCrash('home', 'Error: boom', 7);
+  expect(s.sent.map((x) => JSON.parse(x)).some((m) => m.type === 'appCrashed')).toBe(false);
+  s.readyState = 1;
+  s.onopen?.();
+  const home = { appId: 'home', name: 'Home', state: 'fixing', why: null, status: 'Looking at your app…', requestId: 'u1', attempts: 1, canGoBack: false, resetsAt: null, commit: null };
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [], updateFix: { type: 'updateFix', version: '500', previous: '499', at: 1, items: [home] } }) });
+  const sent = () => s.sent.map((x) => JSON.parse(x));
+  expect(sent().find((m) => m.type === 'appCrashed')).toEqual({ type: 'appCrashed', appId: 'home', error: 'Error: boom', seq: 7 });
+  expect(client.updateFixOf('home')?.status).toBe('Looking at your app…');
+  expect(client.getState().updateFix?.version).toBe('500');
+  const failed = { ...home, state: 'failed', why: 'failed', status: null, canGoBack: true };
+  s.onmessage?.({ data: JSON.stringify({ type: 'updateFix', version: '500', previous: '499', at: 1, items: [failed] }) });
+  expect(client.updateFixOf('home')?.state).toBe('failed');
+  expect(client.updateFixOf('water')).toBe(null);
+  client.retryUpdateFix('home');
+  expect(sent().at(-1)).toEqual({ type: 'retryUpdateFix', appId: 'home' });
+  const back = client.undoUpdate('home');
+  const asked = sent().at(-1);
+  expect(asked.type).toBe('undoUpdate');
+  s.onmessage?.({ data: JSON.stringify({ type: 'restored', requestId: asked.requestId, appId: 'home', commit: 'abc' }) });
+  expect(await back).toBe(true);
+});
+
 // Owner report 2026-12-06, S22 Ultra build 108: "make me a focus timer" asked on
 // home, Home pressed, then Android Settings in front for the whole make. The new
 // app's first look opened a window behind Settings that counted as "on screen":

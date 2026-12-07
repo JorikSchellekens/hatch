@@ -25,7 +25,7 @@ import type { SafeActions } from './HomeHost';
 
 export type SafeReason = 'load' | 'render' | 'crashes' | 'noAccess';
 
-function useMiniApps(enabled: boolean): LauncherItem[] {
+export function useMiniApps(enabled: boolean): LauncherItem[] {
   const [items, setItems] = React.useState<LauncherItem[]>([]);
   React.useEffect(() => {
     if (!enabled) return;

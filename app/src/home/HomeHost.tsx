@@ -10,6 +10,10 @@
 //   - native crashes of this instance are counted in HomeHost.kt; 2 within
 //     30 s and the next start goes straight to the fallback;
 //   - holding the Hatch bar for 3 s opens the same menu on any home screen.
+// Getting fixed (SPEC 3.3): when home fails after a Hatch update and hatchd is
+// fixing it (or could not), the compiled Getting fixed screen shows instead of
+// the fallback home; every crash is told to hatchd (one fix within a day of an
+// update, afterUpdate.mjs), and home reloads by itself when the fix lands.
 //
 // layout.json: the home app reads and writes it at runtime (hatch.launcher.
 // layout). A rebuild whose code is unchanged (hatchd rebuilt it because a
@@ -32,6 +36,8 @@ import * as engine from '../engine/client';
 import HatchEngine from '../../../modules/hatch-engine';
 import SafeHome, { SafeMenu, type SafeReason } from './SafeHome';
 import * as rescue from '../rescue/actions';
+import { useUpdateFix } from '../engine/useEngine';
+import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 
 const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
@@ -134,6 +140,7 @@ export default function HomeHost() {
     return crash?.safe ? { kind: 'safe', reason: 'crashes', error: crash.lastError } : { kind: 'loading' };
   });
   const [menu, setMenu] = React.useState(false);
+  const fix = useUpdateFix(HOME);
   useMorning();
   useHomeVisible();
   const generation = React.useRef(0);
@@ -186,6 +193,10 @@ export default function HomeHost() {
           showApp(lastGood.current);
           return;
         }
+      } else {
+        // Broke after it settled: after a Hatch update this starts one fix (Getting fixed).
+        const cur = current.current;
+        engine.reportCrash(HOME, text, cur.kind === 'ready' ? cur.app.seq : null);
       }
       goSafe('render', text);
     },
@@ -232,6 +243,9 @@ export default function HomeHost() {
   // Engine connection and default apps (home may be the first Hatch screen ever shown).
   React.useEffect(() => {
     engine.connect();
+    // Started in crash-loop safe mode: hatchd hears about it (after an update: one fix).
+    const crashed = current.current;
+    if (crashed.kind === 'safe' && crashed.reason === 'crashes') engine.reportCrash(HOME, crashed.error ?? 'Home crashed twice within 30 seconds.');
     // New, changed or restored mini-apps: the home app refreshes its icons.
     const offEngine = engine.onMessage((m) => {
       if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
@@ -305,6 +319,12 @@ export default function HomeHost() {
 
   const safeActions = useSafeActions(() => load('reload'));
 
+  // The fix landed (or home went back to before the update): load it again, even if no new bundle arrives.
+  const fixState = fix?.state;
+  React.useEffect(() => {
+    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'safe' && current.current.reason !== 'noAccess') load('reload');
+  }, [fixState, load]);
+
   let body: React.ReactNode = null;
   if (state.kind === 'ready') {
     const C = state.app.Component;
@@ -313,6 +333,9 @@ export default function HomeHost() {
         <C />
       </HomeErrorBoundary>
     );
+  } else if (state.kind === 'safe' && state.reason !== 'noAccess' && showsFixing(fix)) {
+    // Home broke after a Hatch update: the compiled Getting fixed screen (SPEC 3.3).
+    body = <GettingFixed item={fix} target="home" name="Home" onShippedHome={() => load('reload')} />;
   } else if (state.kind === 'safe') {
     body = <SafeHome reason={state.reason} error={state.error} actions={safeActions} hasAccess={access} />;
   }

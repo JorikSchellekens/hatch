@@ -10,6 +10,10 @@
 //     goes back to its last good build if it has one: a broken bundle never
 //     replaces a working one.
 //   - Any later error shows the friendly crash screen with Undo and Fix it.
+//   - Getting fixed (SPEC 3.3): every error that shows the crash screen is
+//     told to hatchd; within a day of a Hatch update it starts one fix
+//     (afterUpdate.mjs), and while it runs (or if it could not fix it) the
+//     compiled Getting fixed screen shows instead, with the live status.
 import { requireOptionalNativeModule } from 'expo';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -31,6 +35,8 @@ import { markScratch } from '../../../packages/kit/src/shared';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 import * as usage from './usage';
 import { trackAppVisible } from './appVisibility';
+import { useUpdateFix } from '../engine/useEngine';
+import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 
 /**
  * Groups (SPEC 6.10): the creator's changes reach everyone in the app's groups.
@@ -165,6 +171,8 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     return () => sub.remove();
   }, [appId, received]);
   const [manifest, setManifest] = React.useState<Manifest>({});
+  // Getting fixed after a Hatch update (never for an app from someone else or a test run).
+  const fix = useUpdateFix(received ? null : appId);
   // The app's own view (not the bar), for the timeline's pictures.
   const appView = React.useRef<React.ComponentRef<typeof View>>(null);
   React.useEffect(() => {
@@ -235,6 +243,10 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
           showApp(lastGood.current);
           return;
         }
+      } else if (!received) {
+        // After a Hatch update this starts one fix (Getting fixed); otherwise hatchd ignores it.
+        const cur = current.current;
+        engine.reportCrash(appId, errorText(error), cur.kind === 'ready' ? cur.app.seq : null);
       }
       setState({ kind: 'error', error });
     },
@@ -327,6 +339,12 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     };
   }, [appId, load, onAppError, selfTest]);
 
+  // The fix landed (or the app went back to before the update): load it again.
+  const fixState = fix?.state;
+  React.useEffect(() => {
+    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'error') load('reload');
+  }, [fixState, load]);
+
   // Two-finger long-press anywhere in the app opens the bar (SPEC 4.0; the
   // backup when the bar is hidden).
   const twoFinger = useLongPressGesture({
@@ -339,6 +357,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
   let body: React.ReactNode;
   if (state.kind === 'loading') body = <Blank />;
   else if (state.kind === 'error' && selfTest) body = <Blank />;
+  else if (state.kind === 'error' && showsFixing(fix)) body = <GettingFixed item={fix} target="app" name={name} onClose={() => HatchRuntime.closeApp(appId)} />;
   else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('reload')} received={received} />;
   else {
     const C = state.app.Component;
