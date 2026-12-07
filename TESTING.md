@@ -8,6 +8,18 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Build 216 on the S22 Ultra, checked by the manager over adb (2026-12-07)
+
+Passed:
+- [x] Hold on the bar in Deep Focus listens, 3 of 3 (it failed 3 of 3 for the owner on 210). The app had just restarted after the install, so the old failure may need a longer-running app to show; owner: tell the manager the time if it happens again.
+- [x] A silent 4.5 s hold on the home bar opens the rescue screen (fixed look, five options with what each keeps).
+- [x] Reset home screen replaced home; Undo the last home change brought back all 17 home files byte for byte (md5 before and after); home loads as before.
+
+Not checked yet (owner):
+- [ ] Put Hatch rescue in quick settings (Android shows its own prompt), then open it from the pull-down.
+- [ ] In an app say "delete it please": Done "Removed <name>" with Undo; Undo brings it back with its chat. Swipe up on home: "Bring back".
+- [ ] Reset the look and its Undo.
+
 ## Build 210 conversations on the S22 Ultra, checked by the manager over adb (2026-12-07)
 
 Passed:
