@@ -32,7 +32,7 @@ one main button.
 | `onboarding.engine.button` | Get it |
 | `onboarding.engine.downloading` | Downloading… |
 | `onboarding.engine.install` | Tap Install, then come straight back. |
-| `onboarding.engine.installedOk` | Got it ✓ |
+| `onboarding.engine.installedOk` | Got it |
 | `onboarding.engine.failed` | The download stopped. Check your internet and try again. |
 | `onboarding.engine.retry` | Try again |
 | `onboarding.engine.swap.title` | Let's swap one thing |
@@ -56,7 +56,7 @@ one main button.
 | `onboarding.setup.paste.body` | Tap and hold, then Paste. Then come straight back. |
 | `onboarding.setup.paste.button` | Open it |
 | `onboarding.setup.paste.comeBack` | Done pasting? Come back to Hatch. |
-| `onboarding.setup.done` | Ready ✓ |
+| `onboarding.setup.done` | Ready |
 | `onboarding.setup.stuck` | Setup got stuck. Let's try that again. |
 | `onboarding.setup.retry` | Try again |
 
@@ -73,7 +73,7 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.ready.status.downloading` | Getting the tools… |
 | `onboarding.ready.status.preparing` | Unpacking… |
 | `onboarding.ready.status.starting` | Almost there… |
-| `onboarding.ready.done` | Ready ✓ |
+| `onboarding.ready.done` | Ready |
 | `onboarding.ready.files` | Hatch keeps your apps in a folder on this phone. Allow that first. |
 | `onboarding.ready.files.button` | Allow |
 | `onboarding.ready.failed.offline` | You're offline. Connect to the internet and try again. |
@@ -93,7 +93,7 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.signin.body` | Hatch makes apps with your Claude subscription. There's nothing else to pay for. |
 | `onboarding.signin.button` | Sign in |
 | `onboarding.signin.copyCode` | Copy the code, then come back. |
-| `onboarding.signin.success` | You're in ✓ |
+| `onboarding.signin.success` | You're in |
 | `onboarding.signin.failed` | That didn't go through. |
 | `onboarding.signin.retry` | Try again |
 | `onboarding.signin.noPlan` | Hatch needs a Claude Pro or Max plan. |
@@ -117,7 +117,7 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.perms.install` | Install apps: so Hatch can update itself |
 | `onboarding.perms.sleep` | Never sleeping apps: so the phone doesn't pause Hatch |
 | `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch and the Hatch engine. |
-| `onboarding.perms.itemDone` | ✓ |
+| `onboarding.perms.itemDone` | |
 | `onboarding.perms.state.todo` | Not yet |
 | `onboarding.perms.state.working` | Waiting for you |
 | `onboarding.perms.state.done` | Done |
@@ -179,7 +179,7 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.hello.tiles` | Water / 8-ball / Packing |
 | `onboarding.close` | Close |
 | `onboarding.engine.line` | Getting Hatch ready… |
-| `onboarding.engine.readyLine` | Hatch is ready ✓ |
+| `onboarding.engine.readyLine` | Hatch is ready |
 | `onboarding.engine.stuckLine` | Setup got stuck. Tap to try again. |
 | `onboarding.signin.waiting` | Getting Hatch ready first… |
 | `onboarding.files.title` | Your apps live on this phone |
@@ -218,7 +218,7 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.actions.body` | Apps can do things right from the bar, on any screen. |
 | `onboarding.actions.say` | Log a glass of water |
 | `onboarding.actions.working` | Logging it… |
-| `onboarding.actions.done` | Water: {count} glasses today ✓ |
+| `onboarding.actions.done` | Water: {count} glasses today |
 | `onboarding.actions.try` | Try it |
 | `onboarding.actions.again` | Again |
 | `onboarding.rules.title` | When this happens, do that |
@@ -229,14 +229,14 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.rules.example.gym` | The gym: "When I get to the gym, open Gym." When You arrive at the gym, Do Gym, one tap away in a notification; notification "You are at the gym. Tap to open." |
 | `onboarding.rules.dots` | Rules about other apps' notifications, and the dots on icons, need notification access. |
 | `onboarding.rules.dots.button` | Allow |
-| `onboarding.rules.dots.done` | Notification access is on ✓ |
+| `onboarding.rules.dots.done` | Notification access is on |
 | `onboarding.rescue.title` | Nothing can lock you out |
 | `onboarding.rescue.body` | Every change can be undone. And the rescue tile always gets your home screen back. |
 | `onboarding.rescue.tile` | Hatch rescue |
 | `onboarding.rescue.qsTiles` | Wi-Fi / Bluetooth / Torch |
 | `onboarding.rescue.tapTile` | Tap the tile |
 | `onboarding.rescue.add` | Add the tile |
-| `onboarding.rescue.added` | The rescue tile is in Quick Settings ✓ |
+| `onboarding.rescue.added` | The rescue tile is in Quick Settings |
 | `onboarding.rescue.notNow` | Not now |
 | `onboarding.yours.title` | Yours, on your phone |
 | `onboarding.yours.data` | Your apps keep what they record on this phone, not on a Hatch server. |
@@ -529,7 +529,7 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `sheet.step.triedIt` | Tried it out |
 | `sheet.step.fixed` | Fixed a small problem |
 | `sheet.step.polished` | Polished the details |
-| `sheet.synced` | Synced ✓ |
+| `sheet.synced` | Synced |
 | `sheet.syncing` | Syncing… |
 | `sheet.home.recent` | Recently made |
 | `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
@@ -764,7 +764,7 @@ chat and History is `fixing.request`.
 | `send.looking` | Looking for phones nearby… |
 | `send.none` | No phones found yet. Is Hatch open on the other phone? |
 | `send.sending` | Sending to {phone}… |
-| `send.sent` | Sent to {phone} ✓ |
+| `send.sent` | Sent to {phone} |
 | `send.failed` | That didn't send. Bring the phones closer and try again. |
 | `send.retry` | Try again |
 
@@ -812,7 +812,7 @@ are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
 | `group.join.connecting` | Finding the group… |
 | `group.join.waiting` | Waiting for someone from the group to open Hatch… |
 | `group.join.gettingApp` | Getting the app from the group… |
-| `group.join.joined` | You're in {group} ✓ |
+| `group.join.joined` | You're in {group} |
 | `group.join.nobody.title` | Nobody from the group is online |
 | `group.join.nobody.body` | Someone who's already in needs Hatch open for a moment. Try again when they do. |
 | `group.join.failed.title` | That didn't work |
@@ -969,7 +969,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.phones.tap` | Hold the phones together |
 | `settings.phones.scan` | Scan a code instead |
 | `settings.phones.pairing` | Pairing… |
-| `settings.phones.paired` | Paired with {phone} ✓ |
+| `settings.phones.paired` | Paired with {phone} |
 | `settings.phones.empty` | Just this phone so far. |
 | `settings.phones.remove` | Remove this phone |
 | `settings.friends` | Apps from friends |
@@ -979,11 +979,11 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.safe.last` | Last backed up {time} |
 | `settings.safe.restore` | Restore from Google |
 | `settings.claude` | Claude |
-| `settings.claude.signedIn` | Signed in ✓ |
+| `settings.claude.signedIn` | Signed in |
 | `settings.claude.signIn` | Sign in to Claude |
 | `settings.claude.signOut` | Sign out |
 | `settings.engine` | Hatch engine |
-| `settings.engine.running` | Running ✓ |
+| `settings.engine.running` | Running |
 | `settings.engine.asleep` | Asleep |
 | `settings.engine.restart` | Restart the engine |
 | `settings.about` | About |
@@ -998,7 +998,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.licences` | Open source licences |
 | `settings.licences.body` | The open source parts of the Hatch engine |
 | `settings.licences.source` | Source: {link} |
-| `settings.about.upToDate` | Up to date ✓ |
+| `settings.about.upToDate` | Up to date |
 | `settings.about.available` | A new Hatch is ready |
 | `settings.about.install` | Download and install |
 | `settings.about.downloading` | Downloading… |

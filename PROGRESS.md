@@ -1108,7 +1108,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - **Send to nearby phone** (Share.kt): `hatch.share.sendNearby(appId)` zips the app folder
   (source, NOTES.md, app.json, dist/app.js; never .hatch/, node_modules/, .git) and shows a
   native sheet: "Send <App>" / looking / phones found (tap one) / "Sending to <phone>…" /
-  "Sent to <phone> ✓", or "That didn't send…" with Try again. Over `dev.hatch.share` it sends a
+  "Sent to <phone>", or "That didn't send…" with Try again. Over `dev.hatch.share` it sends a
   JSON header, then the zip as a FILE payload; the receiver acks when the file is in.
   The receiver listens only while a Hatch screen is in front and no app is advertising. It shows
   "<phone name> sent you <App>. Add it?" (the sender is the phone's device name). Add it unpacks

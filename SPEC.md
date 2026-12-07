@@ -532,14 +532,14 @@ Onboarding is a showcase, not a setup wizard (owner 2026-12-07: "a beautiful onb
 The steps, in order (`app/src/onboarding/flow.ts`, unit tested):
 
 1. **Hello.** Three apps hatch out of the wave and float, each a sentence. *Let's go*, or *Skip the tour*.
-2. **Your apps live on this phone.** All files access (the system's screen). Required: the engine and the apps live in `/sdcard/Hatch`. The engine starts downloading as soon as it is allowed; the scenes below play while it does, and the wave at the top fills with its progress ("Getting Hatch ready…", then "Hatch is ready ✓" with the Done pulse). Hidden when already allowed.
+2. **Your apps live on this phone.** All files access (the system's screen). Required: the engine and the apps live in `/sdcard/Hatch`. The engine starts downloading as soon as it is allowed; the scenes below play while it does, and the wave at the top fills with its progress ("Getting Hatch ready…", then "Hatch is ready" with the Done pulse). Hidden when already allowed.
 3. **Hold the bar and talk.** The practice bar: the real bar's look, wave, hold charge and Listening state, on the real speech recognizer. The microphone is asked for on the first hold (the system prompt). Tap to type instead. The words come back word by word; nothing is sent.
 4. **Change anything by asking.** A live little app (Water: a count and an Add a glass button that works). Tap a change chip, or hold the bar and say one: the bar plays Working, the card glides to its new look with the version wash, the bar plays Done, and Undo sits in the pill for 10 s. Words that match no demo change still change something, and the scene says Hatch itself does what you ask.
 5. **Use apps without opening them** (6.8). A phone with another app open; its bar types "Log a glass of water", works, and the water app answers in a notification. The same count as the card.
 6. **When this happens, do that** (6.9). Three example rules (water nudge, headphones, the gym) as When / If / Do that click together, then the notification the phone would show. Optional: notification access (for rules about other apps' notifications and for dots), with the restricted-settings hint on Android 13+.
 7. **Nothing can lock you out** (3.3). A pretend Quick Settings with the Hatch rescue tile: tap it and the rescue's options come up. *Add the tile* (Android 13+ system prompt) or *Not now*.
 8. **Yours, on your phone.** What stays on the phone, apps ask first, send to the phone next to you, updates keep your changes. Optional *Back up to Google*.
-9. **Sign in with Claude.** Waits for the engine (disabled button and "Getting Hatch ready first…" until it is), then the CLI's login in a Custom Tab, with the paste-the-code field when the CLI needs it. "You're in ✓" with the Done pulse. Hidden when signed in. The Termux screens only appear here, when the engine falls back to Termux.
+9. **Sign in with Claude.** Waits for the engine (disabled button and "Getting Hatch ready first…" until it is), then the CLI's login in a Custom Tab, with the paste-the-code field when the CLI needs it. "You're in" with the Done pulse. Hidden when signed in. The Termux screens only appear here, when the engine falls back to Termux.
 10. **A few more things.** Notifications, Nearby devices, Install apps (self-update, §10), Never sleeping apps; each the system's own screen, *Allow these* walks them, *Not now* skips. Camera, location and contacts are not here: the app that uses them asks.
 11. **Make Hatch your home screen.** A phone whose home fills in; the system's picker. Hidden when Hatch is already home.
 12. **Make your first app.** Three ideas (everyday, silly, list) or hold the bar and say your own. Picking one fills it, the hero wave shrinks into the bar where home's bar will be, the real turn starts (`ask(text, null, 'new')`), and the person lands on home with it being made. *Not now* goes home without one. If they skipped sign-in, the chips wait and *Sign in* goes back.
@@ -666,7 +666,7 @@ Every mini-app gets **state that's the same on all of the owner's phones**, by d
 
 **Rules**
 - Received apps sync their own state between the owner's phones like any other app, with no grant needed. They never get access to other apps' docs.
-- A "Synced ✓" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
+- A "Synced" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
 - **Other people's phones:** see §6.10 Groups (`hatch.group`), which replaced the planned `hatch.shared.room(name)`.
 
 ### 6.7 Personal data shared across apps (owner decision 2026-12-06)

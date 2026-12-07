@@ -10,7 +10,7 @@ export const O = {
   readyDownloading: 'Getting the tools…', // onboarding.ready.status.downloading
   readyPreparing: 'Unpacking…', // onboarding.ready.status.preparing
   readyStarting: 'Almost there…', // onboarding.ready.status.starting
-  readyDone: 'Ready ✓', // onboarding.ready.done
+  readyDone: 'Ready', // onboarding.ready.done
   readyFiles: 'Hatch keeps your apps in a folder on this phone. Allow that first.', // onboarding.ready.files
   readyFilesButton: 'Allow', // onboarding.ready.files.button
   failedOffline: "You're offline. Connect to the internet and try again.", // onboarding.ready.failed.offline
@@ -25,7 +25,7 @@ export const O = {
   signinButton: 'Sign in', // onboarding.signin.button
   signinCopyCode: 'Copy the code, then come back.', // onboarding.signin.copyCode
   signinPasteCode: 'Paste the code', // onboarding.signin.pasteCode
-  signinSuccess: "You're in ✓", // onboarding.signin.success
+  signinSuccess: "You're in", // onboarding.signin.success
   signinFailed: "That didn't go through.", // onboarding.signin.failed
   signinRetry: 'Try again', // onboarding.signin.retry
 
@@ -82,7 +82,7 @@ export const O = {
 
   // The wave at the top fills while Hatch gets ready.
   engineLine: 'Getting Hatch ready…', // onboarding.engine.line
-  engineReadyLine: 'Hatch is ready ✓', // onboarding.engine.readyLine
+  engineReadyLine: 'Hatch is ready', // onboarding.engine.readyLine
   engineStuckLine: 'Setup got stuck. Tap to try again.', // onboarding.engine.stuckLine
   signinWaiting: 'Getting Hatch ready first…', // onboarding.signin.waiting
 
@@ -124,7 +124,7 @@ export const O = {
   actionsBody: 'Apps can do things right from the bar, on any screen.', // onboarding.actions.body
   actionsSay: 'Log a glass of water', // onboarding.actions.say
   actionsWorking: 'Logging it…', // onboarding.actions.working
-  actionsDone: (n: number) => `Water: ${n} ${n === 1 ? 'glass' : 'glasses'} today ✓`, // onboarding.actions.done
+  actionsDone: (n: number) => `Water: ${n} ${n === 1 ? 'glass' : 'glasses'} today`, // onboarding.actions.done
   actionsTry: 'Try it', // onboarding.actions.try
   actionsAgain: 'Again', // onboarding.actions.again
 
@@ -164,7 +164,7 @@ export const O = {
   }, // onboarding.rules.example.*
   rulesDots: "Rules about other apps' notifications, and the dots on icons, need notification access.", // onboarding.rules.dots
   rulesDotsButton: 'Allow', // onboarding.rules.dots.button
-  rulesDotsDone: 'Notification access is on ✓', // onboarding.rules.dots.done
+  rulesDotsDone: 'Notification access is on', // onboarding.rules.dots.done
 
   rescueTitle: 'Nothing can lock you out', // onboarding.rescue.title
   rescueBody: 'Every change can be undone. And the rescue tile always gets your home screen back.', // onboarding.rescue.body
@@ -172,7 +172,7 @@ export const O = {
   qsTiles: ['Wi-Fi', 'Bluetooth', 'Torch'], // onboarding.rescue.qsTiles (the pretend Quick Settings)
   rescueTapTile: 'Tap the tile', // onboarding.rescue.tapTile
   rescueAdd: 'Add the tile', // onboarding.rescue.add
-  rescueAdded: 'The rescue tile is in Quick Settings ✓', // onboarding.rescue.added
+  rescueAdded: 'The rescue tile is in Quick Settings', // onboarding.rescue.added
   rescueNotNow: 'Not now', // onboarding.rescue.notNow
 
   yoursTitle: 'Yours, on your phone', // onboarding.yours.title

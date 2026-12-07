@@ -34,14 +34,14 @@ the tour is skipped on purpose), install, open Hatch. Put /sdcard/Hatch/apps bac
        notification drops in; the three chips switch examples (they also take turns by
        themselves until touched). Allow under it opens Android's notification access (Android
        13+: first the restricted settings hint and App info). Coming back with it on shows
-       "Notification access is on ✓".
+       "Notification access is on".
 7. [ ] Nothing can lock you out: tap the Hatch rescue tile in the pretend Quick Settings: the
        three rescue options come up. Add the tile: Android's own "Add tile" prompt; after adding,
        the button becomes Next and the line says it is in Quick Settings.
 8. [ ] Yours, on your phone: four lines rise in. Back up to Google opens the backup screen.
 9. [ ] Somewhere around here the wave at the top fills, pulses once with a buzz and says
-       "Hatch is ready ✓". Sign in: if the engine is still getting ready, the button waits with
-       "Getting Hatch ready first…". Sign in works as before; "You're in ✓" pulses the big wave.
+       "Hatch is ready". Sign in: if the engine is still getting ready, the button waits with
+       "Getting Hatch ready first…". Sign in works as before; "You're in" pulses the big wave.
 10. [ ] A few more things: four rows; Allow these walks only those four Android screens. Not now
        skips. Camera, location and contacts are not asked here.
 11. [ ] Make Hatch your home screen: a little phone fills in; the system picker. Picking Hatch
