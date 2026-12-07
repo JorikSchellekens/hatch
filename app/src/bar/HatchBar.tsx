@@ -471,6 +471,9 @@ export default function HatchBar({
       ? { kind: 'needs', text: S.needsNoEngine, onPress: onOpenSetup }
       : { kind: 'needs', text: S.needsEngineDown, onPress: () => engine.restartEngine() };
   else view = { kind: 'idle' };
+  // What the bar shows now, for gesture callbacks that outlive this render.
+  const viewKind = React.useRef(view.kind);
+  viewKind.current = view.kind;
   const limitTurn = turn?.phase === 'needs' && turn.needs?.kind === 'limit' ? turn : null;
 
   function signIn(tn: engine.Turn | null) {
@@ -686,7 +689,10 @@ export default function HatchBar({
     setTalk(v);
   };
 
+  /** The press began on the Working bar: a tap there watches it live, a hold still talks. */
+  const pressOnWorking = React.useRef(false);
   const jsBegin = () => {
+    pressOnWorking.current = viewKind.current === 'working';
     // The resting line acts as the bar: the morph back to the pill is part of this press.
     setResting(false);
     setTouchedAt(Date.now());
@@ -826,7 +832,10 @@ export default function HatchBar({
     }
     if (mode === G_PENDING) {
       // The finger lifted before listening began: typing, however late this runs (never the mic).
-      if (pressEnded(talkRef.current !== null || holdEnd.current.active) === 'type') openTyping();
+      if (pressEnded(talkRef.current !== null || holdEnd.current.active) === 'type') {
+        if (pressOnWorking.current) openSheet(appId === null ? 'recent' : 'chat');
+        else openTyping();
+      }
       else finishHold('release');
       return;
     }
@@ -844,12 +853,15 @@ export default function HatchBar({
   };
   // Enabled on the idle (or resting) bar and for the whole hold; the detector below never unmounts
   // mid-hold (it did once: the listening pill then ignored release and taps).
-  const panOn = view.kind === 'idle' || talk !== null;
+  // Working too (device 2026-12-07: a hold while a change ran did nothing): the hold queues the next request.
+  const panOn = view.kind === 'idle' || view.kind === 'working' || talk !== null;
+  const stopShown = view.kind === 'working' && !(view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action');
   const pan = usePanGesture({
     minDistance: 0,
     enabled: panOn,
     // The Undo chip at the pill's right end keeps its own press.
-    hitSlop: undoFor && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : undefined,
+    // The Stop button on the Working bar keeps its own press too.
+    hitSlop: undoFor && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : stopShown ? { right: -(tokens.touch.min + 8) } : undefined,
     onBegin: (e) => {
       'worklet';
       if (holdOn.value) {
@@ -1057,9 +1069,10 @@ export default function HatchBar({
       <View style={[styles.row, styles.fill, { paddingLeft: t.space.lg, gap: t.space.sm }]}>
         {lead}
         {/* Tap while Working: watch it live in the sheet (INTERACTION 4.11). */}
-        <Pressable style={[styles.fill, { alignSelf: 'stretch' }]} onPress={() => openSheet(appId === null ? 'recent' : 'chat')} accessibilityRole="button">
+        {/* The bar's own gesture takes the press here: a tap opens the sheet, a hold talks. */}
+        <View style={[styles.fill, { alignSelf: 'stretch', justifyContent: 'center' }]} accessible accessibilityRole="button" onAccessibilityTap={() => openSheet(appId === null ? 'recent' : 'chat')}>
           <StatusRoll line={clip(line)} color={ink} />
-        </Pressable>
+        </View>
         {view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action' ? <View style={{ width: t.space.lg }} /> : <IconButton icon="stop" onPress={() => engine.cancel(view.requestId)} accessibilityLabel={S.stop} />}
       </View>
     );
