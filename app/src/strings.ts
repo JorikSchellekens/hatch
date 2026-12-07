@@ -32,6 +32,17 @@ export const S = {
   sheetWentBack: (time: string) => `Back to how it was at ${time}.`, // sheet.wentBack
   sheetRecent: 'Recently made', // sheet.home.recent
   sheetRecentEmpty: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
+  sheetConversations: 'Conversations', // PLACEHOLDER sheet.home.conversations
+  sheetHomeTitle: 'Hatch', // PLACEHOLDER (title of a home conversation)
+  sheetConversationsBack: 'All conversations', // PLACEHOLDER (a11y label of the back arrow to the list)
+  sheetReply: 'Reply', // PLACEHOLDER sheet.reply.placeholder
+  sheetReplySend: 'Send reply', // PLACEHOLDER (a11y)
+  sheetRunning: 'Working on it', // PLACEHOLDER (a11y label of a conversation's live mark)
+  agoNow: 'just now', // PLACEHOLDER time.ago.now
+  agoMin: (n: number) => `${n} min ago`, // PLACEHOLDER time.ago.min
+  agoHours: (n: number) => `${n} h ago`, // PLACEHOLDER time.ago.hours
+  agoYesterday: 'yesterday', // PLACEHOLDER time.ago.yesterday
+  agoDays: (n: number) => `${n} days ago`, // PLACEHOLDER time.ago.days
   history: 'History', // home.menu.history
   historyTitle: 'Changes', // history.title
   historyEmpty: 'No changes yet. Every change shows up here, and you can go back to any of it.', // history.empty

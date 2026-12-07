@@ -1,6 +1,21 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: Conversations on home, chat or dispatch (owner: "I can't see past conversations
+  on the main screen... The agent should decide at the start of the conversation whether to
+  open an interactive chat or to just dispatch"). App side only; hatchd adds the contract in
+  parallel (`started.style`, prompt `style: 'chat'`, `{type:'conversations'}`, windowed `chat`).
+  - Home sheet: "Conversations" (last 7 days, hatchd filters) above "Recently made": title, then
+    "App · 2 h ago", a small live wave while running; hidden when empty. Tap: that conversation's
+    chat in the same sheet (start..last of the app's chat), back arrow and Back to the list.
+  - A turn that starts with style 'chat' from the bar on screen opens the sheet on its app at
+    once (home: only its conversation); dispatch turns stay in the bar as before.
+  - Reply field at the bottom of the sheet in chat mode: a chat turn to the same app ("home" for
+    home conversations); the sheet rides on the keyboard. New conversation still works (in one
+    conversation's view it starts an empty one).
+  - Helpers and tests: app/src/bar/conversations.ts, app/src/runtime/test/conversations.test.ts.
+  - Phone check: needs the hatchd side; then ask a question on home (chat sheet opens), reply in
+    it, close, swipe up on home and find it under Conversations.
 - 2026-12-07: One request may change several apps (owner, after "Wean Off" declined to add
   home screen buttons because the guide said home requests are turns on home). No widget
   system: any turn may edit the owner's other apps in `../<id>/`, home included.

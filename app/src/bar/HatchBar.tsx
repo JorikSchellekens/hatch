@@ -12,7 +12,8 @@
 //
 // Gestures on the idle pill (and on the resting line, which acts as the bar):
 // tap = type; hold 250 ms = talk; drag up while talking = point at; slide
-// 64 dp sideways = cancel; swipe up = the conversation sheet. On home a silent
+// 64 dp sideways = cancel; swipe up = the conversation sheet (a chat turn,
+// as hatchd decides at its start, opens it by itself). On home a silent
 // hold opens home options at 3 s. A hold ends on release, a tap on the
 // listening pill, a system cancel, focus or app loss, or the 10 minute cap
 // (hold.ts); one GestureDetector stays mounted through the whole hold.
@@ -57,6 +58,7 @@ import StatusChip from './StatusChip';
 import { awayLine } from './awayLine';
 import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
+import { opensChat } from './conversations';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -74,6 +76,8 @@ function readHold(tn: { appId: string | null; doneText: string | null }): number
   return Math.max(DN.hold, Math.min(READ_HOLD_MAX, text.length * READ_MS_PER_CHAR));
 }
 const M = tokens.motion;
+/** A chat turn's conversation window reaches this far back from when the sheet opens for it. */
+const FOLLOW_BACK_MS = 30_000;
 /** ui.json bar.align to the dock's alignItems. */
 const ALIGN = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
 const VL = voiceLook;
@@ -127,7 +131,7 @@ export default function HatchBar({
   const ui = useHatchUi();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number } | null>(null);
+  const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number; follow?: number } | null>(null);
   const [resting, setResting] = React.useState(false);
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
@@ -310,6 +314,29 @@ export default function HatchBar({
     },
     [appId]
   );
+
+  // Chat or dispatch (hatchd decides when a turn starts): a chat turn asked from this bar
+  // opens the conversation sheet at once, on the turn's app. Dispatch stays in the bar.
+  const chatOpened = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    for (const tn of st.turns) {
+      if (!opensChat(tn, appId, engine.isVisible(appId ?? 'home'), chatOpened.current)) continue;
+      chatOpened.current.add(tn.requestId);
+      // Open already: the reply was typed in the sheet, which shows it live.
+      if (sheet) continue;
+      Keyboard.dismiss();
+      setTyping(false);
+      setResting(false);
+      const target = tn.appId && tn.appId !== appId ? tn.appId : undefined;
+      setSheet({
+        mode: 'chat',
+        target,
+        targetName: target === 'home' ? S.sheetHomeTitle : tn.name ?? target,
+        // Home: only the conversation this turn is in (it may have started a little before now).
+        follow: appId === null ? Date.now() - FOLLOW_BACK_MS : undefined,
+      });
+    }
+  }, [st.turns, sheet, appId]);
 
   // Bus: two-finger long-press and Change it, History from a menu, touches in the app.
   React.useEffect(() => {
@@ -1122,7 +1149,18 @@ export default function HatchBar({
         </GestureDetector>
       </View>
       {sheet ? (
-        <Sheet appId={sheet.target ?? appId} name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''} mode={sheet.mode} since={sheet.since} onClose={() => setSheet(null)} from={appId} />
+        <Sheet
+          appId={sheet.target ?? appId}
+          name={sheet.target ? sheet.targetName ?? sheet.target : name ?? appId ?? ''}
+          mode={sheet.mode}
+          since={sheet.since}
+          follow={sheet.follow}
+          list={appId === null}
+          kb={kb}
+          resizedBy={resizedBy}
+          onClose={() => setSheet(null)}
+          from={appId}
+        />
       ) : null}
       {limitTurn?.needs ? (
         <Dialog

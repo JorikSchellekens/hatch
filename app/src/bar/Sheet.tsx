@@ -1,14 +1,17 @@
 // The conversation sheet (SPEC 4.2, design/DESIGN.md 6): swipe up on the Hatch
 // bar. Inside an app: the chat with this app (the owner's messages, Claude's
 // replies, steps collapsed into plain lines, "Go back to here" per turn), the
-// running turn live with Stop, New conversation, and History. On home:
-// "Recently made".
+// running turn live with Stop, New conversation, and History, and a reply
+// field so a chat goes on without closing the sheet. On home: the
+// conversations of the last week (tap one to open it here, back arrow to the
+// list), then "Recently made". A chat turn (hatchd decides: chat or dispatch)
+// opens this sheet at once on the turn's conversation (HatchBar).
 // A5 (INTERACTION 4.11): chat and timeline are one view. Each turn hangs on a
 // rail with a small picture of the app after it (bar/snaps.ts); the newest
 // is "Now". Go back to here happens at once (it can be undone), dims the
 // later turns, closes the sheet and runs Going back in the bar.
 import React from 'react';
-import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
@@ -21,6 +24,7 @@ import { S } from '../strings';
 import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
 import InviteSheet, { usesGroups } from '../groups/InviteSheet';
+import { conversationSub, runningConversation, updateWindow, windowFor, windowRange, type ChatWindow } from './conversations';
 
 export type SheetMode = 'chat' | 'history' | 'recent';
 
@@ -37,12 +41,16 @@ function clock(ms: number) {
 }
 
 export default function Sheet({
-  appId,
-  name,
+  appId: appIdProp,
+  name: nameProp,
   mode: initialMode,
   onClose,
   from,
   since,
+  list = false,
+  follow,
+  kb = 0,
+  resizedBy = 0,
 }: {
   appId: string | null;
   name: string;
@@ -52,6 +60,13 @@ export default function Sheet({
   onClose: () => void;
   /** The window whose bar runs Going back (the app itself, or home for a home menu's History). */
   from?: string | null;
+  /** Home: a chat has a back arrow to the conversations list. */
+  list?: boolean;
+  /** Opened for a live chat turn (about this time): show only the conversation it is in. */
+  follow?: number;
+  /** Keyboard height, and how much of it the window already resized away (adjustResize). */
+  kb?: number;
+  resizedBy?: number;
 }) {
   const t = useTheme();
   const h = useHaptics();
@@ -60,6 +75,18 @@ export default function Sheet({
   const { height, width: winW } = useWindowDimensions();
   const st = useEngine();
   const [mode, setMode] = React.useState<SheetMode>(initialMode);
+  // A conversation opened from the home list: its app, and the window of the app's chat it covers.
+  const [focus, setFocus] = React.useState<{ appId: string; name: string } | null>(null);
+  const [win, setWinState] = React.useState<ChatWindow | null>(follow != null ? { id: null, start: follow, end: follow, open: true } : null);
+  const winRef = React.useRef(win);
+  const setWin = (w: ChatWindow | null) => {
+    winRef.current = w;
+    setWinState(w);
+  };
+  const appId = focus?.appId ?? appIdProp;
+  const name = focus?.name ?? nameProp;
+  const [convs, setConvs] = React.useState<engine.ConversationItem[] | null>(null);
+  const [reply, setReply] = React.useState('');
   const [chat, setChat] = React.useState<engine.ChatItem[] | null>(null);
   const [hist, setHist] = React.useState<engine.HistoryItem[] | null>(null);
   // A Hatch update that waits for Try again (hatchd defaults.mjs), and whether it is being tried.
@@ -92,25 +119,74 @@ export default function Sheet({
 
   const live = appId ? st.turns.find((x) => x.appId === appId && x.phase === 'working') ?? null : null;
 
+  // Answers from an earlier view (another conversation, another mode) are dropped.
+  const gen = React.useRef(0);
+  const winId = win?.id ?? null;
   const refresh = React.useCallback(() => {
-    if (mode === 'recent') engine.recent().then((r) => r && setRecent(r));
-    else if (appId && mode === 'chat') engine.chat(appId).then((r) => r && setChat(r));
+    const g = ++gen.current;
+    if (mode === 'recent') {
+      engine.recent().then((r) => r && setRecent(r));
+      engine.conversations().then((r) => r && g === gen.current && setConvs(r));
+    } else if (appId && mode === 'chat' && winRef.current) {
+      // One conversation: follow it by id as it grows, then ask for its window only.
+      engine
+        .conversations()
+        .then((items) => {
+          let w = winRef.current;
+          if (!w || g !== gen.current) return null;
+          if (items) {
+            const running = !w.id && w.open ? runningConversation(items, appId) : null;
+            w = running ? { ...windowFor(running), start: Math.min(w.start, running.start), open: true } : updateWindow(w, items, appId);
+            setWin(w);
+          }
+          return engine.chat(appId, windowRange(w, Date.now()));
+        })
+        .then((r) => r && g === gen.current && setChat(r));
+    } else if (appId && mode === 'chat') engine.chat(appId).then((r) => r && g === gen.current && setChat(r));
     else if (appId && mode === 'history')
       engine.historyFull(appId).then((r) => {
         if (!r) return;
         setHist(r.items);
         setWaiting(r.waiting);
       });
-  }, [appId, mode]);
+  }, [appId, mode, winId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(refresh, [refresh]);
+
+  // Open a conversation from the home list, and back to the list.
+  const openConversation = (c: engine.ConversationItem) => {
+    h.tap();
+    setChat(null);
+    setFocus({ appId: c.appId, name: c.name });
+    setWin(windowFor(c));
+    setMode('chat');
+  };
+  const backToList = () => {
+    setChat(null);
+    setFocus(null);
+    setWin(null);
+    setReply('');
+    setMode('recent');
+  };
+  const canList = list && mode === 'chat';
+
+  // Reply without closing: a chat turn in this app ("home" for home conversations).
+  const sendReply = () => {
+    const q = reply.trim();
+    if (!q || !appId) return;
+    h.tap();
+    setReply('');
+    // The reply belongs to this conversation: its window now reaches up to now.
+    if (winRef.current) setWin({ ...winRef.current, open: true });
+    engine.askChat(appId, q, from === undefined ? appId : from);
+  };
 
   // Refresh when a turn for this app ends, or after Go back / New conversation.
   React.useEffect(
     () =>
       engine.onMessage((m) => {
         if (m.type === 'defaultRetried' && m.appId === appId) setTrying(false);
-        if (['done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || (Array.isArray(m.apps) && m.apps.includes(appId)) || mode === 'recent')) {
+        if (['started', 'done', 'error', 'restored', 'newConversation', 'appCreated', 'summary', 'defaultRetried'].includes(m.type) && (m.appId === appId || (Array.isArray(m.apps) && m.apps.includes(appId)) || mode === 'recent')) {
           setTimeout(refresh, 100);
         }
       }),
@@ -130,11 +206,12 @@ export default function Sheet({
   React.useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (mode === 'history' && appId) setMode('chat');
+      else if (canList) backToList();
       else close();
       return true;
     });
     return () => sub.remove();
-  }, [appId, close, mode]);
+  }, [appId, close, mode, canList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Drag the handle down to close; release springs back otherwise (DESIGN 4: spatial).
   const drag = React.useMemo(
@@ -178,13 +255,15 @@ export default function Sheet({
     if (mode === 'history' && nightY != null) scroll.current?.scrollTo({ y: Math.max(0, nightY - 8), animated: true });
   }, [mode, nightY]);
 
-  const title = mode === 'recent' ? S.sheetRecent : mode === 'history' ? S.historyTitle : name;
+  const hasConvs = !!convs && convs.length > 0;
+  const title = mode === 'recent' ? (hasConvs ? S.sheetConversations : S.sheetRecent) : mode === 'history' ? S.historyTitle : name;
 
   let content: React.ReactNode;
   if (mode === 'recent') {
-    content =
+    const now = Date.now();
+    const made =
       recent && recent.length === 0 ? (
-        <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetRecentEmpty}</Text>
+        hasConvs ? null : <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetRecentEmpty}</Text>
       ) : (
         (recent ?? []).map((a) => {
           const px = 40 * 3;
@@ -216,6 +295,38 @@ export default function Sheet({
           );
         })
       );
+    content = (
+      <View>
+        {/* Conversations of the last week (hatchd drops older ones): title, then app and when. */}
+        {(convs ?? []).map((c) => (
+          <Pressable
+            key={c.id}
+            accessibilityRole="button"
+            android_ripple={{ color: t.colors.surfaceContainerHighest }}
+            onPress={() => openConversation(c)}
+            style={[styles.row, { paddingVertical: t.space.sm, gap: t.space.md, minHeight: 56 }]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1}>{c.title || c.name}</Text>
+              <Text variant="small" color="onSurfaceVariant" numberOfLines={1}>
+                {conversationSub(c, now)}
+              </Text>
+            </View>
+            {c.running ? (
+              <View accessible accessibilityLabel={S.sheetRunning}>
+                <Wave width={28} height={14} amplitude={2} />
+              </View>
+            ) : null}
+          </Pressable>
+        ))}
+        {hasConvs && recent && recent.length ? (
+          <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.lg, marginBottom: t.space.xs }}>
+            {S.sheetRecent}
+          </Text>
+        ) : null}
+        {made}
+      </View>
+    );
   } else if (mode === 'history') {
     // The visual history (SPEC 4.4): every change as a card, newest first.
     const list = hist ?? [];
@@ -324,11 +435,13 @@ export default function Sheet({
           styles.sheet,
           sheetStyle,
           {
-            maxHeight: height * 0.85,
+            // Keyboard up: ride on it (whether or not the window resized for it) and stay below the status bar.
+            bottom: kb > 0 ? Math.max(0, kb - resizedBy) : 0,
+            maxHeight: kb > 0 ? Math.min(height * 0.85, height - kb - insets.top - t.space.lg) : height * 0.85,
             backgroundColor: t.colors.surfaceContainerHigh,
             borderTopLeftRadius: t.radius[ui.sheet.radius],
             borderTopRightRadius: t.radius[ui.sheet.radius],
-            paddingBottom: insets.bottom + t.space.md,
+            paddingBottom: kb > 0 ? t.space.sm : insets.bottom + t.space.md,
             elevation: tokens.elevation[3].androidElevation,
           },
         ]}
@@ -337,6 +450,7 @@ export default function Sheet({
           <View style={[styles.handle, { backgroundColor: t.colors.onSurfaceVariant }]} />
           <View style={[styles.row, { paddingHorizontal: t.space.lg, minHeight: 56, gap: t.space.xs }]}>
             {mode === 'history' && appId ? <IconButton icon="arrow-left" onPress={() => setMode('chat')} accessibilityLabel={S.back} /> : null}
+            {canList ? <IconButton icon="arrow-left" onPress={backToList} accessibilityLabel={S.sheetConversationsBack} /> : null}
             <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
               {title}
             </Text>
@@ -354,11 +468,29 @@ export default function Sheet({
         <ScrollView
           key={mode}
           ref={scroll}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: t.space.lg, paddingBottom: t.space.lg }}
           onContentSizeChange={() => mode === 'chat' && scroll.current?.scrollToEnd({ animated: false })}
         >
           {content}
         </ScrollView>
+        {mode === 'chat' && appId ? (
+          <View style={[styles.row, styles.reply, { marginHorizontal: t.space.lg, marginTop: t.space.sm, paddingLeft: t.space.lg, borderRadius: t.radius.full, backgroundColor: t.colors.surfaceContainerHighest }]}>
+            <TextInput
+              value={reply}
+              onChangeText={setReply}
+              placeholder={S.sheetReply}
+              placeholderTextColor={t.colors.onSurfaceVariant}
+              style={[t.type.body as object, { flex: 1, color: t.colors.onSurface, paddingVertical: t.space.sm }]}
+              multiline
+              maxLength={4000}
+              submitBehavior="submit"
+              returnKeyType="send"
+              onSubmitEditing={sendReply}
+            />
+            <IconButton icon="arrow-up" variant={reply.trim() ? 'filled' : 'standard'} onPress={sendReply} accessibilityLabel={S.sheetReplySend} />
+          </View>
+        ) : null}
         {note ? (
           <Text variant="label" color="onSurfaceVariant" style={{ textAlign: 'center', paddingTop: t.space.sm }}>
             {note}
@@ -374,7 +506,10 @@ export default function Sheet({
           label: S.sheetNewYes,
           onPress: () => {
             setConfirmNew(false);
-            if (appId) engine.newConversation(appId).then(refresh);
+            if (!appId) return;
+            // In one conversation's view: the fresh conversation starts now and is empty.
+            if (winRef.current) setWin({ id: null, start: Date.now(), end: Date.now(), open: true });
+            engine.newConversation(appId).then(refresh);
           },
         }}
         onDismiss={() => setConfirmNew(false)}
@@ -689,5 +824,6 @@ const styles = StyleSheet.create({
   pic: { width: 34, height: 70, borderRadius: 7, borderWidth: 1, overflow: 'hidden' },
   liveNode: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', paddingVertical: 32 },
+  reply: { minHeight: 48, maxHeight: 140 },
   waiting: { alignItems: 'flex-start', gap: 4 },
 });

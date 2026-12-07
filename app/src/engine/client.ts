@@ -43,7 +43,28 @@ export type Turn = {
   firstLook: boolean;
   /** Stop was pressed: the half-done change was thrown away (owner decision 5). */
   stopped: boolean;
+  /**
+   * How hatchd runs it (from `started`): 'chat' opens the conversation sheet at
+   * once, 'dispatch' stays in the bar. Null until hatchd says.
+   */
+  style: TurnStyle | null;
   t: number;
+};
+
+/** hatchd decides at the start of a turn: talk it through (chat), or just do it (dispatch). */
+export type TurnStyle = 'chat' | 'dispatch';
+
+/** One conversation of the last 7 days (hatchd filters), newest first, for the home sheet. */
+export type ConversationItem = {
+  id: string;
+  appId: string;
+  name: string;
+  start: number;
+  last: number;
+  title: string;
+  turns: number;
+  running: boolean;
+  commits: number;
 };
 
 /** What the person pointed at (point-at); hatchd adds it to Claude's prompt only. */
@@ -180,7 +201,7 @@ function set(patch: Partial<EngineState>) {
 }
 
 /** A turn another window started (hatchd broadcasts every turn); shown by the bar of the app it runs in. */
-function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[] }) {
+function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[]; style?: string }) {
   if (!m.requestId || state.turns.some((t) => t.requestId === m.requestId)) return;
   addTurn({
     ...localTurn(m.requestId, m.text ?? '', '__remote__'),
@@ -190,6 +211,7 @@ function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; na
     status: m.status || m.summary || STATUS_START,
     steps: m.steps ?? [],
     remote: true,
+    style: m.style === 'chat' || m.style === 'dispatch' ? m.style : null,
   });
 }
 
@@ -313,7 +335,7 @@ function handle(m: any) {
       return;
     case 'started':
       if (id && !state.turns.some((t) => t.requestId === id)) return adopt(m);
-      return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null });
+      return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null, style: m.style === 'chat' || m.style === 'dispatch' ? m.style : null });
     case 'tool':
       // Text before a tool is working talk; the reply is what comes after the last tool (as in hatchd).
       return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps, answer: '' }));
@@ -570,6 +592,7 @@ function localTurn(requestId: string, text: string, from: string | null): Turn {
     remote: false,
     firstLook: false,
     stopped: false,
+    style: null,
     t: Date.now(),
   };
 }
@@ -584,6 +607,17 @@ export function askFor(appId: string, text: string, from: string | null): string
   const requestId = newRequestId();
   addTurn({ ...localTurn(requestId, text, from), appId });
   send({ type: 'prompt', appId, text, requestId, pick: 'app' });
+  return requestId;
+}
+
+/**
+ * A reply typed in the conversation sheet: always a chat turn in `appId`
+ * ("home" for home conversations). `from` is the window whose bar shows it.
+ */
+export function askChat(appId: string, text: string, from: string | null): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat' });
+  send({ type: 'prompt', appId, text, requestId, style: 'chat' });
   return requestId;
 }
 
@@ -637,9 +671,17 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
   });
 }
 
-export async function chat(appId: string): Promise<ChatItem[] | null> {
-  const r = await request<{ turns?: ChatItem[] }>({ type: 'chat', appId }, (m) => m.type === 'chat' && m.appId === appId);
+/** The app's chat; with a window, only that conversation's turns (start..end, ms). */
+export async function chat(appId: string, window?: { start: number; end: number }): Promise<ChatItem[] | null> {
+  const msg = window ? { type: 'chat', appId, start: window.start, end: window.end } : { type: 'chat', appId };
+  const r = await request<{ turns?: ChatItem[] }>(msg, (m) => m.type === 'chat' && m.appId === appId);
   return r ? r.turns ?? [] : null;
+}
+
+/** Conversations of the last 7 days, newest first (the home sheet). */
+export async function conversations(): Promise<ConversationItem[] | null> {
+  const r = await request<{ items?: ConversationItem[] }>({ type: 'conversations' }, (m) => m.type === 'conversations');
+  return r ? r.items ?? [] : null;
 }
 
 export async function history(appId: string): Promise<HistoryItem[] | null> {

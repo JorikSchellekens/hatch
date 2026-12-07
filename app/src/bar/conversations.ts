@@ -1,0 +1,79 @@
+// Pure helpers for conversations in the sheet: the short relative time on a
+// home sheet row, which window of an app's chat a conversation view shows,
+// and whether a chat turn opens the sheet at once (owner 2026-12-07: "The
+// agent should decide at the start of the conversation whether to open an
+// interactive chat or to just dispatch").
+import { S } from '../strings';
+import type { ConversationItem, Turn } from '../engine/client';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago". */
+export function ago(ms: number, now: number): string {
+  const d = Math.max(0, now - ms);
+  if (d < MIN) return S.agoNow;
+  if (d < HOUR) return S.agoMin(Math.floor(d / MIN));
+  if (d < DAY) return S.agoHours(Math.floor(d / HOUR));
+  if (d < 2 * DAY) return S.agoYesterday;
+  return S.agoDays(Math.floor(d / DAY));
+}
+
+/** A row's second line: "Wean Off · 2 h ago". */
+export function conversationSub(c: Pick<ConversationItem, 'name' | 'last'>, now: number): string {
+  return `${c.name} · ${ago(c.last, now)}`;
+}
+
+/**
+ * The part of an app's chat a conversation view shows. `open`: still growing
+ * (running, or the person replied from here), so it reaches up to now.
+ */
+export type ChatWindow = { id: string | null; start: number; end: number; open: boolean };
+
+/** Slack on an open window's end, so a turn hatchd stamps a moment late still falls inside. */
+export const OPEN_END_SLACK = 60_000;
+
+export function windowFor(c: ConversationItem): ChatWindow {
+  return { id: c.id, start: c.start, end: c.last, open: c.running };
+}
+
+/** The start..end to ask hatchd for. */
+export function windowRange(w: ChatWindow, now: number): { start: number; end: number } {
+  return { start: w.start, end: w.open ? Math.max(w.end, now + OPEN_END_SLACK) : w.end };
+}
+
+/**
+ * The conversation a live chat turn of `appId` belongs to: the running one
+ * (newest first), else null (hatchd has not listed it yet).
+ */
+export function runningConversation(list: ConversationItem[], appId: string): ConversationItem | null {
+  return list.find((c) => c.appId === appId && c.running) ?? null;
+}
+
+/**
+ * After a refresh: the same conversation by id, with its newer `last`; a
+ * window without an id adopts the conversation that has a turn inside it.
+ */
+export function updateWindow(w: ChatWindow, list: ConversationItem[], appId: string): ChatWindow {
+  const byId = w.id ? list.find((c) => c.id === w.id) : undefined;
+  if (byId) return { id: byId.id, start: Math.min(w.start, byId.start), end: Math.max(w.end, byId.last), open: w.open || byId.running };
+  if (!w.id) {
+    // A conversation of this app with a turn inside the window (newest first). A fresh
+    // window (New conversation) never takes an older one whose last turn came before it.
+    const found = list.find((c) => c.appId === appId && c.last >= w.start);
+    if (found) return { id: found.id, start: Math.min(w.start, found.start), end: Math.max(w.end, found.last), open: w.open || found.running };
+  }
+  return w;
+}
+
+/**
+ * Does this turn open the conversation sheet at once? Only a chat turn the
+ * person asked from this bar (home: `barAppId` null), while this window is in
+ * front, once per turn. Dispatch turns stay in the bar.
+ */
+export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase' | 'appId' | 'requestId'>, barAppId: string | null, onScreen: boolean, opened: ReadonlySet<string>): boolean {
+  if (turn.style !== 'chat' || turn.remote || turn.phase !== 'working' || !turn.appId) return false;
+  if (turn.from !== barAppId) return false;
+  return onScreen && !opened.has(turn.requestId);
+}
