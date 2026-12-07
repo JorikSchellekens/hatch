@@ -179,6 +179,10 @@ export default function HatchBar({
   // Keyboard: ride on top of it, whether or not the window resized for it.
   React.useEffect(() => {
     const a = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height));
+    // The keyboard grows after it shows (suggestion strip, emoji row): follow it, or the field below gets clipped.
+    const c = Keyboard.addListener('keyboardDidChangeFrame', (e) => {
+      if (e.endCoordinates.height > 0 && e.endCoordinates.screenY < height) setKb(e.endCoordinates.height);
+    });
     const b = Keyboard.addListener('keyboardDidHide', () => {
       setKb(0);
       setTyping(false);
@@ -187,8 +191,9 @@ export default function HatchBar({
     return () => {
       a.remove();
       b.remove();
+      c.remove();
     };
-  }, []);
+  }, [height]);
 
   React.useEffect(() => {
     installDataReport(appId === null ? 'home' : 'app');

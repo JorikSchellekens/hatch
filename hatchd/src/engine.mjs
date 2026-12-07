@@ -332,6 +332,12 @@ export class Engine {
     // always dispatch; inside an app only the rules decide (no model call); on the edge, dispatch.
     const style = talk || wanted === 'chat' ? 'chat' : isNew || ui ? 'dispatch' : (styleByRules(text) ?? saidStyle ?? 'dispatch');
     const startLine = talk ? S.thinking : isNew ? S.newApp(name) : S.start;
+    // A new talk typed in the bar (not a reply in a chat) starts its own conversation, so it does
+    // not join this morning's home edits (device 2026-12-07). Not while home has a turn running.
+    if (talk && wanted !== 'chat' && ![...this.turns.values()].some((x) => x.appId === 'home')) {
+      apps.appendChat('home', { role: 'newConversation' });
+      apps.newConversation('home');
+    }
     const turn = { requestId, appId: target, text, ui, talk, style, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({

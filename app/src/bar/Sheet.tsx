@@ -447,7 +447,8 @@ export default function Sheet({
             backgroundColor: t.colors.surfaceContainerHigh,
             borderTopLeftRadius: t.radius[ui.sheet.radius],
             borderTopRightRadius: t.radius[ui.sheet.radius],
-            paddingBottom: kb > 0 ? t.space.sm : insets.bottom + t.space.md,
+            // A clear gap above the keyboard: the owner saw the Reply field's edge clipped by it.
+            paddingBottom: kb > 0 ? t.space.md : insets.bottom + t.space.md,
             elevation: tokens.elevation[3].androidElevation,
           },
         ]}
@@ -562,6 +563,9 @@ function Turn({
           <View style={[styles.liveNode, { backgroundColor: t.colors.surfaceContainerHigh }]}>
             <Wave width={28} height={16} amplitude={2} />
           </View>
+        ) : !commit ? (
+          // Nothing changed in this turn (a question, a talk): a quiet dot, not an empty picture frame.
+          <View style={[styles.dot, { backgroundColor: now ? t.colors.primary : t.colors.outlineVariant }]} />
         ) : (
           <Pressable
             disabled={!onGoBack}
@@ -590,7 +594,7 @@ function Turn({
         <View style={{ alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.colors.primaryContainer, borderRadius: t.radius.md, paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
           <Text style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
         </View>
-        {answer ? <Text>{answer}</Text> : null}
+        {answer ? <RichAnswer text={answer} /> : null}
         {running ? (
           steps.map((line, i) => (
             <Animated.View key={i} entering={stepIn} style={[styles.row, { gap: t.space.sm }]}>
@@ -820,6 +824,7 @@ const stepIn = () => {
 };
 
 const styles = StyleSheet.create({
+  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 10 },
   fill: { flex: 1 },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   handle: { alignSelf: 'center', width: 32, height: 4, borderRadius: 2, opacity: 0.4 },
@@ -833,3 +838,43 @@ const styles = StyleSheet.create({
   reply: { minHeight: 48, maxHeight: 140 },
   waiting: { alignItems: 'flex-start', gap: 4 },
 });
+
+/**
+ * Claude's replies use a little Markdown ("**Sleep check-in:**", "- " bullets).
+ * Shown as plain characters they look broken (device 2026-12-07): draw bold and
+ * bullet lines; everything else stays plain text.
+ */
+function RichAnswer({ text }: { text: string }) {
+  const t = useTheme();
+  const lines = text.replace(/\r/g, '').split('\n');
+  return (
+    <View style={{ gap: 2 }}>
+      {lines.map((raw, i) => {
+        const bullet = /^\s*([-*\u2022]|\d+[.)])\s+/.exec(raw);
+        const body = bullet ? raw.slice(bullet[0].length) : raw;
+        if (!body.trim()) return <View key={i} style={{ height: t.space.xs }} />;
+        const inline = boldParts(body.replace(/^#{1,6}\s+/, ''));
+        return bullet ? (
+          <View key={i} style={{ flexDirection: 'row', gap: t.space.sm, paddingLeft: t.space.xs }}>
+            <Text>{/^\d/.test(bullet[1]) ? bullet[1] : '\u2022'}</Text>
+            <Text style={{ flex: 1 }}>{inline}</Text>
+          </View>
+        ) : (
+          <Text key={i}>{inline}</Text>
+        );
+      })}
+    </View>
+  );
+}
+
+function boldParts(line: string): React.ReactNode[] {
+  return line.split(/(\*\*[^*]+\*\*|__[^_]+__)/g).map((part, i) =>
+    /^(\*\*|__).+(\*\*|__)$/.test(part) ? (
+      <Text key={i} style={{ fontWeight: '600' }}>
+        {part.slice(2, -2)}
+      </Text>
+    ) : (
+      part.replace(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|$|[.,;:!?])/g, '$1$2').replace(/`([^`]+)`/g, '$1')
+    )
+  );
+}
