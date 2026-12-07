@@ -16,12 +16,12 @@ Done on the phone, with screenshots:
 - [x] Home + on the Wean Off panel logs a puff without opening Wean Off ("1 puff today", toast).
 - [x] One request in Wean Off changed Wean Off and home (about 42 s, one commit); one Go back to here undid both.
 - [x] Away from the app: dotted ring on the icon and "Changing Deep Focus…" while working, then a dot and "Deep Focus is ready · Open".
-Found and fixed (needs the next APK, build 208 or later):
+Found and fixed (build 209, installed 2026-12-07 12:13):
 1. [ ] Log a puff from the home panel when Wean Off has no puffs yet, then open Wean Off: no
        "Wean Off wants to use your Home data" question; the puff shows (6ab2bb8).
-2. [ ] Open any app from home: no flat grey frame before it, it opens straight on its own dark surface (3edfda1).
+2. [x] Open any app from home: no flat grey frame before it (build 209: 0 grey frames, was 16) (3edfda1).
 3. [ ] Ask an app for a change, go home before it finishes, open it from "ready", swipe up:
-       Now has a picture, not an empty frame (7fc0fa4).
+       Now has a picture, not an empty frame (7fc0fa4). [x] build 209: picture taken on open.
 
 ## Drawer: scroll back up and keep going closes it (APK after the "Drawer: scroll back to the top" commit, 2026-12-06)
 1. [ ] Open Hatch. Within a few seconds home redraws once (the default-app update).
