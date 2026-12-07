@@ -53,14 +53,19 @@ class HatchRulesModule : Module() {
   private suspend fun mayTouch(app: String, key: String): Boolean = key.substringBefore('/') == app || canManage(app)
 
   private val logListener: (JSONObject) -> Unit = { rec -> sendEvent("onRun", mapOf("json" to rec.toString())) }
+  private val changeListener: () -> Unit = { sendEvent("onChanged", emptyMap<String, Any>()) }
 
   override fun definition() = ModuleDefinition {
     Name("HatchRules")
-    Events("onSignal", "onRun")
+    Events("onSignal", "onRun", "onChanged")
 
-    OnCreate { Rules.logListeners.add(logListener) }
+    OnCreate {
+      Rules.logListeners.add(logListener)
+      Rules.changeListeners.add(changeListener)
+    }
     OnDestroy {
       Rules.logListeners.remove(logListener)
+      Rules.changeListeners.remove(changeListener)
       Subs.removeAll(this@HatchRulesModule)
       appContext.reactContext?.applicationContext?.let { c -> Thread({ Rules.sync(c) }, "hatch-rules-sync").start() }
     }

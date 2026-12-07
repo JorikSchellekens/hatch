@@ -267,6 +267,7 @@ object Rules {
       Log.w(TAG, "arming failed", e)
     }
     Log.i(TAG, "synced ${list.size} rules, ${Subs.count()} live: ${types.joinToString()}")
+    changeListeners.forEach { runCatching { it() } }
   }
 
   // ---- time ----------------------------------------------------------------------
@@ -751,6 +752,9 @@ object Rules {
 
   /** Run log listeners (Automations, open apps): told after each line. */
   val logListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
+
+  /** Told after each sync: the rule list may have changed (added, removed, switched). */
+  val changeListeners = CopyOnWriteArrayList<() -> Unit>()
 
   @Synchronized
   internal fun log(ctx: Context, rec: JSONObject) {

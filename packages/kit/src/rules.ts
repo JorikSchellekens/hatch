@@ -121,6 +121,7 @@ type NativeRules = {
   openSettings(kind: string): boolean;
   addListener(event: 'onSignal', fn: (e: { id: number; app: string; json: string }) => void): { remove(): void };
   addListener(event: 'onRun', fn: (e: { json: string }) => void): { remove(): void };
+  addListener(event: 'onChanged', fn: () => void): { remove(): void };
 };
 
 let native: NativeRules | null | undefined;
@@ -263,12 +264,19 @@ export function useRules(opts?: { all?: boolean }): { rules: RuleInfo[]; ready: 
       (e) => live && setState({ rules: [], ready: true, error: String(e?.message ?? e) })
     );
     let off = () => {};
+    let offChanged = () => {};
     try {
       off = api.onRun(() => setTick((t) => t + 1));
+    } catch {}
+    // Rules added, removed or switched (by the bar, another app, Undo): Android syncs and says so.
+    try {
+      const sub = rules().addListener('onChanged', () => setTick((t) => t + 1));
+      offChanged = () => sub.remove();
     } catch {}
     return () => {
       live = false;
       off();
+      offChanged();
     };
   }, [appId, all, tick]);
   return { ...state, reload: () => setTick((t) => t + 1) };
