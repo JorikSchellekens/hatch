@@ -67,13 +67,18 @@ export function updateWindow(w: ChatWindow, list: ConversationItem[], appId: str
   return w;
 }
 
+/** How long after a turn ends as a chat its sheet may still open (the bar was just showing it). */
+export const CHAT_OPEN_MS = 10_000;
+
 /**
- * Does this turn open the conversation sheet at once? Only a chat turn the
- * person asked from this bar (home: `barAppId` null), while this window is in
- * front, once per turn. Dispatch turns stay in the bar.
+ * Does this turn open the conversation sheet? Only a chat turn the person asked
+ * from this bar (home: `barAppId` null), while this window is in front, once per
+ * turn: while it runs (a reply typed in the sheet), or just after it ended with
+ * only an answer (the agent decided it was a chat). Dispatch turns stay in the bar.
  */
-export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase' | 'appId' | 'requestId'>, barAppId: string | null, onScreen: boolean, opened: ReadonlySet<string>): boolean {
-  if (turn.style !== 'chat' || turn.remote || turn.phase !== 'working' || !turn.appId) return false;
+export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase' | 'appId' | 'requestId' | 't'>, barAppId: string | null, onScreen: boolean, opened: ReadonlySet<string>, now: number = Date.now()): boolean {
+  if (turn.style !== 'chat' || turn.remote || !turn.appId) return false;
+  if (turn.phase !== 'working' && !(turn.phase === 'done' && now - turn.t < CHAT_OPEN_MS)) return false;
   if (turn.from !== barAppId) return false;
   return onScreen && !opened.has(turn.requestId);
 }

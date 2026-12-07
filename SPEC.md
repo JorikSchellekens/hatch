@@ -261,12 +261,12 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
 - **Long-press for 3 s on home:** opens the rescue (§3.3).
 
 **Rules**
-- **Where requests go:**
-  - Inside a mini-app, everything said goes to **that app's** session.
-  - On home, "make me X" creates a new app.
-  - On home, "change my home screen…", or anything about the layout, dock, icons or widgets, goes to the `home` app's session.
-
-  hatchd decides which with a quick classification pass. If it's unsure, the bar asks, with two tappable choices.
+- **Where requests go** (owner 2026-12-07: "just hand the question off to the agent and let it decide what to do"):
+  - Inside a mini-app, everything said goes to **that app's** agent (its session). It answers a question, or changes the app.
+  - On home, everything said goes to **the Hatch agent**: one turn in the `home` app's session (a fresh session per request typed in the bar; a reply in the conversation continues it), told it is Hatch and may do any of these itself, in that one turn: answer or talk ("whats happening tomorrow": it says what it can see, that only an app on the phone reads the calendar, and offers to make one), make a new app (a new folder `../<id>/` with `app.json`, `icon.svg`, `index.tsx`, `NOTES.md`), change the home screen or Hatch's bar and sheets (`home/ui.json`), change another app, change how every app looks (`theme.json`), set up a rule (the owning app's `rules.json`, §6.9), or remove an app (`REMOVE APP:`).
+  - Nothing guesses before the agent: no classification call, no keyword rules, no "which did you mean" choice. The only shortcut is exact: words matching an app's own declared action phrase run that action (§6.8).
+  - **Chat or dispatch, by what the agent does.** A turn starts neutral ("Thinking…"). Its first file write makes it a dispatch (`{type:"style", style:"dispatch"}`: Working line, Done, Undo, a new app's birth). A turn that ends with only an answer and no change is a chat (`done.style: "chat"`): the conversation sheet opens with the answer. A reply typed in the sheet stays a chat while it runs.
+  - **After the turn,** every app it touched or created goes through the usual pipeline (§4.2): bundle, checks, self-test, fix rounds, one commit (`Hatch-Apps`), Done, Undo. A new app it made is announced at once (`appCreated`: the icon and the birth), opens on its first bundle, gets the look-over like any new app, and is removed again if the turn is stopped or its checks never pass. A change to `theme.json` is validated by hatchd and kept in the theme's own history (Undo; when the look was all that changed, the Done is the theme's).
 - **Changing how everything looks** ("rounder", "denser", a different font, more colourful) edits **`/sdcard/Hatch/theme.json`**, the shared token overrides read by `@hatch/kit`. Every app restyles at once.
 - **Haptics:** a light tick on expand, a double tick on Done.
 - **Per-app setting:** in `app.json`, `"bar": "auto" | "hidden"`. On `auto` (the default), the bar fades to a thin line after 3 s and comes back on any touch near it.
@@ -316,7 +316,7 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 - While a turn is running, the sheet shows it live, with a Stop button.
 
 **New apps**
-- hatchd picks the folder id before calling Claude: a slug of the request, deduplicated. The folder is never renamed.
+- Made by the Hatch agent on home (§4.0): it picks the folder id (short, lowercase; the prompt lists every id it may not take, removed apps included). hatchd fills in `app.json` the way a placeholder would (`entry`, `origin: "local"`, `bar`, a colour) and, if the id is a removed app's after all, moves the folder to a free one at the end of the turn. A new-app turn picked explicitly (`pick: "new"`) still gets its id from hatchd: a slug of the request, deduplicated.
 - The app opens as soon as `app.json` and a first bundle exist, with the bar already in its Working state, so the owner watches it being built.
 
 **After every turn, hatchd:**
@@ -671,7 +671,7 @@ Every mini-app gets **state that's the same on all of the owner's phones**, by d
 
 ### 6.7 Personal data shared across apps (owner decision 2026-12-06)
 
-One store on the phone, in typed **collections** named `<topic>.<thing>` (`water.glasses`, `vaping.puffs`). It lets the owner ask "how did my water and vaping go this week?" and get an app that reads both, and lets a new app start with the owner's history.
+One store on the phone, in typed **collections** named `<topic>.<thing>` (`water.glasses`, `vaping.puffs`). It lets the owner ask for "an app that shows how my water and vaping went this week" and get one that reads both, and lets a new app start with the owner's history. Asked as a question on home ("how did my water go this week?"), it goes to the Hatch agent, which answers as a chat: it sees the collections but not their values, so it says so and offers to make that app (owner 2026-12-07: a question never makes an app by itself).
 
 **Decisions**
 - **API:** `hatch.data.collection<T>(name)` with `add`, `update`, `remove`, `query({since, until, where, limit, newestFirst})`, `count`, `subscribe`; `hatch.data.list()`; the kit hook `useCollection(name, query)`. Records are `{id, at, app, ...fields}`; `at` is when it happened (defaults to now).
@@ -691,7 +691,7 @@ The owner says "add a glass" in the bar anywhere; Hatch runs the water app's act
 
 **Decisions**
 - **Declared** in `app.json` `actions: [{id, title, phrases, params?}]` (phrases may hold `{param}` slots: "add {count} glasses"), **implemented** as `export const actions = { addGlass: async (params) => '6 glasses today' }` in `index.tsx`. A result is a string or `{text, undo}`. hatchd checks after every turn that each declared action is exported, so changes keep them working.
-- **Routing in hatchd:** phrase rules first, everywhere (microseconds). On home, when the rules decide nothing, the existing Haiku classification also gets the list of actions and may answer "action" with parameters. Inside an app only the rules run, so changes to the app do not wait for an extra Claude call.
+- **Routing in hatchd:** an exact match of an app's declared phrases runs the action, everywhere (microseconds). Everything else goes to the agent (§4.0, owner 2026-12-07: no classification call); it may run an action from the app's code or answer from it.
 - **Running:** hatchd sends `action` to the window that asked. Its host evaluates the app's bundle without mounting it (cached per build), calls the function with a 5 s limit, and the bar shows a short Working, then Done with the result line and Undo for 10 s when the action returns one. Nothing is committed to git: actions change data, not the app.
 - **Without the UI:** hatchd's `runAction(appId, action, params)` (also the `runAction` message) asks one connected Hatch window, home first, to run it and resolves with the result. Rules (6.9) build on this.
 - Received apps' actions are not offered: they would run in the trusted instance.
@@ -770,14 +770,14 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
 2. **Made by the app at runtime** (`hatch.automations.set(rule)`): an alarm-clock app sets
    alarms the owner picks in its screen, with no Claude turn. Stored natively per app
    (`files/hatch/rules/runtime/<app>.json`), validated by the host first.
-3. **Said in the bar** (quick rules): "every morning at 8 tell me today's agenda". One Haiku
-   call turns the words into a rule; hatchd writes it to the owning app's `rules.json` and
-   commits it, so the bar shows Done with the rule's line and **Undo**, and the app's
-   Changes shows it. Owner: the app the bar is in (one of the owner's own apps), else the
-   **Automations** app. When the rule needs something no app can do yet, hatchd does a normal
-   turn instead: inside an app, that app's turn (Claude adds the action and the rule); on
-   home, a new app made with both. Quick when it can be (seconds, no code change), a turn
-   when new behaviour is needed (a minute, checked like any change).
+3. **Said in the bar**: "every morning at 8 tell me today's agenda". Since 2026-12-07 (owner:
+   "just hand the question off to the agent") these go to the agent like any words: inside an
+   app that app's agent, on home the Hatch agent (§4.0). It writes the rule into the owning
+   app's `rules.json` (the app it was said in, else the **Automations** app), adding the action
+   or a new app when the rule needs new behaviour. The turn's checks validate `rules.json`, the
+   commit gives Done and **Undo**, and hatchd compiles the rules after the commit. (The
+   2026-12-07 quick-rule path, one Haiku call chosen by keyword rules, is gone; `AUTOMATION:`
+   lines from older sessions still become rules.)
 
 **Live subscriptions (only while the app is open).** `hatch.automations.on(trigger, fn)` and
 the kit hook `useTrigger(trigger, fn)` call back on the same events while the app's screen

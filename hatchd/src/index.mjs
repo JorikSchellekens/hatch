@@ -4,9 +4,15 @@
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
 //   {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: point-at {component, label, props, source};
-//                                         style "chat": a follow-up typed in a chat, the turn stays a chat)
-//   started carries style "chat" (open a conversation) or "dispatch" (just do it); a talk on home
-//   ("what could I build to sleep better?", classify.mjs) is a turn on appId "home" with style "chat".
+//                                         style "chat": a reply typed in a conversation, the turn stays a chat)
+//   No guessing before the turn (owner 2026-12-07): on home the words are one turn of the Hatch agent
+//   (appId "home"), inside an app one turn of that app's agent; the agent answers or changes things.
+//   started has style null ("Thinking…") unless it is a reply in a chat (style "chat") or pick "new";
+//   {type:"style", requestId, appId, style:"dispatch"} when the turn first writes a file; done carries
+//   style ("chat": only an answer, "dispatch": something changed), created:[ids] for new apps the
+//   Hatch agent made (each announced by appCreated), theme when it changed the look (appId "theme" and
+//   the theme change id as commit when that was all); done/error carry closeApps:[ids] for new apps
+//   that were taken away (stopped or failed checks).
 //   {type:"cancel", requestId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}], waiting:{version,conflicts}|null}
 //                                         (appId "theme": changes to theme.json)

@@ -353,7 +353,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.checking` | Checking it over… |
 | `bar.status.tryingOut` | Trying your app out… |
 | `bar.status.polishing` | Polishing the details… |
-| `bar.status.thinking` | Thinking… (a talk with Hatch on home: "what could I build to sleep better?") |
+| `bar.status.thinking` | Thinking… (every request, until the agent answers or starts changing something) |
 
 `{part}` is a plain name: "the main screen", "the buttons", "the colours",
 "the list", "the settings screen". Never a file name.

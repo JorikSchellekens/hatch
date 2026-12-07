@@ -171,6 +171,8 @@ const distOf = (id) => {
 const src = (id) => fs.readFileSync(path.join(root, 'apps', id, 'index.tsx'), 'utf8');
 let seq = 0;
 const rid = () => `r${++seq}`;
+/** The new app a turn made (appCreated: by a new-app turn, or by the Hatch agent on home). */
+const madeApp = (requestId) => msgs.find((m) => m.type === 'appCreated' && m.requestId === requestId)?.appId;
 
 async function ask(text, appId, extra = {}) {
   const requestId = rid();
@@ -211,7 +213,7 @@ async function busyStatus() {
 async function fakeRun() {
   grantsChecks();
   ok((await busyStatus()) === false, 'status: not busy before any change');
-  // 1. A new app from home opens on its first bundle and commits.
+  // 1. A new app from home (the Hatch agent makes ../<id>/, owner 2026-12-07) is born, opens on its first bundle and commits.
   const aId = rid();
   send({ type: 'prompt', appId: null, text: 'make me a counter', requestId: aId });
   await wait((x) => x.requestId === aId && x.type === 'started');
@@ -224,16 +226,20 @@ async function fakeRun() {
   }
   ok(idleAgain, 'status: not busy again once the turn is done');
   const started = msgs.find((m) => m.type === 'started' && m.requestId === a.requestId);
-  const id = started.appId;
-  ok(a.end.type === 'done' && a.end.commit && a.end.isNew, `new app "${id}" done with commit ${a.end.commit}`);
+  const id = madeApp(a.requestId);
+  ok(started.appId === 'home' && started.style === null && started.summary === 'Thinking…', `the request goes to the Hatch agent on home, neutral: ${JSON.stringify({ appId: started.appId, style: started.style, summary: started.summary })}`);
+  ok(msgs.some((m) => m.type === 'style' && m.requestId === a.requestId && m.style === 'dispatch'), 'its first file write makes it a dispatch');
+  ok(a.end.type === 'done' && a.end.commit && a.end.isNew && a.end.created?.[0] === id && a.end.style === 'dispatch', `new app "${id}" done with commit ${a.end.commit}`);
   ok(open.has(id), 'appReady opened it');
+  ok(/Hatch-Apps: home, counter/.test(execFileSync('git', ['-C', path.join(root, 'apps'), 'log', '-1', '--format=%B', a.end.commit]).toString()), 'one commit with the new app (Hatch-Apps), so one Undo takes it back');
+  const firstChat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8');
+  ok(/"role":"user","text":"make me a counter"/.test(firstChat) && !/"via"/.test(firstChat), 'the new app\'s conversation starts with the request');
 
   // 2. A change inside the app goes to the same session.
-  const session1 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
   const b = await ask('add a big title', id);
-  ok(b.end.type === 'done' && b.end.commit, `change inside the app done (${b.end.commit})`);
-  const session2 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
-  ok(session1.sessionId === session2.sessionId && session2.started, 'same session id, marked started');
+  ok(b.end.type === 'done' && b.end.commit && b.end.style === 'dispatch', `change inside the app done (${b.end.commit})`);
+  const session1 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
+  ok(session1.started, 'the app\'s session is marked started');
   const tools = msgs.filter((m) => m.type === 'tool' && m.requestId === b.requestId && m.steps);
   ok(tools.length > 0 && tools.at(-1).steps.join('|').includes('Changed the main screen · 2 edits'), `live steps collapse: ${JSON.stringify(tools.at(-1)?.steps)}`);
 
@@ -262,6 +268,7 @@ async function fakeRun() {
   // 6. Render error: Error state, then one auto-fix in the same session, then Done.
   const goodDist = distOf(id);
   const c = await ask('BREAK_RENDER please', id);
+  ok(JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8')).sessionId === session1.sessionId, 'later changes go to the same session');
   const fixing = msgs.find((m) => m.type === 'fixing' && m.requestId === c.requestId);
   if (process.env.TRACE) console.log(JSON.stringify(msgs.filter((m) => m.requestId === c.requestId || (m.type === 'bundled' && m.appId === id)).slice(-12)));
   ok(fixing && fixing.stage === 'render', 'render error sends fixing');
@@ -454,7 +461,7 @@ async function fakeRun() {
   send({ type: 'newConversation', appId: id });
   await wait((m) => m.type === 'newConversation' && m.appId === id);
   const session3 = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
-  ok(session3.sessionId !== session2.sessionId && !session3.started && fs.existsSync(path.join(root, 'apps', id, 'NOTES.md')), 'new session id, NOTES.md kept');
+  ok(session3.sessionId !== session1.sessionId && !session3.started && fs.existsSync(path.join(root, 'apps', id, 'NOTES.md')), 'new session id, NOTES.md kept');
   const g = await ask('hello again', id);
   ok(g.end.type === 'done', 'a turn after New conversation works');
 
@@ -485,12 +492,10 @@ async function fakeRun() {
   const sEnd = await settle(s);
   ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');
 
-  // 12. Theme: from inside an app, "make everything rounder" edits theme.json; Undo puts it back.
-  const tq = Date.now();
-  const t = await ask('make everything rounder', id);
-  ok(Date.now() - tq < 2000, `common theme requests skip claude (${Date.now() - tq} ms)`);
+  // 12. Theme: the agent edits theme.json; hatchd keeps only what theme.mjs allows, with its own Undo history.
+  const t = await ask('make everything rounder', null);
   const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
-  ok(t.end.type === 'done' && t.end.appId === 'theme' && theme.roundness === 1.5, `theme.json = ${JSON.stringify(theme)} (change ${t.end.commit})`);
+  ok(t.end.type === 'done' && t.end.appId === 'theme' && /^[0-9a-f]{7}$/.test(t.end.commit) && theme.roundness === 1.5 && t.end.theme?.roundness === 1.5 && t.end.style === 'dispatch', `theme.json = ${JSON.stringify(theme)} (change ${t.end.commit})`);
   const t2 = await ask('make all my apps dark', null);
   const theme2 = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
   ok(t2.end.type === 'done' && theme2.mode === 'dark' && theme2.roundness === 1.5, `second theme change keeps the first: ${JSON.stringify(theme2)}`);
@@ -536,7 +541,7 @@ async function fakeRun() {
 
   // 15. Actions (SPEC 6.8): declared in app.json, exported by index.tsx, matched by phrase rules.
   const w = await ask('make me a water counter WITH_ACTIONS', null);
-  const water = msgs.find((m) => m.type === 'started' && m.requestId === w.requestId).appId;
+  const water = madeApp(w.requestId);
   ok(w.end.type === 'done' && /export const actions/.test(src(water)), `app "${water}" made with an action`);
   const r1 = await route('Add a glass', null);
   ok(r1.m.type === 'action' && r1.m.appId === water && r1.m.action === 'addGlass' && r1.m.params.count === 1 && r1.m.via === 'rules', `"Add a glass" on home calls ${water}/addGlass by rules (route ${r1.m.routeUs} us, round trip ${r1.ms} ms)`);
@@ -547,8 +552,10 @@ async function fakeRun() {
   ok(r2.m.type === 'action' && r2.m.params.count === 3, 'from inside another app, with a number param ("add 3 glasses")');
   const r3 = await ask('add a reset button', water);
   ok(r3.end.type === 'done' && r3.end.commit && /export const actions/.test(src(water)), 'a change to the app is still a change, and keeps the action');
+  // Words that are not an action's own phrase go to the agent untouched (no classify step, owner 2026-12-07).
   const r4 = await route('I drank two glasses of water', null);
-  ok(r4.m.type === 'action' && r4.m.via === 'classify' && r4.m.params.count === 2, `words the rules miss go to the classify step with the actions list (${JSON.stringify(r4.m.params)})`);
+  ok(r4.m.type === 'started' && r4.m.appId === 'home', `words the phrases miss go to the Hatch agent (${r4.m.type})`);
+  await settle(r4.requestId);
   send({ type: 'actionResult', requestId: r1.requestId, appId: water, action: 'addGlass', ok: true, text: '6 glasses today', ms: 4 });
 
   // The turn check keeps actions working: a change that drops the export is fixed once.
@@ -721,42 +728,31 @@ async function afterUpdateRun(id, water) {
 // 21. Chat or dispatch, decided at the start (owner 2026-12-07); a talk with Hatch
 // on home; the main screen's list of recent conversations; one conversation's turns.
 async function conversationsRun(id) {
-  process.env.HATCH_ROOT = root;
-  const { styleByRules, classifyByRules } = await import('../src/classify.mjs');
-  for (const t of ['why is the ring red?', 'how many puffs today?', 'what could I build to sleep better?', 'should I add a reset button?', 'thoughts on a dark theme', 'help me think about my mornings', 'is it possible to sync with my watch?'])
-    ok(styleByRules(t) === 'chat', `style rules: "${t}" is chat`);
-  for (const t of ['make the ring bigger', 'make me a timer', 'log a puff', 'can you make the ring bigger?', 'could you add a reset button?', "I'd like a bigger ring"])
-    ok(styleByRules(t) === 'dispatch', `style rules: "${t}" is dispatch`);
-  for (const t of ['what if the ring was blue', 'how about blue?', 'the ring'])
-    ok(styleByRules(t) === null, `style rules: "${t}" is left undecided (dispatch on the edge)`);
-  for (const t of ['what could I build to sleep better?', 'what can you do?', 'which of my apps do I use most?', 'ideas for my evenings'])
-    ok(classifyByRules(t)?.target === 'talk', `home rules: "${t}" is a talk`);
-  ok(classifyByRules('how did my water go this week') === null, 'home rules: a question about one app\'s data is not a talk (Haiku decides, "new" as before)');
-  ok(classifyByRules('make me a timer')?.target === 'new' && classifyByRules('what automations do I have?')?.target !== 'talk', 'home rules: make is still new, automations are not a talk');
-
-  // Inside an app: rules only, no model call.
+  // Inside an app: the app's agent decides (no style rules, owner 2026-12-07). The turn starts
+  // neutral; only an answer ends as a chat, a change becomes a dispatch at its first write.
   const q = await route('why is the title so big?', id);
-  ok(q.m.type === 'started' && q.m.appId === id && q.m.style === 'chat', `a question inside the app starts as a chat (${q.m.style})`);
-  await settle(q.requestId);
-  const e = await route('what if the title was blue', id);
-  ok(e.m.type === 'started' && e.m.style === 'dispatch', `the edge inside the app is dispatch (${e.m.style})`);
-  await settle(e.requestId);
+  ok(q.m.type === 'started' && q.m.appId === id && q.m.style === null && q.m.summary === 'Thinking…', `a turn inside the app starts neutral (${q.m.style}, ${q.m.summary})`);
+  const qEnd = await settle(q.requestId);
+  ok(qEnd.type === 'done' && qEnd.style === 'chat' && qEnd.commit === null && !msgs.some((m) => m.type === 'style' && m.requestId === q.requestId), `only an answer: a chat, nothing committed (${qEnd.style})`);
+  ok(!msgs.some((m) => m.requestId === q.requestId && m.type === 'tool' && m.summary === 'Checking it over…'), 'and nothing to check');
   const d = await route('make the title bigger', id);
-  ok(d.m.type === 'started' && d.m.style === 'dispatch', `an imperative inside the app is dispatch (${d.m.style})`);
-  await settle(d.requestId);
+  ok(d.m.type === 'started' && d.m.style === null, 'a change starts neutral too');
+  const dEnd = await settle(d.requestId);
+  const dStyle = msgs.find((m) => m.type === 'style' && m.requestId === d.requestId);
+  ok(dStyle?.style === 'dispatch' && dEnd.type === 'done' && dEnd.style === 'dispatch' && dEnd.commit, `its first write makes it a dispatch, with Done and Undo (${dEnd.commit})`);
 
-  // A talk on home: a turn on home, style chat, the conversation note in front.
+  // A talk on home: a turn of the Hatch agent on home; it answers, so it ends as a chat.
   const lastPromptIn = (cwd) => fs.readFileSync(path.join(root, 'prompts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd).at(-1);
   const tk = await route('what could I build to sleep better?', null);
-  ok(tk.m.type === 'started' && tk.m.appId === 'home' && tk.m.style === 'chat' && tk.m.summary === 'Thinking…', `a talk on home: ${JSON.stringify({ appId: tk.m.appId, style: tk.m.style, summary: tk.m.summary })}`);
+  ok(tk.m.type === 'started' && tk.m.appId === 'home' && tk.m.style === null && tk.m.summary === 'Thinking…', `a talk on home: ${JSON.stringify({ appId: tk.m.appId, style: tk.m.style, summary: tk.m.summary })}`);
   const tkEnd = await settle(tk.requestId);
-  ok(tkEnd.type === 'done', `the talk ended (${tkEnd.type})`);
+  ok(tkEnd.type === 'done' && tkEnd.style === 'chat' && tkEnd.commit === null, `the talk ended as a chat (${tkEnd.type}, ${tkEnd.style})`);
   const tkPrompt = lastPromptIn('home')?.text ?? '';
-  ok(/^This is a conversation/.test(tkPrompt) && /Change nothing unless/.test(tkPrompt) && tkPrompt.includes('what could I build to sleep better?'), 'the talk prompt carries the conversation note');
+  ok(/^You are Hatch/.test(tkPrompt) && /Change nothing/.test(tkPrompt) && tkPrompt.includes('The person said, on their home screen:\n\nwhat could I build to sleep better?'), 'the Hatch agent gets the words as they were said');
   // A follow-up typed in the chat stays a chat.
-  const fu = await ask('a sleep timer sounds good', 'home', { style: 'chat' });
+  const fu = await ask('a sleep timer sounds good ANSWER_ONLY', 'home', { style: 'chat' });
   const fuStarted = msgs.find((m) => m.type === 'started' && m.requestId === fu.requestId);
-  ok(fuStarted?.style === 'chat' && /^This is a conversation/.test(lastPromptIn('home')?.text ?? ''), `a follow-up with style chat stays a chat (${fuStarted?.style})`);
+  ok(fuStarted?.style === 'chat' && /^You are Hatch/.test(lastPromptIn('home')?.text ?? '') && fu.end.style === 'chat', `a follow-up with style chat stays a chat (${fuStarted?.style})`);
 
   // The conversations list, from chat.jsonl files written by hand.
   const H = 60 * 60 * 1000;
@@ -817,6 +813,35 @@ async function conversationsRun(id) {
   const ofId = cr.items.filter((c) => c.appId === id);
   ok(ofId[0]?.running === true && ofId.slice(1).every((c) => !c.running) && cr.items.filter((c) => c.appId === 'convtest').every((c) => !c.running), 'running: only the busy app\'s newest conversation');
   await settle(r);
+
+  // The owner's bug (2026-12-07): "whats happening tomorrow" said in voice mode started building an app.
+  // Now every question goes to the Hatch agent untouched; it answers, so nothing is made.
+  for (const t of ['whats happening tomorrow', "what's on my calendar tomorrow", 'how did my water go this week']) {
+    const n0 = msgs.length;
+    const qh = await route(t, null);
+    const qhEnd = await settle(qh.requestId);
+    const said = lastPromptIn('home')?.text ?? '';
+    ok(qh.m.appId === 'home' && !qh.m.isNew && qh.m.style === null && said.includes(`The person said, on their home screen:\n\n${t}`), `"${t}" goes to the Hatch agent as said`);
+    ok(qhEnd.type === 'done' && qhEnd.style === 'chat' && !qhEnd.isNew && !msgs.slice(n0).some((m) => m.type === 'appCreated' || m.type === 'style'), `"${t}": answered as a chat, no app made`);
+  }
+  ok(/cannot see their calendar/.test(lastPromptIn('home')?.text ?? '') && /offer to make one/.test(lastPromptIn('home')?.text ?? ''), 'the agent is told what it cannot see, and to offer an app');
+  const mk = await route("make me an app that shows tomorrow's events", null);
+  const mkEnd = await settle(mk.requestId);
+  const mkId = madeApp(mk.requestId);
+  ok(mkId && mkEnd.type === 'done' && mkEnd.isNew && mkEnd.style === 'dispatch' && mkEnd.created?.includes(mkId) && fs.existsSync(path.join(root, 'apps', mkId, 'dist', 'app.js')), `an explicit ask: the agent makes "${mkId}", built and checked`);
+  // Yes, in the conversation: the same agent makes the app from the chat (a reply with style chat).
+  const yes = await ask('yes NEW_APP make it', 'home', { style: 'chat' });
+  const yesId = madeApp(yes.requestId);
+  ok(yesId && yes.end.type === 'done' && yes.end.isNew && yes.end.style === 'dispatch' && msgs.some((m) => m.type === 'style' && m.requestId === yes.requestId), `a yes in the chat makes the app ("${yesId}"), now a dispatch`);
+  // A new app the agent made is taken back when the turn is stopped.
+  const sl = rid();
+  send({ type: 'prompt', appId: null, text: 'SLOW make me a slow thing', requestId: sl });
+  await wait((m) => m.type === 'started' && m.requestId === sl);
+  await new Promise((res) => setTimeout(res, 3500));
+  send({ type: 'cancel', requestId: sl });
+  const slEnd = await settle(sl);
+  const slId = madeApp(sl);
+  ok(slEnd.stopped && (!slId || (!fs.existsSync(path.join(root, 'apps', slId)) && slEnd.closeApps?.includes(slId))), `stopped: the half-made app is gone (${slId}, ${JSON.stringify(slEnd.closeApps)})`);
 }
 
 // 20. One request changes several apps (owner 2026-12-07): "some buttons on the
@@ -1073,11 +1098,10 @@ async function removeRun(water) {
   const nh = await fresh('removeApp', { type: 'removeApp', appId: 'home', requestId: rid() });
   ok(nh.ok === false && fs.existsSync(path.join(apps, 'home', 'app.json')), 'Remove never removes home');
 
-  // On home, "delete my gym app" is a home turn (whose Claude removes it), not a new app.
-  process.env.HATCH_ROOT = root;
-  const { classifyByRules } = await import('../src/classify.mjs');
-  for (const t of ['delete my gym app', 'please remove the water app', 'can you get rid of Notes'])
-    ok(classifyByRules(t)?.target === 'home', `home rules: "${t}" goes to home`);
+  // On home, "delete my gym app" is a turn of the Hatch agent (which removes it with REMOVE APP:), never a new app.
+  const dh = await route('delete my gym app', null);
+  ok(dh.m.type === 'started' && dh.m.appId === 'home' && !dh.m.isNew, 'on home, "delete my gym app" goes to the Hatch agent');
+  await settle(dh.requestId);
   // Later runs count home's conversations from here.
   await fresh('newConversation', { type: 'newConversation', appId: 'home' });
 }
@@ -1152,65 +1176,30 @@ async function rulesRun(water) {
   ok(/Moved your automations here/.test(g('log', '--format=%s', '--', 'automations/rules.json')), 'one commit in the Automations app');
   ok(keys().includes('automations/a1a2b3c4d'), 'and Android\'s registry has them');
 
-  // A quick rule from home: Haiku answer, written to the Automations app, committed, Undo-able.
-  const t0 = Date.now();
+  // A rule said on home: the Hatch agent writes it into the owning app's rules.json itself (owner
+  // 2026-12-07: no keyword routing or quick-rule call before the agent). Checked, committed, compiled, Undo-able.
   const a1 = await ask("at 9pm if I've had fewer than 6 glasses, nudge me", null);
   const st1 = msgs.find((m) => m.type === 'started' && m.requestId === a1.requestId);
-  ok(st1?.appId === 'automations' && st1.quick && st1.summary === 'Setting that up…', 'rule words route to a quick rule, Working "Setting that up…"');
-  ok(a1.end.type === 'done' && a1.end.appId === 'automations' && a1.end.rule && /^[0-9a-f]{7,}$/.test(a1.end.commit) && a1.end.line === 'Water nudge: every day at 21:00', `created, Done "${a1.end.line}" with Undo (${Date.now() - t0} ms)`);
+  ok(st1?.appId === 'home' && st1.style === null && !st1.quick, 'rule words go to the Hatch agent like any words');
+  ok(a1.end.type === 'done' && a1.end.commit && a1.end.style === 'dispatch' && /Hatch-Apps: home, automations/.test(g('log', '-1', '--format=%B', a1.end.commit)), `written by the agent, one commit with Undo (${a1.end.commit})`);
   const n = appRules('automations').find((r) => r.id === 'waterNudge');
-  ok(n && n.when.at === '21:00' && n.if[0].op === '<' && n.do[0].buttons[0].app === water && n.do[0].buttons[0].action === 'addGlass', 'stored with its state and an "Add a glass" button');
+  ok(n && n.when.at === '21:00' && n.do[0].buttons[0].app === water && n.do[0].buttons[0].action === 'addGlass', 'stored in the Automations app with an "Add a glass" button');
   ok(await until(() => keys().includes('automations/waterNudge')), 'compiled into the registry');
   ok(/@@hatch:automations/.test(daemonLog), 'Android is told (@@hatch:automations)');
-  ok(!msgs.some((m) => m.type === 'appStatus' && m.items.some((i) => i.appId === 'automations')), 'a quick rule puts no status on the app');
-
-  const a2 = await ask('what automations do I have?', null);
-  ok(msgs.find((m) => m.type === 'started' && m.requestId === a2.requestId)?.summary === 'Checking…' && /Water nudge/.test(a2.end.line) && a2.end.commit === null, `list: "${a2.end.line}"`);
-  const a3 = await ask('change it to 10pm', null);
-  ok(a3.end.line === 'Water nudge: now every day at 22:00' && appRules('automations').find((r) => r.id === 'waterNudge').when.at === '22:00', '"change it to 10pm" changes the one just made');
-  send({ type: 'restore', appId: 'automations', commit: `${a3.end.commit}^`, requestId: 'ru1' });
+  send({ type: 'restore', appId: 'automations', commit: `${a1.end.commit}^`, requestId: 'ru1' });
   await wait((m) => m.type === 'restored' && m.requestId === 'ru1');
-  ok(appRules('automations').find((r) => r.id === 'waterNudge').when.at === '21:00', 'Undo puts 21:00 back (a normal restore of the app)');
-  ok(await until(() => reg().rules.find((r) => r.key === 'automations/waterNudge')?.when.at === '21:00'), 'and the registry follows');
-  const a4 = await ask('stop the water nudge', water);
-  const stopped = appRules('automations').find((r) => r.id === 'waterNudge');
-  ok(a4.end.line === 'Water nudge is off' && stopped.on === false && stopped.onAt > 0 && a4.end.appId === 'automations', 'stop it from inside another app: off in its own app, with the time');
+  ok(!appRules('automations').some((r) => r.id === 'waterNudge') && (await until(() => !keys().includes('automations/waterNudge'))), 'Undo takes the rule away, and the registry follows');
+  send({ type: 'restore', appId: 'automations', commit: a1.end.commit, requestId: 'ru2' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'ru2');
+  ok(await until(() => keys().includes('automations/waterNudge')), 'Go back to here brings it back');
   send({ type: 'automations' });
   const listed = await wait((m) => m.type === 'automations');
-  ok(listed.items.some((i) => i.id === 'automations/waterNudge' && i.on === false && i.app === 'automations'), 'the old list message lists every rule by key');
+  ok(listed.items.some((i) => i.id === 'automations/waterNudge' && i.app === 'automations'), 'the old list message lists every rule by key');
 
-  // The owner's example (2026-12-07), end to end in hatchd: no code change.
-  const u = await ask("start playing 'get out of bed bitch go' when the uber is 2 minutes away", null);
-  const uber = appRules('automations').find((r) => r.name === 'Uber wake-up');
-  ok(u.end.type === 'done' && u.end.commit && u.end.line === 'Uber wake-up: when Uber says <= 2', `Uber: "${u.end.line}"`);
-  ok(uber?.when.package === 'com.ubercab' && uber.when.match && uber.when.number.op === '<=' && uber.do[0].type === 'play' && uber.do[0].query === 'get out of bed bitch go', 'a notification rule with a number from its text, and a play step');
-  ok(await until(() => reg().rules.find((r) => r.name === 'Uber wake-up')?.caps.join() === 'notifications:com.ubercab'), 'it needs the Uber notifications permission (asked once)');
-
-  // Places: not saved yet, then saved (Android writes places.json; hatchd only reads it).
-  const p1 = await ask('when I get to the gym, tell me to have a good one', null);
-  ok(p1.end.line === 'Save gym as a place first, in Automations' && p1.end.commit === null, `unknown place: "${p1.end.line}"`);
-  fs.mkdirSync(path.join(root, 'private', 'rules'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'private', 'rules', 'places.json'), JSON.stringify({ places: [{ name: 'gym', lat: 52.37, lon: 4.9, radius: 150 }] }));
-  const p2 = await ask('when I get to the gym, tell me to have a good one', null);
-  ok(p2.end.line === 'Gym log: when you get to gym', `saved place: "${p2.end.line}"`);
-  ok(await until(() => reg().rules.find((r) => r.name === 'Gym log')?.caps.join() === 'auto:place'), 'a place rule needs the place permission');
-
-  const a5 = await ask('BOGUS_AUTOMATION every day', null);
-  ok(a5.end.line === 'Fixed one: every 30 minutes', 'an invalid answer goes back once with the problems, then works');
-  const a6 = await ask('every morning at 8 run something that uses the gift app', null);
-  ok(a6.end.line === "Hatch can't do that on its own yet" && !appRules('automations').some((r) => r.name === 'Gift run'), 'steps with an app from someone else are refused');
-  const r7 = await route('remind me at 9pm to stretch', 'gift');
-  ok(!(r7.m.type === 'started' && r7.m.quick), 'inside an app from someone else nothing goes to rules');
-  if (r7.m.type === 'started') await settle(r7.requestId).catch(() => {});
-  const a7 = await ask('turn on wifi when battery is low', null);
-  ok(a7.end.line === "Hatch can't do that on its own yet" && a7.end.commit === null, 'what Android does not allow: a calm "can\'t"');
-  const a8 = await ask('make the title bigger at 16 points', water);
-  ok(a8.end.type === 'done' && a8.end.appId === water && !a8.end.rule, 'not about rules ("none"): a normal change');
-
-  // Needs new code: on home a new app is made with the action AND the rule in its rules.json.
+  // A rule that needs new code: the agent makes a new app with the action AND the rule in its rules.json.
   const a9 = await ask('every morning at 8 tell me my agenda', null);
-  const agendaApp = msgs.find((m) => m.type === 'appCreated' && m.requestId === a9.requestId)?.appId;
-  ok(a9.end.type === 'done' && a9.end.isNew && agendaApp === 'agenda' && appRules('agenda')[0].do[0].action === 'readAgenda', `needsCode: made "${agendaApp}" with its rule`);
+  const agendaApp = madeApp(a9.requestId);
+  ok(a9.end.type === 'done' && a9.end.isNew && agendaApp === 'agenda' && appRules('agenda')[0].do[0].action === 'readAgenda', `made "${agendaApp}" with its rule`);
   ok(await until(() => keys().includes('agenda/morningAgenda')), 'its rule is compiled after the turn');
 
   // Rules in an app's own code: checked with the turn, fixed, compiled.
@@ -1255,7 +1244,7 @@ async function rulesRun(water) {
   ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtg')).skipped, 'never in an app from someone else');
 
   const a11 = await ask('delete the water nudge', null);
-  ok(a11.end.line === 'Removed Water nudge' && !appRules('automations').some((r) => r.id === 'waterNudge'), `delete: "${a11.end.line}"`);
+  ok(a11.end.type === 'done' && a11.end.commit && !appRules('automations').some((r) => r.id === 'waterNudge') && (await until(() => !keys().includes('automations/waterNudge'))), 'delete: the agent takes it out of rules.json');
 }
 
 async function realRun() {

@@ -68,7 +68,7 @@ test('a fresh conversation never takes an older one', () => {
   expect(updateWindow(w, [conv({ last: NOW - 2_000 })], 'wean')).toEqual(w);
 });
 
-const turn = (p: Partial<Parameters<typeof opensChat>[0]>) => ({ style: 'chat' as const, from: null, remote: false, phase: 'working' as const, appId: 'home', requestId: 'r1', ...p });
+const turn = (p: Partial<Parameters<typeof opensChat>[0]>) => ({ style: 'chat' as const, from: null, remote: false, phase: 'working' as const, appId: 'home', requestId: 'r1', t: NOW, ...p });
 
 test('only a chat turn asked from this bar, on screen, opens the sheet once', () => {
   expect(opensChat(turn({}), null, true, new Set())).toBe(true);
@@ -78,6 +78,10 @@ test('only a chat turn asked from this bar, on screen, opens the sheet once', ()
   expect(opensChat(turn({}), null, false, new Set())).toBe(false); // the owner is elsewhere
   expect(opensChat(turn({}), 'wean', true, new Set())).toBe(false); // asked on home, not in this app
   expect(opensChat(turn({ remote: true }), null, true, new Set())).toBe(false);
-  expect(opensChat(turn({ phase: 'done' }), null, true, new Set())).toBe(false);
+  // The agent ended with only an answer: the sheet opens with it, right after, not later.
+  expect(opensChat(turn({ phase: 'done' }), null, true, new Set(), NOW + 1_000)).toBe(true);
+  expect(opensChat(turn({ phase: 'done' }), null, true, new Set(), NOW + 60_000)).toBe(false);
+  expect(opensChat(turn({ phase: 'done', style: 'dispatch' }), null, true, new Set(), NOW + 1_000)).toBe(false);
+  expect(opensChat(turn({ phase: 'error' }), null, true, new Set(), NOW + 1_000)).toBe(false);
   expect(opensChat(turn({}), null, true, new Set(['r1']))).toBe(false);
 });

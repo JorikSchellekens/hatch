@@ -9,7 +9,6 @@ import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
-import { classify, classifyByRules, isHatchUiRequest, styleByRules } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
 import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
@@ -39,10 +38,28 @@ const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? proces
 
 /** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
 const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line "SUMMARY: <what changed, under 8 plain words>".)';
-// A talk on home (classify.mjs "talk"): the person is talking with Hatch, not asking for a change.
-const TALK_NOTE =
-  'This is a conversation with the person, from their home screen. Answer in a few short sentences, in plain words, ' +
-  'and ask back if you need to know more. You may read any of their apps to answer. Change nothing unless they clearly ask for a change.';
+// The Hatch agent (owner 2026-12-07): every request said on home is one turn here, in home's
+// session, and the agent decides what it is and does it. Nothing guesses before it.
+const PREMIUM =
+  `Make it premium: a finished, beautiful app someone would pay for, not a functional sketch. ` +
+  `First decide the product (who and when, the one main job, what the opening screen shows at a glance, the first run with no data), ` +
+  `then design it with "Design: premium by default" in CLAUDE.md. Check every screen against the premium checklist before you finish.`;
+const HATCH_NOTE = (taken) =>
+  `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
+  `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
+  `Change nothing. You may read any of their apps (../<id>/: code and NOTES.md). You see which hatch.data collections exist, not the values in them, ` +
+  `and you cannot see their calendar, contacts, health, photos or notifications: only an app on the phone can. Say so plainly, never guess, ` +
+  `and when an app would answer it, offer to make one. Never make an app they did not ask for.\n` +
+  `- A new app or tool: make it in a new folder ../<id>/ (id: short, lowercase letters, digits and dashes; not one of: ${taken}). ` +
+  `Write app.json first ({"id", "name", "icon", "color", "entry": "index.tsx", "origin": "local"}), then icon.svg, then index.tsx, then NOTES.md with the Product block. ` +
+  `${PREMIUM} Do not add it to home yourself: Hatch shows the new app.\n` +
+  `- The home screen (layout, dock, icons, widgets, the drawer): change this folder (see CLAUDE.md). Hatch's bar or sheets: ui.json here ("Hatch's own look"). ` +
+  `How every app looks: ../../theme.json ("Changing how everything looks").\n` +
+  `- One of their apps: change it in ../<id>/. Something that should happen on its own (a reminder, at a time, when something happens): ` +
+  `a rule in the rules.json of the app it belongs to ("Rules" in CLAUDE.md). Removing an app: the REMOVE APP: line ("Removing apps").\n` +
+  `When you changed something, end with one line "SUMMARY: <what changed, under 8 plain words>".`;
+// Inside an app the app's own agent decides too (owner 2026-12-07): no style rules before it.
+const ANSWER_NOTE = '\n\n(If this is a question or a wish to talk, answer in a few short sentences and change nothing.)';
 
 /** Claude's "SUMMARY: ..." line (asked for in claude.mjs), or null. */
 export function summaryLine(answer) {
@@ -251,7 +268,15 @@ export class Engine {
 
   /**
    * {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: what the person pointed at;
-   * style "chat": a follow-up typed in a chat, the turn stays a chat).
+   * style "chat": a reply typed in a conversation).
+   *
+   * No guessing up front (owner 2026-12-07: "just hand the question off to the agent and let it
+   * decide what to do"). On home the words go to one turn of the Hatch agent (home's session,
+   * HATCH_NOTE), inside an app to that app's agent; the agent answers, or makes a new app, or
+   * changes home, an app, the look or a rule, itself. The turn starts neutral ("Thinking…", no
+   * style); its first file write makes it a dispatch ({type:"style"}), and one that ends with
+   * only an answer is a chat (done.style). Only exact paths stay: an app's declared action
+   * phrase (tryAction, index.mjs) and an explicit pick from the client.
    */
   async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted }, reply = this.emit) {
     text = String(text || '').trim();
@@ -259,100 +284,29 @@ export class Engine {
     if (Date.now() < this.limitedUntil) {
       return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
     }
-    // Rules (SPEC 6.9): the word rules first; one Haiku call; "none" goes on as before.
-    // Never from inside an app from someone else, never for point-at or a picked target.
-    let newName = null;
-    // On home, "make me a timer that beeps at 5" is a new app (the rules say so) unless the
-    // words are clearly an automation: one Haiku call fewer.
-    const homeRules = appId == null ? classifyByRules(text) : null;
-    // "what could I build to sleep better?": a conversation on home, never the theme or the bar's look.
-    let talk = !pick && !pointTarget && homeRules?.target === 'talk';
-    if (!pick && !pointTarget && rulesAllowed(appId) && rules.looksLikeRule(text) && (!homeRules || homeRules.removal || rules.strongRule(text))) {
-      const r = await this.#ruleTurn({ text, requestId, from: appId ?? null });
-      if (r === true) return;
-      if (r?.needsCode) {
-        // Needs new behaviour: a normal turn writes the action and the rule (quick when it can be, a turn when it must).
-        const inApp = appId != null && appId !== 'home';
-        text = needsCodeText(r.request ?? text, text);
-        if (!inApp) {
-          appId = null;
-          pick = 'new';
-          newName = r.appName;
-        } else pick = 'app';
-      }
-    }
-    // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
-    // pick 'app': this app, never the theme (History's Remove quotes old requests).
-    if (pick === 'theme' || (!talk && pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
-      return this.#themeTurn({ text, requestId, from: appId ?? null });
-    }
-    // "Make the bar smaller": the bar and sheets look lives in home/ui.json (SPEC 3.4), from anywhere.
-    let ui = false;
-    if (!talk && pick !== 'new' && pick !== 'app' && !pointTarget && isHatchUiRequest(text)) {
-      appId = 'home';
-      ui = true;
-    }
-    let target = appId;
+    // pick: what the person chose themselves ('new': an old client's choice row; History's Remove sends 'app').
+    let target = pick === 'home' || appId == null ? 'home' : appId;
     let isNew = false;
     let name = null;
-    let classifyMs = 0;
-    let saidStyle = null; // the Haiku call's style, when the rules did not decide
-    if (!target) {
-      // On home: new app, home screen, or ask (SPEC 4.0).
-      let c = pick === 'new' || pick === 'home' ? { target: pick, name: newName } : await classify(text, listActions());
-      classifyMs = c.ms || 0;
-      saidStyle = c.style ?? null;
-      if (c.target === 'automation') {
-        // The classify step heard a rule the word rules missed (SPEC 6.9).
-        const r = await this.#ruleTurn({ text, requestId, from: null });
-        if (r === true) return;
-        if (r?.needsCode) text = needsCodeText(r.request ?? text, text);
-        c = { target: 'new', name: r?.appName || apps.guessName(text) };
-      }
-      if (c.target === 'action') return this.#sendAction({ ...c, appName: null }, requestId, reply, { via: 'classify', classifyMs });
-      if (c.target === 'error') {
-        if (c.login) return this.emit({ type: 'needs', requestId, kind: 'login' });
-        return this.emit({ type: 'error', requestId, message: S.couldntReach });
-      }
-      if (c.target === 'ask') {
-        return this.emit({
-          type: 'choose',
-          requestId,
-          text,
-          question: S.chooseQuestion,
-          options: [
-            { pick: 'new', label: S.chooseNew },
-            { pick: 'home', label: S.chooseHome },
-          ],
-        });
-      }
-      if (c.target === 'talk') {
-        target = 'home';
-        talk = true;
-      } else if (c.target === 'home') target = 'home';
-      else {
-        isNew = true;
-        name = c.name || apps.guessName(text);
-        target = apps.newAppId(name, (id) => this.reserved.has(id));
-        this.reserved.add(target);
-      }
+    if (pick === 'new') {
+      isNew = true;
+      name = apps.guessName(text);
+      target = apps.newAppId(name, (id) => this.reserved.has(id));
+      this.reserved.add(target);
     } else if (!apps.ID_RE.test(target) || (!apps.isApp(target) && target !== 'home')) {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
-
-    // A follow-up typed in a chat on home keeps the conversation's ground rules.
-    if (target === 'home' && wanted === 'chat' && !ui) talk = true;
-    // Chat or dispatch, decided now (owner 2026-12-07). Making a new app or the bar's look is
-    // always dispatch; inside an app only the rules decide (no model call); on the edge, dispatch.
-    const style = talk || wanted === 'chat' ? 'chat' : isNew || ui ? 'dispatch' : (styleByRules(text) ?? saidStyle ?? 'dispatch');
-    const startLine = talk ? S.thinking : isNew ? S.newApp(name) : S.start;
-    // A new talk typed in the bar (not a reply in a chat) starts its own conversation, so it does
-    // not join this morning's home edits (device 2026-12-07). Not while home has a turn running.
-    if (talk && wanted !== 'chat' && ![...this.turns.values()].some((x) => x.appId === 'home')) {
+    const hatch = target === 'home' && !isNew;
+    // Neutral until the agent shows what it is doing; a reply in a conversation stays a chat.
+    const style = wanted === 'chat' ? 'chat' : isNew ? 'dispatch' : null;
+    const startLine = isNew ? S.newApp(name) : S.thinking;
+    // A request typed in the bar on home starts its own conversation (and a fresh session for
+    // the Hatch agent); a reply typed in the conversation continues it. Not while home is busy.
+    if (hatch && wanted !== 'chat' && ![...this.turns.values()].some((x) => x.appId === 'home')) {
       apps.appendChat('home', { role: 'newConversation' });
       apps.newConversation('home');
     }
-    const turn = { requestId, appId: target, text, ui, talk, style, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
+    const turn = { requestId, appId: target, text, hatch, style, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -363,7 +317,6 @@ export class Engine {
       name: name ?? apps.readManifest(target)?.name ?? target,
       summary: startLine,
       style,
-      classifyMs,
     });
     if (isNew) {
       // Placeholder icon right away; Claude rewrites app.json first thing.
@@ -374,25 +327,22 @@ export class Engine {
     return this.#enqueue(target, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
   }
 
+  /** The turn's first file write: it is changing something, so the bar shows it as a dispatch (Working, Done, Undo). */
+  #dispatching(turn) {
+    if (turn.style === 'dispatch' || turn.auto) return;
+    turn.style = 'dispatch';
+    this.emit({ type: 'style', requestId: turn.requestId, appId: turn.appId, style: 'dispatch' });
+  }
+
   #promptFor(turn) {
     if (turn.isNew) {
       return (
-        `Make a new Hatch mini-app in this folder (app id "${turn.appId}"). The person asked:\n\n${turn.text}\n\n` +
-        `Make it premium: a finished, beautiful app someone would pay for, not a functional sketch. ` +
-        `First decide the product (who and when, the one main job, what the opening screen shows at a glance, the first run with no data), ` +
-        `then design it with "Design: premium by default" in CLAUDE.md. ` +
+        `Make a new Hatch mini-app in this folder (app id "${turn.appId}"). The person asked:\n\n${turn.text}\n\n${PREMIUM} ` +
         `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then draw icon.svg, then write index.tsx, ` +
-        `then NOTES.md with the Product block. Check every screen against the premium checklist before you finish.`
+        `then NOTES.md with the Product block.`
       );
     }
-    if (turn.appId === 'home' && turn.ui) {
-      return (
-        `This is about Hatch's own bar or sheets, whose look lives in this home app's ui.json (see "Hatch's own look" in CLAUDE.md). ` +
-        `Change ui.json only, keep every other key as it is, and say in one line what changed. The person asked:\n\n${turn.text}`
-      );
-    }
-    if (turn.appId === 'home' && turn.talk) return `${TALK_NOTE}\n\nThe person said:\n\n${turn.text}${turn.pointed ?? ''}`;
-    if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`;
+    if (turn.appId === 'home') return `${HATCH_NOTE(takenIds())}\n\nThe person said, on their home screen:\n\n${turn.text}${turn.pointed ?? ''}`;
     if (!apps.hasEntry(turn.appId)) {
       // An app whose first making never finished (e.g. the engine stopped):
       // there is no code yet, so "fix it" alone gives Claude nothing to fix.
@@ -402,7 +352,7 @@ export class Engine {
         `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
       );
     }
-    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + SUMMARY_ASK;
+    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + (turn.auto ? '' : ANSWER_NOTE) + SUMMARY_ASK;
   }
 
   async #runTurn(turn) {
@@ -428,6 +378,9 @@ export class Engine {
     turn.before = await git.dirtyFiles().catch(() => new Map());
     turn.existed = appFolders();
     turn.extras = [];
+    turn.created = new Set();
+    // theme.json is outside the apps repo: a turn that edits it is checked and recorded by theme.mjs.
+    turn.themeBefore = turn.auto ? undefined : readRaw(theme.themeFile());
     try {
       // Every turn sees the phone's hatch.data collections (SPEC 6.7).
       answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
@@ -441,7 +394,11 @@ export class Engine {
       // 1. the checks, for every app the turn changed; 2. up to MAX_FIX_ROUNDS
       // fix rounds in the same session (SPEC 4.2, 4.4).
       await this.#findExtras(turn);
-      let check = await this.#checksAll(turn, { skipMain: removingSelf });
+      // Only an answer (nothing changed anywhere): nothing to check, and no fix rounds.
+      const answerOnly = !turn.auto && !turn.mainChanged && !turn.extras.length && !turn.removing.ok.length;
+      // The turn's own app is checked when it changed (a Hatch agent turn that only made a new app leaves home alone).
+      const skipMain = () => removingSelf || (!turn.auto && !turn.isNew && turn.mainChanged === false);
+      let check = answerOnly ? { ok: true } : await this.#checksAll(turn, { skipMain: skipMain() });
       while (!check.ok && turn.rounds < MAX_FIX_ROUNDS && !turn.cancelled) {
         // The bar stays calm Working: "Fixing a small problem…" (INTERACTION 4.12).
         turn.rounds++;
@@ -451,7 +408,7 @@ export class Engine {
         await this.#claudeTurn(turn, this.#checksFailedPrompt(appId, check));
         if (turn.cancelled) return this.#stopped(turn);
         await this.#findExtras(turn);
-        check = await this.#checksAll(turn, { skipMain: removingSelf });
+        check = await this.#checksAll(turn, { skipMain: skipMain() });
       }
       if (turn.cancelled) return this.#stopped(turn);
       if (!check.ok && check.soft) {
@@ -466,12 +423,14 @@ export class Engine {
         // removed), and rebuild it: a bundle that built but failed to render
         // may already be on disk, and it must not stay there (SPEC 6.2).
         // Every other app the turn changed goes back with it (all or nothing).
+        const createdGone = [...turn.created];
         await this.#revertExtras(turn);
+        this.#putThemeBack(turn);
         const removed = await this.#discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         apps.appendChat(appId, { role: 'error', text: check.error, requestId });
         turn.result = { error: check.error };
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed, auto: turn.auto || undefined });
+        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed, auto: turn.auto || undefined, ...(createdGone.length ? { closeApps: createdGone } : {}) });
         return;
       }
 
@@ -479,6 +438,14 @@ export class Engine {
       if (!turn.auto && !turn.cancelled && !removingSelf && (REVIEW === 'all' || (REVIEW === 'new' && turn.isNew)) && this.tester.available()) {
         await this.#review(turn);
         if (turn.cancelled) return this.#stopped(turn);
+      }
+      // A new app the Hatch agent made on home gets the same look-over as one made by a new-app turn.
+      if (!turn.auto && !turn.cancelled && REVIEW !== 'off' && this.tester.available()) {
+        for (const id of turn.created) {
+          const sub = turn.subs?.get(id);
+          if (sub) await this.#review(sub);
+          if (turn.cancelled) return this.#stopped(turn);
+        }
       }
 
       // An old-style `AUTOMATION: <request>` line (SPEC 6.9, 2026-12-06 protocol): a quick rule
@@ -513,6 +480,8 @@ export class Engine {
         answer = stripSummary(answer);
       }
       answer = stripRemove(answer);
+      // The look of every app (theme.json), if the agent changed it: kept only as theme.mjs allows, with its own history.
+      const themeCommit = this.#landTheme(turn);
       // One commit for every app the turn changed: it shows in each app's
       // Changes, and one Undo or Go back takes all of them back (restore).
       // A change to yet another app after the checks (the look-over) was never checked: put it back.
@@ -539,8 +508,10 @@ export class Engine {
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
       for (const x of extras) {
         // The other app's conversation shows the change too, marked as asked from this app.
-        apps.appendChat(x, { role: 'user', text: turn.text, requestId, via: appId });
-        apps.appendChat(x, { role: 'assistant', text: answer, requestId, commit, via: appId });
+        // A new app made on home starts its own conversation with the request.
+        const via = turn.created.has(x) ? null : appId;
+        apps.appendChat(x, { role: 'user', text: turn.text, requestId, ...(via ? { via } : {}) });
+        apps.appendChat(x, { role: 'assistant', text: answer, requestId, commit, ...(via ? { via } : {}) });
       }
       // What git does not keep (chat, session, bundle) waits outside apps/ until the app comes back.
       for (const r of removed) {
@@ -556,13 +527,21 @@ export class Engine {
         summarizeChange(appId, commit, turn.text).then((line) => line && this.emit({ type: 'summary', appId, commit, summary: line }));
       }
       turn.result = { commit, answer };
+      // Chat or dispatch, as the turn turned out: a change is a dispatch, only an answer a chat.
+      const style = commit || themeCommit || removed.length || turn.style === 'dispatch' ? 'dispatch' : (turn.style ?? 'chat');
+      const created = [...turn.created].filter((x) => extras.includes(x));
+      // Only the look changed: the Done is the theme's, so its Undo is the theme's (SPEC 4.0).
+      const onlyTheme = !commit && themeCommit;
       this.emit({
         type: 'done',
         requestId,
-        appId,
-        commit,
-        isNew: turn.isNew,
-        name,
+        appId: onlyTheme ? 'theme' : appId,
+        commit: onlyTheme ? themeCommit : commit,
+        isNew: turn.isNew || created.length > 0,
+        name: created.length ? (apps.readManifest(created[0])?.name ?? created[0]) : name,
+        style,
+        ...(created.length ? { created } : {}),
+        ...(themeCommit ? { theme: theme.readTheme() } : {}),
         answer: firstLine(answer),
         ...(line ? { line } : {}),
         ...(removed.length ? { removedApps: removed.map((r) => r.id) } : {}),
@@ -578,6 +557,7 @@ export class Engine {
       if (turn.cancelled) return this.#stopped(turn);
       await this.#findExtras(turn).catch(() => {});
       await this.#revertExtras(turn).catch(() => {});
+      this.#putThemeBack(turn);
       turn.result = { error: String(e?.message || e), needs: e?.needs };
       apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId });
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
@@ -610,6 +590,7 @@ export class Engine {
     const now = await git.dirtyFiles().catch(() => null);
     if (!now) return;
     const changed = git.appsChangedBetween(turn.before, now);
+    turn.mainChanged = changed.has(turn.appId);
     changed.delete(turn.appId);
     // An app from someone else changes only itself; so does an overnight pass (nobody asked for more).
     const ownReceived = isReceived(turn.appId) || !!turn.auto;
@@ -620,9 +601,17 @@ export class Engine {
       for (const x of t.extras ?? []) busy.add(x);
     }
     const keep = [];
-    for (const id of [...changed].sort()) {
+    for (let id of [...changed].sort()) {
       if (!apps.ID_RE.test(id) || (apps.RESERVED.has(id) && id !== 'home')) continue;
       if (busy.has(id)) continue; // another turn's work, not ours
+      // A new app the Hatch agent made on home (owner 2026-12-07): a new folder with an app.json.
+      if (turn.hatch && !turn.auto && !turn.existed?.has(id)) {
+        const made = this.#adoptCreated(turn, id);
+        if (made) {
+          keep.push(made);
+          continue;
+        }
+      }
       const allowed = !ownReceived && turn.existed?.has(id) && apps.readManifest(id) != null && !isReceived(id);
       if (!allowed) {
         await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
@@ -636,10 +625,55 @@ export class Engine {
     turn.extras = keep;
   }
 
-  /** Puts every other app this turn changed back as it was before the turn, and rebuilds it. */
+  /**
+   * A folder the Hatch agent made this turn, as a new app: its app.json filled in the way
+   * writePlaceholder writes one, its id moved when it is a removed app's (Bring back must never
+   * land on it). Announced once (appCreated: the icon and the birth). The id, or null when it is
+   * not an app (no app.json): then findExtras puts it back.
+   */
+  #adoptCreated(turn, id, { final = true } = {}) {
+    let m = apps.readManifest(id);
+    if (!m || typeof m !== 'object') return null;
+    const clash = fs.existsSync(apps.removedDir(id)) || this.reserved.has(id);
+    // Mid-turn the agent is still writing here: only the icon, nothing moved or rewritten.
+    if (!final) {
+      if (clash || turn.created.has(id)) return null;
+      turn.created.add(id);
+      this.#dispatching(turn);
+      this.emit({ type: 'appCreated', requestId: turn.requestId, appId: id, name: String(m.name || id).slice(0, 40) });
+      return id;
+    }
+    if (clash) {
+      const to = apps.newAppId(m.name || id, (x) => this.reserved.has(x) || x === id);
+      try {
+        fs.renameSync(apps.appDir(id), apps.appDir(to));
+      } catch {
+        return null;
+      }
+      appLog(turn.appId, `new app "${id}" moved to "${to}": a removed app keeps "${id}"`);
+      id = to;
+    }
+    const name = typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 40) : id;
+    const full = { color: '#3F6FD8', bar: 'auto', background: false, ...m, id, name, entry: m.entry || 'index.tsx', origin: 'local' };
+    if (JSON.stringify(full) !== JSON.stringify(m)) fs.writeFileSync(path.join(apps.appDir(id), 'app.json'), JSON.stringify(full, null, 2) + '\n');
+    if (!turn.created.has(id)) {
+      turn.created.add(id);
+      this.#dispatching(turn);
+      this.emit({ type: 'appCreated', requestId: turn.requestId, appId: id, name });
+    }
+    return id;
+  }
+
+  /** Puts every other app this turn changed back as it was before the turn, and rebuilds it (a new one is removed). */
   async #revertExtras(turn) {
     for (const id of turn.extras ?? []) {
-      await git.revertToDirty(id, turn.before, true).catch(() => {});
+      const isNewOne = !!turn.created?.has(id);
+      await git.revertToDirty(id, turn.before, !isNewOne).catch(() => {});
+      if (isNewOne) {
+        turn.created.delete(id);
+        this.pool.drop(id);
+        continue;
+      }
       try {
         refreshGlyph(apps.appDir(id), config.root);
       } catch {}
@@ -743,7 +777,7 @@ export class Engine {
       turn.subs ??= new Map();
       let sub = turn.subs.get(id);
       if (!sub) {
-        sub = { requestId: turn.requestId, appId: id, isNew: false, auto: turn.auto, steps: [], rounds: 0, firstBundle: false, final: false, parent: turn };
+        sub = { requestId: turn.requestId, appId: id, isNew: !!turn.created?.has(id), auto: turn.auto, steps: [], rounds: 0, firstBundle: false, final: false, parent: turn };
         turn.subs.set(id, sub);
       }
       sub.rounds = turn.rounds;
@@ -1024,43 +1058,6 @@ export class Engine {
     };
   }
 
-  /**
-   * Words about rules (SPEC 6.9): one Haiku call, then the change, written to the
-   * owning app's rules.json and committed there, so the bar's Done has the rule's
-   * line and Undo is a normal restore of that app. Resolves true when handled,
-   * {needsCode, request, appName} when a turn must write code first, or false
-   * ("none": not about rules; route the words as before).
-   */
-  async #ruleTurn({ text, requestId, from }) {
-    const owner = rules.ownerFor(from);
-    this.emit({ type: 'started', requestId, appId: owner, from, isNew: false, name: apps.readManifest(owner)?.name ?? owner, summary: rules.isQuestion(text) ? S.automationCheck : S.automation, style: 'dispatch', quick: true });
-    const p = await this.#planRule(text, from);
-    if (p.kind === 'error') {
-      if (p.login) this.emit({ type: 'needs', requestId, kind: 'login' });
-      else this.emit({ type: 'error', requestId, appId: owner, message: S.couldntReach });
-      return true;
-    }
-    if (p.kind === 'none') return false;
-    if (p.kind === 'needsCode') return { needsCode: true, request: p.request, appName: p.appName };
-    if (p.kind !== 'write') {
-      this.emit({ type: 'done', requestId, appId: owner, commit: null, name: null, answer: p.line, line: p.line, kind: p.kind, rule: true, items: p.items });
-      return true;
-    }
-    const commit = await this.queued(p.app, async () => {
-      rules.writeApp(p.app, p.rules);
-      const c = await git.commitPaths([`${p.app}/rules.json`], `${text}\n\nHatch-Summary: ${p.line}`);
-      rules.sync();
-      return c;
-    });
-    rules.touched(p.app, p.rule.id);
-    if (commit) {
-      apps.appendChat(p.app, { role: 'user', text, requestId });
-      apps.appendChat(p.app, { role: 'assistant', text: p.line, requestId, commit });
-    }
-    this.emit({ type: 'done', requestId, appId: p.app, commit, name: apps.readManifest(p.app)?.name ?? p.app, answer: p.line, line: p.line, kind: p.verb, rule: true });
-    return true;
-  }
-
   /** Ask Claude and plan; one more try when its answer does not validate. */
   async #planRule(text, from) {
     const ctx = { actions: listActions(), collections: getCatalog(), appId: from && apps.ID_RE.test(from) ? from : null, owner: rules.ownerFor(from) };
@@ -1094,32 +1091,52 @@ export class Engine {
     return { commit: r.commit, line: r.summary?.what ?? 'Changed', left: take.left };
   }
 
-  /** "Make everything rounder": a validated patch to theme.json, with its own Undo history. */
-  async #themeTurn({ text, requestId, from }) {
-    const turn = { requestId, appId: 'theme', text, cancelled: false };
-    this.turns.set(requestId, turn);
-    this.emit({ type: 'started', requestId, appId: 'theme', from, isNew: false, name: null, summary: S.theLook, style: 'dispatch' });
-    return this.#enqueue('theme', requestId, async () => {
-      const r = await theme.themeFromRequest(text);
-      if (turn.cancelled) return this.emit({ type: 'done', requestId, appId: 'theme', commit: null, stopped: true });
-      if (!r.ok) {
-        if (r.login) return this.emit({ type: 'needs', requestId, kind: 'login' });
-        return this.emit({ type: 'error', requestId, appId: 'theme', message: S.couldntReach, detail: r.error });
-      }
-      const commit = theme.applyTheme(r.theme, text);
-      this.emit({ type: 'done', requestId, appId: 'theme', commit, name: null, answer: '', theme: theme.readTheme() });
-    }).finally(() => this.turns.delete(requestId));
+  /** The agent's edit to theme.json, checked and recorded (its own history and Undo). The change id, or null. */
+  #landTheme(turn) {
+    if (turn.themeBefore === undefined) return null;
+    const now = readRaw(theme.themeFile());
+    if (now === turn.themeBefore) return null;
+    let next = null;
+    let before = {};
+    try {
+      next = JSON.parse(now ?? '{}');
+    } catch {}
+    try {
+      before = theme.validTheme(JSON.parse(turn.themeBefore ?? '{}'));
+    } catch {}
+    if (!next) {
+      this.#putThemeBack(turn);
+      turn.themeBefore = undefined;
+      return null;
+    }
+    turn.themeBefore = undefined;
+    const id = theme.applyTheme(next, turn.text, before);
+    if (!id) theme.writeTheme(next); // same look: only keys theme.mjs allows stay in the file
+    return id;
+  }
+
+  /** theme.json exactly as before the turn (a stopped or failed turn changes nothing). */
+  #putThemeBack(turn) {
+    if (turn.themeBefore === undefined) return;
+    try {
+      if (readRaw(theme.themeFile()) === turn.themeBefore) return;
+      if (turn.themeBefore === null) fs.rmSync(theme.themeFile(), { force: true });
+      else fs.writeFileSync(theme.themeFile(), turn.themeBefore);
+    } catch {}
   }
 
   async #stopped(turn) {
     if (turn.before) {
       await this.#findExtras(turn).catch(() => {});
+      const createdGone = [...(turn.created ?? [])];
       await this.#revertExtras(turn).catch(() => {});
+      if (createdGone.length) turn.closeApps = createdGone;
     }
+    this.#putThemeBack(turn);
     const removed = await this.#discard(turn.appId).catch(() => false);
     if (!removed) await this.#bundle(turn.appId).catch(() => {});
     apps.appendChat(turn.appId, { role: 'stopped', requestId: turn.requestId });
-    this.emit({ type: 'done', requestId: turn.requestId, appId: turn.appId, commit: null, stopped: true, removed });
+    this.emit({ type: 'done', requestId: turn.requestId, appId: turn.appId, commit: null, stopped: true, removed, ...(turn.closeApps ? { closeApps: turn.closeApps } : {}) });
   }
 
   /**
@@ -1204,7 +1221,11 @@ export class Engine {
           // A write into another app's folder (a home screen button for this app):
           // that app shows as being changed, and its watcher waits for the checks.
           const other = otherAppOf(tool.input?.file_path, appId);
-          if (other) this.#touching(turn, other);
+          if (other && turn.hatch && !turn.existed?.has(other)) {
+            // A new app taking shape: its icon appears once app.json is there.
+            if (/app\.json$/.test(String(tool.input?.file_path))) this.#adoptCreated(turn, other, { final: false });
+          } else if (other) this.#touching(turn, other);
+          if (tool.name !== 'Bash') this.#dispatching(turn);
           this.#scheduleLiveBundle(turn);
         }
       } else if (ev.kind === 'login') {
@@ -1677,16 +1698,20 @@ export function otherAppOf(file, appId) {
   return id !== appId && rel.includes(path.sep) && apps.ID_RE.test(id) ? id : null;
 }
 
-/** Quick rules come only from the owner's own bar: home, or one of their own apps (SPEC 6.9). */
-function rulesAllowed(appId) {
-  if (appId == null) return true;
-  if (!apps.ID_RE.test(String(appId))) return false;
-  if (appId === 'home') return true;
-  const m = apps.readManifest(appId);
-  return !!m && m.origin !== 'received';
+/** Ids a new app may not take: every folder, and every removed app (Bring back must never land on a new app). */
+function takenIds() {
+  let removed = [];
+  try {
+    removed = fs.readdirSync(path.dirname(apps.removedDir('x')));
+  } catch {}
+  return [...new Set([...appFolders(), ...removed, ...apps.RESERVED])].filter((x) => !x.startsWith('.')).sort().join(', ') || 'none';
 }
 
-/** A turn that needs new code for a rule: the app gets the action and the rule in rules.json (SPEC 6.9). */
-function needsCodeText(request, original) {
-  return `${request}\n\nThe owner wants this to happen on its own: "${original}". Add what it needs (usually an action, see Actions in CLAUDE.md) and the rule in rules.json (see Rules in CLAUDE.md).`;
+/** A file's text, or null when it is not there. */
+function readRaw(file) {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
 }

@@ -1,6 +1,32 @@
 # Hatch progress
 
 ## Status
+- 2026-12-07: The agent decides, nothing guesses before it (owner bug: "whats happening tomorrow"
+  in voice mode started building an app; owner rule: "just hand the question off to the agent and
+  let it decide what to do"). Branch fix/questions-chat.
+  - Removed: hatchd/src/classify.mjs (keyword rules, Haiku classify, styleByRules, isTalk,
+    isHatchUiRequest), the theme keyword route and its Haiku patch call (theme.mjs keeps
+    validation and history), the quick-rule keyword route (#ruleTurn), the choose row, and
+    hatchd/test/ui.test.mjs.
+  - Kept: exact action phrases (tryAction: the app's own declared words, not a guess), pick
+    "new" from the client (an explicit choice), the `AUTOMATION:` line, theme.json validation and
+    history (correctness: only DESIGN.md knobs reach every app, and the look has its own Undo).
+  - On home every request is one turn of the Hatch agent (engine.mjs HATCH_NOTE, home's session,
+    fresh per bar request): answer, new app in ../<id>/, home, ui.json, theme.json, another app,
+    rules.json, REMOVE APP. A new folder with an app.json is adopted as a new app (appCreated at
+    its app.json write, manifest filled, moved if it is a removed app's id), checked as new (render
+    wait, appReady, look-over), committed with Hatch-Apps, removed on stop or failed checks
+    (closeApps). Inside an app the app's agent answers or changes (ANSWER_NOTE).
+  - Style: started is neutral (null, "Thinking…"); {type:"style", style:"dispatch"} at the first
+    file write; done.style "chat" when only an answer (no checks run then), else "dispatch". The
+    client opens the conversation sheet for a turn that ends as a chat (within 10 s of its end).
+  - Tests: harness sections rewritten for the agent (fake agent in fake-claude.mjs decides by the
+    words); "whats happening tomorrow", "what's on my calendar tomorrow", "how did my water go
+    this week" reach the agent untouched and end as chats with no app; an explicit make ask and a
+    yes in the chat make a new app; a stopped half-made app is removed.
+  - Open: home turns run one at a time (home's queue), so a new app made on home blocks the next
+    home request until it is done (before, new apps ran in their own queue). Needs a feel test on
+    the S23. rules.mjs looksLikeRule/strongRule/isQuestion and S.choose* strings are now unused.
 - 2026-12-07: The tour, onboarding that teaches by doing (owner: "a beautiful onboarding process,
   explaining the features etc. Should be visual and interactive. Real premium experience").
   Branch feat/onboarding. SPEC 5 rewritten; COPY.md 1 "The tour"; phone checks in TESTING.md.

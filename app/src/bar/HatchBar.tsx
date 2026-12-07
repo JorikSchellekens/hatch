@@ -339,8 +339,8 @@ export default function HatchBar({
     [appId]
   );
 
-  // Chat or dispatch (hatchd decides when a turn starts): a chat turn asked from this bar
-  // opens the conversation sheet at once, on the turn's app. Dispatch stays in the bar.
+  // Chat or dispatch (the agent decides by what it does): a turn asked from this bar that ends
+  // with only an answer opens the conversation sheet, on the turn's app. Dispatch stays in the bar.
   const chatOpened = React.useRef(new Set<string>());
   React.useEffect(() => {
     for (const tn of st.turns) {

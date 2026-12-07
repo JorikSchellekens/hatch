@@ -27,6 +27,11 @@
 //   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
 //   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
 //   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
+// The Hatch agent on home (a prompt starting "You are Hatch", engine.mjs HATCH_NOTE) decides by
+// the person's words, like the real one: a question (or ANSWER_ONLY) is only answered; "make me a
+// ..." (or NEW_APP) makes a new app in ../<id>/ (then as a new-app turn below); words about every
+// app's look edit ../../theme.json; "nudge me" writes a rule into ../automations/rules.json;
+// "delete the water nudge" takes it out; anything else changes the home screen.
 //   REMOVE[x]     answers "Removed it." and a "REMOVE APP: x" line (x: this, an id or a name);
 //                 with AND_EDIT it edits index.tsx first
 //   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
@@ -125,6 +130,8 @@ if (args.includes('--json-schema')) {
   process.exit(0);
 }
 
+const START_CWD = process.cwd();
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'app';
 const sid = args[args.indexOf('--session-id') + 1] || args[args.indexOf('--resume') + 1];
 let n = 0;
 let breakAgain = false;
@@ -181,6 +188,7 @@ rl.on('line', async (line) => {
     return;
   }
   const text = String(msg.message?.content || '');
+  process.chdir(START_CWD); // a new app made on home moved into its folder for the last turn
   // FAKE_PROMPTS: the harness reads what Claude was told (hatch.data context).
   if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text }) + '\n');
   if (/SLOW/.test(text)) await new Promise((r) => setTimeout(r, 3000));
@@ -198,6 +206,55 @@ rl.on('line', async (line) => {
   if (isFix) fixPrompts.push(text);
   fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
   const overnight = /overnight improvement pass|background task from the automation/.test(text);
+  const finish = (said) => {
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
+    out({ type: 'result', is_error: false, result: said, session_id: sid });
+  };
+  // Inside an app the app's agent only answers a question (ANSWER_ONLY, or "why/what/how ...?").
+  if (!/^You are Hatch/.test(text) && !isFix && !overnight && (/ANSWER_ONLY/.test(text) || /^(why|what|how)\b[^\n]*\?/i.test(text))) {
+    return finish('Because it is the title.');
+  }
+  const hatchSaid = /^You are Hatch/.test(text) ? (/The person said, on their home screen:\n\n([\s\S]*?)(\n\n\(|$)/.exec(text)?.[1] ?? '') : null;
+  let madeHere = false;
+  if (hatchSaid != null && !isFix) {
+    if (/\b(everything|all my apps)\b/i.test(hatchSaid)) {
+      // Every app's look: theme.json (any key; hatchd keeps only what theme.mjs allows).
+      const file = path.join('..', '..', 'theme.json');
+      let cur = {};
+      try {
+        cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+      } catch {}
+      if (/rounder/.test(hatchSaid)) cur.roundness = 1.5;
+      if (/dark/.test(hatchSaid)) cur.mode = 'dark';
+      if (/wild bogus/.test(hatchSaid)) Object.assign(cur, { roundness: 9, colorfulness: 'neon', evil: 1 });
+      write(file, JSON.stringify(cur, null, 2));
+      return finish('Changed the look of every app.\nSUMMARY: A new look');
+    }
+    if (/nudge me|delete the water nudge/i.test(hatchSaid)) {
+      const file = path.join('..', 'automations', 'rules.json');
+      const cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const water = /^([a-z0-9._-]+)$/m.exec(fs.readdirSync('..').filter((d) => fs.existsSync(path.join('..', d, 'app.json')) && /addGlass/.test(fs.readFileSync(path.join('..', d, 'app.json'), 'utf8'))).join('\n'))?.[1];
+      cur.rules = cur.rules.filter((r) => r.id !== 'waterNudge');
+      if (/nudge me/i.test(hatchSaid))
+        cur.rules.push({ id: 'waterNudge', name: 'Water nudge', when: { type: 'time', at: '21:00' }, do: [{ type: 'notify', body: 'Time for a glass of water', ...(water ? { buttons: [{ label: 'Add a glass', app: water, action: 'addGlass' }] } : {}) }] });
+      write(file, JSON.stringify(cur, null, 2));
+      return finish(/nudge me/i.test(hatchSaid) ? 'Water nudge: every day at 21:00.\nSUMMARY: Water nudge at 21:00' : 'Removed the water nudge.\nSUMMARY: Removed Water nudge');
+    }
+    const newApp = /NEW_APP|agenda/.test(hatchSaid) || /^(\w+ )?(make|build|create)( me)? (an?|my) /i.test(hatchSaid);
+    if (!newApp && (/ANSWER_ONLY/.test(hatchSaid) || /\?\s*$|^(what|whats|what's|how|why|which|should)\b/i.test(hatchSaid))) {
+      return finish('I cannot see your calendar from here; an app on the phone can. Want me to make one?');
+    }
+    if (newApp) {
+      const taken = new Set((/not one of: ([^)]*)\)/.exec(text)?.[1] || '').split(', '));
+      const words = (/(?:an?|my) (.+)$/i.exec(hatchSaid.replace(/[A-Z_]{4,}(\[[^\]]*\])?/g, '').trim())?.[1] || 'thing').split(/\s+/).filter(Boolean).join(' ');
+      let id = /agenda/.test(hatchSaid) ? 'agenda' : slug(words.split(' ').slice(0, 3).join(' '));
+      for (let n = 2; taken.has(id) || fs.existsSync(path.join('..', id)); n++) id = `${id.replace(/-\d+$/, '')}-${n}`;
+      fs.mkdirSync(path.join('..', id, '.hatch'), { recursive: true });
+      process.chdir(path.join('..', id));
+      write('app.json', JSON.stringify({ id, name: words.split(' ').slice(0, 3).map((w) => w[0].toUpperCase() + w.slice(1)).join(' '), entry: 'index.tsx', origin: 'local' }, null, 2));
+      madeHere = true;
+    }
+  }
   if (/^Look over the app you just made/.test(text)) {
     // The look-over (engine.mjs #review). How it behaves was set by the request that made the app.
     let mode = '';
@@ -233,16 +290,16 @@ rl.on('line', async (line) => {
   if (overnight) {
     fs.writeFileSync('.hatch/last-overnight-prompt.txt', text);
     write('index.tsx', good(/TAP_CRASH boom/.test(text) ? 'Bigger add button TAP_CRASH boom' : 'Bigger add button'));
-  } else if (/Make a new Hatch mini-app/.test(text)) {
+  } else if (madeHere || /Make a new Hatch mini-app/.test(text)) {
     const m = JSON.parse(fs.readFileSync('app.json', 'utf8'));
     const actions = /WITH_ACTIONS/.test(text)
       ? [{ id: 'addGlass', title: 'Add a glass', phrases: ['add a glass', 'add {count} glasses'], params: { count: { type: 'number', default: 1 } } }]
-      : /agenda app/.test(text)
+      : /agenda app/.test(text) || (madeHere && /agenda/.test(hatchSaid))
         ? [{ id: 'readAgenda', title: 'Read the agenda', phrases: ['read my agenda'] }]
         : undefined;
     write('app.json', JSON.stringify({ ...m, icon: 'star', color: '#3F6FD8', ...(actions ? { actions } : {}) }, null, 2));
     // A rule asked for with the app (needsCode, SPEC 6.9): Claude writes rules.json itself.
-    if (/agenda app/.test(text) && /rules\.json/.test(text))
+    if ((/agenda app/.test(text) || (madeHere && /agenda/.test(hatchSaid))) && /rules\.json/.test(text))
       write('rules.json', JSON.stringify({ rules: [{ id: 'morningAgenda', name: 'Morning agenda', when: { type: 'time', at: '08:00' }, do: [{ type: 'action', action: 'readAgenda' }, { type: 'notify', body: '{result}' }] }] }, null, 2));
     bundleAgain = /NEVER_BUILDS/.test(text);
     write('index.tsx', bundleAgain ? bundleBreak : good('v1'));

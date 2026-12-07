@@ -44,8 +44,10 @@ export type Turn = {
   /** Stop was pressed: the half-done change was thrown away (owner decision 5). */
   stopped: boolean;
   /**
-   * How hatchd runs it (from `started`): 'chat' opens the conversation sheet at
-   * once, 'dispatch' stays in the bar. Null until hatchd says.
+   * How the turn shows (owner 2026-12-07: the agent decides, nothing guesses before it):
+   * null while it is thinking; 'dispatch' once it changes files (Working, Done, Undo);
+   * 'chat' when it ends with only an answer (the conversation sheet opens with it), or
+   * for a reply typed in the sheet.
    */
   style: TurnStyle | null;
   /** Apps this turn removed (hatchd: a `REMOVE APP:` line). The bar's own app among them: its window closes after Undo's time. */
@@ -55,7 +57,7 @@ export type Turn = {
   t: number;
 };
 
-/** hatchd decides at the start of a turn: talk it through (chat), or just do it (dispatch). */
+/** What the turn turned out to be: a conversation (chat), or a change (dispatch). */
 export type TurnStyle = 'chat' | 'dispatch';
 
 /** One conversation of the last 7 days (hatchd filters), newest first, for the home sheet. */
@@ -232,6 +234,16 @@ function set(patch: Partial<EngineState>) {
 }
 
 /** A turn another window started (hatchd broadcasts every turn); shown by the bar of the app it runs in. */
+/** New apps hatchd took away (a stopped or failed turn of the Hatch agent): their windows close. */
+function closeApps(ids: unknown) {
+  if (!Array.isArray(ids)) return;
+  for (const gone of ids) {
+    try {
+      HatchRuntime.closeApp(String(gone));
+    } catch {}
+  }
+}
+
 function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[]; style?: string }) {
   if (!m.requestId || state.turns.some((t) => t.requestId === m.requestId)) return;
   addTurn({
@@ -371,6 +383,9 @@ function handle(m: any) {
     case 'started':
       if (id && !state.turns.some((t) => t.requestId === id)) return adopt(m);
       return id && updateTurn(id, { appId: m.appId, isNew: !!m.isNew, name: m.name, status: m.summary, phase: 'working', choose: null, style: m.style === 'chat' || m.style === 'dispatch' ? m.style : null });
+    case 'style':
+      // The turn started changing files: it shows as a dispatch from now on.
+      return id && (m.style === 'chat' || m.style === 'dispatch') && updateTurn(id, { style: m.style });
     case 'tool':
       // Text before a tool is working talk; the reply is what comes after the last tool (as in hatchd).
       return id && updateTurn(id, (t) => ({ status: m.summary || t.status, kicks: t.kicks + (m.step ? 1 : 0), steps: m.steps ?? t.steps, answer: '' }));
@@ -401,6 +416,7 @@ function handle(m: any) {
           HatchRuntime.closeApp(m.appId);
         } catch {}
       }
+      closeApps(m.closeApps);
       if (m.stopped) return updateTurn(id, { phase: 'done', status: STOPPED_KEPT, doneText: STOPPED_KEPT, commit: null, stopped: true });
       // Apps the turn removed: their windows close. The turn's own app keeps its window until Undo's time is up (HatchBar).
       if (Array.isArray(m.removedApps)) {
@@ -416,6 +432,9 @@ function handle(m: any) {
       return updateTurn(id, (t) => ({
         phase: 'done',
         ...(m.rule ? { rule: true, ...(m.appId ? { appId: String(m.appId) } : {}) } : {}),
+        // Only the look changed: Undo is the theme's.
+        ...(m.appId === 'theme' ? { appId: 'theme' } : {}),
+        ...(m.style === 'chat' || m.style === 'dispatch' ? { style: m.style } : {}),
         commit: m.commit ?? null,
         name: m.name ?? t.name,
         answer: m.answer || '',
@@ -424,6 +443,7 @@ function handle(m: any) {
       }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.
+      closeApps(m.closeApps);
       if (m.removed && m.appId) {
         try {
           HatchRuntime.closeApp(m.appId);
