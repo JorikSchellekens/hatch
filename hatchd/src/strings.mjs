@@ -21,6 +21,9 @@ export const S = {
   fixingIt: 'Fixing it…', // bar.error.fixing
   fixIt: 'Fix it', // crash.fix (the request shown in the chat and History)
   theLook: 'Changing the look…', // bar.status.changingPart with {part} = "the look"
+  thinking: 'Thinking…', // bar.status.thinking (a talk with Hatch on home)
+  homeName: 'Home', // conversations.home (the name of home's conversations)
+  untitled: 'Conversation', // conversations.untitled (no request in it yet)
   automation: 'Setting that up…', // bar.status.automation
   automationCheck: 'Checking…', // bar.status.automationCheck
   stepLooked: 'Looked at your app', // sheet.step.looked

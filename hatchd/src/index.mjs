@@ -3,7 +3,10 @@
 //
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
-//   {type:"prompt", appId|null, text, pick?, requestId, target?} (target: point-at {component, label, props, source})
+//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: point-at {component, label, props, source};
+//                                         style "chat": a follow-up typed in a chat, the turn stays a chat)
+//   started carries style "chat" (open a conversation) or "dispatch" (just do it); a talk on home
+//   ("what could I build to sleep better?", classify.mjs) is a turn on appId "home" with style "chat".
 //   {type:"cancel", requestId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}], waiting:{version,conflicts}|null}
 //                                         (appId "theme": changes to theme.json)
@@ -11,8 +14,12 @@
 //                                         older change that had no card line yet (summary.mjs backfill)
 //   {type:"restore", appId, commit, requestId?} -> {type:"restored", ...}
 //                                         (appId "theme", commit "<id>^": the look before that change)
-//   {type:"chat", appId}               -> {type:"chat", appId, items, turns}
-//                                         (turns: the sheet's view, see apps.readTurns)
+//   {type:"chat", appId, start?, end?} -> {type:"chat", appId, items, turns, start?, end?}
+//                                         (turns: the sheet's view, see apps.readTurns; with start and end
+//                                         in ms, only what has t within [start, end]: one conversation)
+//   {type:"conversations"}             -> {type:"conversations", items:[{id, appId, name, start, last, title,
+//                                         turns, running, commits}]} (newest first, last 7 days, at most 30;
+//                                         see apps.conversations)
 //   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
 //   {type:"fix", appId, error, requestId} (crash screen "Fix it": one turn, shown as "Fix it")
 //   {type:"recent"}                    -> {type:"recent", items:[{appId,name,icon,color,time,message}]}
@@ -274,9 +281,16 @@ async function handle(ws, msg) {
         send(ws, { type: 'error', requestId: msg.requestId, appId: msg.appId, message: String(e?.message || e) })
       );
       return;
-    case 'chat':
-      if (!apps.isApp(msg.appId)) return send(ws, { type: 'chat', appId: msg.appId, items: [], turns: [] });
+    case 'chat': {
+      const win = Number.isFinite(msg.start) && Number.isFinite(msg.end) ? { start: msg.start, end: msg.end } : null;
+      if (!apps.isApp(msg.appId)) return send(ws, { type: 'chat', appId: msg.appId, items: [], turns: [], ...win });
+      if (win) {
+        return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChatBetween(msg.appId, win.start, win.end), turns: apps.readTurnsBetween(msg.appId, win.start, win.end), ...win });
+      }
       return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChat(msg.appId), turns: apps.readTurns(msg.appId) });
+    }
+    case 'conversations':
+      return send(ws, { type: 'conversations', items: apps.conversations({ busy: engine.busyApps() }) });
     case 'newConversation':
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'newConversation', appId: msg.appId, ok: false });
       engine.newConversation(msg.appId);

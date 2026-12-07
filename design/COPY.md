@@ -253,6 +253,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.checking` | Checking it over… |
 | `bar.status.tryingOut` | Trying your app out… |
 | `bar.status.polishing` | Polishing the details… |
+| `bar.status.thinking` | Thinking… (a talk with Hatch on home: "what could I build to sleep better?") |
 
 `{part}` is a plain name: "the main screen", "the buttons", "the colours",
 "the list", "the settings screen". Never a file name.
@@ -396,6 +397,8 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | Key | String |
 |---|---|
 | `sheet.newConversation` | New conversation |
+| `conversations.home` | Home (the name on home's conversations) |
+| `conversations.untitled` | Conversation (one with no request in it yet) |
 | `sheet.newConversation.confirm.title` | Start fresh? |
 | `sheet.newConversation.confirm.body` | Claude keeps its notes about this app, but forgets this conversation. |
 | `sheet.newConversation.confirm.yes` | Start fresh |

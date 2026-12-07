@@ -554,6 +554,108 @@ async function fakeRun() {
   await automationsRun(water);
   await crossAppRun(water);
   await restartRun(id);
+  await conversationsRun(id);
+}
+
+// 21. Chat or dispatch, decided at the start (owner 2026-12-07); a talk with Hatch
+// on home; the main screen's list of recent conversations; one conversation's turns.
+async function conversationsRun(id) {
+  process.env.HATCH_ROOT = root;
+  const { styleByRules, classifyByRules } = await import('../src/classify.mjs');
+  for (const t of ['why is the ring red?', 'how many puffs today?', 'what could I build to sleep better?', 'should I add a reset button?', 'thoughts on a dark theme', 'help me think about my mornings', 'is it possible to sync with my watch?'])
+    ok(styleByRules(t) === 'chat', `style rules: "${t}" is chat`);
+  for (const t of ['make the ring bigger', 'make me a timer', 'log a puff', 'can you make the ring bigger?', 'could you add a reset button?', "I'd like a bigger ring"])
+    ok(styleByRules(t) === 'dispatch', `style rules: "${t}" is dispatch`);
+  for (const t of ['what if the ring was blue', 'how about blue?', 'the ring'])
+    ok(styleByRules(t) === null, `style rules: "${t}" is left undecided (dispatch on the edge)`);
+  for (const t of ['what could I build to sleep better?', 'what can you do?', 'which of my apps do I use most?', 'ideas for my evenings'])
+    ok(classifyByRules(t)?.target === 'talk', `home rules: "${t}" is a talk`);
+  ok(classifyByRules('how did my water go this week') === null, 'home rules: a question about one app\'s data is not a talk (Haiku decides, "new" as before)');
+  ok(classifyByRules('make me a timer')?.target === 'new' && classifyByRules('what automations do I have?')?.target !== 'talk', 'home rules: make is still new, automations are not a talk');
+
+  // Inside an app: rules only, no model call.
+  const q = await route('why is the title so big?', id);
+  ok(q.m.type === 'started' && q.m.appId === id && q.m.style === 'chat', `a question inside the app starts as a chat (${q.m.style})`);
+  await settle(q.requestId);
+  const e = await route('what if the title was blue', id);
+  ok(e.m.type === 'started' && e.m.style === 'dispatch', `the edge inside the app is dispatch (${e.m.style})`);
+  await settle(e.requestId);
+  const d = await route('make the title bigger', id);
+  ok(d.m.type === 'started' && d.m.style === 'dispatch', `an imperative inside the app is dispatch (${d.m.style})`);
+  await settle(d.requestId);
+
+  // A talk on home: a turn on home, style chat, the conversation note in front.
+  const lastPromptIn = (cwd) => fs.readFileSync(path.join(root, 'prompts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd).at(-1);
+  const tk = await route('what could I build to sleep better?', null);
+  ok(tk.m.type === 'started' && tk.m.appId === 'home' && tk.m.style === 'chat' && tk.m.summary === 'Thinking…', `a talk on home: ${JSON.stringify({ appId: tk.m.appId, style: tk.m.style, summary: tk.m.summary })}`);
+  const tkEnd = await settle(tk.requestId);
+  ok(tkEnd.type === 'done', `the talk ended (${tkEnd.type})`);
+  const tkPrompt = lastPromptIn('home')?.text ?? '';
+  ok(/^This is a conversation/.test(tkPrompt) && /Change nothing unless/.test(tkPrompt) && tkPrompt.includes('what could I build to sleep better?'), 'the talk prompt carries the conversation note');
+  // A follow-up typed in the chat stays a chat.
+  const fu = await ask('a sleep timer sounds good', 'home', { style: 'chat' });
+  const fuStarted = msgs.find((m) => m.type === 'started' && m.requestId === fu.requestId);
+  ok(fuStarted?.style === 'chat' && /^This is a conversation/.test(lastPromptIn('home')?.text ?? ''), `a follow-up with style chat stays a chat (${fuStarted?.style})`);
+
+  // The conversations list, from chat.jsonl files written by hand.
+  const H = 60 * 60 * 1000;
+  const now = Date.now();
+  const cdir = path.join(root, 'apps', 'convtest');
+  fs.mkdirSync(path.join(cdir, '.hatch'), { recursive: true });
+  fs.writeFileSync(path.join(cdir, 'app.json'), JSON.stringify({ id: 'convtest', name: 'Conv Test', entry: 'index.tsx', origin: 'local' }));
+  const long = 'D after a new conversation '.repeat(6);
+  const lines = [
+    { t: now - 240 * H, role: 'user', text: 'old one', requestId: 'c0' },
+    { t: now - 240 * H + 1000, role: 'assistant', text: 'ok', requestId: 'c0', commit: 'aaa' },
+    { t: now - 30 * H, role: 'user', text: 'first B', requestId: 'c1' },
+    { t: now - 30 * H + 1000, role: 'assistant', text: 'ok', requestId: 'c1', commit: 'bbb' },
+    { t: now - 29 * H, role: 'user', text: 'second B', requestId: 'c2' },
+    { t: now - 29 * H + 1000, role: 'assistant', text: 'ok', requestId: 'c2', commit: 'ccc' },
+    { t: now - 20 * H, role: 'user', text: 'C after a gap', requestId: 'c3' },
+    { t: now - 20 * H + 1000, role: 'assistant', text: 'just an answer', requestId: 'c3', commit: null },
+    { t: now - 19 * H, role: 'newConversation' },
+    { t: now - 2 * H, role: 'user', text: long, requestId: 'c4' },
+    { t: now - 2 * H + 1000, role: 'assistant', text: 'ok', requestId: 'c4', commit: 'ddd' },
+    { t: now - 1 * H, role: 'user', text: 'from another app', requestId: 'c5', via: 'water' },
+  ];
+  const raw = lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+  fs.writeFileSync(path.join(cdir, '.hatch', 'chat.jsonl'), raw);
+  const conversations = async () => {
+    const n0 = msgs.length;
+    send({ type: 'conversations' });
+    return wait((m) => m.type === 'conversations' && msgs.indexOf(m) >= n0);
+  };
+  const cl = await conversations();
+  const mine = cl.items.filter((c) => c.appId === 'convtest');
+  ok(mine.length === 3, `split at newConversation and a 6 hour gap, older than 7 days hidden: ${mine.map((c) => c.title.slice(0, 12)).join(' / ')}`);
+  const [cD, cC, cB] = mine;
+  ok(cB?.title === 'first B' && cB.turns === 2 && cB.commits === 2 && cB.start === now - 30 * H && cB.last === now - 29 * H + 1000 && cB.id === `convtest:${now - 30 * H}`, `first conversation: ${JSON.stringify(cB)}`);
+  ok(cC?.title === 'C after a gap' && cC.turns === 1 && cC.commits === 0, 'a gap over 6 hours starts a new one');
+  ok(cD?.title === long.slice(0, 80) && cD.title.length === 80 && cD.turns === 1 && cD.last === now - 2 * H + 1000 && cD.name === 'Conv Test' && !cD.running, 'after newConversation: title cut to 80, the via line left out');
+  ok(cl.items.every((c, i) => i === 0 || cl.items[i - 1].last >= c.last) && cl.items.length <= 30, 'newest first, at most 30');
+  ok(cl.items.some((c) => c.appId === 'home' && c.name === 'Home' && c.title === 'what could I build to sleep better?' && c.turns === 2), 'the talk on home is a conversation named Home');
+  ok(fs.readFileSync(path.join(cdir, '.hatch', 'chat.jsonl'), 'utf8') === raw, 'nothing on disk changed');
+
+  // One conversation's turns: the chat window.
+  const chatWin = async (extra) => {
+    const n0 = msgs.length;
+    send({ type: 'chat', appId: 'convtest', ...extra });
+    return wait((m) => m.type === 'chat' && m.appId === 'convtest' && msgs.indexOf(m) >= n0);
+  };
+  const w = await chatWin({ start: cB.start, end: cB.last });
+  ok(w.turns.length === 2 && w.turns.map((x) => x.prompt).join('|') === 'first B|second B' && w.turns.every((x) => x.status === 'done'), `chat window: ${w.turns.map((x) => x.prompt).join(' | ')}`);
+  ok(w.items.length === 4 && w.items.every((x) => x.t >= cB.start && x.t <= cB.last), 'chat window items are within it too');
+  const all = await chatWin({});
+  ok(all.turns.filter((x) => x.kind === 'turn').length === 6 && all.items.length === lines.length, 'without a window the whole chat, as before');
+
+  // running: a turn for the app now, on its newest conversation.
+  const r = rid();
+  send({ type: 'prompt', appId: id, text: 'SLOW change while listed', requestId: r });
+  await wait((m) => m.requestId === r && m.type === 'started');
+  const cr = await conversations();
+  const ofId = cr.items.filter((c) => c.appId === id);
+  ok(ofId[0]?.running === true && ofId.slice(1).every((c) => !c.running) && cr.items.filter((c) => c.appId === 'convtest').every((c) => !c.running), 'running: only the busy app\'s newest conversation');
+  await settle(r);
 }
 
 // 20. One request changes several apps (owner 2026-12-07): "some buttons on the

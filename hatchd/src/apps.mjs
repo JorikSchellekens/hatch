@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
-import { collapseSteps } from './strings.mjs';
+import { S, collapseSteps } from './strings.mjs';
 
 export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const appDir = (id) => path.join(config.apps, id);
@@ -107,6 +107,77 @@ export function readTurns(id, limit = 2000) {
     delete turn.rawSteps;
   }
   return out;
+}
+
+/** readTurns, only the entries whose t is within [start, end] (ms): one conversation of conversations(). */
+export function readTurnsBetween(id, start, end) {
+  return readTurns(id, 20000).filter((x) => x.t >= start && x.t <= end);
+}
+
+/** chat.jsonl lines whose t is within [start, end] (ms). */
+export function readChatBetween(id, start, end) {
+  return readChat(id, 20000).filter((e) => e.t >= start && e.t <= end);
+}
+
+export const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
+export const CONVERSATION_DAYS = 7;
+export const CONVERSATIONS_MAX = 30;
+
+/**
+ * One app's chat.jsonl lines as conversations, oldest first: a run of lines split at
+ * a newConversation line or a gap over 6 hours. Lines a turn in another app wrote
+ * here (via) belong to that app's conversation and are left out. Only conversations
+ * with at least one request.
+ *   {id: "<appId>:<start>", appId, name, start, last, title, turns, running:false, commits}
+ */
+export function groupConversations(lines, { appId, name }) {
+  const out = [];
+  let cur = null;
+  const close = () => {
+    if (cur && cur.turns > 0) out.push(cur);
+    cur = null;
+  };
+  for (const e of lines) {
+    if (!e || typeof e.t !== 'number' || e.via) continue;
+    if (e.role === 'newConversation') {
+      close();
+      continue;
+    }
+    if (cur && e.t - cur.last > CONVERSATION_GAP_MS) close();
+    if (!cur) cur = { id: `${appId}:${e.t}`, appId, name, start: e.t, last: e.t, title: '', turns: 0, running: false, commits: 0 };
+    cur.last = Math.max(cur.last, e.t);
+    if (e.role === 'user') {
+      cur.turns++;
+      if (!cur.title) cur.title = String(e.text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    } else if (e.role === 'assistant' && e.commit) cur.commits++;
+  }
+  close();
+  for (const c of out) if (!c.title) c.title = S.untitled;
+  return out;
+}
+
+/**
+ * Recent conversations across the person's own apps and home, newest first (the
+ * main screen's list): the last 7 days, at most 30. Older ones are only hidden;
+ * nothing on disk changes. busy: app ids with a turn running or waiting now; the
+ * newest conversation of such an app is running.
+ */
+export function conversations({ now = Date.now(), busy = new Set() } = {}) {
+  let ids = [];
+  try {
+    ids = fs.readdirSync(config.apps).filter((n) => ID_RE.test(n) && (n === 'home' || fs.existsSync(path.join(appDir(n), 'app.json'))));
+  } catch {}
+  const since = now - CONVERSATION_DAYS * 24 * 60 * 60 * 1000;
+  const all = [];
+  for (const id of ids) {
+    const m = readManifest(id) || {};
+    // An app from someone else: its chat is not the owner's conversation.
+    if (m.origin === 'received') continue;
+    const list = groupConversations(readChat(id, 20000), { appId: id, name: id === 'home' ? S.homeName : m.name || id });
+    if (busy.has(id) && list.length) list[list.length - 1].running = true;
+    all.push(...list.filter((c) => c.last >= since));
+  }
+  return all.sort((a, b) => b.last - a.last).slice(0, CONVERSATIONS_MAX);
 }
 
 /** Apps by their newest change, for "Recently made" on home. */

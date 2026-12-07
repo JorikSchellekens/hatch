@@ -9,7 +9,7 @@ import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
-import { classify, classifyByRules, isHatchUiRequest } from './classify.mjs';
+import { classify, classifyByRules, isHatchUiRequest, styleByRules } from './classify.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
 import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
@@ -39,6 +39,10 @@ const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? proces
 
 /** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
 const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line "SUMMARY: <what changed, under 8 plain words>".)';
+// A talk on home (classify.mjs "talk"): the person is talking with Hatch, not asking for a change.
+const TALK_NOTE =
+  'This is a conversation with the person, from their home screen. Answer in a few short sentences, in plain words, ' +
+  'and ask back if you need to know more. You may read any of their apps to answer. Change nothing unless they clearly ask for a change.';
 
 /** Claude's "SUMMARY: ..." line (asked for in claude.mjs), or null. */
 export function summaryLine(answer) {
@@ -225,12 +229,16 @@ export class Engine {
       title: hit.title,
       params: hit.params,
       status: workingLine(hit.title),
+      style: 'dispatch',
       ...extra,
     });
   }
 
-  /** {type:"prompt", appId|null, text, pick?, requestId, target?} (target: what the person pointed at) */
-  async prompt({ appId, text, pick, requestId, target: pointTarget }, reply = this.emit) {
+  /**
+   * {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: what the person pointed at;
+   * style "chat": a follow-up typed in a chat, the turn stays a chat).
+   */
+  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted }, reply = this.emit) {
     text = String(text || '').trim();
     if (!text) return this.emit({ type: 'error', requestId, message: S.couldntReach });
     if (Date.now() < this.limitedUntil) {
@@ -243,6 +251,8 @@ export class Engine {
     // On home, "make me a timer that beeps at 5" is a new app (the rules say so) unless the
     // words are clearly an automation: one Haiku call fewer.
     const homeRules = appId == null ? classifyByRules(text) : null;
+    // "what could I build to sleep better?": a conversation on home, never the theme or the bar's look.
+    let talk = !pick && !pointTarget && homeRules?.target === 'talk';
     if (!pick && !pointTarget && automationsAllowed(appId) && automations.looksLikeAutomation(text) && (!homeRules || automations.strongAutomation(text))) {
       const r = await this.#automationTurn({ text, requestId, from: appId ?? null });
       if (r === true) return;
@@ -256,12 +266,12 @@ export class Engine {
     }
     // "Make everything rounder": the shared look, not one app (SPEC 4.0, DESIGN 10).
     // pick 'app': this app, never the theme (History's Remove quotes old requests).
-    if (pick === 'theme' || (pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
+    if (pick === 'theme' || (!talk && pick !== 'new' && pick !== 'home' && pick !== 'app' && theme.isThemeRequest(text))) {
       return this.#themeTurn({ text, requestId, from: appId ?? null });
     }
     // "Make the bar smaller": the bar and sheets look lives in home/ui.json (SPEC 3.4), from anywhere.
     let ui = false;
-    if (pick !== 'new' && pick !== 'app' && !pointTarget && isHatchUiRequest(text)) {
+    if (!talk && pick !== 'new' && pick !== 'app' && !pointTarget && isHatchUiRequest(text)) {
       appId = 'home';
       ui = true;
     }
@@ -269,10 +279,12 @@ export class Engine {
     let isNew = false;
     let name = null;
     let classifyMs = 0;
+    let saidStyle = null; // the Haiku call's style, when the rules did not decide
     if (!target) {
       // On home: new app, home screen, or ask (SPEC 4.0).
       let c = pick === 'new' || pick === 'home' ? { target: pick, name: newName } : await classify(text, listActions());
       classifyMs = c.ms || 0;
+      saidStyle = c.style ?? null;
       if (c.target === 'automation') {
         // The classify step heard an automation the rules missed (SPEC 6.9).
         const r = await this.#automationTurn({ text, requestId, from: null });
@@ -300,7 +312,10 @@ export class Engine {
           ],
         });
       }
-      if (c.target === 'home') target = 'home';
+      if (c.target === 'talk') {
+        target = 'home';
+        talk = true;
+      } else if (c.target === 'home') target = 'home';
       else {
         isNew = true;
         name = c.name || apps.guessName(text);
@@ -311,7 +326,13 @@ export class Engine {
       return this.emit({ type: 'error', requestId, message: S.couldntReach });
     }
 
-    const turn = { requestId, appId: target, text, ui, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: isNew ? S.newApp(name) : S.start };
+    // A follow-up typed in a chat on home keeps the conversation's ground rules.
+    if (target === 'home' && wanted === 'chat' && !ui) talk = true;
+    // Chat or dispatch, decided now (owner 2026-12-07). Making a new app or the bar's look is
+    // always dispatch; inside an app only the rules decide (no model call); on the edge, dispatch.
+    const style = talk || wanted === 'chat' ? 'chat' : isNew || ui ? 'dispatch' : (styleByRules(text) ?? saidStyle ?? 'dispatch');
+    const startLine = talk ? S.thinking : isNew ? S.newApp(name) : S.start;
+    const turn = { requestId, appId: target, text, ui, talk, style, automationAfter, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -320,7 +341,8 @@ export class Engine {
       text,
       isNew,
       name: name ?? apps.readManifest(target)?.name ?? target,
-      summary: isNew ? S.newApp(name) : S.start,
+      summary: startLine,
+      style,
       classifyMs,
     });
     if (isNew) {
@@ -349,6 +371,7 @@ export class Engine {
         `Change ui.json only, keep every other key as it is, and say in one line what changed. The person asked:\n\n${turn.text}`
       );
     }
+    if (turn.appId === 'home' && turn.talk) return `${TALK_NOTE}\n\nThe person said:\n\n${turn.text}${turn.pointed ?? ''}`;
     if (turn.appId === 'home') return `This is the home screen app. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`;
     if (!apps.hasEntry(turn.appId)) {
       // An app whose first making never finished (e.g. the engine stopped):
@@ -697,7 +720,7 @@ export class Engine {
     const turn = { requestId, appId, text: S.fixIt, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [] };
     turn.claudeText = this.#fixPrompt(appId, { stage: 'crash', error: String(error || 'the app stopped with an error').slice(0, 4000) });
     this.turns.set(requestId, turn);
-    this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt });
+    this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt, style: 'dispatch' });
     return this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
   }
 
@@ -819,7 +842,7 @@ export class Engine {
    * ("none": the words were not about automations; route them as before).
    */
   async #automationTurn({ text, requestId, from }) {
-    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: automations.isQuestion(text) ? S.automationCheck : S.automation });
+    this.emit({ type: 'started', requestId, appId: 'automations', from, isNew: false, name: null, summary: automations.isQuestion(text) ? S.automationCheck : S.automation, style: 'dispatch' });
     const r = await this.#setUpAutomation(text, from);
     if (r.kind === 'error') {
       if (r.login) this.emit({ type: 'needs', requestId, kind: 'login' });
@@ -849,7 +872,7 @@ export class Engine {
   async #themeTurn({ text, requestId, from }) {
     const turn = { requestId, appId: 'theme', text, cancelled: false };
     this.turns.set(requestId, turn);
-    this.emit({ type: 'started', requestId, appId: 'theme', from, isNew: false, name: null, summary: S.theLook });
+    this.emit({ type: 'started', requestId, appId: 'theme', from, isNew: false, name: null, summary: S.theLook, style: 'dispatch' });
     return this.#enqueue('theme', requestId, async () => {
       const r = await theme.themeFromRequest(text);
       if (turn.cancelled) return this.emit({ type: 'done', requestId, appId: 'theme', commit: null, stopped: true });
@@ -1277,9 +1300,14 @@ export class Engine {
     return apps.newConversation(appId);
   }
 
+  /** App ids with a turn running or waiting in line now (the conversations list's running). */
+  busyApps() {
+    return new Set([...this.turns.values()].map((t) => t.appId));
+  }
+
   /** Turns running now, for a client that connects late (a new app's window opens mid-turn). */
   liveTurns() {
-    return [...this.turns.values()].filter((t) => !t.auto).map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, steps: collapseSteps(t.steps || []) }));
+    return [...this.turns.values()].filter((t) => !t.auto).map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, style: t.style ?? 'dispatch', steps: collapseSteps(t.steps || []) }));
   }
 
   shutdown() {
