@@ -543,13 +543,11 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.newConversation` | New conversation |
 | `conversations.home` | Home (the name on home's conversations) |
 | `conversations.untitled` | Conversation (one with no request in it yet) |
-| `sheet.newConversation.confirm.title` | Start fresh? |
-| `sheet.newConversation.confirm.body` | Claude keeps its notes about this app, but forgets this conversation. |
-| `sheet.newConversation.confirm.yes` | Start fresh |
-| `sheet.newConversation.confirm.no` | Cancel |
+| `sheet.newConversation.done` | New conversation. The last one is in Conversations. (a short note: New conversation starts at once, no question, since nothing is lost) |
 | `sheet.earlier` | Conversations (the label of the button that lists this app's conversations; pick one to carry on in it) |
 | `sheet.earlier.empty` | No conversations yet. |
-| `sheet.forget` | Forget everything (a quieter choice in Start fresh?) |
+| `sheet.forget.row` | Forget everything about {name} (a text button, last in an app's Conversations) |
+| `sheet.forget.confirm.no` | Cancel |
 | `sheet.forget.confirm.title` | Forget everything about {name}? |
 | `sheet.forget.confirm.body` | Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay. |
 | `sheet.forget.confirm.yes` | Forget |
@@ -558,6 +556,7 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.forget.done` | Claude forgot what it learned in {name} (the history card) |
 | `sheet.empty` | Ask for a change. It happens while you watch. |
 | `sheet.goBack` | Go back to here |
+| `sheet.seeChange` | See this change (a11y label of a turn's picture: opens that change in Changes, never a Go back) |
 | `sheet.wentBack` | Back to how it was at {time}. |
 | `sheet.stop` | Stop |
 | `sheet.failed.checks` | That change didn't work, so it was put back. Try saying it another way. |

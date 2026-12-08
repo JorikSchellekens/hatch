@@ -13,13 +13,11 @@ export const S = {
 
   // Conversation sheet and History (COPY.md section 3)
   sheetNewConversation: 'New conversation', // sheet.newConversation
-  sheetNewTitle: 'Start fresh?', // sheet.newConversation.confirm.title
-  sheetNewBody: 'Claude keeps its notes about this app, but forgets this conversation.', // sheet.newConversation.confirm.body
-  sheetNewYes: 'Start fresh', // sheet.newConversation.confirm.yes
-  sheetNewNo: 'Cancel', // sheet.newConversation.confirm.no
+  sheetNewDone: 'New conversation. The last one is in Conversations.', // sheet.newConversation.done
   sheetEarlier: 'Conversations', // sheet.earlier (a11y label: this app's conversations)
   sheetNoConversations: 'No conversations yet.', // sheet.earlier.empty
-  sheetForget: 'Forget everything', // sheet.forget (in Start fresh?)
+  sheetForgetRow: (name: string) => `Forget everything about ${name}`, // sheet.forget.row (last in an app's Conversations)
+  sheetForgetNo: 'Cancel', // sheet.forget.confirm.no
   sheetForgetTitle: (name: string) => `Forget everything about ${name}?`, // sheet.forget.confirm.title
   sheetForgetBody: 'Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay.', // sheet.forget.confirm.body
   sheetForgetYes: 'Forget', // sheet.forget.confirm.yes
@@ -27,6 +25,7 @@ export const S = {
   sheetForgetFailed: "Couldn't forget this time. Nothing was changed.", // sheet.forget.failed
   sheetEmpty: 'Ask for a change. It happens while you watch.', // sheet.empty
   sheetGoBack: 'Go back to here', // sheet.goBack
+  sheetSeeChange: 'See this change', // sheet.seeChange (a11y label of a turn's picture: opens it in Changes)
   sheetWentBack: (time: string) => `Back to how it was at ${time}.`, // sheet.wentBack
   sheetRecent: 'Recently made', // sheet.home.recent
   sheetRecentEmpty: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
@@ -52,7 +51,6 @@ export const S = {
   agoHours: (n: number) => `${n} h ago`, // PLACEHOLDER time.ago.hours
   agoYesterday: 'yesterday', // PLACEHOLDER time.ago.yesterday
   agoDays: (n: number) => `${n} days ago`, // PLACEHOLDER time.ago.days
-  history: 'History', // home.menu.history
   historyTitle: 'Changes', // history.title
   historyEmpty: 'No changes yet. Every change shows up here, and you can go back to any of it.', // history.empty
   historyOvernight: 'Hatch made this overnight', // history.overnight

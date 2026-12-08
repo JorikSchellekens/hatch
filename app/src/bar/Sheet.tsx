@@ -8,8 +8,12 @@
 // opens this sheet at once on the turn's conversation (HatchBar).
 // A5 (INTERACTION 4.11): chat and timeline are one view. Each turn hangs on a
 // rail with a small picture of the app after it (bar/snaps.ts); the newest
-// is "Now". Go back to here happens at once (it can be undone), dims the
-// later turns, closes the sheet and runs Going back in the bar.
+// is "Now". Tapping the picture opens that change in Changes. Go back to here
+// happens at once (it can be undone), dims the later turns, closes the sheet
+// and runs Going back in the bar.
+// UX pass (design/UX_PASS.md): the header has three icons (Conversations,
+// Changes, New conversation); New conversation starts at once; Forget
+// everything is last in an app's Conversations; the reply box has a mic.
 import React from 'react';
 import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -99,7 +103,6 @@ export default function Sheet({
   const [recent, setRecent] = React.useState<engine.RecentItem[] | null>(null);
   // Removed apps that can come back ("Bring back <name>").
   const [removed, setRemoved] = React.useState<engine.RemovedItem[]>([]);
-  const [confirmNew, setConfirmNew] = React.useState(false);
   const [confirmForget, setConfirmForget] = React.useState(false);
   // An app's own list of its conversations (owner 2026-12-08: go back to an earlier one and carry on).
   const [appList, setAppList] = React.useState(false);
@@ -194,6 +197,16 @@ export default function Sheet({
   }, [fieldNote]);
   // Voice in the reply box: tap the mic to talk into it, hold it to talk and send (Dictate.tsx).
   const dict = useDictation({ text: reply, setText: setReply, onSend: sendReply, onNote: setFieldNote });
+
+  // New conversation: at once. The last one stays in Conversations, to read or carry on.
+  const startNew = () => {
+    if (!appId) return;
+    h.tap();
+    if (winRef.current) setWin({ id: null, start: Date.now(), end: Date.now(), open: true });
+    setChat([]);
+    setFieldNote(S.sheetNewDone);
+    engine.newConversation(appId).then(refresh);
+  };
 
   // Refresh when a turn for this app ends, or after Go back / New conversation.
   React.useEffect(
@@ -292,11 +305,21 @@ export default function Sheet({
     toEnd();
   }, [mode, winId, appId, toEnd]);
 
-  // Opened from the morning notification: scroll to last night's changes.
+  // Opened from the morning notification: scroll to last night's changes. A turn's picture
+  // opens Changes at that change (seeCommit).
   const [nightY, setNightY] = React.useState<number | null>(null);
+  // Where the cards start in the scroll view (below What Hatch learns and any update note).
+  const [listY, setListY] = React.useState(0);
+  const [seeCommit, setSeeCommit] = React.useState<string | null>(null);
+  const seeChange = (commit: string) => {
+    h.tap();
+    setNightY(null);
+    setSeeCommit(commit);
+    setMode('history');
+  };
   React.useEffect(() => {
-    if (mode === 'history' && nightY != null) scroll.current?.scrollTo({ y: Math.max(0, nightY - 8), animated: true });
-  }, [mode, nightY]);
+    if (mode === 'history' && nightY != null) scroll.current?.scrollTo({ y: Math.max(0, listY + nightY - 8), animated: true });
+  }, [mode, nightY, listY]);
 
   const hasConvs = !!convs && convs.length > 0;
   const title = mode === 'recent' ? (hasConvs || appList ? S.sheetConversations : S.sheetRecent) : mode === 'history' ? S.historyTitle : name;
@@ -365,6 +388,12 @@ export default function Sheet({
           </Pressable>
         ))}
         {appList && !hasConvs && convs ? <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetNoConversations}</Text> : null}
+        {/* Forget everything lives with the conversations it forgets: last, quiet, behind a question. */}
+        {appList && convs ? (
+          <View style={{ marginTop: t.space.lg, alignItems: 'flex-start' }}>
+            <Button title={S.sheetForgetRow(name)} variant="text" onPress={() => setConfirmForget(true)} />
+          </View>
+        ) : null}
         {!appList && hasConvs && recent && recent.length ? (
           <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.lg, marginBottom: t.space.xs }}>
             {S.sheetRecent}
@@ -426,12 +455,12 @@ export default function Sheet({
           </View>
         ) : null}
         {hist && hist.length === 0 ? <Text color="onSurfaceVariant" style={styles.empty}>{S.historyEmpty}</Text> : null}
-        <View style={grid ? { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.sm } : undefined}>
+        <View style={grid ? { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.sm } : undefined} onLayout={(e) => setListY(e.nativeEvent.layout.y)}>
         {list.map((it, i) => (
           <View
             key={it.commit}
             style={grid ? { width: cardW } : undefined}
-            onLayout={i === firstNight ? (e) => setNightY(e.nativeEvent.layout.y) : undefined}
+            onLayout={i === firstNight || (seeCommit && (it.commit.startsWith(seeCommit) || seeCommit.startsWith(it.commit))) ? (e) => setNightY(e.nativeEvent.layout.y) : undefined}
           >
             {i === firstNight ? (
               <Text variant="label" style={{ color: t.colors.primary, marginBottom: t.space.sm }}>
@@ -493,6 +522,7 @@ export default function Sheet({
               running={!!isLive}
               onStop={isLive ? () => engine.cancel(live.requestId) : undefined}
               onGoBack={it.commit && it !== lastCommit ? () => goBack(it.commit as string, it.t) : undefined}
+              onSee={it.commit ? () => seeChange(it.commit as string) : undefined}
             />
           );
         })}
@@ -545,6 +575,7 @@ export default function Sheet({
             <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
               {title}
             </Text>
+            {/* Three quiet icons, so the title keeps its room: this app's conversations, its changes, a new conversation. */}
             {mode === 'chat' && appId ? (
               <>
                 {!canList ? (
@@ -558,8 +589,10 @@ export default function Sheet({
                     accessibilityLabel={S.sheetEarlier}
                   />
                 ) : null}
-                <Button title={S.history} variant="text" onPress={() => setMode('history')} />
-                <Button title={S.sheetNewConversation} variant="text" onPress={() => setConfirmNew(true)} />
+                <IconButton icon="history" onPress={() => setMode('history')} accessibilityLabel={S.historyTitle} />
+                {/* Nothing is lost (every conversation stays in Conversations), so no question first.
+                    Not while a turn runs here, and not on a conversation that is still empty. */}
+                {!live && !chatEmpty ? <IconButton icon="message-plus-outline" onPress={startNew} accessibilityLabel={S.sheetNewConversation} /> : null}
               </>
             ) : null}
           </View>
@@ -613,34 +646,10 @@ export default function Sheet({
         ) : null}
       </Animated.View>
       <Dialog
-        visible={confirmNew}
-        title={S.sheetNewTitle}
-        body={S.sheetNewBody}
-        cancel={{ label: S.sheetNewNo, onPress: () => setConfirmNew(false) }}
-        confirm={{
-          label: S.sheetNewYes,
-          onPress: () => {
-            setConfirmNew(false);
-            if (!appId) return;
-            // In one conversation's view: the fresh conversation starts now and is empty.
-            if (winRef.current) setWin({ id: null, start: Date.now(), end: Date.now(), open: true });
-            engine.newConversation(appId).then(refresh);
-          },
-        }}
-        alt={{
-          label: S.sheetForget,
-          onPress: () => {
-            setConfirmNew(false);
-            setConfirmForget(true);
-          },
-        }}
-        onDismiss={() => setConfirmNew(false)}
-      />
-      <Dialog
         visible={confirmForget}
         title={S.sheetForgetTitle(name ?? '')}
         body={S.sheetForgetBody}
-        cancel={{ label: S.sheetNewNo, onPress: () => setConfirmForget(false) }}
+        cancel={{ label: S.sheetForgetNo, onPress: () => setConfirmForget(false) }}
         confirm={{
           label: S.sheetForgetYes,
           onPress: () => {
@@ -675,6 +684,7 @@ function Turn({
   running,
   onStop,
   onGoBack,
+  onSee,
 }: {
   appId: string | null;
   commit: string | null;
@@ -692,6 +702,8 @@ function Turn({
   running?: boolean;
   onStop?: () => void;
   onGoBack?: () => void;
+  /** The picture: this change in Changes, before and after (never a Go back: that is its own button). */
+  onSee?: () => void;
 }) {
   const t = useTheme();
   const [open, setOpen] = React.useState(false);
@@ -710,10 +722,10 @@ function Turn({
           <View style={[styles.dot, { backgroundColor: now ? t.colors.primary : t.colors.outlineVariant }]} />
         ) : (
           <Pressable
-            disabled={!onGoBack}
-            onPress={onGoBack}
-            accessibilityRole={onGoBack ? 'button' : undefined}
-            accessibilityLabel={onGoBack ? S.sheetGoBack : undefined}
+            disabled={!onSee}
+            onPress={onSee}
+            accessibilityRole={onSee ? 'button' : undefined}
+            accessibilityLabel={onSee ? S.sheetSeeChange : undefined}
             style={[
               styles.pic,
               {
