@@ -75,6 +75,8 @@ const onOff = (v, a, b) => (v === a || v === b ? v : null);
  *   received   true for an app from someone else (SPEC 13)
  *   action(appId, actionId) -> {params} | null   a declared action of one of the owner's apps
  *   isLocalApp(appId) -> boolean                 one of the owner's own apps
+ *   ownerOf(collection, app) -> appId | null     the one other app whose imported hatch.data
+ *                                                collection this is (rules made before the one data layer)
  * Without action/isLocalApp (the host), only the shape is checked; the native
  * engine checks again at run time.
  */
@@ -205,7 +207,9 @@ function cleanTrigger(t, ctx, errors) {
 /** {collection, app}: a collection of the rule's app, or of `app` (another of the owner's apps). */
 function dataOf(x, ctx, errors, what) {
   if (!COLLECTION_RE.test(String(x.collection))) return errors.push(`${what} needs "collection" like "glasses"`), null;
-  const app = x.app ?? ctx.app ?? null;
+  // A rule from before the one data layer names an old hatch.data collection of another app
+  // (now in that app's records after the import): ownerOf finds it.
+  const app = x.app ?? ctx.ownerOf?.(x.collection, ctx.app) ?? ctx.app ?? null;
   if (app != null && !APP_ID_RE.test(String(app))) return errors.push(`${what} "app" must be an app id`), null;
   if (app != null && ctx.isLocalApp && app !== ctx.app && !ctx.isLocalApp(app)) return errors.push(`${what} "app" must be one of the owner's apps`), null;
   return { collection: x.collection, ...(app ? { app } : {}) };

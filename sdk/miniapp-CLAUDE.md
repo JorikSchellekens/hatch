@@ -1244,6 +1244,12 @@ The kit, the host's libraries or the built-in apps changed under it.
   Never copy an old version of the kit into the app.
 - Never change stored data or its shape (collection names, record fields, files).
   In `home`, never touch `layout.json`.
+- Data saved with APIs that are gone (useShared, useStore, hatch.store,
+  hatch.shared, hatch.data.collection, useGroupList) was moved into records
+  once; the turn lists the app's imported collections and their fields. Read
+  them there (`store`, `shared`, `lists`, `texts`, `doc`, or the old collection
+  name), so the person keeps everything they had. Old groups are this app's
+  groups now, with the same members and collection names.
 - Hatch runs the checks and a test run after your turn. Make them pass.
 - End with the usual SUMMARY line. The person sees a "Fixing ..." screen
   while you work, and the fix lands as one change they can Undo.

@@ -1,6 +1,6 @@
 // Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
 // WorkerHost on the phone):
-//   main.js groups --dir <private dir> [--bootstrap host:port,...] [--link-base url]
+//   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url]
 //     (the data engine: personal data, groups, devices, and share links: route.js)
 //   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
 // stdout carries frames (frames.js) only; console output goes to stderr, which
@@ -37,7 +37,8 @@ async function groups() {
     const [host, port] = hp.split(':');
     return { host, port: Number(port) };
   });
-  const engine = new Engine({ dir: args.dir, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
+  // --legacy: Hatch's files/hatch, where apps kept their data before the one data layer (legacy.js).
+  const engine = new Engine({ dir: args.dir, legacyRoot: args.legacy ?? null, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
   const ready = engine.ready();
   const call = (msg) => route(engine, msg);
   const decoder = new Decoder(async (msg) => {

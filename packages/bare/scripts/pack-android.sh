@@ -19,7 +19,10 @@ if [ ! -f "$T" ] || [ "$(sum "$T")" != "$BARE_SHA" ]; then
 fi
 [ "$(sum "$T")" = "$BARE_SHA" ] || { echo "bare runtime checksum mismatch" >&2; exit 1; }
 X=$(mktemp -d); tar -xzf "$T" -C "$X"; cp "$X/package/bin/bare" "$OUT/lib/libbare.so"; rm -rf "$X"
-"$REPO/node_modules/.bin/bare-pack" --linked --host android-arm64 --defer module --out "$OUT/hatch-bare.bundle" "$PKG/src/main.js"
+# lib0 (yjs, for the one-time import in legacy.js) takes webcrypto from node:crypto; Bare has none.
+IMPORTS=$(mktemp); echo "{\"node:crypto\": \"$PKG/src/node-crypto.js\"}" > "$IMPORTS"
+"$REPO/node_modules/.bin/bare-pack" --linked --host android-arm64 --defer module --imports "$IMPORTS" --out "$OUT/hatch-bare.bundle" "$PKG/src/main.js"
+rm -f "$IMPORTS"
 # Addons the bundle links: linked:lib<name>.<version>.so
 missing=0
 for l in $(LC_ALL=C grep -ao 'linked:lib[A-Za-z0-9._-]*\.so' "$OUT/hatch-bare.bundle" | sort -u | sed 's/^linked://'); do

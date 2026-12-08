@@ -727,6 +727,6 @@ export const devices = {
 };
 
 /** Hatch's own collections catalog (personal scope, every app): names and field types, never values. */
-export function catalog(): Promise<{ ns: string; c: string; fields: Record<string, string>; count: number }[]> {
+export function catalog(): Promise<{ ns: string; c: string; fields: Record<string, string>; count: number; old?: string }[]> {
   return be().call('catalog', [], null, null);
 }

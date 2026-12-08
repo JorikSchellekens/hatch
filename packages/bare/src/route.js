@@ -12,7 +12,7 @@ const HATCH = new Set([
   'put', 'update', 'del', 'write', 'get', 'records', 'totals', 'catalog', 'filePut', 'fileGet',
   'info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
   'devices', 'deviceInvite', 'joinDevice', 'removeDevice',
-  'setMe', 'suspend', 'resume',
+  'setMe', 'suspend', 'resume', 'importReport',
   'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
 ]);
 const DATA = new Set(['put', 'update', 'del', 'write', 'get', 'records', 'totals', 'filePut']);

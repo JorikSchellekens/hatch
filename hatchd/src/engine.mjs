@@ -17,7 +17,7 @@ import { summarizeChange } from './summary.mjs';
 import { refreshGlyph } from './glyph.mjs';
 import { S, stepLine, sheetStep, collapseSteps } from './strings.mjs';
 import * as theme from './theme.mjs';
-import { dataContext, getCatalog } from './data.mjs';
+import { dataContext, getCatalog, importedContext } from './data.mjs';
 import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
 import * as rules from './rules.mjs';
 
@@ -86,6 +86,21 @@ export function openRequestIn(text) {
 const stripOpen = (answer) => String(answer || '').replace(/^\s*OPEN APP:.*$/gim, '').trim();
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
+
+/** The app's own code (top-level .ts/.tsx), for what the after-update prompt says about its old data. */
+function appSource(appId) {
+  try {
+    const dir = apps.appDir(appId);
+    return fs
+      .readdirSync(dir)
+      .filter((n) => /\.(tsx?|jsx?)$/.test(n))
+      .map((n) => fs.readFileSync(path.join(dir, n), 'utf8'))
+      .join('\n')
+      .slice(0, 400000);
+  } catch {
+    return '';
+  }
+}
 
 export class Engine {
   constructor(emit) {
@@ -1062,6 +1077,7 @@ export class Engine {
       `Keep how it looks and works, never change stored data or its shape` +
       (appId === 'home' ? `, and do not touch layout.json (the owner's icons and pages)` : '') +
       `. Do not reply about the error; say what the app does now.` +
+      importedContext(appId, appSource(appId)) +
       SUMMARY_ASK
     );
   }

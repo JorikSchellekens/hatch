@@ -392,6 +392,8 @@ async function handle(ws, msg) {
       return;
     case 'data':
       data.setCatalog(msg.collections);
+      // Rules from before the one data layer find the app that holds an imported collection (rules.ownerOf).
+      rules.scheduleSync();
       // The window that reports data can run actions; home is preferred (actions.runAction).
       runners.set(ws, msg.window === 'home' ? 'home' : 'app');
       return;

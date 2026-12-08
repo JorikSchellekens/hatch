@@ -20,6 +20,7 @@ import path from 'path';
 import { Scope, NS_RE, C_RE, ID_RE, MAX_VALUE } from './scope.js';
 import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
+import { legacyGroups, importLegacy, readImported } from './legacy.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
@@ -86,14 +87,16 @@ export class Engine {
   /**
    * @param {object} o
    * @param {string} o.dir            private folder for this engine
+   * @param {string} [o.legacyRoot]   Hatch's private files/hatch, where apps' data from before the one data layer is (legacy.js); main.js passes it, tests pass a fixture
    * @param {object} [o.swarm]        Hyperswarm options (tests pass a testnet bootstrap)
    * @param {string} [o.linkBase]     invite link origin
    * @param {{key:string}[]} [o.blindPeers] always-on mirrors (none yet; SPEC 6.10)
    * @param {(e:object)=>void} [o.onEvent]
    */
-  constructor({ dir, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000 }) {
+  constructor({ dir, legacyRoot = null, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000 }) {
     this.followEvery = followEvery;
     this.dir = dir;
+    this.legacyRoot = legacyRoot;
     this.swarmOpts = swarm;
     this.linkBase = linkBase;
     this.blindPeers = blindPeers;
@@ -129,10 +132,22 @@ export class Engine {
     try {
       this.me = JSON.parse(fs.readFileSync(path.join(this.dir, 'me.json'), 'utf-8'));
     } catch {}
+    // Groups from before the one data layer keep their keys and members (legacy.js).
+    const imported = readImported(this.dir);
+    if (!imported) {
+      const known = new Set(this.index.map((r) => r.key));
+      const old = legacyGroups(this.dir).filter((r) => !known.has(r.key));
+      if (old.length) {
+        this.index.push(...old);
+        this._save();
+      }
+    }
     for (const rec of this.index) if (!rec.left) await this._open(rec);
     const personal = this._personalEntry();
     if (!personal) await this._newPersonal();
     else if (personal.rec.removed) await this._newPersonal(personal);
+    if (!imported && this.legacyRoot) this.imported = await importLegacy(this, this.legacyRoot);
+    else this.imported = imported;
     this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
     await this.shares.ready();
     return { device: this.device };
@@ -183,15 +198,24 @@ export class Engine {
   }
 
   async _open(rec) {
-    const scope = new Scope({ store: this.store.namespace('s-' + rec.ns), key: rec.key ? unhex(rec.key) : null, encryptionKey: unhex(rec.encryptionKey) });
+    const scope = this._scopeOf(rec);
     await scope.ready();
     const e = { scope, rec, lastSync: rec.lastSync ?? 0, version: 0, online: new Set() };
+    if (rec.legacy && !rec.removed && scope.writable && !(await scope.get('upgraded'))) {
+      await scope.append({ t: 'upgrade', scope: scope.id, at: Date.now() });
+      await scope.update();
+    }
     this.scopes.set(scope.id, e);
     scope.base.on('update', () => this._changed(e).catch((err) => this._failed('update', err)));
     this.swarm.join(scope.discoveryKey);
     await this._watchInvites(e);
     this._maybeMoved(e).catch((err) => this._failed('moved', err));
     return e;
+  }
+
+  /** Groups from before the one data layer live in the old namespace ("g-"). */
+  _scopeOf(rec) {
+    return new Scope({ store: this.store.namespace((rec.legacy ? 'g-' : 's-') + rec.ns), key: rec.key ? unhex(rec.key) : null, encryptionKey: unhex(rec.encryptionKey), legacy: !!rec.legacy });
   }
 
   async _create(kind, { appId = null, appName = null, name = '' } = {}) {
@@ -435,8 +459,14 @@ export class Engine {
 
   /** Collections in the personal scope, per app, with field types and counts (never values). */
   async catalog({ ns } = {}) {
-    const all = await this._entry('personal').scope.catalog();
+    const old = new Map((this.imported?.collections ?? []).map((x) => [x.ns + '/' + x.c, x.old]));
+    const all = (await this._entry('personal').scope.catalog()).map((x) => (old.has(x.ns + '/' + x.c) ? { ...x, old: old.get(x.ns + '/' + x.c) } : x));
     return ns ? all.filter((x) => x.ns === ns) : all;
+  }
+
+  /** What the one-time import from before the one data layer brought over (Hatch only). */
+  importReport() {
+    return this.imported ?? null;
   }
 
   // ---- files ----
@@ -465,7 +495,7 @@ export class Engine {
     if (!e) {
       const rec = this.index.find((r) => r.key === ref.scope);
       if (!rec) throw new EngineError('NO_GROUP', 'That file is from a group this phone is not in');
-      const scope = new Scope({ store: this.store.namespace('s-' + rec.ns), key: unhex(rec.key), encryptionKey: unhex(rec.encryptionKey) });
+      const scope = this._scopeOf(rec);
       await scope.ready();
       e = { scope, rec };
       transient = true;

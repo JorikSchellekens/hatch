@@ -59,7 +59,7 @@ object GroupsEngine {
     if (!BareHost.available(app)) throw IllegalStateException("Groups are not in this version of Hatch")
     val dir = File(app.filesDir, "hatch/groups").apply { mkdirs() }
     ready = CompletableDeferred()
-    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--link-base", LINK_BASE), object : BareHost.Listener {
+    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--legacy", File(app.filesDir, "hatch").absolutePath, "--link-base", LINK_BASE), object : BareHost.Listener {
       override fun onJson(obj: JSONObject) {
         val id = obj.optLong("id", 0)
         if (id != 0L) {

@@ -39,7 +39,8 @@
     "hyperdht": "6.37.0",
     "hyperswarm": "4.17.2",
     "sodium-native": "5.2.2",
-    "webtorrent": "3.0.21"
+    "webtorrent": "3.0.21",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "bare": "1.40.0",

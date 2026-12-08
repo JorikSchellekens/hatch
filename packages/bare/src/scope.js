@@ -20,6 +20,10 @@
 //   leave    {t}                                     m/<own device>.removed
 //   moved    {t,key,sealed,at}                       moved (whoever may remove)
 //   rekey    {t,device,writer,base}                  k/<device> (after a move)
+//   upgrade  {t,scope,at}                            a group made before the one data layer
+//                                                    (legacy.js): its c/<c>/<id> records move to
+//                                                    r/_/.., file references gain hatchFile/scope
+//   patch    the old name of update (phones still on the old Hatch)
 //
 // Record keys (the read paths, all bounded ranges or point gets):
 //   r/<ns>/<c>/<id>            {v,at,by}  by id (point get; id order)
@@ -137,15 +141,20 @@ export async function apply(nodes, view, host) {
       case 'uninvite':
         if (typeof op.id === 'string') await view.del('i/' + op.id);
         break;
+      case 'upgrade':
+        if (!personal) await upgradeView(view, op);
+        break;
       case 'put':
+      case 'patch':
       case 'update': {
         const ns = personal ? op.ns : '_';
         if (!NS_RE.test(ns ?? '') || !C_RE.test(op.c ?? '') || !ID_RE.test(op.id ?? '')) break;
         if (!op.v || typeof op.v !== 'object' || Array.isArray(op.v)) break;
         const rk = rkey(ns, op.c, op.id);
         const old = await get(view, rk);
-        if (op.t === 'update' && !old) break; // a deleted record stays deleted
-        const v = cleanValue(op.t === 'update' ? { ...old.v, ...op.v } : op.v);
+        const merge = op.t !== 'put';
+        if (merge && !old) break; // a deleted record stays deleted
+        const v = cleanValue(merge ? { ...old.v, ...op.v } : op.v);
         const at = isNum(op.at) && op.at >= 0 ? op.at : (old?.at ?? 0);
         const rec = { v, at, by: op.t === 'put' ? device : (old?.by ?? device) };
         if (old) await view.del(tkey(ns, op.c, old.at, op.id));
@@ -192,6 +201,47 @@ export async function apply(nodes, view, host) {
   }
 }
 
+/** A file reference as groups kept it before the one data layer: {core, blob, size, name, type}. */
+const isOldFileRef = (x) => !!x && typeof x === 'object' && !Array.isArray(x) && x.hatchFile === undefined && typeof x.core === 'string' && x.core.length === 64 && !!x.blob && typeof x.blob === 'object';
+
+function upgradeFiles(v, scope) {
+  if (typeof scope !== 'string' || !/^[0-9a-f]{64}$/.test(scope)) return v;
+  const up = (x) => (isOldFileRef(x) ? { hatchFile: 1, scope, ...x } : x);
+  const out = {};
+  for (const [k, x] of Object.entries(v)) out[k] = Array.isArray(x) ? x.map(up) : up(x);
+  return out;
+}
+
+/**
+ * A group from before the one data layer (legacy.js): its records were kept as
+ * c/<c>/<id> {v,at,by,first}. Moved once, the first time any member's upgrade
+ * op is applied; every device applies the same op the same way.
+ */
+async function upgradeView(view, op) {
+  if (await get(view, 'upgraded')) return;
+  const old = [];
+  for await (const { key, value } of view.createReadStream({ gt: 'c/', lt: 'c/\xff' })) old.push({ key, value });
+  for (const { key, value } of old) {
+    await view.del(key);
+    const i = key.indexOf('/', 2);
+    const c = key.slice(2, i);
+    const id = key.slice(i + 1);
+    if (!C_RE.test(c) || !ID_RE.test(id) || !value?.v || typeof value.v !== 'object') continue;
+    const at = isNum(value.at) && value.at >= 0 ? value.at : 0;
+    const v = cleanValue(upgradeFiles(value.v, op.scope));
+    const rec = { v, at, by: value.by ?? null };
+    const had = await get(view, rkey('_', c, id));
+    if (had) {
+      await view.del(tkey('_', c, had.at, id));
+      await account(view, '_', c, had.v, null, -1);
+    }
+    await view.put(rkey('_', c, id), rec);
+    await view.put(tkey('_', c, at, id), rec);
+    await account(view, '_', c, null, v, 1);
+  }
+  await view.put('upgraded', { at: isNum(op.at) ? op.at : 0, records: old.length });
+}
+
 /** A record as apps see it: their fields, then id, at (ms) and by (the device that last put it; update keeps it). */
 export const shape = (id, rec) => ({ ...rec.v, id, at: rec.at, by: rec.by });
 
@@ -201,10 +251,12 @@ export class Scope {
    * @param {import('corestore')} o.store  a namespace of the engine's store for this scope
    * @param {Buffer|null} o.key            null to create
    * @param {Buffer} o.encryptionKey
+   * @param {boolean} [o.legacy]          a group made before the one data layer (its files core has the old name and key)
    */
-  constructor({ store, key, encryptionKey }) {
+  constructor({ store, key, encryptionKey, legacy = false }) {
     this.store = store;
     this.encryptionKey = encryptionKey;
+    this.legacy = legacy;
     this.base = new Autobase(store, key, { open: openView, apply, valueEncoding: 'json', encryptionKey, ackInterval: 1000 });
     this.blobs = new Map(); // ns -> this device's Hyperblobs for that namespace
   }
@@ -221,7 +273,7 @@ export class Scope {
   async blobsFor(ns) {
     let b = this.blobs.get(ns);
     if (!b) {
-      const core = this.store.get({ name: 'files/' + ns, encryption: { key: blobKeyOf(this.encryptionKey, ns) } });
+      const core = this.store.get({ name: this.legacy && ns === '_' ? 'files' : 'files/' + ns, encryption: { key: this._blobKey(ns) } });
       b = new Hyperblobs(core);
       this.blobs.set(ns, b);
     }
@@ -233,10 +285,14 @@ export class Scope {
   async remoteBlobs(ns, coreKeyHex) {
     const mine = await this.blobsFor(ns);
     if (coreKeyHex === hex(mine.core.key)) return mine;
-    const core = this.store.get({ key: b4a.from(coreKeyHex, 'hex'), encryption: { key: blobKeyOf(this.encryptionKey, ns) } });
+    const core = this.store.get({ key: b4a.from(coreKeyHex, 'hex'), encryption: { key: this._blobKey(ns) } });
     const b = new Hyperblobs(core);
     await b.ready();
     return b;
+  }
+
+  _blobKey(ns) {
+    return this.legacy && ns === '_' ? crypto.hash([this.encryptionKey, b4a.from('hatch-files')]) : blobKeyOf(this.encryptionKey, ns);
   }
 
   get key() { return this.base.key; }

@@ -60,6 +60,20 @@
   - Tests: packages/bare/test 38 pass (data.test.js, engine, process, share, link, examples);
     kit records.test.ts 8; hatchd handles 3, rules 12, harness and review pass.
   - Not run on a phone: all of it (Kotlin compiles only in CI). See TESTING.md "One data layer".
+  - One-time import (manager 2026-12-08: the owner's phone has real data; never wipe):
+    `packages/bare/src/legacy.js`. hatch.data collections, useStore / hatch.store, useShared /
+    useSharedList / useSharedText / hatch.shared (Yjs, decoded in Bare) become records in each
+    app's personal namespace; old groups keep their keys and members (upgrade op in scope.js).
+    Marker `groups/imported.json`; old files are never touched. The after-update fix prompt
+    lists each app's imported collections and fields. Tests: packages/bare/test/legacy.test.js
+    (3: every old format, once only, old group with two members syncing after both update);
+    hatchd/test/imported.test.mjs. The import ran in Bare on the Mac (yjs through
+    bare-pack --imports); on the phone: needs checking (TESTING.md).
+    Rules made before that name another app's old collection (`water.glasses` in an
+    Automations rule) read that app's imported records (rules.ownerOf, resynced when the
+    catalog arrives). Values too big for one record become JSON files the record points to.
+    Not imported: old grants (`_grants.json` was per collection; the owner is asked again
+    per app) and torn Yjs lines (listed in the report, as the old kit skipped them too).
 - 2026-12-08: One way for apps to travel between phones: Share sends a link, the app comes over
   P2P from the sender's phone, and the sender's changes follow it (owner: "would be great if it
   was just an intent and it fetches over p2p"; then "app updates must also travel over P2P"; then

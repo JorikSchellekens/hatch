@@ -12,7 +12,8 @@ let last = '';
 
 async function report(force: boolean) {
   try {
-    const list = (await catalog()).map((x) => ({ app: x.ns, name: x.c, fields: x.fields }));
+    // `old`: the collection holds what the app saved before the one data layer (the import, SPEC 6.6).
+    const list = (await catalog()).map((x) => ({ app: x.ns, name: x.c, fields: x.fields, ...(x.old ? { old: x.old } : {}) }));
     const json = JSON.stringify(list);
     if (!force && json === last) return;
     last = json;

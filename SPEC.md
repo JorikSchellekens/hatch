@@ -777,6 +777,28 @@ invite links, and code that reads the target.
 
 **Self-tests** (SPEC 4.4) read the real app's records and keep their writes in memory.
 
+**The one-time import** (owner 2026-12-08: never wipe Hatch data; `packages/bare/src/legacy.js`).
+On the first engine start after the update (`--legacy files/hatch`), what apps saved with the
+old APIs becomes records in each app's personal namespace; `groups/imported.json` marks it done
+and keeps the report. The old files stay where they were (a later release can remove them).
+- `data/<name>.jsonl` (hatch.data): collection `<name>` in the owner app's namespace, same ids
+  and `at`; the newest line wins, deletes stay deleted.
+- `store/<app>.json` (useStore, hatch.store): collection `store`, id = key, `{key, value}`.
+- `shared/<app>.log` (Yjs): `useShared` keys in `shared` (`{key, value}`), `useSharedList` items
+  (and `useShared` arrays too big for one record) in `lists` (id `<key>-<index>`,
+  `{list, index, value}`), `useSharedText` in `texts` (`{key, text}`), other roots in `doc`.
+  `at` is the file's last change (Yjs keeps no times). A value too big for one record (64 KB)
+  that is not a list goes in a JSON file (Hyperblobs); its record keeps the key and `file`.
+- Old groups (`groups/groups.json`, namespace `g-`): reopened as group scopes with the same keys,
+  members, invites and app link (`legacy: true`, files from the old files core). The first member
+  on the new Hatch appends an `upgrade` op; applying it moves the old `c/<c>/<id>` records to the
+  new layout and gives file references their scope. `patch` is kept as another name for `update`
+  for phones still on the old Hatch.
+- The engine's catalog marks imported collections (`old`), and the after-update fix turn tells
+  Claude, per app, which they are and their fields (`hatchd/src/data.mjs` importedContext).
+- Yjs is in the Bare bundle only for this; lib0's `node:crypto` maps to `src/node-crypto.js`
+  (`bare-pack --imports` in pack-android.sh).
+
 ### 6.7 The owner's devices, and other apps' records (owner decisions 2026-12-06, 2026-12-08)
 
 **Own devices.** Home settings, Your devices: *Add a device* shows a one-time code (10 minutes)

@@ -20,6 +20,7 @@ import { claudeOnce } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { readDeclared, normalize } from './actions.mjs';
 import * as core from './rules/core.mjs';
+import { getCatalog } from './data.mjs';
 
 export { core };
 
@@ -64,6 +65,13 @@ export function isLocalApp(appId) {
   return !!m && m.origin !== 'received';
 }
 
+/** Which app holds an imported hatch.data collection, when `app` has none of that name and exactly one app does. */
+export function ownerOf(collection, app, list = getCatalog()) {
+  if (list.some((c) => c.app === app && c.name === collection)) return null;
+  const owners = list.filter((c) => c.name === collection && c.old === 'hatch.data').map((c) => c.app);
+  return owners.length === 1 ? owners[0] : null;
+}
+
 /** The validation context for rules owned by `appId`. */
 export function contextFor(appId) {
   const m = apps.readManifest(appId);
@@ -71,6 +79,7 @@ export function contextFor(appId) {
     app: appId,
     received: m?.origin === 'received',
     isLocalApp,
+    ownerOf,
     action: (a, id) => {
       const mm = apps.readManifest(a);
       if (!mm || mm.origin === 'received') return null;

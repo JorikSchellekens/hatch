@@ -45,8 +45,20 @@ access > Hatch off).
       or heat difference (the 2 s poll's cost needs measuring).
 ## One data layer: records, groups, your devices (APK after the feat/one-data-layer merge; needs two phones with this APK)
 
-This build drops the old saved state (useShared, useStore, hatch.data) with no migration: apps
-start empty and the after-update pass moves their code to the new API. Phone A and phone B.
+Old saved state (hatch.data, useStore, useShared, old groups) is imported once on the first
+start; the after-update pass moves each app's code to the new API and is told what was imported.
+Phone A and phone B.
+
+**The import (do this first, on the phone with real data, before anything else)**
+- [ ] Before installing: note a few numbers you can check (puffs this week in Break My Vaping,
+      a Budget total, a Gym session, Plants, Pomodoro settings, the last Trip Split expense and
+      Group Chat message).
+- [ ] Install. Open Hatch: the Getting fixed screen runs for the apps. When done, each app shows
+      the same numbers as before. Write down any app that came back empty or different.
+- [ ] Trip Split and Group Chat: the same group, the same members, the old expenses and messages.
+      A new message from the other phone (once it has this APK too) arrives.
+- [ ] Say so if anything is missing: the old files are still on the phone and nothing was
+      deleted, so it can be imported again by a fix.
 
 **Two-device personal sync**
 - [ ] A: Home settings shows **Your devices** with this phone. Tap **Add a device**: a code
