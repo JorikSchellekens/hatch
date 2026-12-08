@@ -13,7 +13,7 @@ const nudge = {
   id: 'waterNudge',
   name: 'Water nudge',
   when: { type: 'time', at: '9:00', days: [1, 2, 3, 4, 5, 9] },
-  if: [{ type: 'data', collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: '6', where: { kind: 'tap', 'bad key': 1 } }],
+  if: [{ type: 'data', collection: 'glasses', since: 'today', measure: 'count', op: '<', value: '6', where: { kind: 'tap', 'bad key': 1 } }],
   do: [{ type: 'notify', body: 'Time for water', buttons: [{ label: 'Add a glass', action: 'addGlass', params: { count: '2' } }] }],
 };
 
@@ -21,7 +21,7 @@ test('a good rule is cleaned: times padded, bad days and keys dropped, params ty
   const { rule, errors } = R.validateRule(nudge, ctx);
   expect(errors).toBeUndefined();
   expect(rule.when).toEqual({ type: 'time', at: '09:00', days: [1, 2, 3, 4, 5] });
-  expect(rule.if[0]).toEqual({ type: 'data', collection: 'water.glasses', since: 'today', where: { kind: 'tap' }, measure: 'count', op: '<', value: 6 });
+  expect(rule.if[0]).toEqual({ type: 'data', collection: 'glasses', app: 'water', since: 'today', where: { kind: 'tap' }, measure: 'count', op: '<', value: 6 });
   expect(rule.do[0].buttons[0]).toEqual({ label: 'Add a glass', action: 'addGlass', params: { count: 2 } });
   expect(rule.on).toBeUndefined();
 });
@@ -31,7 +31,12 @@ test('refused: unknown actions, other people\'s apps, short intervals, loops, ba
   expect(v({ when: { type: 'time', at: '08:00' }, do: [{ type: 'action', action: 'nope' }] })).toMatch(/not declared/);
   expect(v({ when: { type: 'time', at: '08:00' }, do: [{ type: 'action', app: 'gift', action: 'zap' }] })).toMatch(/not one of the owner's own apps/);
   expect(v({ when: { type: 'interval', minutes: 5 }, do: [{ type: 'notify', body: 'hi' }] })).toMatch(/15/);
-  expect(v({ when: { type: 'data', collection: 'water.glasses' }, do: [{ type: 'write', collection: 'water.glasses' }] })).toMatch(/same collection/);
+  expect(v({ when: { type: 'data', collection: 'glasses' }, do: [{ type: 'write', collection: 'glasses' }] })).toMatch(/same collection/);
+  // Another app's collection of the same name is not a loop; other people's apps are refused.
+  expect(v({ when: { type: 'data', collection: 'glasses', app: 'agenda' }, do: [{ type: 'write', collection: 'glasses' }] })).toBe('');
+  expect(v({ when: { type: 'data', collection: 'glasses', app: 'gift' }, do: [{ type: 'speak', text: 'x' }] })).toMatch(/owner's apps/);
+  expect(v({ when: { type: 'manual' }, do: [{ type: 'write', app: 'agenda', collection: 'glasses' }] })).toMatch(/own app/);
+  expect(v({ when: { type: 'data', collection: 'my glasses' }, do: [{ type: 'speak', text: 'x' }] })).toMatch(/collection/);
   expect(v({ when: { type: 'event', name: 'ping' }, do: [{ type: 'emit', name: 'ping' }] })).toMatch(/emit the event/);
   expect(v({ when: { type: 'time', at: '08:00' }, do: [{ type: 'notify', body: 'x' }] }, { ...ctx, received: true })).toBe('');
   expect(v({ when: { type: 'time', at: '08:00' }, do: [{ type: 'action', action: 'addGlass' }] }, { ...ctx, received: true })).toMatch(/cannot run actions/);
@@ -54,7 +59,7 @@ test('every trigger, state and step kind validates', () => {
     { type: 'appOpened', package: 'com.spotify.music' },
     { type: 'notification', package: 'com.ubercab', match: '(\\d+) min', number: { op: '<=', value: 2 } },
     { type: 'calendar', on: 'start', before: 10 },
-    { type: 'data', collection: 'water.glasses' },
+    { type: 'data', collection: 'glasses' },
     { type: 'event', name: 'goalReached', app: 'agenda' },
     { type: 'manual' },
   ];
@@ -76,7 +81,7 @@ test('every trigger, state and step kind validates', () => {
   expect(R.validateRule({ id: 'a', name: 'A', when: { type: 'manual' }, if: states.slice(5), do: [{ type: 'speak', text: 'x' }] }, ctx).errors).toBeUndefined();
   const steps = [
     { type: 'action', app: 'agenda', action: 'readAgenda' },
-    { type: 'write', collection: 'water.glasses', fields: { ml: 250 } },
+    { type: 'write', collection: 'glasses', fields: { ml: 250 } },
     { type: 'open', package: 'com.spotify.music' },
     { type: 'speak', text: 'Hello', volume: 80 },
     { type: 'play', query: 'get out of bed', package: 'com.spotify.music', volume: 90 },

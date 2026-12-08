@@ -49,7 +49,7 @@ export function improvePrompt({ name, digest, before }) {
     '',
     'Rules:',
     '- One change only, small enough to describe in a few words.',
-    "- Never delete or reset the person's data. Do not change how stored data is shaped: keep every useShared and useStore key and the shape of its values, and do not rename, move or delete files the app writes.",
+    "- Never delete or reset the person's data. Do not change how stored data is shaped: keep every collection name and the shape of its records, and do not rename, move or delete files the app writes.",
     '- Keep everything that works today working.',
     '- Add one line to NOTES.md about what you changed and why.',
     '',

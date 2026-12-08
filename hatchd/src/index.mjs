@@ -62,7 +62,7 @@
 //                                         appId, undoUpdate:true, message} (Go back to before the update)
 //   {type:"resetTheme", requestId?}    -> {type:"restored", appId:"theme", requestId, commit, to:null, reset:true, theme}
 //                                         (broadcast; theme.json back to no overrides, with its own Undo)
-//   {type:"data", collections:[{name, owner, fields}], window?:"home"|"app"} (hatch.data catalog: names and
+//   {type:"data", collections:[{app, name, fields}], window?:"home"|"app"} (the records catalog: names and
 //                                         field types, never values; the window can then run actions)
 //   {type:"actionResult", requestId, ok, text?, error?, ms?} (the host ran an action)
 //   {type:"runAction", appId, action, params?, requestId, timeoutMs?} -> {type:"actionRan", requestId, ok, text?, error?}

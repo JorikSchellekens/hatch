@@ -243,8 +243,8 @@ export function newAppId(name, taken = () => false) {
 // The app's files go in a git commit (so Undo, Go back or Bring back puts them
 // back). What git does not keep (.hatch/: chat, session, grants, pictures;
 // dist/; node_modules/) waits in <root>/removed/<id>/ until the app comes back.
-// What the app saved (useStore, useShared, hatch.data) is in Hatch's private
-// storage, keyed by the app id, and is never touched here.
+// What the app saved (its records, useData) is in Hatch's data engine, under
+// the app id, and is never touched here.
 
 export const removedDir = (id) => path.join(config.root, 'removed', id);
 

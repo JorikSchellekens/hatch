@@ -410,11 +410,11 @@ const KINDS =
   `place {place: a saved place name, on arrive|leave}, wifi {on connect|disconnect, ssid?}, bluetooth {on connect|disconnect, device?}, charging {on true|false}, battery {below %}, ` +
   `screen {on on|off|unlock}, headphones {on connect|disconnect}, appOpened {package (Android) or app (Hatch app id)}, ` +
   `notification {package (Android package, e.g. com.ubercab for Uber, com.whatsapp), label (its name), contains? (words), match? (a regular expression over title and text whose first group is a number), number? {op, value} (compares that number)}, ` +
-  `calendar {on start|end, before minutes?}, data {collection} (a record was added), event {name, app?} (an app emitted it), manual {} (only when run by hand).\n` +
+  `calendar {on start|end, before minutes?}, data {collection, app?} (a record was added; app defaults to the rule's own app), event {name, app?} (an app emitted it), manual {} (only when run by hand).\n` +
   `States ("if", all must hold, optional): time {from, to}, day {days}, place {place, at bool}, wifi {ssid?, on bool}, bluetooth {device?, on bool}, charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on}, ` +
-  `data {collection, since hour|today|24h|week|7d, where?, measure count|sum:<field>, op, value} (e.g. "fewer than 6 glasses today" is {type:"data", collection:"water.glasses", since:"today", measure:"count", op:"<", value:6}).\n` +
+  `data {collection, app?, since hour|today|24h|week|7d, where?, measure count|sum:<field>, op, value} (e.g. "fewer than 6 glasses today" is {type:"data", app:"water", collection:"glasses", since:"today", measure:"count", op:"<", value:6}).\n` +
   `Steps ("do", 1 to 8): action {action, app?, params?} (an app's action from the list; app defaults to the rule's own app), notify {body, title?, buttons? [{label, action, app?}], open? (app id)}, ` +
-  `write {collection, fields}, open {app | package}, speak {text, volume? %}, play {query (song, artist or playlist name) | uri, package? (com.spotify.music for Spotify), volume? %}, dnd {mode off|priority|alarms|silence}, ` +
+  `write {collection, fields} (a record in the rule's own app), open {app | package}, speak {text, volume? %}, play {query (song, artist or playlist name) | uri, package? (com.spotify.music for Spotify), volume? %}, dnd {mode off|priority|alarms|silence}, ` +
   `ringer {mode normal|vibrate|silent}, volume {stream media|ring|alarm|notification, percent}, torch {on}, timer {minutes, label?}, alarm {at, label?}, emit {name, data?}, claude {prompt} (Claude changes an app in the background; only when they ask for that). ` +
   `Text may use {result} (the last action's answer) and the event's values: {title} {text} {n} (notification; n is the number "match" found), {level}, {ssid}, {device}, {place}, {event}.\n` +
   `Every type field is "type", e.g. {"type": "time", "at": "21:00"}. "Tell me X" means: run the action that gets X, then notify with body "{result}". "Nudge me" or "remind me" means a notify step. ` +
@@ -429,7 +429,7 @@ export function promptFor(text, { actions = [], collections = [], rules = all(),
     `Their rules (JSON):\n${JSON.stringify(shown)}\n` +
     (recent ? `The one they changed last (what "it" means): ${recent}\n` : '') +
     `\nActions their apps offer (appId/actionId):\n${actions.length ? actions.map(actionLine).join('\n') : '(none)'}\n\n` +
-    `Their data collections (names and field types; values stay on the phone):\n${collections.length ? collections.map((c) => `- ${c.name} (${c.owner ?? 'unknown app'}): ${Object.entries(c.fields || {}).map(([k, t]) => `${k} ${t}`).join(', ') || 'no fields yet'}`).join('\n') : '(none)'}\n\n` +
+    `Their apps' collections (app/collection and field types; values stay on the phone):\n${collections.length ? collections.map((c) => `- ${c.app}/${c.name}: ${Object.entries(c.fields || {}).map(([k, t]) => `${k} ${t}`).join(', ') || 'no fields yet'}`).join('\n') : '(none)'}\n\n` +
     `Saved places: ${placeList.length ? placeList.map((p) => p.name).join(', ') : '(none)'}\n\n` +
     `${KINDS}\n\n` +
     `Answer with op:\n` +

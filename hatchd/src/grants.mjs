@@ -15,7 +15,7 @@ const NAMES = {
   calendar: 'calendar, read (hatch.calendar.events / calendars)',
   calendarWrite: 'calendar, add events (hatch.calendar.addEvent / updateEvent / deleteEvent)',
   contacts: 'contacts (hatch.contacts)',
-  data: 'the data your apps keep (hatch.data)',
+  data: "other apps' records (useList with {app})",
   photos: 'photos the person picks (hatch.photos)',
   ble: 'Bluetooth',
   nearby: 'nearby phones',

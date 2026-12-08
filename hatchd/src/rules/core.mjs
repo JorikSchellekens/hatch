@@ -23,7 +23,8 @@ export const DEFAULT_COOLDOWN = 1;
 export const RULE_ID_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
 export const APP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const ACTION_ID_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
-export const COLLECTION_RE = /^[a-z][a-z0-9_-]{0,31}(\.[a-z][a-z0-9_-]{0,31}){1,3}$/;
+/** A collection in an app's personal records (SPEC 6.6): "glasses". Which app's: the rule's, or `app`. */
+export const COLLECTION_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
 export const EVENT_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,39}$/;
 /** A saved place's name: 1 to 30 characters, no quotes, braces or control characters. Stored lowercase. */
 export const PLACE_RE = /^[^\u0000-\u001f"\\{}]{1,30}$/;
@@ -185,8 +186,8 @@ function cleanTrigger(t, ctx, errors) {
       return { type, on, ...(before ? { before } : {}), ...(contains ? { contains } : {}) };
     }
     case 'data': {
-      if (!COLLECTION_RE.test(String(t.collection))) return errors.push('data needs "collection" like "water.glasses"'), null;
-      return { type, collection: t.collection };
+      const where = dataOf(t, ctx, errors, 'data');
+      return where && { type, ...where };
     }
     case 'event': {
       const name = str(t.name, 40);
@@ -201,7 +202,16 @@ function cleanTrigger(t, ctx, errors) {
   return null;
 }
 
-function cleanState(c, errors) {
+/** {collection, app}: a collection of the rule's app, or of `app` (another of the owner's apps). */
+function dataOf(x, ctx, errors, what) {
+  if (!COLLECTION_RE.test(String(x.collection))) return errors.push(`${what} needs "collection" like "glasses"`), null;
+  const app = x.app ?? ctx.app ?? null;
+  if (app != null && !APP_ID_RE.test(String(app))) return errors.push(`${what} "app" must be an app id`), null;
+  if (app != null && ctx.isLocalApp && app !== ctx.app && !ctx.isLocalApp(app)) return errors.push(`${what} "app" must be one of the owner's apps`), null;
+  return { collection: x.collection, ...(app ? { app } : {}) };
+}
+
+function cleanState(c, errors, ctx = {}) {
   if (!isObj(c) || !STATES.includes(c.type)) return errors.push(`each "if" needs "type": one of ${STATES.join(', ')}`), null;
   const type = c.type;
   switch (type) {
@@ -240,7 +250,8 @@ function cleanState(c, errors) {
       return { type, op: c.op, value };
     }
     case 'data': {
-      if (!COLLECTION_RE.test(String(c.collection))) return errors.push('data state needs a collection name'), null;
+      const at = dataOf(c, ctx, errors, 'data state');
+      if (!at) return null;
       const since = SINCE.includes(c.since) ? c.since : 'today';
       const measure = c.measure == null || c.measure === 'count' ? 'count' : /^sum:[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(String(c.measure)) ? c.measure : null;
       if (!measure) return errors.push('data state "measure" must be "count" or "sum:<field>"'), null;
@@ -248,7 +259,7 @@ function cleanState(c, errors) {
       const value = Number(c.value);
       if (!Number.isFinite(value)) return errors.push('data state needs a number "value"'), null;
       const where = values(c.where, 5);
-      return { type, collection: c.collection, since, ...(Object.keys(where).length ? { where } : {}), measure, op: c.op, value };
+      return { type, ...at, since, ...(Object.keys(where).length ? { where } : {}), measure, op: c.op, value };
     }
   }
   return null;
@@ -316,7 +327,9 @@ function cleanStep(s, ctx, errors) {
       return { type, body, ...(title ? { title } : {}), ...(buttons.length ? { buttons } : {}), ...(open ? { open } : {}) };
     }
     case 'write': {
-      if (!COLLECTION_RE.test(String(s.collection))) return errors.push('write needs "collection" like "water.glasses"'), null;
+      // Writes go to the rule's own app's records only.
+      if (!COLLECTION_RE.test(String(s.collection))) return errors.push('write needs "collection" like "glasses"'), null;
+      if (s.app != null && s.app !== ctx.app) return errors.push("write goes to the rule's own app's records"), null;
       return { type, collection: s.collection, fields: values(s.fields) };
     }
     case 'open': {
@@ -408,7 +421,7 @@ export function validateRule(input, ctx = {}, prev = null) {
   const when = cleanTrigger(input.when, ctx, errors);
   const conds = [];
   for (const c of (Array.isArray(input.if) ? input.if : input.if == null ? [] : [input.if]).slice(0, MAX_STATES)) {
-    const s = cleanState(c, errors);
+    const s = cleanState(c, errors, ctx);
     if (s) conds.push(s);
   }
   const steps = [];
@@ -420,7 +433,7 @@ export function validateRule(input, ctx = {}, prev = null) {
   }
   if (!doList.length) errors.push('a rule needs at least one step in "do"');
   // No loops: a rule started by new data may not write to that collection.
-  if (when?.type === 'data' && steps.some((s) => s.type === 'write' && s.collection === when.collection)) {
+  if (when?.type === 'data' && (when.app ?? ctx.app) === ctx.app && steps.some((s) => s.type === 'write' && s.collection === when.collection)) {
     errors.push('a rule started by new data cannot write to the same collection');
   }
   if (when?.type === 'event' && !when.app && steps.some((s) => s.type === 'emit' && s.name === when.name)) {
@@ -609,7 +622,7 @@ export function whenLine(t, { today = null } = {}) {
     case 'calendar':
       return t.before ? `${t.before} min before events` : t.on === 'end' ? 'when events end' : 'when events start';
     case 'data':
-      return `when you add to ${t.collection}`;
+      return `when you add to ${t.app ? `${t.app} ` : ''}${t.collection}`;
     case 'event':
       return `on ${t.app ? `${t.app} ` : ''}${t.name}`;
     case 'manual':

@@ -50,7 +50,7 @@ const HATCH_NOTE = (taken) =>
   `Change nothing. You may read any of their apps (../<id>/: code and NOTES.md). How much they use each app: ../<id>/.hatch/usage.json, ` +
   `"days" by date with s (sessions) and ms (time in it); read only those two, answer with totals, never quote anything else in the file. ` +
   `Sharing an app: press and hold its icon, Share sends a link in any chat app, their friend's Hatch fetches it from this phone and gets later changes; ` +
-  `Share as file sends a copy. You see which hatch.data collections exist, not the values in them, ` +
+  `Share as file sends a copy. You see which collections the apps keep, not the values in them, ` +
   `and you cannot see their calendar, contacts, health, photos or notifications: only an app on the phone can. Say so plainly, never guess, ` +
   `and when an app would answer it, offer to make one. Never make an app they did not ask for.\n` +
   `- A new app or tool: make it in a new folder ../<id>/ (id: short, lowercase letters, digits and dashes; not one of: ${taken}). ` +
@@ -394,7 +394,7 @@ export class Engine {
     // The rules before Claude ran: the Done card says what the new ones still need allowed.
     turn.rulesBefore = turn.auto ? null : rules.snapshot();
     try {
-      // Every turn sees the phone's hatch.data collections (SPEC 6.7).
+      // Every turn sees the apps' collections on the phone (SPEC 6.6).
       answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId) + (turn.auto ? '' : rules.accessNote()));
       if (turn.cancelled) return this.#stopped(turn);
 

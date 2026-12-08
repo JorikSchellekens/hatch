@@ -1,12 +1,14 @@
-// What Claude knows about the person's data (SPEC 6.7). The data itself stays
-// in Hatch's private storage on the phone; the host sends hatchd only each
-// collection's name, owner and field types ({type:"data", collections}), and
-// hatchd adds that list to every turn's prompt so Claude reuses collections.
+// What Claude knows about the person's data (SPEC 6.6). The records stay in
+// Hatch's data engine on the phone; the host sends hatchd only each app's
+// collection names and field types ({type:"data", collections:[{app, name,
+// fields}]}), and hatchd adds that list to every turn's prompt so Claude
+// reuses collections.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const NAME_RE = /^[a-z][a-z0-9_-]{0,31}(\.[a-z][a-z0-9_-]{0,31}){1,3}$/;
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
+const APP_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const FIELD_RE = /^[A-Za-z_$][A-Za-z0-9_$]{0,39}$/;
 const TYPE_RE = /^(string|number|boolean|object|array)( \| (string|number|boolean|object|array))*$/;
 
@@ -25,20 +27,19 @@ function load() {
   return catalog;
 }
 
-/** Only well-formed names, owners and type names get through (this text goes into prompts). */
+/** Only well-formed names, app ids and type names get through (this text goes into prompts). */
 export function clean(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const c of list.slice(0, 200)) {
-    if (!c || !NAME_RE.test(String(c.name))) continue;
-    const owner = typeof c.owner === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(c.owner) ? c.owner : null;
+    if (!c || !NAME_RE.test(String(c.name)) || !APP_RE.test(String(c.app))) continue;
     const fields = {};
     for (const [k, t] of Object.entries(c.fields && typeof c.fields === 'object' ? c.fields : {}).slice(0, 30)) {
       if (FIELD_RE.test(k) && TYPE_RE.test(String(t))) fields[k] = String(t);
     }
-    out.push({ name: c.name, owner, fields });
+    out.push({ app: c.app, name: c.name, fields });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  return out.sort((a, b) => a.app.localeCompare(b.app) || a.name.localeCompare(b.name));
 }
 
 /** {type:"data", collections} from the host. */
@@ -61,11 +62,11 @@ export function dataContext(appId) {
   if (!list.length) return '';
   const lines = list.map((c) => {
     const f = Object.entries(c.fields).map(([k, t]) => `${k}: ${t}`).join(', ');
-    const who = c.owner === appId ? 'this app' : c.owner ? `app "${c.owner}"` : 'no app yet';
-    return `- ${c.name} (owned by ${who})${f ? `: ${f}` : ''}`;
+    const who = c.app === appId ? 'this app' : `app "${c.app}", read with useList('${c.name}', {app: '${c.app}'})`;
+    return `- ${c.name} (${who})${f ? `: ${f}` : ''}`;
   });
   return (
-    `\n\n(Hatch note, not from the person: collections in hatch.data on this phone. ` +
+    `\n\n(Hatch note, not from the person: collections in the apps' personal records on this phone. ` +
     `Reuse one when it holds the same kind of thing; never make a parallel one. Values stay on the phone.\n${lines.join('\n')})`
   );
 }
