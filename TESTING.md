@@ -50,6 +50,35 @@ once: try B on mobile data).
       home does not change again when A changes theirs.
 
 ---
+## Routing check on the Mac, before a release (real Claude, no phone)
+
+What the home bar does with each prompt in `hatchd/test/routing-prompts.json`: chat, a new
+app, a change, the agent opening an app (`OPEN APP:`), or the bar opening it at once with no
+Claude turn ("open gym"). The 12 prompts from the build 227 run are in it, plus the open,
+usage and sharing ones. It runs hatchd against a temp `/sdcard/Hatch` with the shipped home
+and two seeded apps (Gym, Reading, with a week of usage), and needs `claude` signed in.
+
+    HATCH_ROUTING=1 HATCH_ROUTING_QUICK=1 bun hatchd/test/routing.mjs   # no app-making prompts, a few minutes
+    HATCH_ROUTING=1 bun hatchd/test/routing.mjs                         # all of them, about 15 minutes
+    HATCH_ROUTING=1 HATCH_ROUTING_ONLY=gym bun hatchd/test/routing.mjs  # prompts containing "gym"
+
+One PASS or FAIL line per prompt; the table goes to `hatchd/test/routing-last.json`
+(git-ignored). `HATCH_ROUTING_KEEP=1` keeps the temp folder, `HATCH_ROUTING_LOG=1` prints
+hatchd's log after a failure. Not part of `bun run check`: it spends real turns.
+
+## Open, usage, sharing and the bottom of apps (APK after fix/routing-gaps)
+
+1. [ ] On home, type "open gym" (any app you have): it opens at once, no Thinking. Same for
+   "open the gym app", "launch spotify", and inside another app's bar.
+2. [ ] "start a pomodoro" still goes to Hatch (Thinking), not straight to an app.
+3. [ ] "take me to my gym tracker": Hatch thinks, then opens Gym (no conversation sheet).
+4. [ ] "which of my apps do I use the most": names an app and a rough amount of time, no raw
+   event lists.
+5. [ ] "how do I share an app with a friend": press and hold, Share sends a link; Share as file.
+   Not "Send to nearby phone".
+6. [ ] Make an app with a FAB (for example "build me a budget tracker"): on its empty screen
+   the FAB sits above the Hatch bar and covers no text; a long list's last row scrolls above
+   the FAB. Nothing sits under the bar or the Undo chip.
 
 ## Builds 222 to 227 on the S22 Ultra, checked by the manager over adb (2026-12-07)
 

@@ -23,7 +23,7 @@ import * as Haptics from 'expo-haptics';
 import { requireOptionalNativeModule } from 'expo';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
-import { Text, Button, useHatchBarInset } from './components';
+import { Text, Button, useHatchBarInset, useScreenFloat } from './components';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { EMPTY_ART } from './emptyArt';
 
@@ -49,10 +49,32 @@ export function Switch({ value, onValueChange, disabled, hatchSource }: { value:
 }
 tagKind(Switch, 'switch');
 
-/** The one floating main action, bottom right, kept clear of the Hatch bar. */
-export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: { icon: string; label?: string; onPress: () => void; accessibilityLabel?: string } & Src) {
+type FabProps = { icon: string; label?: string; onPress: () => void; accessibilityLabel?: string } & Src;
+
+/**
+ * The one floating main action, bottom right, kept clear of the Hatch bar. Inside a
+ * Screen (anywhere, even in its scrolling content) the Screen floats it and ends its
+ * content above it, so it never covers the last row or an empty state.
+ */
+export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: FabProps) {
+  const screen = useScreenFloat();
+  const press = React.useRef(onPress);
+  press.current = onPress;
+  const setFab = screen?.setFab;
+  React.useEffect(() => {
+    if (!setFab) return;
+    setFab(<FabView key="fab" icon={icon} label={label} accessibilityLabel={accessibilityLabel} hatchSource={hatchSource} onPress={() => press.current()} />);
+    return () => setFab(null);
+    // hatchSource is fixed for an element; onPress goes through the ref.
+  }, [setFab, icon, label, accessibilityLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (setFab) return null;
+  return <FabView icon={icon} label={label} accessibilityLabel={accessibilityLabel} hatchSource={hatchSource} onPress={onPress} />;
+}
+
+function FabView({ icon, label, onPress, accessibilityLabel, hatchSource }: FabProps) {
   const t = useTheme();
-  const bottom = useHatchBarInset();
+  const inset = useHatchBarInset();
+  const bottom = useScreenFloat()?.fabBottom ?? inset + t.space.lg;
   const tag = useTag('button', 'FAB', keyProps({ icon, label }), hatchSource, { borderRadius: t.radius.md });
   return (
     <PaperFAB
@@ -61,7 +83,7 @@ export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: {
       label={label}
       onPress={onPress}
       accessibilityLabel={accessibilityLabel ?? label}
-      style={{ position: 'absolute', right: t.space.lg, bottom: bottom + t.space.lg, backgroundColor: t.colors.primaryContainer }}
+      style={{ position: 'absolute', right: t.space.lg, bottom, backgroundColor: t.colors.primaryContainer }}
       color={t.colors.onPrimaryContainer}
     />
   );

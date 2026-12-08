@@ -23,7 +23,7 @@ import { useTheme } from './theme';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { useAppIdOrNull } from './shared';
 import { reportScreen, reportScroll, reportTap } from './usage';
-import { hatchBarInset } from './barInset';
+import { hatchBarInset, screenBottom } from './barInset';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
 type Src = { hatchSource?: HatchSource };
@@ -65,23 +65,38 @@ export function Text({
 }
 tagKind(Text, 'text');
 
+/** A FAB inside a Screen hands itself to the Screen, which floats it above the bar (never inside the scrolling content). */
+type ScreenFloat = { setFab: (node: React.ReactNode | null) => void; fabBottom: number };
+const ScreenFloatContext = React.createContext<ScreenFloat | null>(null);
+export function useScreenFloat() {
+  return React.useContext(ScreenFloatContext);
+}
+
 /**
- * Root of every screen. Pads the Hatch bar's space at the bottom (its content,
+ * Root of every screen. Keeps the Hatch bar's space free at the bottom (its content,
  * scrolling or not), so the last thing on a screen always ends above the bar
  * and its resting line; `top` also pads the status bar (for screens with no
  * AppBar above them). Content scrolled past the bottom passes under the
  * resting line's backdrop (app/src/bar/restScrim.ts), never bare under the line.
+ * A `FAB` anywhere inside floats bottom right above the bar, and the content ends
+ * above it. `footer`: actions pinned at the bottom, above the bar (a "Save" or
+ * "Log spending" button that always shows); the content scrolls above them.
  */
 export function Screen({
   children,
   scroll = true,
   padded = true,
   top = false,
+  footer,
   style,
-}: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean } & Layout) {
+}: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean; footer?: React.ReactNode } & Layout) {
   const t = useTheme();
-  const bottom = useHatchBarInset();
+  const inset = useHatchBarInset();
   const insetTop = useSafeAreaInsets().top;
+  const [fab, setFab] = React.useState<React.ReactNode | null>(null);
+  const [footerH, setFooterH] = React.useState(0);
+  const { contentPad, fabBottom } = screenBottom(inset, footer ? footerH : 0, fab != null, t.space.lg);
+  const float = React.useMemo(() => ({ setFab, fabBottom }), [fabBottom]);
   // Scroll depth for "What Hatch learns" (SPEC 4.4): the deepest point seen, reported on unmount.
   const appId = useAppIdOrNull();
   const deepest = React.useRef(-1);
@@ -97,19 +112,30 @@ export function Screen({
   const inner: ViewStyle = {
     paddingHorizontal: padded ? t.space.lg : 0,
     paddingTop: top ? insetTop : 0,
-    paddingBottom: bottom,
+    paddingBottom: contentPad,
     gap: t.space.md,
   };
   return (
-    <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
-      {scroll ? (
-        <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={250}>
-          {children}
-        </ScrollView>
-      ) : (
-        <View style={[styles.fill, inner]}>{children}</View>
-      )}
-    </View>
+    <ScreenFloatContext.Provider value={float}>
+      <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
+        {scroll ? (
+          <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={250}>
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[styles.fill, inner]}>{children}</View>
+        )}
+        {footer ? (
+          <View
+            onLayout={(e) => setFooterH(Math.round(e.nativeEvent.layout.height))}
+            style={{ paddingHorizontal: t.space.lg, paddingTop: t.space.sm, paddingBottom: inset, gap: t.space.sm, backgroundColor: t.colors.surface }}
+          >
+            {footer}
+          </View>
+        ) : null}
+        {fab}
+      </View>
+    </ScreenFloatContext.Provider>
   );
 }
 

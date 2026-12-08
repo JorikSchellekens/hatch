@@ -47,7 +47,10 @@ const PREMIUM =
 const HATCH_NOTE = (taken) =>
   `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
   `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
-  `Change nothing. You may read any of their apps (../<id>/: code and NOTES.md). You see which hatch.data collections exist, not the values in them, ` +
+  `Change nothing. You may read any of their apps (../<id>/: code and NOTES.md). How much they use each app: ../<id>/.hatch/usage.json, ` +
+  `"days" by date with s (sessions) and ms (time in it); read only those two, answer with totals, never quote anything else in the file. ` +
+  `Sharing an app: press and hold its icon, Share sends a link in any chat app, their friend's Hatch fetches it from this phone and gets later changes; ` +
+  `Share as file sends a copy. You see which hatch.data collections exist, not the values in them, ` +
   `and you cannot see their calendar, contacts, health, photos or notifications: only an app on the phone can. Say so plainly, never guess, ` +
   `and when an app would answer it, offer to make one. Never make an app they did not ask for.\n` +
   `- A new app or tool: make it in a new folder ../<id>/ (id: short, lowercase letters, digits and dashes; not one of: ${taken}). ` +
@@ -57,6 +60,7 @@ const HATCH_NOTE = (taken) =>
   `How every app looks: ../../theme.json ("Changing how everything looks").\n` +
   `- One of their apps: change it in ../<id>/. Something that should happen on its own (a reminder, at a time, when something happens): ` +
   `a rule in the rules.json of the app it belongs to ("Rules" in CLAUDE.md). Removing an app: the REMOVE APP: line ("Removing apps").\n` +
+  `- To go to or see one of their apps: end with one line "OPEN APP: <app id>" and Hatch opens it; never tell them to tap it.\n` +
   `When you changed something, end with one line "SUMMARY: <what changed, under 8 plain words>".`;
 // Inside an app the app's own agent decides too (owner 2026-12-07): no style rules before it.
 const ANSWER_NOTE = '\n\n(If this is a question or a wish to talk, answer in a few short sentences and change nothing.)';
@@ -73,6 +77,12 @@ export function removeRequestsIn(text) {
   return [...String(text || '').matchAll(/^\s*REMOVE APP:\s*(.+?)\s*$/gim)].map((m) => m[1]).slice(0, 5);
 }
 const stripRemove = (answer) => String(answer || '').replace(/^\s*REMOVE APP:.*$/gim, '').trim();
+
+/** The last `OPEN APP: <app id or name>` line in a turn's answer (HATCH_NOTE), or null. */
+export function openRequestIn(text) {
+  return [...String(text || '').matchAll(/^\s*OPEN APP:\s*(.+?)\s*$/gim)].at(-1)?.[1] ?? null;
+}
+const stripOpen = (answer) => String(answer || '').replace(/^\s*OPEN APP:.*$/gim, '').trim();
 
 const firstLine = (s) => String(s || '').split('\n').find((l) => l.trim())?.trim() ?? '';
 
@@ -480,6 +490,9 @@ export class Engine {
         answer = stripSummary(answer);
       }
       answer = stripRemove(answer);
+      // An `OPEN APP:` line: the window that asked opens that app after Done (one of the owner's apps that is there and built).
+      const openSaid = turn.auto ? null : openRequestIn(turn.allText ?? answer);
+      answer = stripOpen(answer);
       // The look of every app (theme.json), if the agent changed it: kept only as theme.mjs allows, with its own history.
       const themeCommit = this.#landTheme(turn);
       // One commit for every app the turn changed: it shows in each app's
@@ -528,6 +541,8 @@ export class Engine {
         appLog(appId, `removed "${r.id}" as asked${commit ? `, commit ${commit}` : ''}`);
       }
       const selfGone = removed.some((r) => r.id === appId);
+      const openId = openSaid ? this.#appNamed(openSaid, appId) : null;
+      const openApp = openId && openId !== 'home' && !removed.some((r) => r.id === openId) && apps.hasEntry(openId) ? openId : null;
       // The app was not on screen: the test run's opening picture is this change's history picture.
       if (commit && !turn.auto && turn.lastTest && !selfGone) keepPictures(appId, commit, null, turn.lastTest);
       // No SUMMARY line from Claude: a small call writes the card line from the diff, after Done.
@@ -553,6 +568,7 @@ export class Engine {
         answer: firstLine(answer),
         ...(line ? { line } : {}),
         ...(removed.length ? { removedApps: removed.map((r) => r.id) } : {}),
+        ...(openApp ? { openApp } : {}),
         ms: Date.now() - t0,
         rounds: turn.rounds,
         model: turn.model ?? null,

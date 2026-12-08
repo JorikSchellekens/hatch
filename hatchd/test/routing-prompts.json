@@ -1,0 +1,136 @@
+{
+  "about": "Prompts typed into the home bar and what Hatch should do with each (hatchd/test/routing.mjs). expect (one outcome or a list of acceptable ones): instant (the bar opens the app with no Claude turn, app/src/runtime/openIntent.ts), open (the Hatch agent ends with OPEN APP), chat (only an answer), app (a new app), change (home, an app, the look or a rule changed). build: true makes an app (about 2 minutes each with real Claude). mention: a word the answer must contain (case ignored).",
+  "seed": [
+    {
+      "id": "gym",
+      "name": "Gym",
+      "sessions": [
+        3,
+        2,
+        4,
+        1,
+        3,
+        2,
+        5
+      ],
+      "minutes": [
+        40,
+        35,
+        50,
+        20,
+        45,
+        30,
+        60
+      ]
+    },
+    {
+      "id": "reading",
+      "name": "Reading",
+      "sessions": [
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "minutes": [
+        5,
+        0,
+        8,
+        0,
+        4,
+        0,
+        6
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "text": "whats the weather tomorrow",
+      "expect": "chat"
+    },
+    {
+      "text": "what can you do",
+      "expect": "chat"
+    },
+    {
+      "text": "how many apps do I have",
+      "expect": "chat"
+    },
+    {
+      "text": "should I build a budget tracker or just use a spreadsheet",
+      "expect": "chat"
+    },
+    {
+      "text": "split 84 pounds between 3 people",
+      "expect": "chat",
+      "mention": "28"
+    },
+    {
+      "text": "open gym",
+      "expect": "instant",
+      "app": "gym"
+    },
+    {
+      "text": "open the gym app",
+      "expect": "instant",
+      "app": "gym"
+    },
+    {
+      "text": "take me to my gym tracker",
+      "expect": "open",
+      "app": "gym"
+    },
+    {
+      "text": "which of my apps do I use the most",
+      "expect": "chat",
+      "mention": "gym"
+    },
+    {
+      "text": "how do I share an app with a friend",
+      "expect": "chat",
+      "mention": "link"
+    },
+    {
+      "text": "make me a pomodoro timer",
+      "expect": "app",
+      "build": true
+    },
+    {
+      "text": "make me a pomodoro timer",
+      "expect": [
+        "chat",
+        "open"
+      ],
+      "build": true
+    },
+    {
+      "text": "start a pomodoro",
+      "expect": [
+        "open",
+        "chat"
+      ],
+      "build": true
+    },
+    {
+      "text": "I keep forgetting to water my plants",
+      "expect": [
+        "app",
+        "change"
+      ],
+      "build": true
+    },
+    {
+      "text": "build me a budget tracker",
+      "expect": "app",
+      "build": true
+    },
+    {
+      "text": "add a countdown to my trip on my home screen",
+      "expect": "change",
+      "build": true
+    }
+  ]
+}

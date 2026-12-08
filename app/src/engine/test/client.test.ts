@@ -307,6 +307,29 @@ test('first look still opens when the request was made on a home screen in front
   client.setAppOpener(null);
 });
 
+test('OPEN APP: the asking window opens the app, and the answer does not open the conversation', () => {
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  const opened: string[] = [];
+  client.setAppOpener((id) => opened.push(id));
+  client.appVisible('home', true);
+  const id = client.ask('take me to my gym tracker', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'text', requestId: id, appId: 'home', delta: 'Opening it.\nOPEN APP: gym' }) });
+  expect(client.getState().turns.find((t) => t.requestId === id)?.answer).toBe('Opening it.');
+  s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id, appId: 'home', style: 'chat', commit: null, answer: 'Opening it.', openApp: 'gym' }) });
+  expect(opened).toEqual(['gym']);
+  const turn = client.getState().turns.find((t) => t.requestId === id)!;
+  expect(turn.openedApp).toBe('gym');
+  // A turn another window started opens nothing here.
+  s.onmessage?.({ data: JSON.stringify({ type: 'started', requestId: 'other', appId: 'home', text: 'open gym' }) });
+  s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: 'other', appId: 'home', style: 'chat', commit: null, answer: 'Opening it.', openApp: 'gym' }) });
+  expect(opened).toEqual(['gym']);
+  client.setAppOpener(null);
+});
+
 test('a window mounted behind another app is not on screen until it resumes', () => {
   // Deferred import keeps this file's module order; appVisibility has no native imports.
   return import('../../runtime/appVisibility').then(({ trackAppVisible }) => {

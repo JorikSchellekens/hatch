@@ -1035,6 +1035,12 @@ async function removeRun(water) {
   const gymSrc = src('gym');
   const chatBefore = fs.readFileSync(path.join(gym, '.hatch', 'chat.jsonl'), 'utf8');
 
+  // "open gym" said to the Hatch agent: an OPEN APP: line; Done carries the app to open and the line is not shown.
+  const op = await ask('OPEN[Gym] take me to my gym thing', null);
+  ok(op.end.type === 'done' && op.end.openApp === 'gym' && op.end.answer === 'Opening it.' && op.end.style === 'chat' && !op.end.commit, `OPEN APP: Done opens gym, an answer only (${JSON.stringify({ openApp: op.end.openApp, answer: op.end.answer, style: op.end.style })})`);
+  const nope = await ask('OPEN[nothing-here] open my sauna app', null);
+  ok(nope.end.type === 'done' && !nope.end.openApp, 'OPEN APP: an app that is not there opens nothing');
+
   // "Delete it please" inside Gym.
   const n0 = msgs.length;
   const a = await ask('REMOVE[this] Delete it please', 'gym');

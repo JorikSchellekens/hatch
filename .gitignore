@@ -18,3 +18,5 @@ modules/*/android/.cxx/
 /build/
 # release signing key: CI uses GitHub Actions secrets (SPEC section 10)
 keystore/
+# hatchd/test/routing.mjs results (machine-local)
+hatchd/test/routing-last.json

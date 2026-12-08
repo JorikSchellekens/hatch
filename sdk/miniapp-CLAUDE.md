@@ -297,10 +297,13 @@ import {
 ```
 
 **Structure**
-- `<Screen scroll? padded? top?>`: the root of every screen. Background, side padding,
+- `<Screen scroll? padded? top? footer?>`: the root of every screen. Background, side padding,
   scrolling, and space for the Hatch bar at the bottom. `scroll={false}` for a
   fixed layout (then use `flex: 1` children). `top` pads the status bar too: use
-  it when there is no `AppBar` above the `Screen`.
+  it when there is no `AppBar` above the `Screen`. `footer`: a button (or a row of
+  them) that always shows at the bottom, above the Hatch bar; the content scrolls
+  above it. The bottom of the screen is the bar's: put things there only with
+  `footer` or `FAB`, never with `position: 'absolute'` yourself.
 - `<AppBar title onBack? actions?=[{icon, label, onPress}]>`: top bar, above `Screen`.
 
 **Content**
@@ -314,7 +317,7 @@ import {
 
 **Input**
 - `<Button title onPress variant="filled|tonal|text" size="normal|large" icon? disabled?>`
-- `<FAB icon label? onPress>`: the one floating main action (positioned for you).
+- `<FAB icon label? onPress>`: the one floating main action. Put it anywhere inside `Screen`: the Screen floats it bottom right above the Hatch bar and ends the content above it. One main action per screen: a FAB or a `footer` button, not both, and not again in the empty state.
 - `<IconButton icon accessibilityLabel onPress variant="standard|tonal|filled">`
 - `<TextField label value onChangeText placeholder? multiline? keyboardType? error?>`
 - `<NumberField label value onChange step? min? max? decimals?>`: value is `number | null`.
@@ -767,8 +770,12 @@ you pictures of it:
 - **Not default-looking:** no screen that is just a stack of text fields and a
   button. Inputs live in a card under the result; lists have leading icons or
   avatars and a trailing value; big numbers use `tabular-nums`.
-- **Fits the thumb:** the main action is in the bottom half or a `FAB`; touch
-  targets at least 48 dp; short apps fit one screen without scrolling.
+- **Fits the thumb:** the main action is in the bottom half, a `FAB` or the
+  Screen's `footer`; touch targets at least 48 dp; short apps fit one screen
+  without scrolling.
+- **Clear of the Hatch bar:** nothing in the bottom `useHatchBarInset()` area and
+  nothing floating over content. `Screen`, `FAB` and `footer` do this for you; a
+  hand-placed absolute button at the bottom sits under the bar.
 
 ### Premium building blocks
 

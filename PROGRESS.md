@@ -102,6 +102,28 @@
   - Proposed, not built (EXAMPLES.md): a Budget default app (bank notification parsing), a
     Habits default app, a ready-made "Today" home variant in home Settings, screen time
     (UsageStats, native), a send-a-text rule step (native, sensitive permission).
+- 2026-12-08: Routing gaps from 12 prompts typed on build 227. Branch fix/routing-gaps. hatchd 0.8.5.
+  - "open gym" took an 18 s turn that said "tap the Gym icon". Now the bar (home and in-app,
+    typed or spoken) opens an app at once with no Claude turn when the words are an open and
+    the name confidently names one app (app/src/runtime/openIntent.ts, rule in SPEC 4.0; "start a
+    pomodoro" is never an open). Home's own exact-name interceptor (barSearch.ts) still runs after it.
+  - The agent can open apps: an `OPEN APP: <id>` line (HATCH_NOTE), resolved like REMOVE APP,
+    stripped from the answer, sent as `done.openApp`; the asking window opens it (client appOpener,
+    so it grows out of the pill on home) and the conversation sheet does not open (opensChat).
+  - HATCH_NOTE: the agent may read each app's .hatch/usage.json day totals (s, ms) for "which app
+    do I use most", never the rest of the file. Note: this sends those totals to Claude, beyond
+    SPEC 4.4's "only as the improve digest"; SPEC 4.0 says so.
+  - Sharing: HATCH_NOTE now describes Share as a link (de256e6, feat/share-link) and Share as
+    file. The agent had read "Send to nearby phone" from home's menus.tsx; that label goes with
+    feat/share-link. If this lands first, the agent describes a Share item the menu does not have
+    yet.
+  - Bottom of apps (Budget: FAB over the empty state, a button under the bar): a FAB inside a
+    scrolling Screen was absolute inside the ScrollView content, so on a short screen it sat over
+    the content. Now a FAB anywhere in a Screen hands itself to the Screen, which floats it above
+    the bar and pads the content above it; new `Screen footer` pins buttons above the bar
+    (barInset.ts screenBottom, tested). miniapp-CLAUDE.md: FAB/footer, and a "Clear of the Hatch
+    bar" checklist line. Needs a look on the phone with a generated app.
+  - hatchd/test/routing.mjs: opt-in real-Claude routing check (TESTING.md "Routing check").
 - 2026-12-07: Build 222 fixes (owner phone, APK 222). Branch fix/build222-nits.
   - "whats happening tomorrow" on home answered as a chat but showed Undo and no sheet: the
     turn committed home/ with `git add -A home/`, which swept in home/layout.json (uncommitted

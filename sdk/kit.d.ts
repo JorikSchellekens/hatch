@@ -83,7 +83,8 @@ declare module '@hatch/kit' {
 
   /** Root of every screen: background, side padding, scrolling, Hatch bar space. */
   /** `top`: also pad the status bar, for a screen with no AppBar above it. */
-  export function Screen(props: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean } & Layout): React.JSX.Element;
+  /** `footer`: actions pinned at the bottom, above the Hatch bar. A `FAB` anywhere inside floats above the bar and the content ends above it. */
+  export function Screen(props: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean; footer?: React.ReactNode } & Layout): React.JSX.Element;
   /** Top bar. At most 2 actions. */
   export function AppBar(props: { title: string; onBack?: () => void; actions?: { icon: string; onPress: () => void; label: string }[] }): React.JSX.Element;
   /** Bottom space the Hatch bar needs (navigation inset + 64 dp; the inset only with "bar": "hidden"). */

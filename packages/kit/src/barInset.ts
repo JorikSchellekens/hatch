@@ -26,3 +26,24 @@ export function barFootprints(sizeMax = 1.3) {
     restingTouch: B.touchHeight,
   };
 }
+
+/** A FAB's height in dp (Material, with or without a label). */
+export const FAB_SIZE = 56;
+
+/**
+ * Screen's bottom, so nothing a mini-app puts there sits under the Hatch bar
+ * (owner report, build 227: a Budget FAB over its empty state, a bottom button
+ * under the bar). `inset` is useHatchBarInset(); `footer` the measured height of
+ * Screen's pinned `footer` (its own inset padding included, 0 for none); `fab`
+ * whether a FAB is on the screen; `gap` the theme's lg space.
+ * - contentPad: padding at the end of the content (scrolling or not), so the
+ *   last thing ends above the bar, the footer and the FAB.
+ * - fabBottom: the FAB's distance from the bottom of the screen.
+ */
+export function screenBottom(inset: number, footer: number, fab: boolean, gap: number) {
+  const floor = footer > 0 ? footer : inset;
+  return {
+    contentPad: (footer > 0 ? 0 : inset) + (fab ? FAB_SIZE + 2 * gap : 0),
+    fabBottom: floor + gap,
+  };
+}

@@ -32,6 +32,7 @@
 // ..." (or NEW_APP) makes a new app in ../<id>/ (then as a new-app turn below); words about every
 // app's look edit ../../theme.json; "nudge me" writes a rule into ../automations/rules.json;
 // "delete the water nudge" takes it out; anything else changes the home screen.
+//   OPEN[x]       on home: answers "Opening it." and an "OPEN APP: x" line (x: an id or a name)
 //   REMOVE[x]     answers "Removed it." and a "REMOVE APP: x" line (x: this, an id or a name);
 //                 with AND_EDIT it edits index.tsx first
 //   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
@@ -240,6 +241,9 @@ rl.on('line', async (line) => {
       write(file, JSON.stringify(cur, null, 2));
       return finish(/nudge me/i.test(hatchSaid) ? 'Water nudge: every day at 21:00.\nSUMMARY: Water nudge at 21:00' : 'Removed the water nudge.\nSUMMARY: Removed Water nudge');
     }
+    // OPEN[x]: the person wants to go to an app; the answer ends with OPEN APP: x (engine.mjs HATCH_NOTE).
+    const openAsk = /OPEN\[([^\]]+)\]/.exec(hatchSaid);
+    if (openAsk) return finish(`Opening it.\nOPEN APP: ${openAsk[1]}`);
     const newApp = /NEW_APP|agenda/.test(hatchSaid) || /^(\w+ )?(make|build|create)( me)? (an?|my) /i.test(hatchSaid);
     if (!newApp && (/ANSWER_ONLY/.test(hatchSaid) || /\?\s*$|^(what|whats|what's|how|why|which|should)\b/i.test(hatchSaid))) {
       return finish('I cannot see your calendar from here; an app on the phone can. Want me to make one?');

@@ -76,8 +76,9 @@ export const CHAT_OPEN_MS = 10_000;
  * turn: while it runs (a reply typed in the sheet), or just after it ended with
  * only an answer (the agent decided it was a chat). Dispatch turns stay in the bar.
  */
-export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase' | 'appId' | 'requestId' | 't'>, barAppId: string | null, onScreen: boolean, opened: ReadonlySet<string>, now: number = Date.now()): boolean {
-  if (turn.style !== 'chat' || turn.remote || !turn.appId) return false;
+export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase' | 'appId' | 'requestId' | 't' | 'openedApp'>, barAppId: string | null, onScreen: boolean, opened: ReadonlySet<string>, now: number = Date.now()): boolean {
+  // The agent opened an app instead: that app is the answer.
+  if (turn.style !== 'chat' || turn.remote || !turn.appId || turn.openedApp) return false;
   if (turn.phase !== 'working' && !(turn.phase === 'done' && now - turn.t < CHAT_OPEN_MS)) return false;
   if (turn.from !== barAppId) return false;
   return onScreen && !opened.has(turn.requestId);

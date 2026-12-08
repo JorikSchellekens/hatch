@@ -42,6 +42,7 @@ import { restScrim, withAlpha } from './restScrim';
 import { LinearGradient } from 'expo-linear-gradient';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
+import { openTarget, type OpenTarget } from '../runtime/openIntent';
 import { installDataReport } from '../runtime/dataReport';
 import { installActions } from '../runtime/actionHost';
 import BarWave, { useWaveCtl, useWaveLoop } from './BarWave';
@@ -64,6 +65,39 @@ import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchUpdate from '../../../modules/hatch-engine/update';
+
+/** Every app "open ..." can name: the owner's Hatch apps, and the phone's apps when Hatch is the launcher. */
+async function openables(): Promise<OpenTarget[]> {
+  const out: OpenTarget[] = [];
+  for (const a of await HatchRuntime.listApps().catch(() => [])) {
+    if (a.id === 'home' || !a.hasBundle) continue;
+    let name: unknown = null;
+    try {
+      name = a.manifest ? JSON.parse(a.manifest).name : null;
+    } catch {}
+    out.push({ kind: 'hatch', id: a.id, label: typeof name === 'string' && name.trim() ? name : a.id });
+  }
+  if (HatchLauncher) {
+    for (const a of await HatchLauncher.listApps().catch(() => [])) {
+      if (a.hatch || a.paused) continue;
+      out.push({ kind: 'android', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label });
+    }
+  }
+  return out;
+}
+
+/** "open gym": opens the app the words name, with no Claude turn (runtime/openIntent.ts). True when it opened one. */
+async function openNamed(text: string): Promise<boolean> {
+  const hit = await openTarget(text, openables);
+  if (!hit) return false;
+  try {
+    if (hit.kind === 'hatch') engine.openAppNow(hit.id);
+    else if (!HatchLauncher?.launch(hit.package, { activity: hit.activity, user: hit.user })) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
 
 const B = tokens.bar;
 const R = tokens.wave.resting;
@@ -313,7 +347,8 @@ export default function HatchBar({
     const r = review;
     setReview(null);
     point.end(false);
-    send(r.text, r.target);
+    if (r.target) return send(r.text, r.target);
+    openNamed(r.text).then((opened) => opened || send(r.text));
   };
   const editReview = () => {
     if (!review) return;
@@ -685,9 +720,9 @@ export default function HatchBar({
     emit('bar:query', '');
     Keyboard.dismiss();
     point.end(false);
-    // Home search: an exact app match launches instead of prompting (A4, barSearch.ts).
-    if (!target && interceptSubmit(q, appId)) return;
-    send(q, target);
+    if (target) return send(q, target);
+    // "open gym" opens it at once (runtime/openIntent.ts); then home search: an exact app match launches (A4, barSearch.ts).
+    openNamed(q).then((opened) => opened || interceptSubmit(q, appId) || send(q));
   };
 
   const keyboardUp = kb > 0;

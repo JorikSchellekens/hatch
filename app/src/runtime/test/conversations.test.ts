@@ -78,6 +78,7 @@ test('only a chat turn asked from this bar, on screen, opens the sheet once', ()
   expect(opensChat(turn({}), null, false, new Set())).toBe(false); // the owner is elsewhere
   expect(opensChat(turn({}), 'wean', true, new Set())).toBe(false); // asked on home, not in this app
   expect(opensChat(turn({ remote: true }), null, true, new Set())).toBe(false);
+  expect(opensChat(turn({ openedApp: 'gym' }), null, true, new Set())).toBe(false); // the agent opened an app instead
   // The agent ended with only an answer: the sheet opens with it, right after, not later.
   expect(opensChat(turn({ phase: 'done' }), null, true, new Set(), NOW + 1_000)).toBe(true);
   expect(opensChat(turn({ phase: 'done' }), null, true, new Set(), NOW + 60_000)).toBe(false);

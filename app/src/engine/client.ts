@@ -52,6 +52,8 @@ export type Turn = {
   style: TurnStyle | null;
   /** Apps this turn removed (hatchd: a `REMOVE APP:` line). The bar's own app among them: its window closes after Undo's time. */
   removedApps?: string[];
+  /** The app this turn opened (hatchd: an `OPEN APP:` line): its answer does not open the conversation sheet. */
+  openedApp?: string;
   /** A rule said in the bar (SPEC 6.9): its Done line is read, and Undo restores the app that owns the rule. */
   rule?: boolean;
   t: number;
@@ -258,10 +260,14 @@ function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; na
   });
 }
 
-/** Opens a new app on its first version; the home bar replaces it to grow the app out of the pill. */
+/** Opens an app (a new app on its first version, or one the agent opened); the home bar replaces it to grow the app out of the pill. */
 let appOpener: (appId: string) => void = (appId) => HatchRuntime.openApp(appId, null, null);
 export function setAppOpener(fn: ((appId: string) => void) | null) {
   appOpener = fn ?? ((appId) => HatchRuntime.openApp(appId, null, null));
+}
+/** Opens one of the owner's Hatch apps the way a new app opens (the bar's "open gym"). */
+export function openAppNow(appId: string) {
+  appOpener(appId);
 }
 
 function updateTurn(requestId: string, patch: Partial<Turn> | ((t: Turn) => Partial<Turn>)) {
@@ -395,7 +401,7 @@ function handle(m: any) {
     case 'text':
       // The "SUMMARY: ..." line is for the history card, not the reply (SPEC 4.4).
       return id && updateTurn(id, (t) => {
-        const delta = String(m.delta ?? '').replace(/^\s*(SUMMARY|REMOVE APP):.*$/gim, '').trim();
+        const delta = String(m.delta ?? '').replace(/^\s*(SUMMARY|REMOVE APP|OPEN APP):.*$/gim, '').trim();
         return delta ? { answer: t.answer ? `${t.answer}\n${delta}` : delta } : {};
       });
     case 'appCreated':
@@ -427,6 +433,9 @@ function handle(m: any) {
           } catch {}
         }
       }
+      // The agent opened an app (hatchd: an `OPEN APP:` line): the window that asked opens it, while it is in front.
+      const opened = typeof m.openApp === 'string' && visibleNow.size > 0 && state.turns.some((t) => t.requestId === id && !t.remote) ? m.openApp : null;
+      if (opened) appOpener(opened);
       // `line`: hatchd's own Done line (a rule made or changed, SPEC 6.9), shown as is.
       // A rule's Undo restores the app that owns it, which can differ from the one it was said in.
       return updateTurn(id, (t) => ({
@@ -441,6 +450,7 @@ function handle(m: any) {
         answer: m.answer || '',
         doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText),
         ...(Array.isArray(m.removedApps) && m.removedApps.length ? { removedApps: m.removedApps.map(String) } : {}),
+        ...(opened ? { openedApp: opened } : {}),
       }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.
