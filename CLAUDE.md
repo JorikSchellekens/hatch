@@ -12,6 +12,13 @@ of every chunk of work.
   share with other Hatch users. Put look-and-feel decisions in editable code
   (built-in apps such as `home`), not in the APK-only kit or native code. See
   SPEC section 0, "The malleability rule".
+- No backward compatibility (owner, 2026-12-08): "we're still super early...
+  don't worry about compatibility, design everything to be clean and simple.
+  you can delete stuff that is outdated or no longer useful." Prefer one clean
+  mechanism over keeping old ones alongside; delete superseded code, APIs, docs
+  and tests instead of shimming them. If people's apps break because the
+  platform no longer holds a promise, Claude fixes them on that phone (the
+  after-update "Getting fixed" pass); do not add migration shims for them.
 - No emojis in code, docs or commits. No em dashes: use hyphens or colons.
   (Product UI strings come from design/COPY.md; a check mark glyph there is fine.)
 - Never guess numbers. If a target (ms, MB, fps) matters, measure it and write
