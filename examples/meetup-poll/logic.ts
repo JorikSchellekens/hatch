@@ -1,5 +1,5 @@
 // Meetup Poll: options (times or places) and everyone's yes / maybe / no. Pure, shared by the app and its sync test.
-import type { GroupRecord } from 'hatch';
+import type { DataRecord } from 'hatch';
 
 export type Option = { label: string };
 export type Answer = 'yes' | 'maybe' | 'no';
@@ -8,10 +8,10 @@ export type Vote = { option: string; answer: Answer };
 
 export const voteId = (option: string, member: string) => `${option.slice(0, 31)}_${member.slice(0, 32)}`;
 
-export type Tally = { option: GroupRecord<Option>; yes: string[]; maybe: string[]; no: string[]; score: number };
+export type Tally = { option: DataRecord<Option>; yes: string[]; maybe: string[]; no: string[]; score: number };
 
 /** Each option with who answered what; score = 2 per yes + 1 per maybe. Best first. */
-export function tally(options: GroupRecord<Option>[], votes: GroupRecord<Vote>[]): Tally[] {
+export function tally(options: DataRecord<Option>[], votes: DataRecord<Vote>[]): Tally[] {
   return options
     .map((o) => {
       const vs = votes.filter((v) => v.option === o.id);

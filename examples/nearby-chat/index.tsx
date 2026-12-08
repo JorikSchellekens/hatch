@@ -1,11 +1,12 @@
 import React from 'react';
 import { AppState, FlatList, View } from 'react-native';
-import { AppBar, Button, EmptyState, ListItem, Text, TextField, useHatchBarInset, useStore, useTheme } from '@hatch/kit';
+import { AppBar, Button, EmptyState, ListItem, Text, TextField, useData, useHatchBarInset, useList, useTheme } from '@hatch/kit';
 import hatch from 'hatch';
 
 const SERVICE = 'dev.hatch.example.chat';
 
 type Msg = { from: string; text: string; at: number; mine?: boolean };
+type Saved = { from: string; text: string; mine: boolean };
 
 function phoneName() {
   const info = hatch.device.info();
@@ -15,15 +16,18 @@ function phoneName() {
 export default function NearbyChat() {
   const t = useTheme();
   const barInset = useHatchBarInset();
-  const [messages, setMessages] = useStore<Msg[]>('messages', []);
+  // Each message is a record in this app's personal records (the newest 200 shown).
+  const db = useData();
+  const saved = useList<Saved>('messages', { limit: 200 });
+  const messages = [...saved.items].reverse();
   const [draft, setDraft] = React.useState('');
   const [peers, setPeers] = React.useState<Record<string, string>>({});
   const [status, setStatus] = React.useState('Looking for phones nearby…');
   const me = React.useRef({ name: phoneName(), tag: Math.random().toString(36).slice(2, 10) }).current;
 
   const add = React.useCallback(
-    (m: Msg) => setMessages((list) => [...list, m].slice(-200)),
-    [setMessages]
+    (m: Msg) => void db.add('messages', { from: m.from, text: m.text, mine: !!m.mine }, { at: m.at }).catch(() => {}),
+    [db]
   );
 
   React.useEffect(() => {
@@ -96,7 +100,7 @@ export default function NearbyChat() {
         <FlatList
           style={{ flex: 1 }}
           data={messages}
-          keyExtractor={(m, i) => `${m.at}-${i}`}
+          keyExtractor={(m) => m.id}
           renderItem={({ item }) => <ListItem title={item.text} supporting={item.mine ? 'You' : item.from} />}
         />
       )}

@@ -11,6 +11,7 @@ import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
 import { smokeCheck } from './smoke.mjs';
 import { staticChecks } from './checks.mjs';
+import { checkHandles } from './handles.mjs';
 import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
 import { summarizeChange } from './summary.mjs';
 import { refreshGlyph } from './glyph.mjs';
@@ -1364,6 +1365,12 @@ export class Engine {
     if (ruleErrors.length) {
       stage = stage || 'rules';
       fails.push(`rules.json (see "Rules" in CLAUDE.md):\n- ${ruleErrors.slice(0, 12).join('\n- ')}`);
+    }
+    // app.json "handles" (SPEC 6.6): what Hatch may open the app for, and that the code reads it.
+    const handleErrors = checkHandles(apps.appDir(appId));
+    if (handleErrors.length) {
+      stage = stage || 'handles';
+      fails.push(`app.json "handles" (see "Opened for something" in CLAUDE.md):\n- ${handleErrors.join('\n- ')}`);
     }
     if (stat.worklets && stat.worklets.ok === false) {
       stage = stage || 'worklets';

@@ -52,8 +52,12 @@ declare module 'hatch' {
       hatchVersion: string | null;
       hatchBuild: string | null;
     };
-    /** Shows a notification. Resolves false if the person said no to notifications. */
-    notify(n: { title: string; body?: string; id?: string }): Promise<boolean>;
+    /**
+     * Shows a notification. Resolves false if the person said no to notifications.
+     * `open`: a tap opens the app on that record (useOpenTarget); declare the
+     * collection in app.json "handles": {"open": [...]}.
+     */
+    notify(n: { title: string; body?: string; id?: string; open?: { group?: string; collection: string; id: string } }): Promise<boolean>;
     keepAwake(on: boolean): Promise<void>;
     openUrl(url: string): Promise<void>;
     share(text: string): Promise<unknown>;

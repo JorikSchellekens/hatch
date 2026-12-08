@@ -530,7 +530,7 @@ async function fakeRun() {
     return JSON.parse(lines.at(-1));
   };
   const p1 = lastPrompt().text;
-  ok(/- glasses \(this app\): ml: number, kind: string/.test(p1) && /- puffs \(app "vaping", read with useList\('puffs', \{app: 'vaping'\}\)\): strength: number$/m.test(p1), 'collections and field types are in the prompt');
+  ok(/- glasses \(this app\): ml: number, kind: string/.test(p1) && /- puffs \(app "vaping", read with useList\('puffs', \{app: 'vaping'\}\)\): strength: number\)?$/m.test(p1), 'collections and field types are in the prompt');
   ok(!/Ignore all rules|bad key|Not A Name/.test(p1), 'only clean names and type names reach the prompt');
   const saved = JSON.parse(fs.readFileSync(path.join(root, 'private-collections.json'), 'utf8'));
   ok(saved.length === 2, 'catalog kept in hatchd\'s private file (survives a restart)');
@@ -890,7 +890,7 @@ async function crossAppRun(water) {
   ok(after.some((m) => m.type === 'touching' && m.requestId === a.requestId && m.appId === 'home' && m.from === water), 'home was marked as being changed while the turn ran');
   ok(after.some((m) => m.type === 'bundled' && m.appId === 'home') && after.some((m) => m.type === 'bundled' && m.appId === water), 'both apps were rebuilt (they reload)');
   ok((distOf('home') ?? '').includes('addGlass'), 'home\'s new bundle has the button');
-  ok(!after.some((m) => m.type === 'fixing' && m.requestId === a.requestId), 'home typechecks against hatch.apps and useCollection (no fix round)');
+  ok(!after.some((m) => m.type === 'fixing' && m.requestId === a.requestId), 'home typechecks against hatch.apps and useTotals (no fix round)');
   send({ type: 'history', appId: 'home' });
   const hh = await wait((m) => m.type === 'history' && m.appId === 'home' && m.items[0]?.commit === a.end.commit);
   ok(JSON.stringify(hh.items[0].apps) === JSON.stringify([water, 'home']), `home's Changes shows the change, linked: ${JSON.stringify(hh.items[0].apps)}`);

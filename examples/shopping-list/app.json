@@ -6,6 +6,8 @@
   "entry": "index.tsx",
   "bar": "auto",
   "background": false,
-  "groups": true,
-  "origin": "local"
+  "origin": "local",
+  "handles": {
+    "invite": true
+  }
 }

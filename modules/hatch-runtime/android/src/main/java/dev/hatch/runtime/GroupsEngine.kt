@@ -29,7 +29,7 @@ object GroupsEngine {
   private const val LINGER_MS = 2 * 60 * 1000L
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
   /** Calls that wait on other phones: up to 3 minutes. */
-  private val LONG_CALLS = setOf("join", "fileGet", "shareFetch", "shareFollowGet")
+  private val LONG_CALLS = setOf("join", "joinDevice", "fileGet", "shareFetch", "shareFollowGet")
 
   private val main = Handler(Looper.getMainLooper())
   private var proc: BareHost.Proc? = null

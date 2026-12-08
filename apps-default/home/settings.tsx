@@ -5,7 +5,7 @@ import React from 'react';
 import { AppState, Modal, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import hatch, { type InstalledApp } from 'hatch';
-import { Button, Chip, IconButton, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
+import { Button, Chip, DevicesSection, IconButton, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
 import type { Layout } from './layout';
 
 const L = hatch.launcher;
@@ -145,6 +145,8 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               />
             </Section>
           ) : null}
+
+          <DevicesSection />
 
           <Section title={T.grid}>
             <SegmentedButtons

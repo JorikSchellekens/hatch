@@ -1,6 +1,6 @@
 // Word Game: take turns making words from the same letters; longer words score more.
 // Pure, shared by the app and its sync test.
-import type { GroupRecord } from 'hatch';
+import type { DataRecord } from 'hatch';
 
 export type Game = { letters: string; players: string[]; rounds: number };
 /** Move n of a game: id = `${game}_${n}`. Only the player whose turn it is counts. */
@@ -36,9 +36,9 @@ export const points = (word: string) => {
 };
 
 export type GameState = {
-  game: GroupRecord<Game>;
+  game: DataRecord<Game>;
   /** Valid moves in order (one per turn). */
-  moves: GroupRecord<Move>[];
+  moves: DataRecord<Move>[];
   /** Whose turn, or null when the game is over. */
   turn: string | null;
   scores: Record<string, number>;
@@ -50,12 +50,12 @@ export type GameState = {
  * every earlier move exists, and the word fits and was not used before.
  * Two phones offline may both write move n: the group keeps one, the same on every phone.
  */
-export function replay(game: GroupRecord<Game>, all: GroupRecord<Move>[]): GameState {
-  const byN = new Map<number, GroupRecord<Move>>();
+export function replay(game: DataRecord<Game>, all: DataRecord<Move>[]): GameState {
+  const byN = new Map<number, DataRecord<Move>>();
   for (const m of all) if (m.game === game.id) byN.set(m.n, m);
   const scores: Record<string, number> = {};
   for (const p of game.players) scores[p] = 0;
-  const moves: GroupRecord<Move>[] = [];
+  const moves: DataRecord<Move>[] = [];
   const used = new Set<string>();
   const total = game.rounds * game.players.length;
   for (let n = 0; n < total; n++) {

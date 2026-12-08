@@ -26,10 +26,9 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
-import dev.hatch.runtime.DataStore
 import dev.hatch.runtime.Foreground
 import dev.hatch.runtime.Grants
-import dev.hatch.runtime.HatchDataModule
+import dev.hatch.runtime.GroupsEngine
 import dev.hatch.runtime.HatchPaths
 import dev.hatch.runtime.Instances
 import dev.hatch.runtime.ReceivedApps
@@ -425,7 +424,7 @@ object Rules {
       val ifs = r.optJSONArray("if") ?: JSONArray()
       for (i in 0 until ifs.length()) {
         val c = ifs.optJSONObject(i) ?: continue
-        if (!RuleStates.holds(ctx, c)) {
+        if (!RuleStates.holds(ctx, c, app)) {
           rec.put("skipped", "state").put("state", RuleStates.line(c))
           return
         }
@@ -473,7 +472,7 @@ object Rules {
         JSONObject().put("ok", res.optBoolean("ok")).put("action", s.optString("action")).put("error", res.opt("error")).put("text", res.optString("text").take(80))
       }
       "notify" -> { postNotify(ctx, r, index, s, vars); JSONObject().put("ok", true) }
-      "write" -> write(ctx, app, received, s, vars)
+      "write" -> write(ctx, app, s, vars)
       "open" -> RulePhone.open(ctx, r, s)
       "speak" -> RulePhone.speak(ctx, fill(s.optString("text"), vars), if (s.has("volume")) s.optInt("volume") else null)
       "play" -> RulePhone.play(ctx, r, s, vars)
@@ -519,37 +518,29 @@ object Rules {
 
   // ---- data --------------------------------------------------------------------------
 
-  /** The number a data state compares: count or sum of a collection's records since a point in time. */
-  fun measure(ctx: Context, c: JSONObject, now: Long = System.currentTimeMillis()): Double {
+  /** A collection a rule names: `app` (the rule's own app when not given) and the collection. */
+  private val COLLECTION = Regex("^[A-Za-z][A-Za-z0-9_.-]{0,47}$")
+
+  /**
+   * The number a data state compares: count or sum of a collection's records
+   * since a point in time. The data engine keeps the totals (SPEC 6.6): one
+   * stored total, or a walk of the time index for the window, never a scan.
+   */
+  suspend fun measure(ctx: Context, c: JSONObject, ruleApp: String, now: Long = System.currentTimeMillis()): Double {
     val name = c.optString("collection")
-    if (!DataStore.isValidName(name)) return 0.0
-    val latest = LinkedHashMap<String, JSONObject?>()
-    for (l in DataStore.load(ctx, name)) {
-      try {
-        val o = JSONObject(l)
-        if (o.has("meta")) continue
-        val rid = o.optString("id")
-        if (rid.isEmpty()) continue
-        latest[rid] = if (o.optInt("del", 0) == 1) null else o
-      } catch (_: Exception) {
-      }
+    val app = c.optString("app").ifEmpty { ruleApp }
+    if (!COLLECTION.matches(name) || !HatchPaths.isValidId(app)) return 0.0
+    val q = JSONObject().put("ns", app).put("c", name).put("since", sinceMs(c.optString("since", "today"), now)).put("until", now + 60_000L)
+    c.optJSONObject("where")?.let { q.put("where", it) }
+    val t = try {
+      JSONObject(GroupsEngine.call(ctx, "totals", JSONArray().put(q), null))
+    } catch (e: Exception) {
+      Log.w(TAG, "data state: ${e.message}")
+      return 0.0
     }
-    val since = sinceMs(c.optString("since", "today"), now)
-    val where = c.optJSONObject("where")
     val m = c.optString("measure", "count")
-    val sumField = if (m.startsWith("sum:")) m.removePrefix("sum:") else null
-    var count = 0
-    var sum = 0.0
-    for (o in latest.values) {
-      if (o == null) continue
-      val at = o.optLong("at", 0L)
-      if (at < since || at > now + 60_000L) continue
-      val v = o.optJSONObject("v") ?: JSONObject()
-      if (where != null && where.keys().asSequence().any { k -> !same(v.opt(k), where.opt(k)) }) continue
-      count++
-      if (sumField != null) sum += v.optDouble(sumField, 0.0).let { if (it.isNaN()) 0.0 else it }
-    }
-    return if (sumField != null) sum else count.toDouble()
+    return if (m.startsWith("sum:")) t.optJSONObject("sum")?.optDouble(m.removePrefix("sum:"), 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+    else t.optDouble("count", 0.0)
   }
 
   private fun same(a: Any?, b: Any?): Boolean = when {
@@ -579,23 +570,24 @@ object Rules {
     else -> false
   }
 
-  private fun newRecordId() = java.lang.Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().replace("-", "").take(6)
-
-  /** One record, appended as the rule's app, and sent to the open React instances. */
-  private fun write(ctx: Context, app: String, received: Boolean, s: JSONObject, vars: Map<String, String>): JSONObject {
+  /** One record in the rule's app's personal records (SPEC 6.6); open screens hear it from the engine. */
+  private suspend fun write(ctx: Context, app: String, s: JSONObject, vars: Map<String, String>): JSONObject {
     val name = s.optString("collection")
-    if (!DataStore.isValidName(name) || !HatchPaths.isValidId(app)) return JSONObject().put("ok", false).put("error", "bad collection")
-    if (received && !Grants.isGranted(Instances.RECEIVED_PREFIX + app, Grants.DATA)) return JSONObject().put("ok", false).put("error", "needs data permission")
+    if (!COLLECTION.matches(name) || !HatchPaths.isValidId(app)) return JSONObject().put("ok", false).put("error", "bad collection")
     val fields = s.optJSONObject("fields") ?: JSONObject()
     val v = JSONObject()
     for (k in fields.keys()) {
       val x = fields.opt(k)
       v.put(k, if (x is String) fill(x, vars) else x)
     }
-    val line = JSONObject().put("id", newRecordId()).put("at", System.currentTimeMillis()).put("app", app).put("v", v).toString()
-    val owner = DataStore.append(ctx, name, line, app)
-    HatchDataModule.appendedOutside(name, line, owner)
-    return JSONObject().put("ok", true)
+    val id = java.lang.Long.toString(System.currentTimeMillis(), 36).padStart(9, '0') + UUID.randomUUID().toString().replace("-", "").take(7)
+    return try {
+      // As the app itself: the engine keeps it in the app's own records.
+      GroupsEngine.call(ctx, "put", JSONArray().put(JSONObject().put("c", name).put("id", id).put("v", v).put("at", System.currentTimeMillis())), app)
+      JSONObject().put("ok", true)
+    } catch (e: Exception) {
+      JSONObject().put("ok", false).put("error", e.message ?: "write failed")
+    }
   }
 
   // ---- actions (React) -------------------------------------------------------------------

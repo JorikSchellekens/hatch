@@ -1,38 +1,38 @@
-// Meetup Poll: when (or where) suits everyone (example for hatch.group).
+// Meetup Poll: when (or where) suits everyone, one poll per group (example for groups).
 import React from 'react';
 import { View } from 'react-native';
-import { AppBar, Button, Card, GroupStart, InviteButton, Screen, SegmentedButtons, Text, TextField, useGroup, useGroupList, useTheme } from '@hatch/kit';
+import { AppBar, Button, Card, GroupSwitch, InviteButton, Screen, SegmentedButtons, Text, TextField, useData, useGroup, useList, useTheme } from '@hatch/kit';
+import type { GroupInfo } from 'hatch';
 import { tally, voteId, type Answer, type Option, type Vote } from './logic';
 
 export default function MeetupPoll() {
-  const t = useTheme();
-  const g = useGroup();
-  const options = useGroupList<Option>(g.group, 'options');
-  const votes = useGroupList<Vote>(g.group, 'votes');
-  const [label, setLabel] = React.useState('');
+  return (
+    <GroupSwitch name="Meetup Poll" title="Find a time that suits everyone" body="Add a few options. Everyone says yes, maybe or no." placeholder="Dinner next week">
+      {(g, back) => <Poll group={g} back={back} />}
+    </GroupSwitch>
+  );
+}
 
-  if (!g.ready) return <Screen><AppBar title="Meetup Poll" /></Screen>;
-  if (!g.group || !g.info) {
-    return (
-      <Screen scroll>
-        <AppBar title="Meetup Poll" />
-        <GroupStart title="Find a time that suits everyone" body="Add a few options. Everyone says yes, maybe or no." placeholder="Dinner next week" onStart={g.create} />
-      </Screen>
-    );
-  }
-  const info = g.info;
+function Poll({ group, back }: { group: GroupInfo; back: () => void }) {
+  const t = useTheme();
+  const db = useData(group.id);
+  const g = useGroup(group.id);
+  const options = useList<Option>('options', { group: group.id, order: 'oldest', limit: 100 });
+  const votes = useList<Vote>('votes', { group: group.id, order: 'id', limit: 500 });
+  const [label, setLabel] = React.useState('');
+  const info = g.info ?? group;
   const name = (id: string) => info.members.find((m) => m.id === id)?.name ?? 'Someone';
   const results = tally(options.items, votes.items);
   const mine = (opt: string) => votes.items.find((v) => v.id === voteId(opt, info.me))?.answer ?? null;
-  const vote = (opt: string, answer: Answer) => votes.set(voteId(opt, info.me), { option: opt, answer });
+  const vote = (opt: string, answer: Answer) => db.put('votes', voteId(opt, info.me), { option: opt, answer });
 
   return (
     <Screen scroll>
-      <AppBar title={info.name} />
+      <AppBar title={info.name} onBack={back} />
       <View style={{ padding: t.space.lg, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text color="onSurfaceVariant">{g.status}</Text>
-          <InviteButton group={g.group} variant="text" />
+          <InviteButton groupId={group.id} variant="text" />
         </View>
         {results.map((r, i) => (
           <Card key={r.option.id} variant={i === 0 && r.score > 0 ? 'filled' : 'default'}>
@@ -57,7 +57,7 @@ export default function MeetupPoll() {
             title="Add"
             disabled={!label.trim()}
             onPress={() => {
-              void options.add({ label: label.trim() });
+              void db.add('options', { label: label.trim() });
               setLabel('');
             }}
           />

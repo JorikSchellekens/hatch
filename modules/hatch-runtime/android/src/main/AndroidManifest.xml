@@ -46,6 +46,26 @@
       </intent-filter>
     </activity>
 
+    <!-- Share to a Hatch app (SPEC 6.6): apps that declare the type in app.json "handles.share". -->
+    <activity
+      android:name="dev.hatch.runtime.ShareToActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:label="Hatch"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/*" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="application/pdf" />
+      </intent-filter>
+    </activity>
+
     <!-- Group invite links (SPEC 6.10): an Android App Link, verified through
          https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
     <activity

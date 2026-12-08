@@ -1,28 +1,29 @@
-// Trip Split: a group's shared costs (example for hatch.group, SPEC 6.10).
+// Trip Split: each trip's shared costs, one group per trip (example for groups, SPEC 6.6).
 // Everyone in the group adds what they paid; every phone works out the same
 // balances and who pays whom (logic.ts).
 import React from 'react';
 import { View } from 'react-native';
-import { AppBar, Button, Card, GroupStart, InviteButton, List, ListItem, NumberField, Screen, Section, Text, TextField, useGroup, useGroupList, useTheme } from '@hatch/kit';
+import { AppBar, Button, Card, GroupSwitch, InviteButton, List, ListItem, NumberField, Screen, Section, Text, TextField, useData, useGroup, useList, useTheme } from '@hatch/kit';
+import type { GroupInfo } from 'hatch';
 import { balances, money, settleUp, type Expense } from './logic';
 
 export default function TripSplit() {
+  return (
+    <GroupSwitch name="Trip Split" title="Split costs with friends" body="Everyone adds what they paid. Hatch works out who owes whom." placeholder="Trip to Lisbon">
+      {(g, back) => <Trip group={g} back={back} />}
+    </GroupSwitch>
+  );
+}
+
+function Trip({ group, back }: { group: GroupInfo; back: () => void }) {
   const t = useTheme();
-  const g = useGroup();
-  const expenses = useGroupList<Expense>(g.group, 'expenses');
+  const db = useData(group.id);
+  const g = useGroup(group.id);
+  // Balances need every expense of the trip: a trip has far fewer than 500.
+  const expenses = useList<Expense>('expenses', { group: group.id, order: 'oldest', limit: 500 });
   const [what, setWhat] = React.useState('');
   const [amount, setAmount] = React.useState<number | null>(null);
-
-  if (!g.ready) return <Screen><AppBar title="Trip Split" /></Screen>;
-  if (!g.group || !g.info) {
-    return (
-      <Screen scroll>
-        <AppBar title="Trip Split" />
-        <GroupStart title="Split costs with friends" body="Everyone adds what they paid. Hatch works out who owes whom." placeholder="Trip to Lisbon" onStart={g.create} />
-      </Screen>
-    );
-  }
-  const info = g.info;
+  const info = g.info ?? group;
   const name = (id: string) => info.members.find((m) => m.id === id)?.name ?? 'Someone';
   const members = info.members.map((m) => m.id);
   const bal = balances(expenses.items, members);
@@ -30,18 +31,18 @@ export default function TripSplit() {
 
   const add = async () => {
     if (!what.trim() || !amount) return;
-    await expenses.add({ what: what.trim(), cents: Math.round(amount * 100), paidBy: info.me, split: [] });
+    await db.add('expenses', { what: what.trim(), cents: Math.round(amount * 100), paidBy: info.me, split: [] });
     setWhat('');
     setAmount(null);
   };
 
   return (
     <Screen scroll>
-      <AppBar title={info.name} />
+      <AppBar title={info.name} onBack={back} />
       <View style={{ padding: t.space.lg, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text color="onSurfaceVariant">{g.status}</Text>
-          <InviteButton group={g.group} variant="text" />
+          <InviteButton groupId={group.id} variant="text" />
         </View>
         <Card>
           <TextField label="What for" value={what} onChangeText={setWhat} placeholder="Dinner" />
@@ -62,7 +63,7 @@ export default function TripSplit() {
         <Section title="Spent">
           <List>
             {[...expenses.items].reverse().map((e) => (
-              <ListItem key={e.id} title={e.what} supporting={`${name(e.paidBy)} paid`} trailing={<Text>{money(e.cents)}</Text>} onPress={e.by === info.me ? () => void expenses.remove(e.id) : undefined} />
+              <ListItem key={e.id} title={e.what} supporting={`${name(e.paidBy)} paid`} trailing={<Text>{money(e.cents)}</Text>} onPress={e.by === info.me ? () => void db.del('expenses', e.id) : undefined} />
             ))}
           </List>
         </Section>

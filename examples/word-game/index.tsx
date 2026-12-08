@@ -1,29 +1,30 @@
-// Word Game: take turns making words from the same nine letters (example for hatch.group).
+// Word Game: take turns making words from the same nine letters (example for groups).
 // Each game is replayed from its moves on every phone (logic.ts), so everyone
 // sees the same turn, scores and leaderboard.
 import React from 'react';
 import { View } from 'react-native';
-import { AppBar, Button, Card, Chip, GroupStart, InviteButton, List, ListItem, Screen, Section, Text, TextField, useGroup, useGroupList, useTheme } from '@hatch/kit';
+import { AppBar, Button, Card, Chip, GroupSwitch, InviteButton, List, ListItem, Screen, Section, Text, TextField, useData, useGroup, useList, useTheme } from '@hatch/kit';
+import type { GroupInfo } from 'hatch';
 import { fits, leaderboard, moveId, newLetters, points, replay, type Game, type Move } from './logic';
 
 export default function WordGame() {
+  return (
+    <GroupSwitch name="Word Game" title="Play words with friends" body="Same nine letters for everyone. Take turns. Longer words score more." placeholder="Word nerds">
+      {(g, back) => <Games group={g} back={back} />}
+    </GroupSwitch>
+  );
+}
+
+function Games({ group, back }: { group: GroupInfo; back: () => void }) {
   const t = useTheme();
-  const g = useGroup();
-  const games = useGroupList<Game>(g.group, 'games');
-  const moves = useGroupList<Move>(g.group, 'moves');
+  const db = useData(group.id);
+  const g = useGroup(group.id);
+  // The last 20 games and their moves (move ids sort by game then turn).
+  const games = useList<Game>('games', { group: group.id, order: 'oldest', limit: 20 });
+  const moves = useList<Move>('moves', { group: group.id, order: 'id', limit: 500 });
   const [word, setWord] = React.useState('');
   const [openId, setOpenId] = React.useState<string | null>(null);
-
-  if (!g.ready) return <Screen><AppBar title="Word Game" /></Screen>;
-  if (!g.group || !g.info) {
-    return (
-      <Screen scroll>
-        <AppBar title="Word Game" />
-        <GroupStart title="Play words with friends" body="Same nine letters for everyone. Take turns. Longer words score more." placeholder="Word nerds" onStart={g.create} />
-      </Screen>
-    );
-  }
-  const info = g.info;
+  const info = g.info ?? group;
   const who = (id: string | null) => (id === info.me ? 'You' : info.members.find((m) => m.id === id)?.name ?? 'Someone');
   const states = games.items.map((gm) => replay(gm, moves.items));
   const current = states.find((s) => s.game.id === openId) ?? [...states].reverse().find((s) => !s.over) ?? null;
@@ -31,25 +32,25 @@ export default function WordGame() {
 
   const start = () => {
     if (info.members.length < 2) return;
-    void games.add({ letters: newLetters(), players: info.members.map((m) => m.id), rounds: 3 }).then((r) => setOpenId(r.id));
+    void db.add('games', { letters: newLetters(), players: info.members.map((m) => m.id), rounds: 3 }).then((r) => setOpenId(r.id));
   };
   const play = async () => {
     if (!current || current.turn !== info.me) return;
     const w = word.trim().toUpperCase();
     if (!fits(w, current.game.letters) || current.moves.some((m) => m.word.toUpperCase() === w)) return;
     const n = current.moves.length;
-    await moves.set(moveId(current.game.id, n), { game: current.game.id, n, word: w });
+    await db.put('moves', moveId(current.game.id, n), { game: current.game.id, n, word: w });
     setWord('');
   };
   const ok = current ? fits(word, current.game.letters) && !current.moves.some((m) => m.word.toUpperCase() === word.trim().toUpperCase()) : false;
 
   return (
     <Screen scroll>
-      <AppBar title={info.name} />
+      <AppBar title={info.name} onBack={back} />
       <View style={{ padding: t.space.lg, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text color="onSurfaceVariant">{g.status}</Text>
-          <InviteButton group={g.group} variant="text" />
+          <InviteButton groupId={group.id} variant="text" />
         </View>
         {current ? (
           <Card variant="filled">

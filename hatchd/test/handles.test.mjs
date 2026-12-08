@@ -13,6 +13,7 @@ test('invite links need handles.invite, and handles need useOpenTarget', () => {
   expect(c(undefined, code)[0]).toMatch(/handles.*invite/);
   expect(c({ invite: true }, code)[0]).toMatch(/useOpenTarget/);
   expect(c({ invite: true }, code + ' const t = useOpenTarget();')).toEqual([]);
+  expect(c({ invite: true }, code + ' <GroupSwitch name="x" title="y">')).toEqual([]);
 });
 
 test('bad shapes are named', () => {

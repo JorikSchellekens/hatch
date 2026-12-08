@@ -39,6 +39,7 @@ import * as rescue from '../rescue/actions';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 import WhatsNew from '../onboarding/WhatsNew';
+import { installNotifyTaps } from '../runtime/notifyTaps';
 
 const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
@@ -135,6 +136,7 @@ function LiveTheme({ children }: { children: React.ReactNode }) {
 }
 
 export default function HomeHost() {
+  React.useEffect(installNotifyTaps, []);
   const [access, setAccess] = React.useState(() => HatchRuntime.hasAllFilesAccess());
   const [state, setState] = React.useState<State>(() => {
     const crash = HatchLauncher?.homeCrashState();

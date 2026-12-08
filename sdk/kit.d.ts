@@ -6,7 +6,6 @@
 declare module '@hatch/kit' {
   import type * as React from 'react';
   import type { StyleProp, TextProps as RNTextProps, TextStyle, ViewProps, ViewStyle } from 'react-native';
-  import type * as Y from 'yjs';
 
   // ---- theme ------------------------------------------------------------
 
@@ -212,70 +211,48 @@ declare module '@hatch/kit' {
   /** The Hatch mark: three short still waves (the idle bar's mark). Static, cheap. */
   export function WaveMark(props: { width: number; height: number; style?: StyleProp<ViewStyle> }): React.JSX.Element;
 
-  // ---- saved state (SPEC 6.6) ---------------------------------------------
+  // ---- data (SPEC 6.6): records in the personal scope or a group ----------
+  // Personal scope: this app's records, synced to the owner's other devices.
+  // A group: records shared with its members (one app can have many groups).
+  // Every record merges on its own: last writer wins per record, so keep
+  // records small (one message, one item, one vote) instead of one big list.
 
-  type SetState<T> = (next: T | ((prev: T) => T)) => void;
+  type Db = import('hatch').Db;
+  type DataRecord<T = Record<string, unknown>> = import('hatch').DataRecord<T>;
+  type PageOpts = import('hatch').PageOpts;
+  type Totals = import('hatch').Totals;
+  type TotalsOpts = import('hatch').TotalsOpts;
+  type GroupInfo = import('hatch').GroupInfo;
+  type HatchGroups = import('hatch').HatchGroups;
+  type OpenTarget = import('hatch').OpenTarget;
 
-  /** Like useState, saved, and shared across the person's phones. Plain JSON values. */
-  export function useShared<T>(key: string, initial: T): [T, SetState<T>];
-  export type SharedList<T> = {
-    items: T[];
-    push: (...items: T[]) => void;
-    insert: (index: number, ...items: T[]) => void;
-    update: (index: number, item: T) => void;
-    remove: (index: number, count?: number) => void;
-    move: (from: number, to: number) => void;
-    clear: () => void;
-  };
-  /** A list edited item by item; edits from several phones merge. */
-  export function useSharedList<T>(key: string): SharedList<T>;
-  /** Text several phones can edit at once. */
-  export function useSharedText(key: string): [string, (next: string) => void];
-  /** Like useState, saved on this phone only. */
-  export function useStore<T>(key: string, initial: T): [T, SetState<T>];
+  /** Where a hook reads: the personal scope (default) or a group. `group: null` (none picked yet) stays empty. */
+  export type ScopeOpts = { group?: string | null; app?: string };
 
-  // ---- the person's data, shared across apps (SPEC 6.7, hatch.data) ------
-
-  /** A stored record: your fields plus id, at (when it happened, ms) and app (which app wrote it). */
-  export type DataRecord<T> = T & { id: string; at: number; app: string };
-  export type DataQuery<T> = {
-    /** Only records at or after this time (ms or Date). */
-    since?: number | Date;
-    /** Only records before this time. */
-    until?: number | Date;
-    /** Only records whose fields equal these values. */
-    where?: Partial<T>;
-    limit?: number;
-    /** Newest first (default: oldest first). */
-    newestFirst?: boolean;
-  };
-  export type Collection<T> = {
-    readonly name: string;
-    add(value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
-    update(id: string, patch: Partial<T> & { at?: number | Date }): Promise<boolean>;
-    remove(id: string): Promise<boolean>;
-    get(id: string): Promise<DataRecord<T> | null>;
-    query(q?: DataQuery<T>): Promise<DataRecord<T>[]>;
-    count(q?: DataQuery<T>): Promise<number>;
-    /** Called after every change, from any app. Returns an unsubscribe function. */
-    subscribe(fn: () => void): () => void;
-  };
+  /** This app's data: useData() is the personal scope, useData(groupId) a group. add / put / update / del / get / page / totals / files. */
+  export function useData(scope?: string | { app: string } | null): Db;
+  export type ListState<T> = { items: DataRecord<T>[]; ready: boolean; error: string | null; hasMore: boolean };
   /**
-   * A collection's records, live (re-renders when any app changes it).
-   * Same data as hatch.data.collection(name). `error` is set if the person
-   * said no to this app using another app's collection.
+   * A live, cached page of a collection: newest first by default, `limit` at a
+   * time (50). loadMore() adds the next page. Your writes show at once; other
+   * devices' writes arrive by themselves. Never loads a whole collection.
    */
-  export function useCollection<T = Record<string, unknown>>(
-    name: string,
-    query?: DataQuery<T>
-  ): {
-    records: DataRecord<T>[];
-    ready: boolean;
-    error: string | null;
-    add: Collection<T>['add'];
-    update: Collection<T>['update'];
-    remove: Collection<T>['remove'];
-  };
+  export function useList<T = Record<string, unknown>>(collection: string, opts?: PageOpts & ScopeOpts): ListState<T> & { loadMore(): Promise<void>; refresh(): Promise<void> };
+  /** One record, live. `record` is null while loading and when there is none (`ready` tells which). */
+  export function useRecord<T = Record<string, unknown>>(collection: string, id: string | null, opts?: ScopeOpts): { record: DataRecord<T> | null; ready: boolean };
+  /** Count and sums of a collection's number fields: a stored total, or a time window (`since`). */
+  export function useTotals(collection: string, opts?: TotalsOpts & ScopeOpts): Totals & { ready: boolean };
+  /** This app's groups, live, plus create / invite / join / leave / remove / rename / members. */
+  export function useGroups(): HatchGroups & { groups: GroupInfo[]; ready: boolean; error: string | null };
+  /** One group, live, with a status line ("3 of 5 here now"). */
+  export function useGroup(groupId: string | null): { info: GroupInfo | null; status: string };
+  /** What Hatch opened this app for (an invite joined, a notification tap, a share), or null. */
+  export function useOpenTarget(): OpenTarget | null;
+  /** A time-ordered record id (16 characters). */
+  export function newId(now?: number): string;
+  /** An app's data outside components (actions, workers of the screen). */
+  export function data(appId: string, scope?: string | { app: string } | null): Db;
+  export function groups(appId: string): HatchGroups;
 
   // ---- rules (SPEC 6.9): hatch.automations as hooks ----
   type RuleTrigger = import('hatch').RuleTrigger;
@@ -330,29 +307,31 @@ declare module '@hatch/kit' {
   };
   /** A live list of one collection in a group, oldest first. */
   export function useGroupList<T = Record<string, unknown>>(group: Group | null, name: string): UseGroupList<T>;
+  // ---- groups: drawing invites ----
   /** The status line for a group ("3 of 5 here now"). */
   export function groupStatus(info: GroupInfo | null, now?: number): string;
-  /** An invite link as a QR code (from group.invite()). */
+  /** An invite link as a QR code (from groups.invite()). */
   export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;
-  /** "Add someone": makes an invite link and shows it as a QR code, with Send the link. */
-  export function InviteButton(props: { group: Group | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }): React.JSX.Element;
-  /** First screen of a group app before there is a group: a name field and Start. */
-  export function GroupStart(props: { title: string; body?: string; placeholder?: string; onStart: (name: string) => void | Promise<unknown> }): React.JSX.Element;
   /** The link as a QR code path (InviteQr draws it). */
   export function qrPath(text: string): { path: string; size: number };
+  /** "Add someone": makes an invite link for the group and shows it as a QR code, with Send the link. */
+  export function InviteButton(props: { groupId: string | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }): React.JSX.Element;
+  /** A name field and Start: makes a group of this app. */
+  export function GroupStart(props: { title?: string; body?: string; placeholder?: string; onStarted?: (g: GroupInfo) => void }): React.JSX.Element;
+  /**
+   * This app's groups as a whole screen (`name` on its app bar): a list to pick
+   * from and Start another (`title`, `body`, `placeholder` for the first one).
+   * With one open, `children(group, back)` draws the screen (with
+   * <AppBar onBack={back} />). Opens the group an invite or a notification named.
+   */
+  export function GroupSwitch(props: { name: string; title: string; body?: string; placeholder?: string; children: (group: GroupInfo, back: () => void) => React.ReactNode }): React.JSX.Element;
 
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
   export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;
   export function useAppId(): string;
-  export function appDoc(appId: string): Y.Doc;
-  export function appStore(appId: string): {
-    get<T>(key: string): T | undefined;
-    set(key: string, value: unknown): void;
-    delete(key: string): void;
-    all(): Record<string, unknown>;
-    subscribe(f: () => void): () => void;
-  };
+  /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
+  export function DevicesSection(): React.JSX.Element;
   export function toBase64(u: Uint8Array): string;
   export function fromBase64(s: string): Uint8Array;
 

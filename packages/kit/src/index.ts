@@ -54,10 +54,13 @@ export { HatchAppProvider, useAppId } from './app';
 export { toBase64, fromBase64 } from './bytes';
 // The one data layer (SPEC 6.6): records in the personal scope or a group.
 export { useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget, InviteQr } from './dataHooks';
+export { InviteButton, GroupStart, GroupSwitch } from './groupUi';
 export type { ScopeOpts } from './dataHooks';
 export { data, groups, qrPath, groupStatus, newId } from './records';
-export type { Db, DataRecord, PageOpts, Order, Totals, TotalsOpts, HatchFile, GroupInfo, GroupMember, Invite, Groups, ListState } from './records';
-export type { OpenTarget } from './openTarget';
+// Hatch's own screens: the owner's devices (home settings).
+export { DevicesSection } from './devices';
+// Record and group types come from 'hatch' (sdk/hatch.d.ts).
+export type { ListState } from './records';
 export { useTrigger, useRules } from './rules';
 export { NeedsAccess, useAccess } from './access';
 export { accessLine } from './accessLine';

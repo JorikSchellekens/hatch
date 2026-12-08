@@ -1,15 +1,26 @@
-// Chores: a rota for the house (example for hatch.group).
+// Chores: a rota for each house you share (example for groups).
 // Whose turn it is comes from who did it last, so it is the same on every phone.
 import React from 'react';
 import { View } from 'react-native';
-import { AppBar, Button, Card, GroupStart, InviteButton, NumberField, Screen, Section, Text, TextField, useGroup, useGroupList, useTheme } from '@hatch/kit';
+import { AppBar, Button, Card, GroupSwitch, InviteButton, NumberField, Screen, Section, Text, TextField, useData, useGroup, useList, useTheme } from '@hatch/kit';
+import type { GroupInfo } from 'hatch';
 import { scores, status, type Chore, type Done } from './logic';
 
 export default function Chores() {
+  return (
+    <GroupSwitch name="Chores" title="Share the chores" body="Everyone takes a turn. The app keeps track." placeholder="Our house">
+      {(g, back) => <House group={g} back={back} />}
+    </GroupSwitch>
+  );
+}
+
+function House({ group, back }: { group: GroupInfo; back: () => void }) {
   const t = useTheme();
-  const g = useGroup();
-  const chores = useGroupList<Chore>(g.group, 'chores');
-  const done = useGroupList<Done>(g.group, 'done');
+  const db = useData(group.id);
+  const g = useGroup(group.id);
+  const chores = useList<Chore>('chores', { group: group.id, order: 'oldest', limit: 100 });
+  // Turns come from the latest times each chore was done: the newest 200 are plenty.
+  const done = useList<Done>('done', { group: group.id, limit: 200 });
   const [name, setName] = React.useState('');
   const [every, setEvery] = React.useState<number | null>(7);
   const [now, setNow] = React.useState(Date.now());
@@ -18,16 +29,7 @@ export default function Chores() {
     return () => clearInterval(i);
   }, []);
 
-  if (!g.ready) return <Screen><AppBar title="Chores" /></Screen>;
-  if (!g.group || !g.info) {
-    return (
-      <Screen scroll>
-        <AppBar title="Chores" />
-        <GroupStart title="Share the chores" body="Everyone takes a turn. The app keeps track." placeholder="Our house" onStart={g.create} />
-      </Screen>
-    );
-  }
-  const info = g.info;
+  const info = g.info ?? group;
   const who = (id: string | null) => (id === info.me ? 'You' : info.members.find((m) => m.id === id)?.name ?? 'Someone');
   const when = (ms: number) => {
     const days = Math.round((ms - now) / 86_400_000);
@@ -35,17 +37,17 @@ export default function Chores() {
   };
   const add = async () => {
     if (!name.trim() || !every) return;
-    await chores.add({ name: name.trim(), everyDays: every, order: info.members.map((m) => m.id) });
+    await db.add('chores', { name: name.trim(), everyDays: every, order: info.members.map((m) => m.id) });
     setName('');
   };
 
   return (
     <Screen scroll>
-      <AppBar title={info.name} />
+      <AppBar title={info.name} onBack={back} />
       <View style={{ padding: t.space.lg, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text color="onSurfaceVariant">{g.status}</Text>
-          <InviteButton group={g.group} variant="text" />
+          <InviteButton groupId={group.id} variant="text" />
         </View>
         {chores.items.map((c) => {
           const s = status(c, done.items, now);
@@ -55,7 +57,7 @@ export default function Chores() {
               <Text color={s.overdue ? 'error' : 'onSurfaceVariant'}>
                 {who(s.turn)}, {when(s.due)}
               </Text>
-              <Button title="Done it" variant="tonal" onPress={() => void done.add({ chore: c.id })} />
+              <Button title="Done it" variant="tonal" onPress={() => void db.add('done', { chore: c.id })} />
             </Card>
           );
         })}

@@ -42,7 +42,7 @@ import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import dev.hatch.launcher.HatchNotificationListener
 import dev.hatch.launcher.Launcher
-import dev.hatch.runtime.DataStore
+import dev.hatch.runtime.GroupsEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -65,7 +65,7 @@ import java.time.Instant
  *    USAGE_POLL_MS while the screen is on (opens from anywhere: another
  *    launcher, recents, a notification); without it, Launcher.launchObservers
  *    (apps opened from Hatch's home only). Hatch apps always come from there.
- *  - data: DataStore.onAppended; event: Rules.emit.
+ *  - data: the data engine's change events (personal records); event: Rules.emit.
  */
 object RuleWatchers {
   private const val TAG = Rules.TAG
@@ -87,7 +87,12 @@ object RuleWatchers {
 
   /** Once per process: the observers that are cheap to keep (they do nothing without rules). */
   fun install(ctx: Context) {
-    DataStore.onAppended = { c, name -> onData(c, name) }
+    // A record in an app's personal records changed, here or on another of the owner's devices.
+    GroupsEngine.onEvent { ev ->
+      if (ev.optString("type") == "change" && ev.optString("scope") == "personal") {
+        onData(ctx.applicationContext, ev.optString("ns", ""), if (ev.isNull("collection")) "" else ev.optString("collection", ""))
+      }
+    }
     HatchNotificationListener.observers.add { sbn, posted -> onNotification(ctx, sbn, posted) }
     Launcher.launchObservers.add { what -> onLaunched(ctx, what) }
   }
@@ -651,13 +656,16 @@ object RuleWatchers {
   }
 
   /** DataStore appended a line (any React instance, this process). Debounced 2 s per collection. */
-  private fun onData(ctx: Context, name: String) {
-    if (Rules.running.get() > 0) return
-    if (Rules.cache.none { Rules.typeOf(it) == "data" && it.optJSONObject("when")?.optString("collection") == name } && !Subs.wants("data")) return
-    synchronized(pendingData) { if (!pendingData.add(name)) return }
+  /** `app` and `collection` from the engine's change event ("" collection: anything in that app). */
+  private fun onData(ctx: Context, app: String, collection: String) {
+    if (Rules.running.get() > 0 || app.isEmpty()) return
+    fun hit(t: JSONObject?) = t != null && t.optString("app") == app && (collection.isEmpty() || t.optString("collection") == collection)
+    if (Rules.cache.none { Rules.typeOf(it) == "data" && hit(it.optJSONObject("when")) } && !Subs.wants("data")) return
+    val key = "$app/$collection"
+    synchronized(pendingData) { if (!pendingData.add(key)) return }
     Rules.main.postDelayed({
-      synchronized(pendingData) { pendingData.remove(name) }
-      Rules.signal(ctx, "data", mapOf("collection" to name)) { t -> if (t.optString("collection") == name) emptyMap() else null }
+      synchronized(pendingData) { pendingData.remove(key) }
+      Rules.signal(ctx, "data", mapOf("collection" to collection, "app" to app)) { t -> if (hit(t)) emptyMap() else null }
     }, 2_000)
   }
 
@@ -687,7 +695,7 @@ object RuleWatchers {
 
 /** "if" states (all must hold). */
 object RuleStates {
-  fun holds(ctx: Context, c: JSONObject): Boolean {
+  suspend fun holds(ctx: Context, c: JSONObject, ruleApp: String): Boolean {
     val now = RuleWatchers.now(ctx)
     val on = c.optBoolean("on", true)
     return when (c.optString("type")) {
@@ -724,7 +732,7 @@ object RuleStates {
       "dnd" -> now.optBoolean("dnd") == on
       "headphones" -> now.optBoolean("headphones") == on
       "battery" -> !now.isNull("battery") && Rules.compare(now.optDouble("battery"), c.optString("op"), c.optDouble("value"))
-      "data" -> Rules.compare(Rules.measure(ctx, c), c.optString("op"), c.optDouble("value"))
+      "data" -> Rules.compare(Rules.measure(ctx, c, ruleApp), c.optString("op"), c.optDouble("value"))
       else -> false
     }
   }

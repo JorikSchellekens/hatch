@@ -211,4 +211,9 @@ object Copy {
   fun groupUpdateTitle(sender: String?, app: String) = "${sender ?: "Someone"} changed $app" // group.update.title
   const val GROUP_UPDATE_BODY = "Your copy is up to date. Undo puts the old one back on this phone." // group.update.body
   const val GROUP_UPDATE_UNDO = "Undo" // group.update.undo
+
+  // Share to a Hatch app (SPEC 6.6, intents).
+  const val SHARE_TO_NONE = "None of your apps takes this yet." // PLACEHOLDER
+  const val SHARE_TO_PICK = "Send to" // PLACEHOLDER
+  const val SHARE_TO_FAILED = "That didn't work. Try again." // PLACEHOLDER
 }

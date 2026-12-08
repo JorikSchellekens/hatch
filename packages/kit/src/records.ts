@@ -705,6 +705,27 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
   return 'Only you are here now';
 }
 
+// ---- the owner's devices (Hatch's own screens only) --------------------------------
+
+export type Device = { id: string; name: string; me: boolean; online: boolean };
+
+/**
+ * The owner's devices that share the personal scope (SPEC 6.6). Hatch's own
+ * screens only: apps cannot call these (the engine refuses them).
+ */
+export const devices = {
+  list: async (): Promise<Device[]> => ((await be().call('devices', [], null, null)) as { devices: Device[] }).devices,
+  /** A one-time code (10 minutes) the other device pastes or scans: "hatch-device:...". */
+  invite: async (): Promise<{ code: string; qr: { path: string; size: number }; expires: number }> => {
+    const r = await be().call('deviceInvite', [], null, null);
+    return { code: r.code, expires: r.expires, qr: qrPath(r.code) };
+  },
+  /** This phone joins the owner's devices from a code made on one of them. Its own records are copied in. */
+  join: async (code: string): Promise<Device[]> => ((await be().call('joinDevice', [code.trim()], null, null)) as { devices: Device[] }).devices,
+  /** Takes a device out: the personal scope moves to new keys it does not get. */
+  remove: async (id: string): Promise<void> => void (await be().call('removeDevice', [id], null, null)),
+};
+
 /** Hatch's own collections catalog (personal scope, every app): names and field types, never values. */
 export function catalog(): Promise<{ ns: string; c: string; fields: Record<string, string>; count: number }[]> {
   return be().call('catalog', [], null, null);

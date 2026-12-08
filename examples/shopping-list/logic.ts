@@ -1,10 +1,10 @@
 // Shopping List. Pure, shared by the app and its sync test.
-import type { GroupRecord } from 'hatch';
+import type { DataRecord } from 'hatch';
 
 export type Item = { name: string; done: boolean; qty?: number };
 
 /** Still to get first (oldest first), then got (most recent first). */
-export function sorted(items: GroupRecord<Item>[]): GroupRecord<Item>[] {
+export function sorted(items: DataRecord<Item>[]): DataRecord<Item>[] {
   const todo = items.filter((i) => !i.done).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   const done = items.filter((i) => i.done).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   return [...todo, ...done];

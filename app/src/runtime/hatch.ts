@@ -76,7 +76,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
       hatchVersion: Application.nativeApplicationVersion,
       hatchBuild: Application.nativeBuildVersion,
     }),
-    notify: async ({ title, body, id }: { title: string; body?: string; id?: string }) => {
+    notify: async ({ title, body, id, open }: { title: string; body?: string; id?: string; open?: { group?: string; collection: string; id: string } }) => {
       const perm = await Notifications.getPermissionsAsync();
       if (!perm.granted) {
         const asked = await Notifications.requestPermissionsAsync();
@@ -85,7 +85,8 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
       await ensureChannel();
       await Notifications.scheduleNotificationAsync({
         identifier: id ? `${appId}:${id}` : undefined,
-        content: { title, body, data: { appId } },
+        // A tap opens the app on `open` (notifyTaps.ts, app.json "handles.open").
+        content: { title, body, data: open ? { appId, open: { group: open.group, collection: open.collection, id: open.id } } : { appId } },
         trigger: { channelId: 'apps' },
       });
       return true;

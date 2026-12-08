@@ -23,7 +23,7 @@
 //   DROP_ACTION   writes index.tsx without its actions export (the turn check must catch it)
 //   ASK_AUTOMATION ends the answer with an AUTOMATION: line (SPEC 6.9)
 //   TOUCH_HOME    also adds a button to ../home that runs this app's addGlass action
-//                 (hatch.apps.action) and shows its water.glasses (a turn that changes two apps)
+//                 (hatch.apps.action) and shows its glasses count (a turn that changes two apps)
 //   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
 //   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
 //   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
@@ -81,7 +81,7 @@ if (args.includes('--json-schema')) {
         rule: {
           name: 'Water nudge',
           when: { type: 'time', at: '21:00' },
-          if: [{ type: 'data', collection: 'water.glasses', since: 'today', measure: 'count', op: '<', value: 6 }],
+          if: [{ type: 'data', collection: 'glasses', since: 'today', measure: 'count', op: '<', value: 6 }],
           do: [{ type: 'notify', body: 'Time for a glass of water', buttons: water ? [{ label: 'Add a glass', app: water[1], action: water[2] }] : [] }],
         },
       };
@@ -152,7 +152,7 @@ const declaredIds = () => {
 const actionsExport = () => {
   const ids = declaredIds();
   // Top-level use of the default `hatch` import, as real apps do (the smoke check must allow it).
-  return ids.length ? `import hatch from 'hatch';\nconst glasses = hatch.data.collection('water.glasses');\nexport const actions = {\n${ids.map((id) => `  ${id}: async ({ count = 1 }) => \`\${count} more\`,`).join('\n')}\n};\n` : '';
+  return ids.length ? `import hatch from 'hatch';\nconst db = hatch.data();\nexport const actions = {\n${ids.map((id) => `  ${id}: async ({ count = 1 }) => \`\${count} more\`,`).join('\n')}\n};\n` : '';
 };
 const good = (label) =>
   `import { Screen, Text } from '@hatch/kit';\n${actionsExport()}export default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`;
@@ -347,9 +347,9 @@ rl.on('line', async (line) => {
   if (!isFix && !overnight && /TOUCH_(HOME|THREE|GIFT)/.test(text)) {
     const me = path.basename(process.cwd());
     const homeButton =
-      `import { Button, Screen, Text, useCollection } from '@hatch/kit';\nimport hatch from 'hatch';\n` +
-      `export default function Home() {\n  const today = useCollection<{ ml: number }>('water.glasses', { since: hatch.data.today() });\n` +
-      `  return (\n    <Screen>\n      <Text>{\`\${today.records.length} glasses today\`}</Text>\n` +
+      `import { Button, Screen, Text, useTotals } from '@hatch/kit';\nimport hatch from 'hatch';\n` +
+      `export default function Home() {\n  const today = useTotals('glasses', { app: '${me}', since: new Date(new Date().setHours(0, 0, 0, 0)) });\n` +
+      `  return (\n    <Screen>\n      <Text>{\`\${today.count} glasses today\`}</Text>\n` +
       `      <Button title="Add a glass" onPress={() => { void hatch.apps.action('${me}', 'addGlass', { count: 1 }).then((r) => r.ok && hatch.app.log(r.text)); }} />\n` +
       `    </Screen>\n  );\n}\n`;
     if (/TOUCH_HOME|TOUCH_THREE/.test(text)) {

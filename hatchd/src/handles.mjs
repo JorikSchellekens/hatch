@@ -54,8 +54,8 @@ export function checkHandles(dir, { manifest, code } = {}) {
   const invites = /\buseGroups\s*\(|\bhatch\.groups\b|\bgroups\.invite\s*\(/.test(src) && /\.invite\s*\(|\binvite\s*\(/.test(src);
   if (invites && h?.invite !== true) errors.push('the app makes invite links: add "handles": {"invite": true} to app.json so Hatch opens them in this app');
   const declared = h && (h.invite === true || h.open?.length || h.share?.length);
-  if (declared && !/\buseOpenTarget\s*\(|\bonOpen\s*\(|\bopenTarget\s*\(/.test(src)) {
-    errors.push('app.json "handles" says Hatch opens this app for something, but the code never reads it: use useOpenTarget() (or hatch.app.onOpen) and show the group or record it names');
+  if (declared && !/\buseOpenTarget\s*\(|\bonOpen\s*\(|\bopenTarget\s*\(|<GroupSwitch\b/.test(src)) {
+    errors.push('app.json "handles" says Hatch opens this app for something, but the code never reads it: use <GroupSwitch> or useOpenTarget() (or hatch.app.onOpen) and show the group or record it names');
   }
   return errors;
 }

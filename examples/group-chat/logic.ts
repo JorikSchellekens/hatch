@@ -1,5 +1,5 @@
 // Group Chat: messages, reactions and who has read what. Pure, shared by the app and its sync test.
-import type { GroupRecord } from 'hatch';
+import type { DataRecord } from 'hatch';
 
 export type Message = { text: string };
 /** One reaction per person per message per kind: id = `${msg}_${member}_${kind}`. */
@@ -12,11 +12,11 @@ export type ReactionKind = (typeof KINDS)[number];
 
 export const reactionId = (msg: string, member: string, kind: ReactionKind) => `${msg.slice(0, 20)}_${member.slice(0, 20)}_${KINDS.indexOf(kind)}`;
 
-export type Line = GroupRecord<Message> & { reactions: { kind: ReactionKind; count: number; mine: boolean }[]; seenBy: string[] };
+export type Line = DataRecord<Message> & { reactions: { kind: ReactionKind; count: number; mine: boolean }[]; seenBy: string[] };
 
 /** Oldest first. seenBy: other members whose read mark reached this message. */
-export function thread(messages: GroupRecord<Message>[], reactions: GroupRecord<Reaction>[], reads: GroupRecord<Read>[], me: string): Line[] {
-  const byMsg = new Map<string, GroupRecord<Reaction>[]>();
+export function thread(messages: DataRecord<Message>[], reactions: DataRecord<Reaction>[], reads: DataRecord<Read>[], me: string): Line[] {
+  const byMsg = new Map<string, DataRecord<Reaction>[]>();
   for (const r of reactions) byMsg.set(r.msg, [...(byMsg.get(r.msg) ?? []), r]);
   return [...messages]
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
@@ -29,7 +29,7 @@ export function thread(messages: GroupRecord<Message>[], reactions: GroupRecord<
 }
 
 /** Messages from others newer than my read mark. */
-export function unread(messages: GroupRecord<Message>[], reads: GroupRecord<Read>[], me: string): number {
+export function unread(messages: DataRecord<Message>[], reads: DataRecord<Read>[], me: string): number {
   const upTo = reads.find((r) => r.id === me)?.upTo ?? 0;
   return messages.filter((m) => m.by !== me && m.at > upTo).length;
 }

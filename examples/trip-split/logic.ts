@@ -1,11 +1,11 @@
 // Trip Split: who paid what, who owes whom. Pure, shared by the app and its sync test.
-import type { GroupRecord } from 'hatch';
+import type { DataRecord } from 'hatch';
 
 /** An expense. `split` is who shares it (member ids); empty means everyone. */
 export type Expense = { what: string; cents: number; paidBy: string; split: string[] };
 
 /** Net per member in cents: positive means they are owed money. */
-export function balances(expenses: GroupRecord<Expense>[], members: string[]): Record<string, number> {
+export function balances(expenses: DataRecord<Expense>[], members: string[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const m of members) out[m] = 0;
   for (const e of expenses) {

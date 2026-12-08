@@ -105,7 +105,8 @@ class JoinActivity : Activity() {
         slow.cancel()
         progress.dismiss()
         Dialogs.toast(this@JoinActivity, Copy.joined(info.optString("name")))
-        HatchRuntimeModule.openMiniApp(this@JoinActivity, id, null, null)
+        // The app opens on the group it was invited to (useOpenTarget: {group}).
+        HatchRuntimeModule.openMiniApp(this@JoinActivity, id, null, null, open = JSONObject().put("group", groupId).toString())
         finish()
       } catch (e: Exception) {
         Log.w(TAG, "join failed: ${e.message}")
