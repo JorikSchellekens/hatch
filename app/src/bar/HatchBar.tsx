@@ -62,6 +62,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { opensChat } from './conversations';
+import { FieldTrail, useDictation } from './Dictate';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -718,8 +719,8 @@ export default function HatchBar({
         ? colors[VL.colors.listeningInk]
         : t.colors.onSurface;
 
-  const submit = () => {
-    const q = text.trim();
+  const submit = (said: string = text) => {
+    const q = said.trim();
     if (!q) return;
     const target = typing === 'point' ? point.pointed() : null;
     setText('');
@@ -731,6 +732,24 @@ export default function HatchBar({
     // "open gym" opens it at once (runtime/openIntent.ts); then home search: an exact app match launches (A4, barSearch.ts).
     openNamed(q).then((opened) => opened || interceptSubmit(q, appId) || send(q));
   };
+
+  // Voice in the typing field (Dictate.tsx): tap the mic to talk into it, hold it to talk and send.
+  // Its notes (didn't catch that, no microphone) show as the field's placeholder for a moment.
+  const [fieldNote, setFieldNote] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!fieldNote) return;
+    const id = setTimeout(() => setFieldNote(null), VL.timings.noteFor);
+    return () => clearTimeout(id);
+  }, [fieldNote]);
+  const setTyped = (v: string) => {
+    setText(v);
+    if (typing !== 'point') emit('bar:query', v);
+  };
+  const dict = useDictation({ text, setText: setTyped, onSend: submit, onNote: setFieldNote });
+  // The field closed (keyboard down, back): the mic never stays on without the field showing it.
+  React.useEffect(() => {
+    if (!typing) dict.cancel();
+  }, [typing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keyboardUp = kb > 0;
   const showPill = !(hidden && view.kind === 'idle' && !undoFor);
@@ -1065,24 +1084,23 @@ export default function HatchBar({
       <View style={[styles.row, { flex: 1, paddingLeft: t.space.lg }]}>
         <TextInput
           ref={input}
-          value={text}
-          onChangeText={(v) => {
-            setText(v);
-            if (typing !== 'point') emit('bar:query', v);
-          }}
+          value={dict.value}
+          onChangeText={dict.onChangeText}
+          onPressIn={dict.hold}
           onBlur={() => {
             emit('bar:query', '');
             if (typing === 'point' && !text.trim()) point.end(false);
           }}
-          placeholder={typing === 'point' ? S.placeholderPointAt : appId === null ? S.barPlaceholderHome : S.barPlaceholderApp}
+          placeholder={dict.listening ? S.voiceFieldListening : fieldNote ?? (typing === 'point' ? S.placeholderPointAt : appId === null ? S.barPlaceholderHome : S.barPlaceholderApp)}
           placeholderTextColor={t.colors.onSurfaceVariant}
           style={[t.type.body as object, { flex: 1, color: t.colors.onSurface }]}
           returnKeyType="send"
-          onSubmitEditing={submit}
+          onSubmitEditing={dict.send}
           autoFocus
           blurOnSubmit
         />
-        <IconButton icon="arrow-up" variant={text.trim() ? 'filled' : 'standard'} onPress={submit} accessibilityLabel={S.barA11ySend} />
+        <FieldTrail d={dict} canSend={!!dict.value.trim()} sendLabel={S.barA11ySend} />
+        {dict.drain}
       </View>
     );
   } else if (view.kind === 'listening' || view.kind === 'review') {

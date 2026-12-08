@@ -25,6 +25,7 @@ import { S } from '../strings';
 import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
 import { conversationSub, runningConversation, updateWindow, windowFor, windowRange, type ChatWindow } from './conversations';
+import { FieldTrail, useDictation } from './Dictate';
 
 /** Days of chat an app's sheet shows (the engine's conversations list uses the same 7). */
 const CHAT_DAYS = 7;
@@ -175,8 +176,8 @@ export default function Sheet({
   const canList = (list || appList) && mode === 'chat';
 
   // Reply without closing: a chat turn in this app ("home" for home conversations).
-  const sendReply = () => {
-    const q = reply.trim();
+  const sendReply = (said: string = reply) => {
+    const q = said.trim();
     if (!q || !appId) return;
     h.tap();
     setReply('');
@@ -184,6 +185,15 @@ export default function Sheet({
     if (winRef.current) setWin({ ...winRef.current, open: true });
     engine.askChat(appId, q, from === undefined ? appId : from, winRef.current?.sid ?? null);
   };
+  // A short line under the reply box (a voice note: didn't catch that, no microphone...).
+  const [fieldNote, setFieldNote] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!fieldNote) return;
+    const id = setTimeout(() => setFieldNote(null), 3000);
+    return () => clearTimeout(id);
+  }, [fieldNote]);
+  // Voice in the reply box: tap the mic to talk into it, hold it to talk and send (Dictate.tsx).
+  const dict = useDictation({ text: reply, setText: setReply, onSend: sendReply, onNote: setFieldNote });
 
   // Refresh when a turn for this app ends, or after Go back / New conversation.
   React.useEffect(
@@ -291,6 +301,8 @@ export default function Sheet({
   const hasConvs = !!convs && convs.length > 0;
   const title = mode === 'recent' ? (hasConvs || appList ? S.sheetConversations : S.sheetRecent) : mode === 'history' ? S.historyTitle : name;
 
+  // Nothing in this conversation yet: the reply box reads like the bar, not "Reply".
+  const chatEmpty = mode === 'chat' && !live && (!chat || chat.length === 0);
   let content: React.ReactNode;
   if (mode === 'recent') {
     const now = Date.now();
@@ -573,23 +585,25 @@ export default function Sheet({
         {mode === 'chat' && appId ? (
           <View style={[styles.row, styles.reply, { marginHorizontal: t.space.lg, marginTop: t.space.sm, paddingLeft: t.space.lg, borderRadius: t.radius.full, backgroundColor: t.colors.surfaceContainerHighest }]}>
             <TextInput
-              value={reply}
-              onChangeText={setReply}
-              placeholder={S.sheetReply}
+              value={dict.value}
+              onChangeText={dict.onChangeText}
+              onPressIn={dict.hold}
+              placeholder={dict.listening ? S.voiceFieldListening : chatEmpty ? (appId === 'home' ? S.barPlaceholderHome : S.barPlaceholderApp) : S.sheetReply}
               placeholderTextColor={t.colors.onSurfaceVariant}
               style={[t.type.body as object, { flex: 1, color: t.colors.onSurface, paddingVertical: t.space.sm }]}
               multiline
               maxLength={4000}
               submitBehavior="submit"
               returnKeyType="send"
-              onSubmitEditing={sendReply}
+              onSubmitEditing={dict.send}
             />
-            <IconButton icon="arrow-up" variant={reply.trim() ? 'filled' : 'standard'} onPress={sendReply} accessibilityLabel={S.sheetReplySend} />
+            <FieldTrail d={dict} canSend={!!dict.value.trim()} sendLabel={S.sheetReplySend} />
+            {dict.drain}
           </View>
         ) : null}
-        {note ? (
+        {fieldNote || note ? (
           <Text variant="label" color="onSurfaceVariant" style={{ textAlign: 'center', paddingTop: t.space.sm }}>
-            {note}
+            {fieldNote || note}
           </Text>
         ) : null}
       </Animated.View>
@@ -950,7 +964,7 @@ const styles = StyleSheet.create({
   pic: { width: 34, height: 70, borderRadius: 7, borderWidth: 1, overflow: 'hidden' },
   liveNode: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', paddingVertical: 32 },
-  reply: { minHeight: 48, maxHeight: 140 },
+  reply: { minHeight: 48, maxHeight: 140, overflow: 'hidden' },
   waiting: { alignItems: 'flex-start', gap: 4 },
 });
 

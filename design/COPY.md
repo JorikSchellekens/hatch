@@ -309,6 +309,18 @@ install apps and never sleeping apps.
 App code takes these through app/src/bar/voiceLook.ts (one place for every voice
 state decision, to move into editable code later).
 
+### Voice in a field (the bar's typing field and the sheet's reply box)
+
+A mic sits in every text field Hatch owns. Tap it: the words go into the field as you talk; the next tap stops. Hold it: talk, let go, and it sends after the bar's short countdown.
+
+| Key | String |
+|---|---|
+| `field.mic.a11y` | Talk. Hold to talk and send. |
+| `field.mic.stop` | Stop listening |
+| `field.listening` | Talk now (the field's placeholder while listening) |
+| `field.micNeeded` | Allow the microphone in Settings to talk. |
+| `field.unavailable` | Talking isn't set up on this phone. |
+
 ### Choosing (when Hatch isn't sure where a request goes)
 
 | Key | String |

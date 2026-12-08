@@ -206,8 +206,13 @@ when the change finishes. The line never replaces a pill that still offers Undo.
   type, 8 dp above the pill. They rise 8 dp and fade in over `short`, 40 ms apart
   (never more than 3). Tapping a chip sends it at once. The chip fills `primary` for
   150 ms, the other chips fade, and the chip's words become the heard line (§4.5).
-- The trail is the mic. It turns into the send arrow (`primary` circle) as soon as
-  there is text, with a `short` cross-fade.
+- The trail is the mic, and the send arrow (`primary` circle) joins it as soon as
+  there is text. The mic stays, so voice is there at all times (UX pass
+  2026-12-08). Tap the mic: the words go into the field as you talk, the mic
+  carries a halo that follows your voice, and the next tap stops. Hold the mic:
+  talk, let go, and it sends after the same 1.5 s countdown as a hold on the bar
+  (a 2 dp line drains along the field; touching the field stops it). The
+  conversation sheet's reply box has the same trail (app/src/bar/Dictate.tsx).
 
 ### 4.4 Hold: talk
 

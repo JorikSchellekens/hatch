@@ -109,6 +109,12 @@ export const S = {
   voiceLanguage: "Hatch can't hear your language on this phone yet.", // bar.voice.language
   voiceTrouble: "Couldn't hear you just now. Try again?", // bar.voice.trouble
   pointHint: 'Talk, or drag up onto something', // bar.listening.pointHint
+  // Voice in a text field (COPY.md "Voice in a field"): the mic in the bar's typing field and the sheet's reply box
+  voiceFieldMic: 'Talk. Hold to talk and send.', // field.mic.a11y
+  voiceFieldStop: 'Stop listening', // field.mic.stop
+  voiceFieldListening: 'Talk now', // field.listening (placeholder while listening)
+  voiceMicField: 'Allow the microphone in Settings to talk.', // field.micNeeded
+  voiceUnavailableField: "Talking isn't set up on this phone.", // field.unavailable
   placeholderPointAt: 'What should change here?', // bar.placeholder.pointAt
   safeHint: 'Keep holding for home options', // bar.safe.hint
   stoppedKept: 'Stopped. Your app is as it was.', // bar.stopped.kept
