@@ -24,7 +24,7 @@ import { useEngine } from '../engine/useEngine';
 import { S } from '../strings';
 import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
-import { conversationSub, runningConversation, updateWindow, windowFor, windowRange, type ChatWindow } from './conversations';
+import { conversationSub, failLine, runningConversation, updateWindow, windowFor, windowRange, type ChatWindow } from './conversations';
 import { FieldTrail, useDictation } from './Dictate';
 
 /** Days of chat an app's sheet shows (the engine's conversations list uses the same 7). */
@@ -474,6 +474,7 @@ export default function Sheet({
             );
           }
           const isLive = live && it.requestId === live.requestId;
+          const failed = isLive ? null : failLine(it);
           return (
             <Turn
               key={it.requestId ?? `t${i}`}
@@ -484,7 +485,11 @@ export default function Sheet({
               time={it.t}
               prompt={it.prompt}
               steps={isLive ? live.steps : it.steps}
-              answer={isLive ? live.answer : it.answer || (it.status === 'stopped' ? S.stopped : it.status === 'error' ? S.errorShort : '')}
+              answer={isLive ? live.answer : it.answer}
+              failed={failed}
+              detail={!isLive && it.status === 'error' ? it.error ?? null : null}
+              // Try again on the newest turn only: the same words, in this same conversation.
+              onRetry={failed && it === turns[turns.length - 1] && !live ? () => sendReply(it.prompt) : undefined}
               running={!!isLive}
               onStop={isLive ? () => engine.cancel(live.requestId) : undefined}
               onGoBack={it.commit && it !== lastCommit ? () => goBack(it.commit as string, it.t) : undefined}
@@ -664,6 +669,9 @@ function Turn({
   prompt,
   steps,
   answer,
+  failed,
+  detail,
+  onRetry,
   running,
   onStop,
   onGoBack,
@@ -676,6 +684,11 @@ function Turn({
   prompt: string;
   steps: string[];
   answer: string;
+  /** It did not finish: one calm line with why (conversations.failLine). */
+  failed?: string | null;
+  /** The raw reason, under Details (power users). */
+  detail?: string | null;
+  onRetry?: () => void;
   running?: boolean;
   onStop?: () => void;
   onGoBack?: () => void;
@@ -724,6 +737,7 @@ function Turn({
           <Text style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
         </View>
         {answer ? <RichAnswer text={answer} /> : null}
+        {failed ? <Text color="onSurfaceVariant">{failed}</Text> : null}
         {running ? (
           steps.map((line, i) => (
             <Animated.View key={i} entering={stepIn} style={[styles.row, { gap: t.space.sm }]}>
@@ -733,10 +747,10 @@ function Turn({
               </Text>
             </Animated.View>
           ))
-        ) : summary ? (
+        ) : summary || detail ? (
           <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" style={[styles.row, { gap: t.space.xs }]}>
             <Text variant="label" color="onSurfaceVariant" numberOfLines={1} style={{ flex: 1 }}>
-              {steps.length > 1 ? steps.slice(1).join(' · ') : summary}
+              {!summary ? S.sheetDetails : steps.length > 1 ? steps.slice(1).join(' · ') : summary}
             </Text>
             <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} />
           </Pressable>
@@ -751,8 +765,14 @@ function Turn({
               </View>
             ))
           : null}
+        {open && !running && detail ? (
+          <Text variant="small" color="onSurfaceVariant" selectable numberOfLines={8} style={{ fontFamily: 'monospace' }}>
+            {detail}
+          </Text>
+        ) : null}
         <View style={[styles.row, { justifyContent: 'flex-start', gap: t.space.sm }]}>
           {running && onStop ? <Button title={S.stop} variant="tonal" onPress={onStop} /> : null}
+          {onRetry ? <Button title={S.sheetTryAgain} variant="tonal" onPress={onRetry} /> : null}
           {!running ? (
             <Text variant="small" color="onSurfaceVariant">
               {clock(time)}

@@ -560,6 +560,13 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.goBack` | Go back to here |
 | `sheet.wentBack` | Back to how it was at {time}. |
 | `sheet.stop` | Stop |
+| `sheet.failed.checks` | That change didn't work, so it was put back. Try saying it another way. |
+| `sheet.failed.limit` | Claude needed a break, so nothing happened. |
+| `sheet.failed.login` | Claude wasn't signed in, so nothing happened. |
+| `sheet.failed.reach` | Couldn't reach Claude, so nothing happened. |
+| `sheet.stopped.interrupted` | Stopped before it was done. (the engine restarted mid-turn) |
+| `sheet.tryAgain` | Try again (on the newest turn when it did not finish: the same words, in the same conversation) |
+| `sheet.details` | Details (opens the raw reason a turn failed, for the curious) |
 | `sheet.step.looked` | Looked at your app |
 | `sheet.step.changed` | Changed {part} |
 | `sheet.step.changedCount` | Changed {part} · {count} edits |

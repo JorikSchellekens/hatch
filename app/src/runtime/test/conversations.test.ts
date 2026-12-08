@@ -2,8 +2,9 @@
 // home rows, the chat window a conversation view asks for, and which turns
 // open the sheet by themselves (chat, not dispatch).
 import { expect, test } from 'bun:test';
-import { ago, conversationSub, opensChat, OPEN_END_SLACK, runningConversation, updateWindow, windowFor, windowRange } from '../../bar/conversations';
+import { ago, conversationSub, failLine, opensChat, OPEN_END_SLACK, runningConversation, updateWindow, windowFor, windowRange } from '../../bar/conversations';
 import type { ConversationItem } from '../../engine/client';
+import { S } from '../../strings';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -85,4 +86,15 @@ test('only a chat turn asked from this bar, on screen, opens the sheet once', ()
   expect(opensChat(turn({ phase: 'done', style: 'dispatch' }), null, true, new Set(), NOW + 1_000)).toBe(false);
   expect(opensChat(turn({ phase: 'error' }), null, true, new Set(), NOW + 1_000)).toBe(false);
   expect(opensChat(turn({}), null, true, new Set(['r1']))).toBe(false);
+});
+
+test('a turn that did not finish says why in one calm line', () => {
+  expect(failLine({ status: 'done' })).toBeNull();
+  expect(failLine({ status: 'running' })).toBeNull();
+  expect(failLine({ status: 'stopped' })).toBe(S.stopped);
+  expect(failLine({ status: 'stopped', interrupted: true })).toBe(S.sheetInterrupted);
+  expect(failLine({ status: 'error', why: 'checks' })).toBe(S.sheetFailedChecks);
+  expect(failLine({ status: 'error', why: 'limit' })).toBe(S.sheetFailedLimit);
+  expect(failLine({ status: 'error', why: 'login' })).toBe(S.sheetFailedLogin);
+  expect(failLine({ status: 'error' })).toBe(S.sheetFailedReach);
 });

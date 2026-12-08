@@ -284,7 +284,7 @@ async function fakeRun() {
   const fixes = msgs.filter((m) => m.type === 'fixing' && m.requestId === d.requestId);
   ok(fixes.length === 2 && fixes[1].round === 2, `fix rounds stop at 2 (${fixes.length})`);
   ok(!msgs.some((m) => m.requestId === d.requestId && m.type === 'error' && m !== d.end), 'no red before the last round');
-  ok(d.end.type === 'error' && /as it was/.test(d.end.message), `gave up calmly: "${d.end.message}"`);
+  ok(d.end.type === 'error' && /as it was/.test(d.end.message) && d.end.why === 'checks', `gave up calmly, why checks: "${d.end.message}" (${d.end.why})`);
   ok(distOf(id) === working && src(id).includes('fixed'), 'the working bundle and source are back');
   void goodDist;
 
@@ -899,6 +899,31 @@ async function conversationsRun(id) {
   ok(w.items.length === 4 && w.items.every((x) => x.t >= cB.start && x.t <= cB.last), 'chat window items are within it too');
   const all = await chatWin({});
   ok(all.turns.filter((x) => x.kind === 'turn').length === 6 && all.items.length === lines.length, 'without a window the whole chat, as before');
+
+  // A turn that did not finish says why in the sheet (UX pass 2026-12-08): the chat line's why, else "reach".
+  {
+    const fdir = path.join(root, 'apps', 'failtest');
+    fs.mkdirSync(path.join(fdir, '.hatch'), { recursive: true });
+    fs.writeFileSync(path.join(fdir, 'app.json'), JSON.stringify({ id: 'failtest', name: 'Fail Test', entry: 'index.tsx', origin: 'local' }));
+    const fl = [
+      { t: now - 5000, role: 'user', text: 'checks', requestId: 'f1' },
+      { t: now - 4900, role: 'error', text: 'TypeError: boom', requestId: 'f1', why: 'checks' },
+      { t: now - 4000, role: 'user', text: 'limit', requestId: 'f2' },
+      { t: now - 3900, role: 'error', text: 'usage limit', requestId: 'f2', why: 'limit' },
+      { t: now - 3000, role: 'user', text: 'old line', requestId: 'f3' },
+      { t: now - 2900, role: 'error', text: 'socket hang up', requestId: 'f3' },
+      { t: now - 2000, role: 'user', text: 'restart', requestId: 'f4' },
+      { t: now - 1900, role: 'stopped', requestId: 'f4', interrupted: true },
+    ];
+    fs.writeFileSync(path.join(fdir, '.hatch', 'chat.jsonl'), fl.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const n0 = msgs.length;
+    send({ type: 'chat', appId: 'failtest' });
+    const fc = await wait((m) => m.type === 'chat' && m.appId === 'failtest' && msgs.indexOf(m) >= n0);
+    const got = fc.turns.map((x) => `${x.status}:${x.why ?? ''}:${x.interrupted ? 'i' : ''}`).join(' ');
+    ok(got === 'error:checks: error:limit: error:reach: stopped::i', `failed turns carry why, interrupted ones say so (${got})`);
+    ok(fc.turns[0].error === 'TypeError: boom', 'and the raw reason for Details');
+    fs.rmSync(fdir, { recursive: true, force: true });
+  }
 
   // running: a turn for the app now, on its newest conversation.
   const r = rid();

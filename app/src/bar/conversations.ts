@@ -4,7 +4,7 @@
 // agent should decide at the start of the conversation whether to open an
 // interactive chat or to just dispatch").
 import { S } from '../strings';
-import type { ConversationItem, Turn } from '../engine/client';
+import type { ChatItem, ConversationItem, Turn } from '../engine/client';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -83,4 +83,23 @@ export function opensChat(turn: Pick<Turn, 'style' | 'from' | 'remote' | 'phase'
   if (turn.phase !== 'working' && !(turn.phase === 'done' && now - turn.t < CHAT_OPEN_MS)) return false;
   if (turn.from !== barAppId) return false;
   return onScreen && !opened.has(turn.requestId);
+}
+
+/**
+ * What the sheet says under a turn that did not finish (UX pass 2026-12-08): one calm line
+ * with why, instead of "That didn't work." for everything. null: it finished.
+ */
+export function failLine(it: Pick<Extract<ChatItem, { kind: 'turn' }>, 'status' | 'why' | 'interrupted'>): string | null {
+  if (it.status === 'stopped') return it.interrupted ? S.sheetInterrupted : S.stopped;
+  if (it.status !== 'error') return null;
+  switch (it.why) {
+    case 'checks':
+      return S.sheetFailedChecks;
+    case 'limit':
+      return S.sheetFailedLimit;
+    case 'login':
+      return S.sheetFailedLogin;
+    default:
+      return S.sheetFailedReach;
+  }
 }

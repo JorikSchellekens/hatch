@@ -39,6 +39,14 @@ export const S = {
   sheetReply: 'Reply', // PLACEHOLDER sheet.reply.placeholder
   sheetReplySend: 'Send reply', // PLACEHOLDER (a11y)
   sheetRunning: 'Working on it', // PLACEHOLDER (a11y label of a conversation's live mark)
+  // A turn that did not finish, in the sheet (COPY.md section 3)
+  sheetFailedChecks: "That change didn't work, so it was put back. Try saying it another way.", // sheet.failed.checks
+  sheetFailedLimit: 'Claude needed a break, so nothing happened.', // sheet.failed.limit
+  sheetFailedLogin: "Claude wasn't signed in, so nothing happened.", // sheet.failed.login
+  sheetFailedReach: "Couldn't reach Claude, so nothing happened.", // sheet.failed.reach
+  sheetInterrupted: 'Stopped before it was done.', // sheet.stopped.interrupted
+  sheetTryAgain: 'Try again', // sheet.tryAgain
+  sheetDetails: 'Details', // sheet.details
   agoNow: 'just now', // PLACEHOLDER time.ago.now
   agoMin: (n: number) => `${n} min ago`, // PLACEHOLDER time.ago.min
   agoHours: (n: number) => `${n} h ago`, // PLACEHOLDER time.ago.hours
