@@ -14,7 +14,7 @@ import java.io.File
 /**
  * Android "share to" (SPEC 6.6, intents): text, a link or files shared from
  * another Android app go to a Hatch app whose app.json says it takes that type
- * ("handles": {"share": ["text/plain", "image/*"]}). One such app: it opens at
+ * ("handles": {"share": ["text/plain", "image/png", "image/jpeg"]}). One such app: it opens at
  * once; several: the person picks. Files are copied into Hatch's cache first,
  * and the app gets {share: {text?, subject?, uris?, type}} as its open target
  * (useOpenTarget). Transparent: only the picker shows.
