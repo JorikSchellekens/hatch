@@ -20,7 +20,7 @@ fi
 [ "$(sum "$T")" = "$BARE_SHA" ] || { echo "bare runtime checksum mismatch" >&2; exit 1; }
 X=$(mktemp -d); tar -xzf "$T" -C "$X"; cp "$X/package/bin/bare" "$OUT/lib/libbare.so"; rm -rf "$X"
 # lib0 (yjs, for the one-time import in legacy.js) takes webcrypto from node:crypto; Bare has none.
-IMPORTS=$(mktemp); echo "{\"node:crypto\": \"$PKG/src/node-crypto.js\"}" > "$IMPORTS"
+IMPORTS="$(mktemp -d)/imports.json"; echo "{\"node:crypto\": \"$PKG/src/node-crypto.js\"}" > "$IMPORTS"
 "$REPO/node_modules/.bin/bare-pack" --linked --host android-arm64 --defer module --imports "$IMPORTS" --out "$OUT/hatch-bare.bundle" "$PKG/src/main.js"
 rm -f "$IMPORTS"
 # Addons the bundle links: linked:lib<name>.<version>.so
