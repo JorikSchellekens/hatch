@@ -88,6 +88,9 @@ export function claudeEnv() {
     if (/^ANTHROPIC_/.test(k) || (/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR')) continue;
     env[k] = v;
   }
+  // Claude Code's auto memory stays on (owner 2026-12-08: memory across apps is useful). It sits
+  // at the git root, <root>/apps, so all apps share one (measured 2026-12-08); Forget everything
+  // leaves it alone.
   return env;
 }
 

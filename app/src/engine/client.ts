@@ -848,6 +848,12 @@ export async function newConversation(appId: string): Promise<boolean> {
   return !!r?.ok;
 }
 
+/** Forget everything Claude learned in one app (hatchd Engine.forgetApp). busy: a turn runs in it. */
+export async function forgetApp(appId: string): Promise<{ ok: boolean; busy?: boolean }> {
+  const r = await request<{ ok: boolean; busy?: boolean }>({ type: 'forgetApp', appId }, (m) => m.type === 'forgetApp' && m.appId === appId);
+  return { ok: !!r?.ok, busy: !!r?.busy };
+}
+
 export function cancel(requestId: string) {
   send({ type: 'cancel', requestId });
 }

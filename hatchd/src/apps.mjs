@@ -1,6 +1,7 @@
 // App folders, per-app sessions and the conversation log (SPEC 4.2, 6.1).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { S, collapseSteps } from './strings.mjs';
@@ -44,6 +45,64 @@ export function saveSession(id, s) {
 
 export function newConversation(id) {
   return saveSession(id, { sessionId: crypto.randomUUID(), started: false });
+}
+
+/** Claude Code's own folder (sessions, file history): CLAUDE_CONFIG_DIR, else ~/.claude. */
+export function claudeHome() {
+  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
+/**
+ * Claude Code's folder name under projects/ for a working directory: every character
+ * but a-z, A-Z and 0-9 becomes "-" (measured with CLI 2.1.339: /Users/x/dev/boop ->
+ * -Users-x-dev-boop). Over 200 characters the CLI cuts it and adds a hash.
+ */
+export function projectKey(dir) {
+  return dir.replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+/**
+ * Forget everything (owner 2026-12-08): every conversation Claude had in this app. Takes
+ * the conversation log, the session, and what Claude Code keeps for the app's sessions
+ * (transcripts, file history, todos). The app's files, data, grants and usage stay.
+ * NOTES.md and PREFERENCES.md are git's (Engine.forgetApp). Returns the session ids taken.
+ */
+export function forgetClaude(id) {
+  const home = claudeHome();
+  // The CLI names the folder after the real path (measured: /var/... -> -private-var-...;
+  // on the phone /data/user/0 is a link to /data/data), so both spellings count.
+  const keys = new Set([projectKey(appDir(id))]);
+  try {
+    keys.add(projectKey(fs.realpathSync(appDir(id))));
+  } catch {}
+  const ids = new Set();
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(hatchDir(id), 'session.json'), 'utf8'));
+    if (s.sessionId) ids.add(s.sessionId);
+  } catch {}
+  const projects = path.join(home, 'projects');
+  let folders = [];
+  try {
+    folders = fs.readdirSync(projects).filter((n) => [...keys].some((key) => n === key || (key.length > 200 && n.startsWith(key.slice(0, 200)))));
+  } catch {}
+  for (const f of folders) {
+    const p = path.join(projects, f);
+    try {
+      for (const n of fs.readdirSync(p)) if (n.endsWith('.jsonl')) ids.add(n.slice(0, -'.jsonl'.length));
+    } catch {}
+    fs.rmSync(p, { recursive: true, force: true });
+  }
+  for (const sub of ['file-history', 'todos', 'session-env']) {
+    let names = [];
+    try {
+      names = fs.readdirSync(path.join(home, sub));
+    } catch {
+      continue;
+    }
+    for (const n of names) if ([...ids].some((sid) => n.startsWith(sid))) fs.rmSync(path.join(home, sub, n), { recursive: true, force: true });
+  }
+  for (const f of ['chat.jsonl', 'session.json']) fs.rmSync(path.join(hatchDir(id), f), { force: true });
+  return [...ids];
 }
 
 export function appendChat(id, entry) {

@@ -541,6 +541,8 @@ export class Engine {
       // stay out when the turn left them as they were.
       const ownChanged = turn.auto || turn.isNew || turn.mainChanged !== false || removed.some((r) => r.id === appId);
       const leaveOut = git.unchangedSince(turn.before ?? new Map(), await git.dirtyFiles().catch(() => new Map())).filter((f) => f === 'home/layout.json' || f === 'PREFERENCES.md');
+      // Hatch-From: whose session wrote it, so Forget everything can take back the PREFERENCES.md lines this app added.
+      message = `${message}${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-From: ${appId}`;
       const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message, { leaveOut });
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
@@ -1601,6 +1603,40 @@ export class Engine {
       }
     }
     return done;
+  }
+
+  /**
+   * Forget everything (owner 2026-12-08: one app's Claude got confused, and its history must
+   * not reach other apps). Takes every conversation Claude had in the app (apps.forgetClaude),
+   * its notes (NOTES.md) and the general preferences its turns added to PREFERENCES.md, which
+   * every app reads. The two files go in one commit, so Go back can bring them back. The
+   * app's own files and data stay. Not while a turn runs in it.
+   */
+  async forgetApp(appId) {
+    if (this.busyApps().has(appId)) return { ok: false, busy: true };
+    this.pool.drop(appId);
+    apps.forgetClaude(appId);
+    apps.newConversation(appId);
+    const paths = [];
+    const notes = path.join(apps.appDir(appId), 'NOTES.md');
+    if (fs.existsSync(notes)) {
+      fs.rmSync(notes);
+      paths.push(`${appId}/NOTES.md`);
+    }
+    const prefs = path.join(config.apps, 'PREFERENCES.md');
+    if (fs.existsSync(prefs)) {
+      const added = new Set((await git.linesAddedBy(appId, 'PREFERENCES.md')).map((l) => l.trim()));
+      const before = fs.readFileSync(prefs, 'utf8');
+      const after = before.split('\n').filter((l) => !(l.trim() && added.has(l.trim()))).join('\n');
+      if (after !== before) {
+        fs.writeFileSync(prefs, after);
+        paths.push('PREFERENCES.md');
+      }
+    }
+    const name = apps.readManifest(appId)?.name ?? appId;
+    const commit = paths.length ? await git.commitPaths(paths, `Forget what Claude learned in ${name}\n\nHatch-Summary: ${S.forgot(name)}\nHatch-From: ${appId}`) : null;
+    appLog(appId, `forgot everything: conversations, ${paths.join(' and ') || 'no notes'}${commit ? ` (commit ${commit})` : ''}`);
+    return { ok: true, commit };
   }
 
   /** A fresh session id; NOTES.md stays, so Claude keeps what it knows about the app (SPEC 4.2). */

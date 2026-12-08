@@ -99,6 +99,7 @@ export default function Sheet({
   // Removed apps that can come back ("Bring back <name>").
   const [removed, setRemoved] = React.useState<engine.RemovedItem[]>([]);
   const [confirmNew, setConfirmNew] = React.useState(false);
+  const [confirmForget, setConfirmForget] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -551,7 +552,34 @@ export default function Sheet({
             engine.newConversation(appId).then(refresh);
           },
         }}
+        alt={{
+          label: S.sheetForget,
+          onPress: () => {
+            setConfirmNew(false);
+            setConfirmForget(true);
+          },
+        }}
         onDismiss={() => setConfirmNew(false)}
+      />
+      <Dialog
+        visible={confirmForget}
+        title={S.sheetForgetTitle(name ?? '')}
+        body={S.sheetForgetBody}
+        cancel={{ label: S.sheetNewNo, onPress: () => setConfirmForget(false) }}
+        confirm={{
+          label: S.sheetForgetYes,
+          onPress: () => {
+            setConfirmForget(false);
+            if (!appId) return;
+            engine.forgetApp(appId).then((r) => {
+              if (!r.ok) return setNote(r.busy ? S.sheetForgetBusy : S.sheetForgetFailed);
+              setNote(null);
+              if (winRef.current) setWin({ id: null, start: Date.now(), end: Date.now(), open: true });
+              refresh();
+            });
+          },
+        }}
+        onDismiss={() => setConfirmForget(false)}
       />
     </View>
   );

@@ -260,6 +260,7 @@ export function Dialog({
   body,
   confirm,
   cancel,
+  alt,
   onDismiss,
 }: {
   visible: boolean;
@@ -267,6 +268,8 @@ export function Dialog({
   body?: string;
   confirm: { label: string; onPress: () => void };
   cancel?: { label: string; onPress: () => void };
+  /** A second, quieter choice beside confirm (a text button). */
+  alt?: { label: string; onPress: () => void };
   onDismiss: () => void;
 }) {
   const t = useTheme();
@@ -281,6 +284,7 @@ export function Dialog({
         ) : null}
         <PaperDialog.Actions>
           {cancel ? <Button title={cancel.label} variant="text" onPress={cancel.onPress} /> : null}
+          {alt ? <Button title={alt.label} variant="text" onPress={alt.onPress} /> : null}
           <Button title={confirm.label} variant="filled" onPress={confirm.onPress} />
         </PaperDialog.Actions>
       </PaperDialog>

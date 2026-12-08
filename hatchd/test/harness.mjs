@@ -44,6 +44,7 @@ const env = {
   // The look-over pass (engine.mjs #review) adds a turn to every new app; hatchd/test/review.test.mjs covers it.
   HATCH_REVIEW: process.env.HATCH_REVIEW || 'off',
 };
+if (!process.env.HATCH_REAL) env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config');
 if (!process.env.HATCH_REAL) env.HATCH_CLAUDE = JSON.stringify(['node', path.join(here, 'fake-claude.mjs')]);
 // HATCHD_CMD (JSON argv) runs another build of hatchd, e.g. the v2 engine's
 // single-file Bun build: HATCHD_CMD='["bun","build/engine/hatchd/hatchd.js"]'.
@@ -464,6 +465,50 @@ async function fakeRun() {
   ok(session3.sessionId !== session1.sessionId && !session3.started && fs.existsSync(path.join(root, 'apps', id, 'NOTES.md')), 'new session id, NOTES.md kept');
   const g = await ask('hello again', id);
   ok(g.end.type === 'done', 'a turn after New conversation works');
+
+  // 10a. Forget everything: conversations, Claude Code's files for the app, NOTES.md and the
+  // PREFERENCES.md lines this app's turns added go; the app, other apps' lines and data stay.
+  {
+    const cfg = env.CLAUDE_CONFIG_DIR;
+    const appPath = path.join(root, 'apps', id);
+    const sid = JSON.parse(fs.readFileSync(path.join(appPath, '.hatch', 'session.json'), 'utf8')).sessionId;
+    const proj = path.join(cfg, 'projects', appPath.replace(/[^a-zA-Z0-9]/g, '-'));
+    const otherProj = path.join(cfg, 'projects', path.join(root, 'apps', 'home').replace(/[^a-zA-Z0-9]/g, '-'));
+    for (const d of [proj, otherProj, path.join(cfg, 'file-history', sid), path.join(cfg, 'file-history', 'other-session')]) fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(proj, `${sid}.jsonl`), '{"confused":true}\n');
+    fs.writeFileSync(path.join(proj, 'old-session.jsonl'), '{"confused":true}\n');
+    fs.mkdirSync(path.join(cfg, 'file-history', 'old-session'), { recursive: true });
+    fs.writeFileSync(path.join(otherProj, 'home-session.jsonl'), '{}\n');
+    const prefs = path.join(root, 'apps', 'PREFERENCES.md');
+    const prefsBefore = fs.existsSync(prefs) ? fs.readFileSync(prefs, 'utf8') : '';
+    // A line this app's turn added (in a commit with its folder), and one added from elsewhere.
+    fs.writeFileSync(prefs, `${prefsBefore}- Always use purple everywhere\n`);
+    fs.appendFileSync(path.join(appPath, 'NOTES.md'), '\n- confused note\n');
+    execFileSync('git', ['add', '-A', '--', 'PREFERENCES.md', `${id}/`], { cwd: path.join(root, 'apps') });
+    execFileSync('git', ['commit', '-q', '-m', 'confused turn'], { cwd: path.join(root, 'apps') });
+    fs.appendFileSync(prefs, '- Big text\n');
+    execFileSync('git', ['commit', '-q', '-am', `other\n\nHatch-From: home`], { cwd: path.join(root, 'apps') });
+    const manifestBefore = fs.readFileSync(path.join(appPath, 'app.json'), 'utf8');
+    send({ type: 'forgetApp', appId: id });
+    const fr = await wait((m) => m.type === 'forgetApp' && m.appId === id);
+    const prefsAfter = fs.readFileSync(prefs, 'utf8');
+    ok(fr.ok && !!fr.commit, `forgetApp ok with a commit (${fr.commit})`);
+    ok(!fs.existsSync(proj) && !fs.existsSync(path.join(cfg, 'file-history', sid)) && !fs.existsSync(path.join(cfg, 'file-history', 'old-session')), "Claude Code's transcripts and file history for the app are gone");
+    ok(fs.existsSync(path.join(otherProj, 'home-session.jsonl')) && fs.existsSync(path.join(cfg, 'file-history', 'other-session')), "other apps' Claude files stay");
+    ok(!fs.existsSync(path.join(appPath, '.hatch', 'chat.jsonl')) && JSON.parse(fs.readFileSync(path.join(appPath, '.hatch', 'session.json'), 'utf8')).sessionId !== sid, 'conversation log gone, fresh session');
+    ok(!fs.existsSync(path.join(appPath, 'NOTES.md')) && fs.readFileSync(path.join(appPath, 'app.json'), 'utf8') === manifestBefore, 'NOTES.md gone, the app stays');
+    ok(!prefsAfter.includes('purple') && prefsAfter.includes('- Big text'), `only this app's preference lines go: ${JSON.stringify(prefsAfter)}`);
+    const show = execFileSync('git', ['show', '--stat', '--format=%B', 'HEAD'], { cwd: path.join(root, 'apps') }).toString();
+    ok(/Hatch-From: /.test(show) && show.includes('NOTES.md') && show.includes('PREFERENCES.md'), 'one commit takes NOTES.md and PREFERENCES.md (Go back brings them back)');
+    const n0 = msgs.length;
+    send({ type: 'chat', appId: id });
+    const ch = await wait((m) => m.type === 'chat' && m.appId === id && msgs.indexOf(m) >= n0);
+    ok(ch.items.length === 0 && ch.turns.length === 0, `the sheet shows no old conversation (${ch.items.length} items)`);
+    const g2 = await ask('hello after forgetting', id);
+    ok(g2.end.type === 'done', 'a turn after Forget everything works');
+    const turnMsg = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: path.join(root, 'apps') }).toString();
+    ok(g2.end.commit == null || turnMsg.includes(`Hatch-From: ${id}`), 'turn commits carry Hatch-From');
+  }
 
   // 10b. Point-at: the target goes to Claude, the chat keeps the person's words only.
   const pt = await ask('make this green', id, { target: { component: 'Button', label: 'this button', props: { title: 'Add a glass' }, source: { fileName: 'index.tsx', lineNumber: 42, columnNumber: 7 } } });

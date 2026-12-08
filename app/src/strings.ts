@@ -17,6 +17,12 @@ export const S = {
   sheetNewBody: 'Claude keeps its notes about this app, but forgets this conversation.', // sheet.newConversation.confirm.body
   sheetNewYes: 'Start fresh', // sheet.newConversation.confirm.yes
   sheetNewNo: 'Cancel', // sheet.newConversation.confirm.no
+  sheetForget: 'Forget everything', // sheet.forget (in Start fresh?)
+  sheetForgetTitle: (name: string) => `Forget everything about ${name}?`, // sheet.forget.confirm.title
+  sheetForgetBody: 'Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay.', // sheet.forget.confirm.body
+  sheetForgetYes: 'Forget', // sheet.forget.confirm.yes
+  sheetForgetBusy: 'Wait until the change finishes, then try again.', // sheet.forget.busy
+  sheetForgetFailed: "Couldn't forget this time. Nothing was changed.", // sheet.forget.failed
   sheetEmpty: 'Ask for a change. It happens while you watch.', // sheet.empty
   sheetGoBack: 'Go back to here', // sheet.goBack
   sheetWentBack: (time: string) => `Back to how it was at ${time}.`, // sheet.wentBack

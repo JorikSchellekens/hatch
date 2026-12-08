@@ -62,6 +62,28 @@ export async function commitPaths(paths, message, { leaveOut = [] } = {}) {
 }
 
 /**
+ * The lines of `file` (e.g. PREFERENCES.md) that turns of appId added, oldest first: commits
+ * with "Hatch-From: <appId>", or, before that trailer (build 236), commits that also changed
+ * <appId>/. Used by Forget everything to take back what a confused app wrote for all apps.
+ */
+export async function linesAddedBy(appId, file) {
+  const list = await git(['log', '--reverse', '--format=%H', '--', file], { allowFail: true });
+  if (!list.ok) return [];
+  const out = [];
+  for (const c of list.stdout.split('\n').filter(Boolean)) {
+    const info = await git(['show', '--format=%B%x00', '--name-only', c], { allowFail: true });
+    if (!info.ok) continue;
+    const [body, names = ''] = info.stdout.split('\0');
+    const from = body.match(/^Hatch-From:\s*(\S+)\s*$/m)?.[1];
+    const mine = from ? from === appId : names.split('\n').some((n) => n.startsWith(`${appId}/`));
+    if (!mine) continue;
+    const diff = await git(['show', '--format=', '-U0', c, '--', file], { allowFail: true });
+    for (const l of diff.stdout.split('\n')) if (l.startsWith('+') && !l.startsWith('+++') && l.slice(1).trim()) out.push(l.slice(1));
+  }
+  return out;
+}
+
+/**
  * An app's changes, newest first: {commit, time, message, auto, why, lines}.
  * `auto` marks an overnight change (trailer "Hatch-Auto: overnight", SPEC 4.4);
  * `why` is its "Hatch-Why" trailer. `lines` (newest LINES_FOR commits only) is

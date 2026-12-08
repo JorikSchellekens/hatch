@@ -27,6 +27,7 @@
 //                                         turns, running, commits}]} (newest first, last 7 days, at most 30;
 //                                         see apps.conversations)
 //   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
+//   {type:"forgetApp", appId}          -> {type:"forgetApp", appId, ok, busy?, commit?}  (Forget everything)
 //   {type:"fix", appId, error, requestId} (crash screen "Fix it": one turn, shown as "Fix it")
 //   {type:"recent"}                    -> {type:"recent", items:[{appId,name,icon,color,time,message}]}
 //   {type:"theme"}                     -> {type:"theme", theme} (current theme.json overrides)
@@ -368,6 +369,15 @@ async function handle(ws, msg) {
     }
     case 'conversations':
       return send(ws, { type: 'conversations', items: apps.conversations({ busy: engine.busyApps() }) });
+    case 'forgetApp':
+      if (!apps.isApp(msg.appId)) return send(ws, { type: 'forgetApp', appId: msg.appId, ok: false });
+      return engine.forgetApp(msg.appId).then(
+        (r) => {
+          send(ws, { type: 'forgetApp', appId: msg.appId, ...r });
+          if (r.ok) engine.emit({ type: 'newConversation', appId: msg.appId });
+        },
+        (e) => send(ws, { type: 'forgetApp', appId: msg.appId, ok: false, error: String(e?.message || e) })
+      );
     case 'newConversation':
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'newConversation', appId: msg.appId, ok: false });
       engine.newConversation(msg.appId);

@@ -531,6 +531,13 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `sheet.newConversation.confirm.body` | Claude keeps its notes about this app, but forgets this conversation. |
 | `sheet.newConversation.confirm.yes` | Start fresh |
 | `sheet.newConversation.confirm.no` | Cancel |
+| `sheet.forget` | Forget everything (a quieter choice in Start fresh?) |
+| `sheet.forget.confirm.title` | Forget everything about {name}? |
+| `sheet.forget.confirm.body` | Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay. |
+| `sheet.forget.confirm.yes` | Forget |
+| `sheet.forget.busy` | Wait until the change finishes, then try again. |
+| `sheet.forget.failed` | Couldn't forget this time. Nothing was changed. |
+| `sheet.forget.done` | Claude forgot what it learned in {name} (the history card) |
 | `sheet.empty` | Ask for a change. It happens while you watch. |
 | `sheet.goBack` | Go back to here |
 | `sheet.wentBack` | Back to how it was at {time}. |
