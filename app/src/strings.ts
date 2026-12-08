@@ -196,9 +196,6 @@ export const S = {
   signinFailed: "That didn't go through.", // onboarding.signin.failed
   signinRetry: 'Try again', // onboarding.signin.retry
   signinPasteCode: 'Paste the code', // PLACEHOLDER
-  firstTitle: 'Make your first app', // onboarding.first.title
-  firstBody: 'Tap one, or say your own.', // onboarding.first.body
-  chips: ['Count my glasses of water today', 'A magic 8-ball I can shake'], // onboarding.first.chip.everyday, .silly
 
   // Safe mode (COPY.md "Safe mode (home screen)")
   safeTitle: 'Your home screen hit a snag', // safe.title

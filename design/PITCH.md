@@ -32,16 +32,12 @@ The first onboarding screen uses the short form (see `COPY.md`, `onboarding.hell
 
 ## Example prompts
 
-Owner decision 2026-12-05: four chips, two of them for two phones.
-Shown as tappable chips on the last onboarding screen and in the empty Hatch
-bar on home. The chip text is exactly what gets sent.
+Owner 2026-12-08: no toys. Examples come from design/EXAMPLES.md (things people pay
+for, rebuilding Hatch itself, rules that matter, apps with friends). The finale of the
+tour shows three, and the chip text is exactly what gets sent:
 
 | Kind | Chip |
 |---|---|
-| Everyday | Count my glasses of water today |
-| Silly | A magic 8-ball I can shake |
-| The phone next to you | Rock paper scissors with the phone next to me |
-| The phone next to you | Pong across two phones, side by side |
-
-Note for engineering: both two-phone chips need `hatch.nearby`. Until that
-ships, hide them (show two chips), so the finale never fails.
+| Instead of a habit app | A habit tracker with streaks |
+| Instead of a budgeting subscription | A budget: what I can still spend this month |
+| Instead of a workout log | A gym log where "same again" repeats my last set |

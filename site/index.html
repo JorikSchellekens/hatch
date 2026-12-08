@@ -99,6 +99,27 @@
   .ex .who i { width: 1.6rem; height: 1.6rem; border-radius: 50%; flex: none; }
   .ex q { quotes: "\201C" "\201D"; font-size: clamp(1.35rem, 1.9vw, 1.6rem); font-weight: 650; line-height: 1.2; letter-spacing: -0.015em; color: var(--ink); }
   .ex p { margin: auto 0 0; font-size: 1.02rem; line-height: 1.45; color: var(--soft); padding-top: 0.9rem; border-top: 1px solid #e3ece8; }
+  .ex .why { align-self: flex-start; font-size: 0.85rem; font-weight: 650; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(5, 107, 91, 0.1); color: var(--deep); }
+  .ex.soc li { background: #1b211f; box-shadow: none; }
+  .ex.soc q { color: #fff; }
+  .ex.soc .who { color: #84d6c3; }
+  .ex.soc p { color: #bec9c5; border-top-color: #2c3431; }
+
+  /* rebuild Hatch itself: before and after */
+  .rebuild { background: var(--night); color: #dee4e0; padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
+  .rebuild h2 { font-size: clamp(3rem, 7vw, 6.4rem); color: #fff; max-width: 11em; }
+  .rebuild .line { color: #bec9c5; max-width: 28em; }
+  .rebuild .said { display: inline-block; margin-top: 1.6rem; font-size: clamp(1.05rem, 1.4vw, 1.2rem); font-weight: 550; padding: 0.55rem 1rem 0.6rem; border-radius: 22px; background: #252b29; color: var(--mint); }
+  .ba { display: flex; justify-content: center; align-items: flex-start; gap: clamp(1rem, 4vw, 4rem); margin-top: clamp(2.5rem, 6vw, 4rem); }
+  .ba figure { margin: 0; display: grid; justify-items: center; gap: 1rem; }
+  .ba figcaption { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #84d6c3; }
+  .ba .arrow { align-self: center; font-size: 2.4rem; color: #3f4946; }
+  .ba .phone-wrap { width: clamp(220px, 25vw, 330px); }
+  .rebuild .note { margin: 2rem auto 0; text-align: center; font-size: 0.95rem; color: #899390; max-width: 40em; }
+  .more { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 2.4rem 0 0; padding: 0; list-style: none; }
+  .more li { font-size: 0.98rem; padding: 0.5rem 0.95rem; border-radius: 999px; border: 1px solid #3f4946; color: #dee4e0; }
+  .more li.coming { color: #899390; border-style: dashed; }
+
   .also { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1.6rem 0 0; padding: 0; list-style: none; font-size: 0.98rem; }
   .also li { padding: 0.45rem 0.9rem; border-radius: 999px; background: rgba(5, 107, 91, 0.08); color: var(--deep); }
   .also li:first-child { background: none; padding-left: 0; color: var(--soft); }
@@ -138,6 +159,9 @@
     .beat.flip .words { order: 0; }
     .qr { display: none; }
     .ex, .rl { grid-template-columns: 1fr; }
+    .ba { gap: 0.6rem; }
+    .ba .arrow { display: none; }
+    .ba .phone-wrap { width: 42vw; }
     .facts { grid-template-columns: 1fr; gap: 1.4rem; }
     .kinds { grid-template-columns: 1fr; gap: 0.6rem; }
     .kinds ul + h3 { margin-top: 0.8rem; }
@@ -148,58 +172,77 @@
 <body>
 <nav class="nav">
   <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <span class="navr"><a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
+  <span class="navr"><a class="small" href="#made">Ideas</a> <a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
 </nav>
 
 <header class="hero">
   <div class="words">
     <h1><span>Say it.</span><span>It's an app.</span></h1>
-    <p class="line">A home screen for Android that makes the little apps you ask for.</p>
+    <p class="line">A home screen for Android that makes the apps you ask for, and rebuilds itself when you ask.</p>
     <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
   </div>
-  <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a tip splitter, and it appears on the home screen."></div>
+  <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a budget kept from their bank's notifications, and Budget appears on the home screen."></div>
   <canvas class="hero-wave" id="heroWave" aria-hidden="true"></canvas>
 </header>
 
 <main>
   <section class="made paper" id="made">
-    <h2>Every one of these was a sentence.</h2>
-    <p class="line">All made on one phone, by talking to it.</p>
+    <h2>Stop paying for little apps.</h2>
+    <p class="line">Things people pay for every month, or put up with ads for. Each one is a sentence, and the data stays on your phone.</p>
     <ul class="ex">
-      <li><span class="who"><i style="background:#1f4d1a"></i>Wean Off</span><q>Help me wean off vaping.</q><p>Logs cravings and sessions, and shows today in a panel on the home screen.</p></li>
-      <li><span class="who"><i style="background:#6e3800"></i>Tip Splitter</span><q>Split the bill from a photo of the receipt.</q><p>Reads the receipt with the camera, adds the tip, splits it.</p></li>
-      <li><span class="who"><i style="background:#004d61"></i>Welcome Home</span><q>When I shake the phone twice, say welcome home.</q><p>Shake, shake. It says &ldquo;Welcome home&rdquo; out loud.</p></li>
-      <li><span class="who"><i style="background:#3e4759"></i>Your home screen</span><q>Make my home screen look like a cyborg.</q><p>It did. One tap on Undo put it back.</p></li>
-      <li><span class="who"><i style="background:#33485c"></i>BLE Scanner</span><q>Show me every Bluetooth device around me.</q><p>Its own Bluetooth scanner. No app store involved.</p></li>
-      <li><span class="who"><i style="background:#5c4300"></i>Trip Split</span><q>Split costs on a trip with friends.</q><p>Who paid what, and who owes whom, on everyone&rsquo;s phone.</p></li>
+      <li><span class="who"><i style="background:#1f4d1a"></i>Budget</span><q>Keep a budget from my bank&rsquo;s notifications.</q><p>Every &ldquo;you spent&rdquo; notification becomes a line. It shows what is left this month.</p><span class="why">Instead of a budgeting subscription</span></li>
+      <li><span class="who"><i style="background:#3e3a6e"></i>Habits</span><q>A habit tracker: read, run, no phone after 11. Streaks on my home screen.</q><p>Tick one off from the bar. The streaks sit on your home screen.</p><span class="why">Instead of a yearly habit app</span></li>
+      <li><span class="who"><i style="background:#5c2b00"></i>Gym</span><q>Log my workouts. &ldquo;Same again&rdquo; repeats my last set.</q><p>A gym log you use from the bar between sets, with your history and a chart.</p><span class="why">Instead of a workout log subscription</span></li>
+      <li><span class="who"><i style="background:#6b2a3a"></i>Cycle</span><q>Track my cycle. Nothing leaves this phone.</q><p>Your cycle and notes, kept on your phone. No account, no company holding it.</p><span class="why">Private by design</span></li>
+      <li><span class="who"><i style="background:#004d61"></i>Pills</span><q>Remind me at 8 with a Taken button, and tell me when I&rsquo;m running low.</q><p>Answer from the notification. It counts what is left.</p><span class="why">Without the ads</span></li>
+      <li><span class="who"><i style="background:#5c4300"></i>Spanish</span><q>Flashcards for my trip to Spain. Ten a day; the ones I miss come back.</q><p>Claude writes the deck for you, and adds more when you ask.</p><span class="why">Instead of a language app</span></li>
     </ul>
     <ul class="also">
-      <li>Also made:</li><li>Deep Focus</li><li>Gym</li><li>Wi-Fi Map</li><li>Nearby Chat</li><li>Group Chat</li><li>Dogs &amp; Cats</li><li>Up Next</li><li>Which Model</li>
+      <li>Made on the first Hatch phone:</li><li>Wean Off (vaping)</li><li>Deep Focus</li><li>Gym</li><li>Trip Split</li><li>Group Chat</li><li>Wi-Fi Map</li>
     </ul>
+  </section>
+
+  <section class="rebuild" id="rebuild">
+    <h2>Rebuild Hatch itself.</h2>
+    <p class="line">Your home screen is an app like any other. Ask for a different one. Undo puts the old one back.</p>
+    <span class="said">&ldquo;Put my life on my home screen: sleep, steps, money left this month, days to Lisbon.&rdquo;</span>
+    <div class="ba">
+      <figure><div class="phone-wrap" data-scene="before" role="img" aria-label="The home screen Hatch starts with: the date, a grid of apps and the bar."></div><figcaption>Before</figcaption></figure>
+      <span class="arrow" aria-hidden="true">&rarr;</span>
+      <figure><div class="phone-wrap" data-scene="stats" role="img" aria-label="After one sentence: the home screen shows sleep 7 hours 12, 8,412 steps, 412 pounds left this month, 12 days to Lisbon, the next calendar event and today's habits."></div><figcaption>After one sentence</figcaption></figure>
+    </div>
+    <p class="note">Sleep and steps come from Health Connect, money left from your Budget app, days to go from your calendar. Each one asks you first.</p>
+  </section>
+
+  <section class="beat night">
+    <div class="words">
+      <h2>Or another launcher entirely.</h2>
+      <p class="line">Not a setting. Hatch writes a new home screen to your words.</p>
+      <span class="said">&ldquo;Make my home text only. My eight apps, big words, nothing else.&rdquo;</span>
+      <ul class="more">
+        <li>&ldquo;Make home my day: what&rsquo;s next, the weather, then my apps&rdquo;</li>
+        <li>&ldquo;Work apps from 9 to 5, music and maps after&rdquo;</li>
+        <li>&ldquo;Make every app look like an old terminal&rdquo;</li>
+        <li>&ldquo;Count how often I unlock my phone, and show it on home&rdquo;</li>
+        <li class="coming">Screen time per app: coming</li>
+      </ul>
+    </div>
+    <div class="phone-wrap" data-scene="words" role="img" aria-label="The home screen turns into a plain list of eight app names in big words."></div>
   </section>
 
   <section class="beat skyb">
     <div class="words">
       <h2>Don't like it? Say&nbsp;so.</h2>
       <p class="line">It changes while you watch.</p>
-      <span class="said">&ldquo;Make the buttons bigger&rdquo;</span>
+      <span class="said">&ldquo;Add a chart of this week&rdquo;</span>
     </div>
-    <div class="phone-wrap" data-scene="change" role="img" aria-label="Tip Splitter's buttons grow after someone asks for bigger buttons."></div>
-  </section>
-
-  <section class="beat night flip">
-    <div class="words">
-      <h2>Even Hatch itself.</h2>
-      <p class="line">Your home screen is yours to reshape, by asking.</p>
-      <span class="said">&ldquo;Make the bar smaller&rdquo;</span>
-    </div>
-    <div class="phone-wrap" data-scene="reshape" role="img" aria-label="The home screen's bar gets smaller and moves when asked."></div>
+    <div class="phone-wrap" data-scene="change" role="img" aria-label="Budget gets a chart of this week's spending after someone asks for it."></div>
   </section>
 
   <section class="beat paper">
     <div class="words">
       <h2>Use it without opening&nbsp;it.</h2>
-      <p class="line">Apps can do things straight from the bar, from any screen.</p>
+      <p class="line">Apps can do things straight from the bar, from any screen. Between sets, with chalk on your hands.</p>
       <div class="saids"><span class="said">&ldquo;Log a set of squats&rdquo;</span><span class="said">&ldquo;Same again&rdquo;</span></div>
     </div>
     <div class="phone-wrap" data-scene="gym" role="img" aria-label="Someone says log a set of squats. The bar answers: squats, 60 kilos times 8, set 3. Then same again: set 4."></div>
@@ -211,14 +254,14 @@
     <ul class="rl">
       <li><q>When Uber says my driver is 2 minutes away, play my get-up song. Loud.</q>
         <dl><dt>WHEN</dt><dd>Uber&rsquo;s notification says 2 min or less</dd><dt>DO</dt><dd>Play the song in your music app, volume 80%</dd></dl></li>
-      <li><q>At 9pm, if I&rsquo;ve had fewer than 6 glasses of water, nudge me.</q>
-        <dl><dt>WHEN</dt><dd>9:00 pm</dd><dt>IF</dt><dd>Fewer than 6 glasses today</dd><dt>DO</dt><dd>A nudge with an Add a glass button</dd></dl></li>
-      <li><q>When I get to the gym, open Gym.</q>
-        <dl><dt>WHEN</dt><dd>You arrive at the gym</dd><dt>DO</dt><dd>Gym, one tap away in a notification</dd></dl></li>
-      <li><q>When my headphones connect, start my focus playlist.</q>
-        <dl><dt>WHEN</dt><dd>Headphones connect</dd><dt>DO</dt><dd>Play your focus playlist</dd></dl></li>
-      <li><q>When I join the office Wi-Fi, put my phone on vibrate.</q>
-        <dl><dt>WHEN</dt><dd>You join the office Wi-Fi</dd><dt>DO</dt><dd>Ringer to vibrate</dd></dl></li>
+      <li><q>If I spend more than &pound;150 this week, tell me.</q>
+        <dl><dt>WHEN</dt><dd>Budget logs something you spent</dd><dt>IF</dt><dd>More than &pound;150 this week</dd><dt>DO</dt><dd>A heads-up with what you spent</dd></dl></li>
+      <li><q>At 8, if I haven&rsquo;t taken my pill, remind me. With a Taken button.</q>
+        <dl><dt>WHEN</dt><dd>8:00 am</dd><dt>IF</dt><dd>No pill logged today</dd><dt>DO</dt><dd>A reminder you answer from the notification</dd></dl></li>
+      <li><q>When a meeting starts, silence my phone.</q>
+        <dl><dt>WHEN</dt><dd>A calendar event starts</dd><dt>DO</dt><dd>Do Not Disturb on, and off again when it ends</dd></dl></li>
+      <li><q>After 11 pm, if my battery is under 30%, tell me to charge it.</q>
+        <dl><dt>WHEN</dt><dd>Battery falls below 30%</dd><dt>IF</dt><dd>Between 11 pm and 7 am</dd><dt>DO</dt><dd>A reminder to plug it in</dd></dl></li>
       <li><q>Every Sunday night, tidy my home screen.</q>
         <dl><dt>WHEN</dt><dd>Sundays, 9:00 pm</dd><dt>DO</dt><dd>Claude tidies it, and tells you what changed, with Undo</dd></dl></li>
     </ul>
@@ -248,14 +291,27 @@
     <div class="phone-wrap" data-scene="undo" role="img" aria-label="A list of changes. Tapping Go back to here returns the app to an earlier version."></div>
   </section>
 
+  <section class="rules" id="friends">
+    <h2>With friends. No server.</h2>
+    <p class="line">Apps you share keep their data on your phones, not on a company&rsquo;s. No accounts. They sync whenever someone in the group is online.</p>
+    <ul class="ex soc">
+      <li><span class="who">Chores</span><q>A chores rota for our flat, turns rotate every week.</q><p>Everyone sees whose turn it is. Tick it off and it moves on, on every phone.</p></li>
+      <li><span class="who">Trip Split</span><q>Split costs on our Lisbon trip.</q><p>Who paid what, and who owes whom, worked out on everyone&rsquo;s phone.</p></li>
+      <li><span class="who">5-a-side</span><q>Who&rsquo;s in for football on Thursday? Ten spots.</q><p>Friends join from a link and put their name down. The eleventh is first reserve.</p></li>
+      <li><span class="who">Shopping List</span><q>A shopping list for the house.</q><p>One list. Anyone adds, anyone ticks off.</p></li>
+      <li><span class="who">Book Club</span><q>Our book club: this month&rsquo;s book, where everyone is up to, a vote for the next.</q><p>A small private club, only for the people in it.</p></li>
+      <li><span class="who">Group Chat</span><q>A chat just for Saturday&rsquo;s party.</q><p>Only the people in it can read it. Nobody sits in the middle.</p></li>
+    </ul>
+  </section>
+
   <section class="beat paper flip">
     <div class="words">
       <h2>Pass it on.</h2>
-      <p class="line">Send an app to the phone next to you.</p>
+      <p class="line">Share an app as a link, in any chat. Their phone gets it from yours, and your changes follow.</p>
     </div>
     <div class="pair">
-      <div class="phone-wrap small" data-scene="sendA" role="img" aria-label="One phone sends Tip Splitter."></div>
-      <div class="phone-wrap small" data-scene="sendB" role="img" aria-label="The phone next to it asks: Sam sent you Tip Splitter. Add it?"></div>
+      <div class="phone-wrap small" data-scene="sendA" role="img" aria-label="One phone shares Chores as a link with Alex."></div>
+      <div class="phone-wrap small" data-scene="sendB" role="img" aria-label="Alex's phone asks: Sam shared Chores. Add it?"></div>
     </div>
   </section>
 

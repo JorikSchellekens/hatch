@@ -533,20 +533,20 @@ The steps, in order (`app/src/onboarding/flow.ts`, unit tested):
 
 1. **Hello.** Three apps hatch out of the wave and float, each a sentence. *Let's go*, or *Skip the tour*.
 2. **Your apps live on this phone.** All files access (the system's screen). Required: the engine and the apps live in `/sdcard/Hatch`. The engine starts downloading as soon as it is allowed; the scenes below play while it does, and the wave at the top fills with its progress ("Getting Hatch ready…", then "Hatch is ready" with the Done pulse). Hidden when already allowed.
-3. **Hold the bar and talk.** The practice bar: the real bar's look, wave, hold charge and Listening state, on the real speech recognizer. The microphone is asked for on the first hold (the system prompt). Tap to type instead. The words come back word by word; nothing is sent.
+3. **Hold the bar and talk.** The practice bar: the real bar's look, wave, hold charge and Listening state, on the real speech recognizer. The microphone is asked for on the first hold (the system prompt). Tap to type instead. The words come back word by word; nothing is sent. While the keyboard is up, Next and the bar ride on top of it, and a tap on empty space closes it.
 4. **Change anything by asking.** A live little app (Water: a count and an Add a glass button that works). Tap a change chip, or hold the bar and say one: the bar plays Working, the card glides to its new look with the version wash, the bar plays Done, and Undo sits in the pill for 10 s. Words that match no demo change still change something, and the scene says Hatch itself does what you ask.
 5. **Use apps without opening them** (6.8). A phone with another app open; its bar types "Log a glass of water", works, and the water app answers in a notification. The same count as the card.
-6. **When this happens, do that** (6.9). Three example rules (water nudge, headphones, the gym) as When / If / Do that click together, then the notification the phone would show. Optional: notification access (for rules about other apps' notifications and for dots), with the restricted-settings hint on Android 13+.
+6. **When this happens, do that** (6.9). Three example rules (the ride: Uber 2 minutes away plays the get-up song; spending over £150 this week; the water nudge) as When / If / Do that click together, then the notification the phone would show. Optional: notification access (for rules about other apps' notifications and for dots), with the restricted-settings hint on Android 13+.
 7. **Nothing can lock you out** (3.3). A pretend Quick Settings with the Hatch rescue tile: tap it and the rescue's options come up. *Add the tile* (Android 13+ system prompt) or *Not now*.
-8. **Yours, on your phone.** What stays on the phone, apps ask first, send to the phone next to you, updates keep your changes. Optional *Back up to Google*.
+8. **Yours, on your phone.** What stays on the phone, apps ask first, share an app with a link, updates keep your changes. Optional *Back up to Google*.
 9. **Sign in with Claude.** Waits for the engine (disabled button and "Getting Hatch ready first…" until it is), then the CLI's login in a Custom Tab, with the paste-the-code field when the CLI needs it. "You're in" with the Done pulse. Hidden when signed in. The Termux screens only appear here, when the engine falls back to Termux.
 10. **A few more things.** Notifications, Nearby devices, Install apps (self-update, §10), Never sleeping apps; each the system's own screen, *Allow these* walks them, *Not now* skips. Camera, location and contacts are not here: the app that uses them asks.
 11. **Make Hatch your home screen.** A phone whose home fills in; the system's picker. Hidden when Hatch is already home.
-12. **Make your first app.** Three ideas (everyday, silly, list) or hold the bar and say your own. Picking one fills it, the hero wave shrinks into the bar where home's bar will be, the real turn starts (`ask(text, null, 'new')`), and the person lands on home with it being made. *Not now* goes home without one. If they skipped sign-in, the chips wait and *Sign in* goes back.
+12. **Make your first app.** Three ideas, each something people pay for every month (habits, a budget, a gym log; design/EXAMPLES.md), or hold the bar and say your own. Picking one fills it, the hero wave shrinks into the bar where home's bar will be, the real turn starts (`ask(text, null, 'new')`), and the person lands on home with it being made. *Not now* goes home without one. If they skipped sign-in, the chips wait and *Sign in* goes back.
 
 **Skip, resume, back.** *Skip* (top right on the scenes) jumps past every scene to the next setup step still needed. The step is saved on every change (`hatch.onboarding.step.v1`), so a kill or a long trip to a system screen resumes there; a setup step that got done meanwhile moves on by itself. The system back gesture goes one step back, never out.
 
-**Fresh install or not (no wipes, no forced tour).** The tour shows only when there is no onboarded flag (Hatch's private storage, cleared on uninstall) and no apps of the owner's own (anything in `/sdcard/Hatch/apps` except the shipped home, hello, tip-splitter and automations). A phone with the flag goes straight home. A phone without the flag but with apps of its own (an existing user) is marked onboarded and goes straight home. Nothing is reset either way. People who had Hatch before the tour get one "New: a tour of Hatch" card on home (host-drawn, fixed look), once.
+**Fresh install or not (no wipes, no forced tour).** The tour shows only when there is no onboarded flag (Hatch's private storage, cleared on uninstall) and no apps of the owner's own (anything in `/sdcard/Hatch/apps` except the shipped apps: the ones `bun run bundle:defaults` builds, listed in `SHIPPED_APPS`, app/src/onboarding/flow.ts). A phone with the flag goes straight home. A phone without the flag but with apps of its own (an existing user) is marked onboarded and goes straight home. Nothing is reset either way. People who had Hatch before the tour get one "New: a tour of Hatch" card on home (host-drawn, fixed look), once.
 
 **The tour again.** "Show the tour again" in the rescue screen and in home's Settings (`hatch.launcher.system.showTour()`, so an edited home can keep a link to it). It sets a flag and opens MainActivity, which shows the tour with every setup step that is already done hidden (and never the permission list), then goes home. *Close* (top right) ends it at any point.
 
@@ -1140,8 +1140,9 @@ hatch/
     hatch-runtime/        shared + per-received-app React instances, surfaces, bundle loading, FileObserver
   packages/kit/           @hatch/kit source (compiled into the host)
   hatchd/                 Node daemon + setup.sh + bundler config (copied into APK assets)
-  apps-default/           shipped mini-apps: home, hello, tip-splitter (copied on first run)
-  examples/               ble-scanner, nearby-chat, udp-ping
+  apps-default/           shipped mini-apps: home, automations (copied on first run)
+  examples/               example apps; the ones in `bundle:defaults` ship too (trip-split, chores,
+                          shopping-list, group-chat; design/EXAMPLES.md)
   sdk/                    hatch.d.ts, kit.d.ts, KIT.md, NATIVE_LIBS.md, miniapp-CLAUDE.md
   design/                 from the Design & Voice and Launcher Research agents
   site/                   website (§14)

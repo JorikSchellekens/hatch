@@ -19,8 +19,8 @@ import { AppTile, Float, Rise } from './bits';
 import { O } from '../strings';
 
 const M = tokens.motion;
-/** The three apps of the finale chips: water, the 8-ball, the packing list. */
-export const HELLO_GLYPHS = ['cup-water', 'crystal-ball', 'bag-suitcase-outline'];
+/** The three apps of the finale chips: habits, budget, gym log. */
+export const HELLO_GLYPHS = ['calendar-check', 'wallet-outline', 'dumbbell'];
 
 /** Hello: three apps, each one a sentence, hatch out of the wave and float. */
 export function HelloStage() {

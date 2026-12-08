@@ -17,15 +17,15 @@ const M = tokens.motion;
 // ---- Rules ------------------------------------------------------------------------
 
 const RULE_GLYPHS: Record<RuleExample, { when: string; do: string; app: string }> = {
+  ride: { when: 'car-outline', do: 'play-circle-outline', app: 'music-note' },
+  spend: { when: 'bank-outline', do: 'bell-ring-outline', app: 'wallet-outline' },
   water: { when: 'clock-outline', do: 'bell-ring-outline', app: 'cup-water' },
-  headphones: { when: 'headphones', do: 'play-circle-outline', app: 'music-note' },
-  gym: { when: 'map-marker-radius-outline', do: 'open-in-app', app: 'dumbbell' },
 };
 
 export function RulesStage({ footer }: { footer?: React.ReactNode }) {
   const t = useTheme();
   const h = useHaptics();
-  const [pick, setPick] = React.useState<RuleExample>('water');
+  const [pick, setPick] = React.useState<RuleExample>(RULE_EXAMPLES[0]);
   const [touched, setTouched] = React.useState(false);
   // Until the person picks one, the examples take turns.
   React.useEffect(() => {
@@ -230,7 +230,7 @@ export function YoursStage() {
   const facts = [
     { glyph: 'cellphone-lock', text: O.yoursData },
     { glyph: 'shield-check-outline', text: O.yoursAsk },
-    { glyph: 'access-point', text: O.yoursSend },
+    { glyph: 'link-variant', text: O.yoursSend },
     { glyph: 'update', text: O.yoursUpdates },
   ];
   return (

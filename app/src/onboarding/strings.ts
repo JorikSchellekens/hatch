@@ -57,17 +57,15 @@ export const O = {
   backupSkip: 'Skip', // onboarding.backup.skip
 
   homeTitle: 'Make Hatch your home screen', // onboarding.home.title
-  homeBody: 'All your apps are here, plus the ones you make.', // onboarding.home.body
+  homeBody: 'All your apps, plus the ones you make. And the home screen itself is yours to rebuild, just by asking.', // onboarding.home.body
   homeButton: 'Set as home', // onboarding.home.button
   homeHint: 'Pick Hatch in the list.', // onboarding.home.hint
   homeSkip: 'Not now', // onboarding.home.skip
 
   firstTitle: 'Make your first app', // onboarding.first.title
   firstBody: 'Tap one, or say your own.', // onboarding.first.body
-  // Only the everyday and silly chips are live. The phone-to-phone chips
-  // (onboarding.first.chip.nearby, .pong) stay hidden until the owner confirms
-  // Nearby works on the S23.
-  chips: ['Count my glasses of water today', 'A magic 8-ball I can shake', 'A packing list for my next trip'], // onboarding.first.chip.everyday, .silly, .list
+  // Things people pay for every month (design/EXAMPLES.md): each one a real app, made in one go.
+  chips: ['A habit tracker with streaks', 'A budget: what I can still spend this month', 'A gym log where "same again" repeats my last set'], // onboarding.first.chip.habits, .budget, .gym
   firstBodyBar: 'Tap one, or hold the bar and say your own.', // onboarding.first.bodyBar
   firstNeedsSignIn: 'Sign in to Claude first. Then make your first app.', // onboarding.first.needsSignIn
   firstSignIn: 'Sign in', // onboarding.first.signIn
@@ -75,7 +73,7 @@ export const O = {
   firstTourDone: 'Done', // onboarding.first.tourDone
 
   // The tour (SPEC 5, COPY.md 1 "The tour"). Keys as comments.
-  helloTiles: ['Water', '8-ball', 'Packing'], // onboarding.hello.tiles (the finale's three ideas)
+  helloTiles: ['Habits', 'Budget', 'Gym'], // onboarding.hello.tiles (the finale's three ideas)
   skip: 'Skip', // onboarding.skip
   helloSkip: 'Skip the tour', // onboarding.hello.skip
   close: 'Close', // onboarding.close
@@ -134,6 +132,24 @@ export const O = {
   rulesIf: 'If', // onboarding.rules.if
   rulesDo: 'Do', // onboarding.rules.do
   rules: {
+    ride: {
+      chip: 'The ride',
+      said: 'When Uber says my driver is 2 minutes away, play my get-up song. Loud.',
+      when: "Uber's notification says 2 min or less",
+      if: null,
+      do: 'Play your get-up song at 80% volume',
+      note: 'Playing your get-up song',
+      app: 'Music',
+    },
+    spend: {
+      chip: 'Spending',
+      said: 'If I spend more than £150 this week, tell me.',
+      when: 'Budget logs something you spent',
+      if: 'More than £150 this week',
+      do: 'A heads-up with what you spent',
+      note: "£164 spent this week. That's over your £150.",
+      app: 'Budget',
+    },
     water: {
       chip: 'Water nudge',
       said: "At 9 pm, if I've had fewer than 6 glasses, nudge me.",
@@ -142,24 +158,6 @@ export const O = {
       do: 'A nudge with an Add a glass button',
       note: 'Time for a glass? You are at 4 of 6.',
       app: 'Water',
-    },
-    headphones: {
-      chip: 'Headphones',
-      said: 'When my headphones connect, start my focus playlist.',
-      when: 'Headphones connect',
-      if: null,
-      do: 'Play your focus playlist',
-      note: 'Playing your focus playlist',
-      app: 'Music',
-    },
-    gym: {
-      chip: 'The gym',
-      said: 'When I get to the gym, open Gym.',
-      when: 'You arrive at the gym',
-      if: null,
-      do: 'Gym, one tap away in a notification',
-      note: 'You are at the gym. Tap to open.',
-      app: 'Gym',
     },
   }, // onboarding.rules.example.*
   rulesDots: "Rules about other apps' notifications, and the dots on icons, need notification access.", // onboarding.rules.dots
@@ -177,7 +175,7 @@ export const O = {
 
   yoursTitle: 'Yours, on your phone', // onboarding.yours.title
   yoursData: 'Your apps keep what they record on this phone, not on a Hatch server.', // onboarding.yours.data
-  yoursSend: 'Send an app to the phone next to you.', // onboarding.yours.send
+  yoursSend: 'Share an app with a link. Friends get your changes too.', // onboarding.yours.send
   yoursUpdates: 'Hatch updates itself, and your changes come along.', // onboarding.yours.updates
   yoursAsk: 'Apps ask before they use your places, calendar or notifications.', // onboarding.yours.ask
   yoursBackup: 'Back up to Google', // onboarding.yours.backup

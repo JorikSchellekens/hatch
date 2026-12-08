@@ -26,7 +26,7 @@
 // the system back gesture goes one step back. All motion is on the UI thread
 // (Reanimated, Skia); "Remove animations" stills it.
 import React from 'react';
-import { AppState, BackHandler, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -65,6 +65,7 @@ const EMPH = Easing.bezier(...M.easing.emphasized);
 
 /** Steps with the practice bar at the bottom (where the real bar sits on home). */
 const WITH_BAR: ReadonlySet<Step> = new Set<Step>(['talk', 'change', 'first']);
+const withBarStep = (s: Step) => WITH_BAR.has(s);
 /** Steps that keep the big hero wave in the upper third; the rest lift it to the top. */
 const HERO: ReadonlySet<Step> = new Set<Step>(['hello', 'files', 'signin', 'first']);
 
@@ -151,7 +152,10 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
     },
     [tour]
   );
-  const next = () => setStep(nextStep(step, facts));
+  const next = () => {
+    Keyboard.dismiss();
+    setStep(nextStep(step, facts));
+  };
   const skip = () => setStep(skipTour(step, facts));
   const { count: dotCount, index: dotIndex } = dotsFor(step, facts);
 
@@ -347,6 +351,26 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
 
   // ---- Layout -----------------------------------------------------------------------------------
   const [bottomH, setBottomH] = React.useState(0);
+  // Keyboard (owner, build 227: typing in the practice bar hid Next): the bottom row (Next and the
+  // bar) rides on top of the keyboard, whether or not the window resized for it, the same way as
+  // the real bar (bar/HatchBar.tsx): edge to edge, the reported height is short by the nav bar.
+  const [kb, setKb] = React.useState(0);
+  const [resizedBy, setResizedBy] = React.useState(0);
+  const maxRootH = React.useRef(0);
+  const navUnderKb = Platform.OS === 'android' ? insets.bottom : 0;
+  React.useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height + navUnderKb));
+    const c = Keyboard.addListener('keyboardDidChangeFrame', (e) => {
+      if (e.endCoordinates.height > 0 && e.endCoordinates.screenY < height) setKb(e.endCoordinates.height + navUnderKb);
+    });
+    const b = Keyboard.addListener('keyboardDidHide', () => setKb(0));
+    return () => {
+      a.remove();
+      b.remove();
+      c.remove();
+    };
+  }, [height, navUnderKb]);
+  const bottomPad = kb > 0 ? Math.max(0, kb - resizedBy) + (withBarStep(step) ? B.bottomGap : t.space.lg) : null;
   const topHero = heroTop(height, insets.top) + HERO_H + t.space.lg;
   const topLifted = liftedContentTop(insets.top, t.space.lg) + 16;
   const contentStyle = useAnimatedStyle(() => ({ top: topHero + (topLifted - topHero) * lift.value }));
@@ -537,7 +561,17 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
           : null;
 
   return (
-    <View style={[styles.fill, { backgroundColor: t.colors.surface }]}>
+    <View
+      style={[styles.fill, { backgroundColor: t.colors.surface }]}
+      onLayout={(e) => {
+        const rh = e.nativeEvent.layout.height;
+        if (rh > maxRootH.current) maxRootH.current = rh;
+        setResizedBy(maxRootH.current - rh);
+      }}
+      // A tap that nothing else takes (empty space) closes the keyboard of the practice bar.
+      onStartShouldSetResponder={() => kb > 0}
+      onResponderRelease={() => Keyboard.dismiss()}
+    >
       <Backdrop mood={mood} />
       <HeroWave progress={progress} pulse={pulse} shrink={shrink} lift={lift} />
       {caption ? (
@@ -569,7 +603,7 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
       </Animated.View>
       <Animated.View
         onLayout={(e) => setBottomH(e.nativeEvent.layout.height)}
-        style={[styles.bottom, { paddingBottom: withBar ? insets.bottom + B.bottomGap : insets.bottom + t.space.lg, gap: t.space.sm }, fadeStyle]}
+        style={[styles.bottom, { paddingBottom: bottomPad ?? (withBar ? insets.bottom + B.bottomGap : insets.bottom + t.space.lg), gap: t.space.sm }, fadeStyle]}
       >
         <Dots count={dotCount} index={dotIndex} />
         <View style={{ paddingHorizontal: t.space.lg, gap: t.space.xs, alignSelf: 'stretch' }}>

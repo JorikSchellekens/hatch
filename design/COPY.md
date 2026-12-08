@@ -141,7 +141,7 @@ filled tick.
 | Key | String |
 |---|---|
 | `onboarding.home.title` | Make Hatch your home screen |
-| `onboarding.home.body` | All your apps are here, plus the ones you make. |
+| `onboarding.home.body` | All your apps, plus the ones you make. And the home screen itself is yours to rebuild, just by asking. |
 | `onboarding.home.button` | Set as home |
 | `onboarding.home.hint` | Pick Hatch in the list. |
 | `onboarding.home.skip` | Not now |
@@ -152,19 +152,17 @@ filled tick.
 |---|---|
 | `onboarding.first.title` | Make your first app |
 | `onboarding.first.body` | Tap one, or say your own. |
-| `onboarding.first.chip.everyday` | Count my glasses of water today |
-| `onboarding.first.chip.silly` | A magic 8-ball I can shake |
-| `onboarding.first.chip.nearby` | Rock paper scissors with the phone next to me |
-| `onboarding.first.chip.pong` | Pong across two phones, side by side |
-| `onboarding.first.chip.list` | A packing list for my next trip |
+| `onboarding.first.chip.habits` | A habit tracker with streaks |
+| `onboarding.first.chip.budget` | A budget: what I can still spend this month |
+| `onboarding.first.chip.gym` | A gym log where "same again" repeats my last set |
 | `onboarding.first.bodyBar` | Tap one, or hold the bar and say your own. |
 | `onboarding.first.needsSignIn` | Sign in to Claude first. Then make your first app. |
 | `onboarding.first.signIn` | Sign in |
 | `onboarding.first.later` | Not now |
 | `onboarding.first.tourDone` | Done |
 
-The two phone-to-phone chips stay hidden until sending to nearby phones works.
-The finale shows three: everyday, silly, list.
+The finale shows three things people pay for every month, each a real app made in
+one go (design/EXAMPLES.md picks them; no toys).
 
 ### The tour (SPEC 5: teach by doing)
 
@@ -176,7 +174,7 @@ to the next setup step. "Close" ends the tour again from Settings.
 |---|---|
 | `onboarding.skip` | Skip |
 | `onboarding.hello.skip` | Skip the tour |
-| `onboarding.hello.tiles` | Water / 8-ball / Packing |
+| `onboarding.hello.tiles` | Habits / Budget / Gym |
 | `onboarding.close` | Close |
 | `onboarding.engine.line` | Getting Hatch ready… |
 | `onboarding.engine.readyLine` | Hatch is ready |
@@ -224,9 +222,9 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.rules.title` | When this happens, do that |
 | `onboarding.rules.body` | Say a rule in the bar. Your phone does it, even with Hatch closed. Undo takes it back. |
 | `onboarding.rules.when` / `.if` / `.do` | When / If / Do |
+| `onboarding.rules.example.ride` | The ride: "When Uber says my driver is 2 minutes away, play my get-up song. Loud." When Uber's notification says 2 min or less, Do Play your get-up song at 80% volume; notification "Playing your get-up song" |
+| `onboarding.rules.example.spend` | Spending: "If I spend more than £150 this week, tell me." When Budget logs something you spent, If More than £150 this week, Do A heads-up with what you spent; notification "£164 spent this week. That's over your £150." |
 | `onboarding.rules.example.water` | Water nudge: "At 9 pm, if I've had fewer than 6 glasses, nudge me." When 9:00 pm, If Fewer than 6 glasses today, Do A nudge with an Add a glass button; notification "Time for a glass? You are at 4 of 6." |
-| `onboarding.rules.example.headphones` | Headphones: "When my headphones connect, start my focus playlist." When Headphones connect, Do Play your focus playlist; notification "Playing your focus playlist" |
-| `onboarding.rules.example.gym` | The gym: "When I get to the gym, open Gym." When You arrive at the gym, Do Gym, one tap away in a notification; notification "You are at the gym. Tap to open." |
 | `onboarding.rules.dots` | Rules about other apps' notifications, and the dots on icons, need notification access. |
 | `onboarding.rules.dots.button` | Allow |
 | `onboarding.rules.dots.done` | Notification access is on |
@@ -241,7 +239,7 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.yours.title` | Yours, on your phone |
 | `onboarding.yours.data` | Your apps keep what they record on this phone, not on a Hatch server. |
 | `onboarding.yours.ask` | Apps ask before they use your places, calendar or notifications. |
-| `onboarding.yours.send` | Send an app to the phone next to you. |
+| `onboarding.yours.send` | Share an app with a link. Friends get your changes too. |
 | `onboarding.yours.updates` | Hatch updates itself, and your changes come along. |
 | `onboarding.yours.backup` | Back up to Google |
 | `onboarding.extras.title` | A few more things |

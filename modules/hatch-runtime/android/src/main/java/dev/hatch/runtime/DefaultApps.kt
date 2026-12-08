@@ -5,7 +5,7 @@ import android.util.Log
 import java.io.File
 
 /**
- * The APK carries assets/apps-default/<id>/... (home, hello, tip-splitter, ...)
+ * The APK carries assets/apps-default/<id>/... (home, automations, ...)
  * and assets/apps-default-versions.json (app/plugins/withHatch.js).
  *
  * - A missing app is copied into /sdcard/Hatch/apps/<id>.

@@ -1,4 +1,4 @@
-// Built-in apps (home, hello, tip-splitter, ...) follow Hatch updates.
+// Built-in apps (home, automations, the shipped examples) follow Hatch updates.
 //
 // The APK carries each built-in app (assets/apps-default/<id>) and
 // apps-default-versions.json (written at build time by app/plugins/withHatch.js):

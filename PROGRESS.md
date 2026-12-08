@@ -72,6 +72,36 @@
       Not in the A1 grid menu: an Android alert holds at most three buttons.
   - Not done: no always-on copy, so a link only fetches while the sender's engine runs (on
     screen, 2 minutes after, catch-up minutes). Followers are not counted.
+- 2026-12-08: Examples worth showing (owner: "the examples on the website are not that
+  inspiring. It just seems like toy bullshit. The same with the standard apps"). Branch
+  feat/inspiring-examples. design/EXAMPLES.md decides the examples (money saved, personal,
+  only on the phone, social with no server, rebuilding Hatch itself) and marks today /
+  partly / coming against the code.
+  - Site: hero makes Budget from the bank's notifications; "Stop paying for little apps" (Budget,
+    Habits, Gym, Cycle, Pills, Spanish, each with what it replaces); "Rebuild Hatch itself" as a
+    before/after pair (default home -> life stats home: sleep, steps, money left, days to
+    Lisbon, next event, habits; new phone.js scenes `before`/`stats`) with where each number
+    comes from; "Or another launcher entirely" (text-only home, scene `words`; more asks, screen
+    time marked coming); the change/undo scenes use Budget ("Add a chart of this week"); rules
+    are Uber, spending over £150 a week, pills, meetings -> DND, battery at night, Sunday tidy;
+    "With friends. No server." (chores, trip, 5-a-side, shopping, book club, party chat); Pass it
+    on is share-by-link (Chores). The "make the bar smaller" scene is gone. Checked in
+    headless Chrome at 1280 and 390.
+  - Tour: first-app ideas are habits, budget, gym log (no 8-ball, no packing list); hello tiles
+    match; rules scene is the ride (Uber), spending, water; Yours says share with a link; the
+    home step says home is yours to rebuild. Bug (owner, build 227): typing in the practice bar
+    hid Next behind the keyboard; Next and the bar now ride on the keyboard (same sum as
+    HatchBar.tsx: reported height + nav bar inset, minus any window resize) and a tap on empty
+    space closes it. Needs a look on the S23.
+  - Shipped apps: cut hello (A1 worklet probe), tip-splitter, udp-ping, ble-scanner, torrent and
+    nearby-chat from `bundle:defaults` (the examples stay in examples/ for tests); ship chores and
+    shopping-list next to trip-split and group-chat. Phones that have the cut apps keep them
+    (DefaultApps only installs missing ones; no migration). SHIPPED_APPS in onboarding/flow.ts
+    now matches the shipped list, with a test that keeps it in step with package.json (it had
+    missed the shipped examples, so a fresh install counted them as the owner's own apps).
+  - Proposed, not built (EXAMPLES.md): a Budget default app (bank notification parsing), a
+    Habits default app, a ready-made "Today" home variant in home Settings, screen time
+    (UsageStats, native), a send-a-text rule step (native, sensitive permission).
 - 2026-12-07: Build 222 fixes (owner phone, APK 222). Branch fix/build222-nits.
   - "whats happening tomorrow" on home answered as a chat but showed Undo and no sheet: the
     turn committed home/ with `git add -A home/`, which swept in home/layout.json (uncommitted

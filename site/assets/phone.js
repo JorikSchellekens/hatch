@@ -29,12 +29,19 @@
     gym: 'M20.57 14.86 22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z',
     leaf: 'M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z',
     focus: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 10a4 4 0 1 1 0-8 4 4 0 0 1 0 8z',
-    drop: 'M12 2.7c-.3 0-.5.1-.7.4C9.6 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-4.1-9.1-5.8-11.4-.2-.3-.4-.4-.7-.4Z'
+    drop: 'M12 2.7c-.3 0-.5.1-.7.4C9.6 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-4.1-9.1-5.8-11.4-.2-.3-.4-.4-.7-.4Z',
+    wallet: 'M21 18v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1h-9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9zm-9-2h10V8H12v8zm4-2.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
+    habit: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    house: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+    pill: 'M4.22 11.29l7.07-7.07a5 5 0 0 1 7.07 7.07l-7.07 7.07a5 5 0 0 1-7.07-7.07zm1.41 1.42a3 3 0 0 0 4.24 4.24l3.54-3.54-4.24-4.24-3.54 3.54z'
   };
   // name, glyph (path key or a letter), background (tone 30), foreground (tone 90), made in Hatch
   var APPS = {
     water: ['Water', 'drop', '#004d61', '#b7eaff', true],
-    ball: ['8-ball', '<b>8</b>', '#3e3a6e', '#e3dfff', true],
+    budget: ['Budget', 'wallet', '#1f4d1a', '#c4efb4', true],
+    habits: ['Habits', 'habit', '#3e3a6e', '#e3dfff', true],
+    chores: ['Chores', 'house', '#6e3800', '#ffdcc2', true],
+    pills: ['Pills', 'pill', '#6b2a3a', '#ffd9df', true],
     photos: ['Photos', 'photo', '#6b2a3a', '#ffd9df'],
     camera: ['Camera', 'camera', '#3e4759', '#d9e2f9'],
     clock: ['Clock', 'clock', '#4f3c63', '#f0dbff'],
@@ -43,7 +50,6 @@
     gym: ['Gym', 'gym', '#5c2b00', '#ffdbc8', true],
     wean: ['Wean Off', 'leaf', '#1f4d1a', '#c4efb4', true],
     focus: ['Deep Focus', 'focus', '#2f3f73', '#dce1ff', true],
-    tip: ['Tip Splitter', '<b>%</b>', '#6e3800', '#ffdcc2', true],
     call: ['Phone', 'call', '#00513f', '#8ff5d4'],
     chat: ['Messages', 'chat', '#004a77', '#cde5ff'],
     music: ['Music', 'music', '#5a3d00', '#ffddb0'],
@@ -78,6 +84,7 @@
   Phone.prototype.home = function (rows, dock) {
     var s = this.screen;
     s.innerHTML = '';
+    s.classList.remove('rebuilding', 'keepdock');
     s.appendChild(h('div', 'wall'));
     s.appendChild(h('div', 'sbar', '<span>9:41</span><span><i></i></span>'));
     s.appendChild(h('div', 'cam'));
@@ -193,21 +200,54 @@
     });
   }
 
-  // ---------- Tip Splitter ----------
-  function tipApp(screen, big, extra) {
-    var a = h('div', 'app' + (big ? ' big' : ''));
+  // ---------- Budget (a made app: spends from the bank's notifications) ----------
+  function budgetApp(screen, chart) {
+    var a = h('div', 'app budget' + (chart ? ' chart' : ''));
+    var bars = [38, 64, 22, 80, 46, 30, 12].map(function (v, i) { return '<i style="--v:' + v + '"><b>' + 'MTWTFSS'[i] + '</b></i>'; }).join('');
     a.innerHTML =
       '<div class="sbar" style="left:28px;right:26px"><span>9:41</span><span><i></i></span></div>' +
-      '<h4>Tip Splitter</h4>' +
-      '<p class="lbl">Bill</p><div class="amount">&pound;48.00</div>' +
-      '<p class="lbl">Tip</p><div class="row"><span class="tip">10%</span><span class="tip on">15%</span><span class="tip extra' + (extra ? ' in' : '') + '">20%</span></div>' +
-      '<div class="people"><span class="step">&minus;</span><span>3 people</span><span class="step">+</span></div>' +
-      '<div class="each"><small>Each pays</small><b>&pound;18.40</b></div>' +
+      '<h4>Budget</h4>' +
+      '<p class="lbl">Left this month</p><div class="amount">&pound;412<small> of &pound;1,200</small></div>' +
+      '<div class="meter"><i style="width:66%"></i></div>' +
+      '<div class="week">' + bars + '</div>' +
+      '<p class="lbl">From your bank&rsquo;s notifications</p>' +
+      '<div class="spend"><span>Tesco</span><span>&pound;12.40</span></div>' +
+      '<div class="spend"><span>Pret</span><span>&pound;6.10</span></div>' +
+      '<div class="spend"><span>Uber</span><span>&pound;9.80</span></div>' +
       '<div class="wash"></div>';
     screen.appendChild(a);
     return a;
   }
   function wash(app) { var w = app.querySelector('.wash'); w.className = 'wash'; void w.offsetWidth; w.classList.add('go'); }
+
+  // ---------- rebuilt homes ----------
+  function statsHome(screen) {
+    var w = h('div', 'rebuilt stats');
+    w.innerHTML =
+      '<div class="day">Saturday 6 December</div>' +
+      '<div class="tiles">' +
+      '<div class="tile"><small>Sleep</small><b>7h 12m</b><span>asleep 23:40</span></div>' +
+      '<div class="tile"><small>Steps</small><b>8,412</b><span class="bar"><i style="width:84%"></i></span></div>' +
+      '<div class="tile hi"><small>Left this month</small><b>&pound;412</b><span>of &pound;1,200</span></div>' +
+      '<div class="tile"><small>Lisbon</small><b>12 days</b><span>Fri 19 Dec</span></div>' +
+      '</div>' +
+      '<div class="next"><small>Next</small>Dentist, 15:30</div>' +
+      '<div class="habits"><span class="on">Read</span><span class="on">Run</span><span>No phone after 11</span></div>';
+    screen.appendChild(w);
+    return w;
+  }
+  function wordsHome(screen) {
+    var w = h('div', 'rebuilt wordhome');
+    w.innerHTML = '<div class="day">9:41 &middot; Saturday</div>' +
+      ['Phone', 'Messages', 'Camera', 'Maps', 'Music', 'Budget', 'Habits', 'Gym'].map(function (n) { return '<p>' + n + '</p>'; }).join('');
+    screen.appendChild(w);
+    return w;
+  }
+  function rebuild(p, w, keepDock) { // the old home goes, the new one comes in, piece by piece
+    p.screen.classList.add('rebuilding');
+    if (keepDock) p.screen.classList.add('keepdock');
+    w.classList.add('in');
+  }
 
   // ---------- timelines ----------
   var timers = [];
@@ -226,56 +266,69 @@
     setTimeout(function () { d.remove(); }, ms + 50);
   }
 
+  var HOME = ['budget', 'habits', 'gym', 'photos', 'camera', 'clock', 'maps', 'notes'];
   var SCENES = {
     make: { len: 12000, stillAt: 9000, build: function (p) {
-      p.home(['water', 'ball', 'photos', 'camera', 'clock', 'maps', 'notes', null]);
+      p.home(['habits', 'gym', 'photos', 'camera', 'clock', 'maps', 'notes', null]);
       var bar = new Bar(p);
       return [
-        [700, function () { bar.listen('Make me a tip splitter', 1500); }],
-        [2700, function () { bar.work('Making Tip Splitter…'); }],
-        [4100, function () { bar.work('Drawing the icon…'); }],
-        [5500, function () { bar.work('Trying it out…'); }],
-        [6900, function () { bar.done('Tip Splitter is ready'); flight(p, { x: 180, y: 700 }, p.cells[7], 620); }],
-        [7500, function () { setCell(p.cells[7], 'tip'); p.cells[7].classList.add('born'); }],
+        [700, function () { bar.listen('Keep a budget from my bank’s notifications', 1700); }],
+        [2900, function () { bar.work('Making Budget…'); }],
+        [4300, function () { bar.work('Drawing the icon…'); }],
+        [5600, function () { bar.work('Trying it out…'); }],
+        [6900, function () { bar.done('Budget is ready'); flight(p, { x: 180, y: 700 }, p.cells[7], 620); }],
+        [7500, function () { setCell(p.cells[7], 'budget'); p.cells[7].classList.add('born'); }],
         [9000, function () { bar.idle(); }]
+      ];
+    } },
+    before: { len: 13000, stillAt: 8000, pair: 'stats', build: function (p, q) {
+      p.home(HOME); new Bar(p);
+      q.home(HOME);
+      var bar = new Bar(q), w = statsHome(q.screen);
+      return [
+        [700, function () { bar.listen('Put my life on my home screen: sleep, steps, money left, days to Lisbon', 2200); }],
+        [3200, function () { bar.work('Rebuilding your home screen…'); }],
+        [4700, function () { bar.work('Asking for your steps and sleep…'); }],
+        [6200, function () { bar.work('Trying it out…'); }],
+        [7300, function () { rebuild(q, w, true); }],
+        [7800, function () { bar.done('Done'); }],
+        [10000, function () { bar.idle(true); }]
+      ];
+    } },
+    words: { len: 11500, stillAt: 7000, build: function (p) {
+      p.home(HOME);
+      var bar = new Bar(p), w = wordsHome(p.screen);
+      return [
+        [700, function () { bar.type('Make my home text only. My eight apps, big words, nothing else', 1800); }],
+        [2800, function () { bar.work('Rebuilding your home screen…'); }],
+        [4300, function () { bar.work('Trying it out…'); }],
+        [5400, function () { rebuild(p, w); }],
+        [5900, function () { bar.done('Done'); }],
+        [7000, function () { bar.idle(true); }]
       ];
     } },
     change: { len: 11000, stillAt: 8000, build: function (p) {
       p.screen.innerHTML = '';
-      var app = tipApp(p.screen, false, true);
+      var app = budgetApp(p.screen, false);
       var bar = new Bar(p, { inapp: true });
       return [
-        [700, function () { bar.type('Make the buttons bigger', 1300); }],
-        [2300, function () { bar.work('Making your buttons bigger…'); }],
+        [700, function () { bar.type('Add a chart of this week', 1300); }],
+        [2300, function () { bar.work('Adding a chart…'); }],
         [3900, function () { bar.work('Trying it out…'); }],
-        [4900, function () { app.classList.add('big'); wash(app); }],
+        [4900, function () { app.classList.add('chart'); wash(app); }],
         [5500, function () { bar.done('Done'); }],
         [7400, function () { bar.idle(true); }]
       ];
     } },
-    reshape: { len: 12500, stillAt: 10000, build: function (p) {
-      p.home(['water', 'ball', 'tip', 'photos', 'camera', 'clock', 'maps', 'notes']);
-      var bar = new Bar(p);
-      return [
-        [700, function () { bar.type('Make the bar smaller', 1100); }],
-        [2100, function () { bar.work('Shrinking your bar…'); }],
-        [3700, function () { bar.done('Done'); }],
-        [4800, function () { bar.el.classList.add('small'); bar.idle(); }],
-        [6200, function () { bar.type('Move it to the left', 1000); }],
-        [7500, function () { bar.work('Moving your bar…'); }],
-        [8900, function () { bar.done('Done'); }],
-        [10000, function () { bar.el.classList.add('left'); bar.idle(); }]
-      ];
-    } },
     undo: { len: 10500, stillAt: 2000, build: function (p) {
       p.screen.innerHTML = '';
-      var app = tipApp(p.screen, true, true);
+      var app = budgetApp(p.screen, true);
       var bar = new Bar(p, { inapp: true });
       var sheet = h('div', 'sheet',
         '<div class="grab"></div><h5>Changes</h5>' +
-        card('big', 'Made the buttons bigger', 'Now', false) +
-        card('', 'Added a 20% tip', '9:38', true) +
-        card('', 'Made Tip Splitter', '9:35', true));
+        card('big', 'Added a chart of this week', 'Now', false) +
+        card('', 'Counts cash I log by hand too', '9:38', true) +
+        card('', 'Made Budget', '9:35', true));
       p.screen.appendChild(sheet);
       var cards = sheet.querySelectorAll('.card'), gb = cards[1].querySelector('.gb');
       return [
@@ -283,49 +336,50 @@
         [2400, function () { p.tap(gb); gb.classList.add('press'); }],
         [2900, function () { cards[0].classList.add('gone'); }],
         [3500, function () { sheet.classList.remove('up'); bar.work('Going back…'); }],
-        [4700, function () { app.classList.remove('big'); wash(app); }],
+        [4700, function () { app.classList.remove('chart'); wash(app); }],
         [5200, function () { bar.done('Done', true); }],
         [7000, function () { bar.idle(true); }]
       ];
     } },
     gym: { len: 12500, stillAt: 8000, build: function (p) {
-      p.home(['gym', 'wean', 'focus', 'tip', 'water', 'photos', 'camera', 'maps']);
+      p.home(['gym', 'budget', 'habits', 'pills', 'photos', 'camera', 'maps', 'notes']);
       var bar = new Bar(p);
       return [
         [700, function () { bar.listen('Log a set of squats', 1400); }],
         [2600, function () { bar.work('Logging a set…'); }],
-        [3700, function () { bar.done('Squats 60 kg \u00d7 8, set 3'); }],
+        [3700, function () { bar.done('Squats 60 kg × 8, set 3'); }],
         [5600, function () { bar.listen('Same again', 700); }],
         [6900, function () { bar.work('Logging a set…'); }],
-        [8000, function () { bar.done('Squats 60 kg \u00d7 8, set 4'); }],
+        [8000, function () { bar.done('Squats 60 kg × 8, set 4'); }],
         [10300, function () { bar.idle(true); }]
       ];
     } },
-    sendA: { len: 10000, stillAt: 6500, pair: 'sendB', build: function (p, q) {
-      p.home(['water', 'ball', 'tip', 'photos', 'camera', 'clock', 'maps', 'notes']);
+    sendA: { len: 10500, stillAt: 7000, pair: 'sendB', build: function (p, q) {
+      p.home(['chores', 'budget', 'habits', 'photos', 'camera', 'clock', 'maps', 'notes']);
       q.home(['photos', 'camera', 'clock', 'maps', 'notes', null, null, null]);
       new Bar(p); new Bar(q);
       var dimA = h('div', 'dim'), menu = h('div', 'menu', '<div>Change it</div><div class="s">Share</div><div>History</div><div>Delete</div>');
-      var tipCell = p.cells[2], pos = { x: 0, y: 0 };
+      var cell0 = p.cells[0], pos = { x: 0, y: 0 };
       p.screen.appendChild(dimA); p.screen.appendChild(menu);
-      var send = h('div', 'send', '<h5>Send Tip Splitter</h5><p>Open Hatch on the other phone and keep it close.</p><div class="who"><i>A</i>Alex\'s phone</div><div class="state">Looking for phones nearby…</div>');
+      var send = h('div', 'send', '<h5>Share Chores</h5><p>Sam shared Chores with you: hatch.mempoolsurfer.com/a/chores#&hellip;</p><div class="who"><i>A</i>Alex</div><div class="state"></div>');
       p.screen.appendChild(send);
       var who = send.querySelector('.who'), state = send.querySelector('.state');
-      var dimB = h('div', 'dim'), dlg = h('div', 'dialog', icon('tip').replace('class="ic"', 'class="ic"') + '<h6>Sam sent you Tip Splitter. Add it?</h6><p>It starts locked, and asks before it uses anything on your phone.</p><div class="btns"><span>No thanks</span><span class="add">Add it</span></div>');
+      var dimB = h('div', 'dim'), dlg = h('div', 'dialog', icon('chores') + '<h6>Sam shared Chores. Add it?</h6><p>It starts locked, and asks before it uses anything on your phone.</p><div class="btns"><span>Not now</span><span class="add">Add it</span></div>');
       q.screen.appendChild(dimB); q.screen.appendChild(dlg);
       var add = dlg.querySelector('.add');
-      var toast = h('div', 'toast', 'Tip Splitter is on your home screen.');
+      var toast = h('div', 'toast', 'Getting Chores…');
       q.screen.appendChild(toast);
       return [
-        [500, function () { pos = p.at(tipCell); menu.style.left = (pos.x - 40) + 'px'; menu.style.top = (pos.y + 42) + 'px'; p.tap(tipCell); dimA.classList.add('in'); menu.classList.add('in'); }],
+        [500, function () { pos = p.at(cell0); menu.style.left = (pos.x - 30) + 'px'; menu.style.top = (pos.y + 42) + 'px'; p.tap(cell0); dimA.classList.add('in'); menu.classList.add('in'); }],
         [1700, function () { var s = menu.querySelector('.s'); p.tap(s); s.classList.add('press'); }],
         [2100, function () { menu.classList.remove('in'); send.classList.add('up'); }],
         [3000, function () { who.classList.add('in'); }],
-        [3800, function () { p.tap(who); who.classList.add('press'); state.textContent = 'Sending to Alex\'s phone…'; }],
-        [4700, function () { state.textContent = 'Sent to Alex\'s phone ✓'; dimB.classList.add('in'); dlg.classList.add('in'); }],
-        [6000, function () { q.tap(add); add.classList.add('press'); }],
-        [6400, function () { dlg.classList.remove('in'); dimB.classList.remove('in'); setCell(q.cells[5], 'tip'); q.cells[5].classList.add('born'); toast.classList.add('in'); send.classList.remove('up'); dimA.classList.remove('in'); }],
-        [8400, function () { toast.classList.remove('in'); }]
+        [3800, function () { p.tap(who); who.classList.add('press'); state.textContent = 'Sent to Alex'; }],
+        [4800, function () { dimB.classList.add('in'); dlg.classList.add('in'); }],
+        [6100, function () { q.tap(add); add.classList.add('press'); }],
+        [6500, function () { dlg.classList.remove('in'); dimB.classList.remove('in'); toast.classList.add('in'); send.classList.remove('up'); dimA.classList.remove('in'); }],
+        [7000, function () { setCell(q.cells[5], 'chores'); q.cells[5].classList.add('born'); toast.textContent = 'Chores is on your home screen.'; }],
+        [9000, function () { toast.classList.remove('in'); }]
       ];
     } }
   };

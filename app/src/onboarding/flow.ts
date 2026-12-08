@@ -119,8 +119,11 @@ export function dots(current: Step, f: Facts): { count: number; index: number } 
 
 // ---- Fresh install or not ----------------------------------------------------
 
-/** Apps Hatch ships (they exist on a fresh install too, so they do not count as the owner's). */
-export const SHIPPED_APPS: ReadonlySet<string> = new Set(['home', 'hello', 'tip-splitter', 'automations']);
+/**
+ * Apps Hatch ships (they exist on a fresh install too, so they do not count as the owner's).
+ * Exactly the apps in package.json `bundle:defaults` (onboardingFlow.test.ts checks).
+ */
+export const SHIPPED_APPS: ReadonlySet<string> = new Set(['home', 'automations', 'trip-split', 'chores', 'shopping-list', 'group-chat']);
 
 /** How many apps the owner has (null when Hatch cannot read its folder yet). */
 export function ownAppCount(ids: string[] | null): number | null {
@@ -210,5 +213,5 @@ export function matchChange(text: string, tried: CardChange[] = []): { change: C
 // ---- Rules scene -----------------------------------------------------------------
 
 /** The example rules (from the owner's own, SPEC 6.9 and the site). Strings in strings.ts. */
-export const RULE_EXAMPLES = ['water', 'headphones', 'gym'] as const;
+export const RULE_EXAMPLES = ['ride', 'spend', 'water'] as const;
 export type RuleExample = (typeof RULE_EXAMPLES)[number];

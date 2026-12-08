@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   CARD_CHANGES,
   FIRST_LOOK,
+  SHIPPED_APPS,
   STEPS,
   applyChange,
   decideStart,
@@ -157,9 +158,15 @@ describe('fresh install detection', () => {
   });
 
   test('shipped apps do not count as the owner\'s', () => {
-    expect(ownAppCount(['home', 'hello', 'tip-splitter', 'automations'])).toBe(0);
+    expect(ownAppCount(['home', 'automations', 'trip-split', 'chores', 'shopping-list', 'group-chat'])).toBe(0);
     expect(ownAppCount(['home', 'water'])).toBe(1);
     expect(ownAppCount(null)).toBeNull();
+  });
+
+  test('the shipped list is exactly what bundle:defaults ships', () => {
+    const script: string = require('../../../../package.json').scripts['bundle:defaults'];
+    const ids = script.split(/\s+/).filter((a) => /^(apps-default|examples)\//.test(a)).map((a) => a.split('/').pop());
+    expect([...SHIPPED_APPS].sort()).toEqual(ids.sort());
   });
 });
 
