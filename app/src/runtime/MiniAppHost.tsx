@@ -1,5 +1,5 @@
 // Root component of every mini-app surface ("HatchMiniApp"). Each
-// MiniAppActivity mounts one of these with initialProps {appId, origin}.
+// MiniAppActivity mounts one of these with initialProps {appId, origin, bar?, open?}.
 // Local apps all live in the shared React instance. An app from someone else
 // (origin "received") runs in its own instance (SPEC 6.4, 13) with no Hatch
 // bar and no engine: it never gets the hatchd token.
@@ -31,7 +31,8 @@ import HatchBar from '../bar/HatchBar';
 import Reveal from '../bar/Reveal';
 import { catchUpSnap, registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
-import { markScratch } from '../../../packages/kit/src/shared';
+import { markScratch } from '../../../packages/kit/src/app';
+import { setOpenTarget } from '../../../packages/kit/src/openTarget';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 import * as usage from './usage';
 import { trackAppVisible } from './appVisibility';
@@ -151,7 +152,16 @@ function Blank() {
 
 type Manifest = { name?: string; bar?: string };
 
-export default function MiniAppHost({ appId: realId, origin, bar, selfTest: selfTestProp }: { appId: string; origin?: 'local' | 'received'; bar?: string; selfTest?: string }) {
+/** The open target native passed as JSON (an invite joined, a notification tap, a share): SPEC 6.6. */
+function takeOpen(appId: string, json: string | undefined | null) {
+  if (!json) return;
+  try {
+    const t = JSON.parse(json);
+    if (t && typeof t === 'object') setOpenTarget(appId, t);
+  } catch {}
+}
+
+export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest: selfTestProp }: { appId: string; origin?: 'local' | 'received'; bar?: string; open?: string; selfTest?: string }) {
   // A self-test (SPEC 4.4, native SelfTest.kt) runs the app under its own id
   // with scratch data, side effects off, no bar and no engine traffic.
   const selfTest = selfTestProp === '1' && origin !== 'received';
@@ -171,6 +181,17 @@ export default function MiniAppHost({ appId: realId, origin, bar, selfTest: self
     const sub = HatchRuntime.addListener('onBarRequest', (e) => e.appId === appId && emit('bar:open', appId));
     return () => sub.remove();
   }, [appId, received]);
+  // Opened for something (SPEC 6.6): at launch, and again when already open.
+  const opened = React.useRef(false);
+  if (!opened.current) {
+    opened.current = true;
+    if (!selfTest) takeOpen(appId, open);
+  }
+  React.useEffect(() => {
+    if (selfTest) return;
+    const sub = HatchRuntime.addListener('onOpenTarget', (e) => e.appId === appId && takeOpen(appId, e.json));
+    return () => sub.remove();
+  }, [appId, selfTest]);
   const [manifest, setManifest] = React.useState<Manifest>({});
   // Getting fixed after a Hatch update (never for an app from someone else or a test run).
   const fix = useUpdateFix(received ? null : appId);

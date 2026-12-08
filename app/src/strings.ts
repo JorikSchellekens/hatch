@@ -9,16 +9,6 @@ export const S = {
   crashClose: 'Close', // crash.close
 
   // Groups (COPY.md "Groups")
-  groupInviteButton: 'Add someone', // group.invite.button
-  groupInviteTitle: (group: string) => `Add someone to ${group}`, // group.invite.title
-  groupInviteBody: 'Send them this link. They need Hatch. The link works for 7 days.', // group.invite.body
-  groupInviteShare: 'Send the link', // group.invite.share
-  groupInviteCopy: 'Copy link', // group.invite.copy
-  groupInviteCopied: 'Link copied', // group.invite.copied
-  groupInviteMessage: (group: string, link: string) => `Join ${group} on Hatch: ${link}`, // group.invite.message
-  groupInviteMaking: 'Getting a link ready…', // PLACEHOLDER
-  groupInviteFailed: "That didn't work. Try again in a moment.", // group.join.failed.body
-  groupUnavailable: "This version of Hatch can't share apps with groups yet. Update Hatch first.", // group.join.unavailable
   close: 'Close', // crash.close
 
   // Conversation sheet and History (COPY.md section 3)

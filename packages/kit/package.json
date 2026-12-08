@@ -6,8 +6,6 @@
   "types": "src/index.ts",
   "dependencies": {
     "@material/material-color-utilities": "0.4.0",
-    "lib0": "0.2.120",
-    "qrcode-generator": "2.0.4",
-    "yjs": "13.6.33"
+    "qrcode-generator": "2.0.4"
   }
 }

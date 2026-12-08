@@ -14,7 +14,7 @@
 //     outline what is new, moved or restyled.
 // Not exported from the kit's index: host code imports this file directly.
 import React from 'react';
-import { useAppIdOrNull } from './shared';
+import { useAppIdOrNull } from './app';
 
 export type HatchSource = { fileName?: string; lineNumber?: number; columnNumber?: number };
 

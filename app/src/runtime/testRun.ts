@@ -13,7 +13,7 @@
 //     through;
 //   - calls that do something (launch an app, write the layout, notify, send,
 //     open settings) do nothing and resolve with a neutral value;
-//   - only the hardware APIs (net, ble, nearby, share) and group / worker still refuse, and they
+//   - only the hardware APIs (net, ble, nearby, share), group changes and the worker still refuse, and they
 //     refuse with a rejected promise, never a synchronous throw, so a render
 //     cannot crash on them. The refusal starts with TEST_RUN_BLOCKED, which
 //     the report and hatchd treat as "not the app's fault".
@@ -380,9 +380,9 @@ export function testRunApi<T extends Record<string, any>>(api: T, log: Log = noo
     nearby: refuseAll('nearby', api.nearby),
     share: refuseAll('share', api.share),
     net: refuseAll('net', api.net, ['text', 'bytes']),
-    // Friends' phones and the app's own sockets (SPEC 6.10). useGroup in a test
-    // copy sees no group: the copy has its own app id.
-    group: refuseAll('group', api.group),
+    // Friends' phones and the app's own sockets (SPEC 6.6, 6.10). The test copy
+    // sees the app's real groups (list, info); making, joining or leaving refuses.
+    groups: refuseAll('groups', api.groups, ['list', 'info', 'members']),
     worker: refuseAll('worker', api.worker),
   } as T;
 }

@@ -9,12 +9,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * JS side of groups and workers (SPEC 6.10), one module per React instance.
+ * JS side of the data engine and workers (SPEC 6.6, 6.10), one module per
+ * React instance.
  *
- * Groups: every call is made as an app. For an app from someone else the app id
- * comes from its React instance, so it reaches only its own groups (the
- * engine checks, packages/bare/src/main.js). Groups need no grant: like
- * useShared, the data stays inside Hatch and goes only to the group's members.
+ * Data: every call is made as an app. For an app from someone else the app id
+ * comes from its React instance, so it reaches only its own records and groups
+ * (the engine checks, packages/bare/src/route.js). Its own records need no
+ * grant: they stay inside Hatch and go only to the owner's devices or the
+ * group's members. Another app's records (`ns`) need the owner's answer
+ * (HatchDataModule).
  *
  * Workers: a worker has raw sockets, so an app from someone else needs the
  * `net` grant first (asked once, like hatch.net).
@@ -26,7 +29,7 @@ class HatchBareModule : Module() {
   private val instanceId: String get() = Instances.idOf(appContext.reactContext)
   private val locked: Boolean get() = Instances.isLocked(instanceId)
 
-  /** Group ids this instance has seen: events for other groups are not sent here. */
+  /** Group ids a received app's instance has seen: events for other groups are not sent there. */
   private val known = HashSet<String>()
   private var offEvents: (() -> Unit)? = null
 
@@ -47,13 +50,13 @@ class HatchBareModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchBare")
 
-    Events("onGroupEvent", "onWorkerMessage", "onWorkerBytes", "onWorkerExit")
+    Events("onEngineEvent", "onWorkerMessage", "onWorkerBytes", "onWorkerExit")
 
     OnCreate {
       offEvents = GroupsEngine.onEvent { ev ->
         val g = ev.optString("group", "")
         val mine = synchronized(known) { g.isNotEmpty() && known.contains(g) }
-        if (mine) runCatching { sendEvent("onGroupEvent", mapOf("json" to ev.toString())) }
+        if (mayHear(ev, mine)) runCatching { sendEvent("onEngineEvent", mapOf("json" to ev.toString())) }
         if (ev.optString("type") == "moved") {
           val to = ev.optString("to", "")
           if (mine && to.isNotEmpty()) synchronized(known) { known.add(to) }
@@ -69,20 +72,32 @@ class HatchBareModule : Module() {
     /** True when this Hatch has the Bare runtime (groups and workers). */
     Function("available") { GroupsEngine.available(context) }
 
-    /** One groups call as `appId` (ignored for apps from other people: their own id is used). */
-    AsyncFunction("groupCall") Coroutine { method: String, argsJson: String, appId: String ->
-      val who = caller(appId)
+    /**
+     * One data engine call as `appId` (null: Hatch itself, local instances
+     * only). For an app from someone else its own id is used. `ns`: another
+     * app's personal records, once the owner allowed it (HatchDataModule).
+     */
+    AsyncFunction("engineCall") Coroutine { method: String, argsJson: String, appId: String?, ns: String? ->
+      val who = if (appId == null && !locked) null else caller(appId ?: "")
+      if (ns != null) {
+        if (who == null || !HatchPaths.isValidId(ns)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $ns", null)
+        if (!HatchDataModule.mayUse(context, instanceId, who, ns)) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to use $ns's data", null)
+      }
       val args = JSONArray(argsJson)
-      if (args.length() > 0 && args.opt(0) is String) synchronized(known) { known.add(args.getString(0)) }
+      remember(args)
+      // The app travels with the group: friends get it from this phone (SPEC 6.10).
+      // Served before the first invite of a group this phone made; later changes
+      // are published after each change (MiniAppHost).
+      if (method == "invite" && who != null && !locked) runCatching { SharedApps.publish(context, who) }
       val out = try {
-        GroupsEngine.call(context, method, args, who)
+        GroupsEngine.call(context, method, args, who, ns)
       } catch (e: GroupsEngine.GroupsException) {
-        throw CodedException("ERR_GROUP_${e.code}", e.message, null)
+        throw CodedException("ERR_DATA_${e.code}", e.message, null)
       } catch (e: IllegalStateException) {
-        throw CodedException("ERR_GROUP_UNAVAILABLE", e.message, null)
+        throw CodedException("ERR_DATA_UNAVAILABLE", e.message, null)
       }
       remember(out)
-      if (method == "create") GroupsCatchUp.schedule(context)
+      if (method == "create" || method == "join") GroupsCatchUp.schedule(context)
       out
     }
 
@@ -132,6 +147,31 @@ class HatchBareModule : Module() {
     val who = if (locked) Instances.appIdOf(instanceId) ?: throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed", null) else appId
     if (!HatchPaths.isValidId(who)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $who", null)
     return who
+  }
+
+  /**
+   * Which engine events this instance hears. Hatch's own instances hear all
+   * (the kit filters by scope). A received app hears its own groups and its
+   * own personal records.
+   */
+  private fun mayHear(ev: JSONObject, mineGroup: Boolean): Boolean {
+    if (!locked) return true
+    if (mineGroup) return true
+    if (ev.optString("scope") != "personal" || ev.optString("type") != "change") return false
+    val own = Instances.appIdOf(instanceId) ?: return false
+    val ns = ev.optString("ns", "")
+    return ns.isEmpty() || ns == own
+  }
+
+  /** Group ids in a call's args ({scope} or a group id first). */
+  private fun remember(args: JSONArray) {
+    val first = args.opt(0)
+    val g = when (first) {
+      is String -> first
+      is JSONObject -> first.optString("scope", "")
+      else -> ""
+    }
+    if (g.length == 64) synchronized(known) { known.add(g) }
   }
 
   /** Adds group ids found in a result (a group, or a list of them). */

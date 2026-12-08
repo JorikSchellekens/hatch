@@ -9,7 +9,7 @@
 import React from 'react';
 import { requireOptionalNativeModule } from 'expo';
 import { validateRules, whenLine } from '../../../hatchd/src/rules/core.mjs';
-import { scratchSource, useAppId } from './shared';
+import { scratchSource, useAppId } from './app';
 
 export type RuleTrigger = { type: string; [k: string]: unknown };
 export type RuleState = { type: string; [k: string]: unknown };

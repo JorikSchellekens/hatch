@@ -6,7 +6,9 @@ import type { HatchNet } from '../net';
 import type { HatchBle } from '../ble';
 import type { createNearby, createShare } from '../nearby';
 import type * as Personal from '../personal';
-import type * as Groups from '../../../../packages/kit/src/groups';
+import type * as Records from '../../../../packages/kit/src/records';
+import type * as Worker from '../../../../packages/kit/src/worker';
+import type { OpenTarget } from '../../../../packages/kit/src/openTarget';
 import type { HatchApps } from '../appsApi';
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -21,7 +23,8 @@ export const contactsMatches: Same<Personal.HatchContacts, Sdk.HatchContacts> = 
 export const photosMatches: Same<Personal.HatchPhotos, Sdk.HatchPhotos> = true;
 export const notificationsMatches: Same<Personal.HatchNotifications, Sdk.HatchNotifications> = true;
 export const dataMatches: Same<ReturnType<typeof Personal.createPersonal>['health'], Sdk.HatchHealth> = true;
-export const groupsMatch: Same<Groups.HatchGroups, Sdk.HatchGroups> = true;
-export const groupMatches: Same<Groups.Group, Sdk.Group> = true;
+export const dbMatches: Same<Records.Db, Sdk.Db> = true;
+export const groupsMatch: Same<Records.Groups, Sdk.HatchGroups> = true;
+export const openMatches: Same<OpenTarget, Sdk.OpenTarget> = true;
 export const appsMatches: Same<HatchApps, Sdk.HatchApps> = true;
-export const workerMatches: Same<Groups.HatchWorker, Sdk.HatchWorker> = true;
+export const workerMatches: Same<Worker.HatchWorker, Sdk.HatchWorker> = true;

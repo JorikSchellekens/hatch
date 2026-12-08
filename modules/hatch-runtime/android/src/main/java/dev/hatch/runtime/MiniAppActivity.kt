@@ -34,6 +34,8 @@ class MiniAppActivity : ReactActivity() {
         putString("origin", if (received) "received" else "local")
         // "Change it": open with the Hatch bar already in typing mode.
         takeBarRequest(intent)?.let { putString("bar", it) }
+        // Opened for something: an invite joined, a notification tap, a share (SPEC 6.6).
+        takeOpen(intent)?.let { putString("open", it) }
       }
 
       override fun getReactHost(): ReactHost? =
@@ -68,6 +70,8 @@ class MiniAppActivity : ReactActivity() {
     applyTaskDescription()
     // Already open (same task): tell its Hatch bar to open for typing.
     if (!received) takeBarRequest(intent)?.let { HatchRuntimeModule.emitBarRequest(appId, it) }
+    // Already open and opened for something: the app's useOpenTarget gets it.
+    takeOpen(intent)?.let { HatchRuntimeModule.emitOpenTarget(appId, it) }
   }
 
   override fun onResume() {
@@ -135,6 +139,23 @@ class MiniAppActivity : ReactActivity() {
     /** When the bar request was made; older than BAR_FRESH_MS means a Recents replay, ignored. */
     const val EXTRA_BAR_AT = "dev.hatch.extra.BAR_AT"
     private const val BAR_FRESH_MS = 10_000L
+    /** An open target as JSON ({group?, collection?, id?, share?}): SPEC 6.6. Taken once, like the bar request. */
+    const val EXTRA_OPEN = "dev.hatch.extra.OPEN"
+    const val EXTRA_OPEN_AT = "dev.hatch.extra.OPEN_AT"
+
+    fun putOpen(intent: Intent, json: String) {
+      intent.putExtra(EXTRA_OPEN, json)
+      intent.putExtra(EXTRA_OPEN_AT, System.currentTimeMillis())
+    }
+
+    /** The open target in [intent], once (a Recents replay later is ignored). */
+    fun takeOpen(intent: Intent?): String? {
+      val json = intent?.getStringExtra(EXTRA_OPEN) ?: return null
+      val at = intent.getLongExtra(EXTRA_OPEN_AT, 0L)
+      intent.removeExtra(EXTRA_OPEN)
+      intent.removeExtra(EXTRA_OPEN_AT)
+      return if (at == 0L || System.currentTimeMillis() - at in 0..BAR_FRESH_MS) json else null
+    }
 
     /** The bar mode asked for by [intent], once: the extra is removed so it is not replayed. */
     fun takeBarRequest(intent: Intent?): String? {

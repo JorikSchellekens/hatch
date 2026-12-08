@@ -50,25 +50,18 @@ export type { Tone } from './premium';
 export { Wave } from './wave';
 export { WaveMark } from './waveMark';
 export type { WaveProps } from './wave';
-export {
-  HatchAppProvider,
-  useAppId,
-  useShared,
-  useSharedList,
-  useSharedText,
-  useStore,
-  appDoc,
-  appStore,
-  toBase64,
-  fromBase64,
-} from './shared';
-export type { SharedList } from './shared';
-export { useCollection } from './data';
+export { HatchAppProvider, useAppId } from './app';
+export { toBase64, fromBase64 } from './bytes';
+// The one data layer (SPEC 6.6): records in the personal scope or a group.
+export { useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget, InviteQr } from './dataHooks';
+export type { ScopeOpts } from './dataHooks';
+export { data, groups, qrPath, groupStatus, newId } from './records';
+export type { Db, DataRecord, PageOpts, Order, Totals, TotalsOpts, HatchFile, GroupInfo, GroupMember, Invite, Groups, ListState } from './records';
+export type { OpenTarget } from './openTarget';
 export { useTrigger, useRules } from './rules';
 export { NeedsAccess, useAccess } from './access';
 export { accessLine } from './accessLine';
 export type { AccessKind } from './accessLine';
-export type { DataRecord, DataQuery, Collection } from './data';
 export {
   AppIcon,
   AppGrid,
@@ -100,7 +93,3 @@ export type { AppStatusItem, AppStatusState, AppStatusLook } from './appStatus';
 export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';
 export { searchSuggestion } from './searchSuggestion';
 export type { SearchSuggestion } from './searchSuggestion';
-// hatch.group / hatch.worker themselves come from ./groups (app/src/runtime/hatch.ts); types from 'hatch'.
-export { qrPath, groupStatus } from './groups';
-export { useGroup, useGroupList, InviteQr, InviteButton, GroupStart } from './groupHooks';
-export type { UseGroup, UseGroupList } from './groupHooks';

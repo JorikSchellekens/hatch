@@ -1,18 +1,23 @@
-// Tells hatchd which hatch.data collections exist and their field types
-// (SPEC 6.7), so Claude reuses them. Never values or counts: the data stays
-// on the phone. Sent when hatchd accepts our hello and whenever a collection
-// is created (here or in the other React instance).
+// Tells hatchd which collections the apps keep in the personal scope and their
+// field types (SPEC 6.6), so Claude reuses them. Never values or counts: the
+// data stays on the phone. Sent when hatchd accepts our hello and when the
+// catalog changes (a new collection or field, here or on another device).
 import * as engine from '../engine/client';
-import { dataCatalog, onDataCatalogChange } from '../../../packages/kit/src/data';
+import { catalog, onEngineEvent } from '../../../packages/kit/src/records';
 
 let installed = false;
 let windowKind: 'home' | 'app' = 'app';
 let timer: ReturnType<typeof setTimeout> | null = null;
+let last = '';
 
-function report() {
+async function report(force: boolean) {
   try {
+    const list = (await catalog()).map((x) => ({ app: x.ns, name: x.c, fields: x.fields }));
+    const json = JSON.stringify(list);
+    if (!force && json === last) return;
+    last = json;
     // `window`: hatchd prefers home to run actions with no bar (actions.runAction).
-    engine.send({ type: 'data', collections: dataCatalog(), window: windowKind });
+    engine.send({ type: 'data', collections: list, window: windowKind });
   } catch {}
 }
 
@@ -21,10 +26,11 @@ export function installDataReport(kind: 'home' | 'app') {
   if (installed) return;
   installed = true;
   engine.onMessage((m) => {
-    if (m?.type === 'hello') report();
+    if (m?.type === 'hello') void report(true);
   });
-  onDataCatalogChange(() => {
+  onEngineEvent((e) => {
+    if (e.type !== 'change' || e.scope !== 'personal') return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(report, 1000);
+    timer = setTimeout(() => void report(false), 5000);
   });
 }

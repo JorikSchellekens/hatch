@@ -1,8 +1,9 @@
 // `hatch.apps` (owner 2026-12-07): one app uses another of the person's apps
 // without opening it. The home screen's "log a puff" button runs the vaping
 // app's `logPuff` action exactly as the Hatch bar does (SPEC 6.8), in this
-// React instance, headless. To show that app's data, read its hatch.data
-// collection (home may read the owner's own apps' collections without asking).
+// React instance, headless. To show that app's data, read its records with
+// useList('glasses', {app: 'water'}) (home may read the owner's own apps'
+// records without asking).
 //
 // The fixed grant rules (SPEC 13) hold here:
 //   - an app from someone else may not run other apps' actions (it is locked);

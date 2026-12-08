@@ -13,6 +13,8 @@ type Events = {
   onSelfTest(e: { testId: string; action: 'reset' }): void;
   /** A mini-app's window came to the front (visible) or left it: usage sessions (SPEC 4.4). */
   onAppVisible(e: { appId: string; visible: boolean }): void;
+  /** An open app was opened again for something (SPEC 6.6): `json` is the open target. */
+  onOpenTarget(e: { appId: string; json: string }): void;
 };
 
 declare class HatchRuntimeNative extends NativeModule<Events> {
@@ -23,8 +25,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   listApps(): Promise<AppEntry[]>;
   readBundle(id: string): Promise<string>;
   openApp(id: string, name: string | null, color: string | null): void;
-  /** Host only. `bar: 'typing'` opens the app with its Hatch bar ready for typing ("Change it"). */
-  openAppWith(id: string, opts: { name?: string | null; color?: string | null; bar?: 'typing' | null } | null): void;
+  /** Host only. `bar: 'typing'` opens the app with its Hatch bar ready for typing ("Change it"); `open` is an open target as JSON (SPEC 6.6). */
+  openAppWith(id: string, opts: { name?: string | null; color?: string | null; bar?: 'typing' | null; open?: string | null } | null): void;
   closeApp(id: string): void;
   /** The app's window is resumed (really in front). Host only. Optional: older shells lack it. */
   isInFront?(id: string): boolean;
@@ -52,11 +54,6 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
     package?: string;
     extras?: Record<string, string | number | boolean>;
   }): void;
-  sharedLoad(appId: string): string[];
-  sharedAppend(appId: string, update: string): void;
-  sharedCompact(appId: string, state: string): void;
-  storeRead(appId: string): string | null;
-  storeWrite(appId: string, json: string): void;
   engineToken(): string;
   /** Generated icon for an app (DESIGN 8) as a file:// PNG URI, `size` in px. */
   appIcon(id: string, size: number): string | null;

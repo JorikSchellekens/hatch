@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
-import { useAppIdOrNull } from './shared';
+import { useAppIdOrNull } from './app';
 import { reportScreen, reportScroll, reportTap } from './usage';
 import { hatchBarInset, screenBottom } from './barInset';
 

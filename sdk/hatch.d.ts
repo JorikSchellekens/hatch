@@ -4,8 +4,6 @@
 //   import hatch from 'hatch';
 
 declare module 'hatch' {
-  import type * as Y from 'yjs';
-
   export type AppMessage = { from: string; channel: string; data: unknown };
 
   export type HatchApp = {
@@ -25,6 +23,24 @@ declare module 'hatch' {
     onMessage(fn: (m: AppMessage) => void): () => void;
     /** Not available yet: throws. */
     ask(prompt: string): never;
+    /** What Hatch opened the app for (an invite, a notification tap, a share), or null. Components: useOpenTarget(). */
+    openTarget(): OpenTarget | null;
+    /** Called for every later open. Returns an unsubscribe function. */
+    onOpen(fn: (t: OpenTarget) => void): () => void;
+  };
+
+  /**
+   * Why Hatch opened the app (SPEC 6.6), routed by app.json "handles": an
+   * invite that was joined ({group}), a notification tap ({group?, collection,
+   * id}) or something another Android app shared to it ({share}).
+   */
+  export type OpenTarget = {
+    group?: string;
+    collection?: string;
+    id?: string;
+    share?: { text?: string; subject?: string; uris?: string[]; type?: string };
+    /** When Hatch opened it (ms). */
+    at: number;
   };
 
   export type HatchDevice = {
@@ -46,58 +62,58 @@ declare module 'hatch' {
     launchApp(packageName: string): boolean;
   };
 
-  /** Per-app key/value on this phone (same data as the kit's useStore). */
-  export type HatchStore = {
-    get<T = unknown>(key: string): T | undefined;
-    set(key: string, value: unknown): void;
-    delete(key: string): void;
-    all(): Record<string, unknown>;
-  };
+  // ---- data: records in the personal scope or a group (SPEC 6.6) ----
+  // hatch.data() is this app's personal records (synced to the owner's other
+  // devices), hatch.data(groupId) a group's (synced to its members),
+  // hatch.data({app}) another app's personal records (the owner is asked once).
+  // In components use useData / useList / useRecord / useTotals from the kit.
 
-  // ---- hatch.data: the person's data, shared across apps (SPEC 6.7) ----
-
-  /** A stored record: your fields plus id, at (when it happened, ms) and app (which app wrote it). */
-  export type DataRecord<T> = T & { id: string; at: number; app: string };
-  export type DataQuery<T> = {
-    /** Only records at or after this time (ms or Date). */
-    since?: number | Date;
-    /** Only records before this time. */
-    until?: number | Date;
-    /** Only records whose fields equal these values. */
-    where?: Partial<T>;
-    /** At most this many (after sorting). */
+  /** A record: your fields, plus id, at (when it happened, ms) and by (the device that last put it). */
+  export type DataRecord<T = Record<string, unknown>> = T & { id: string; at: number; by: string };
+  export type Order = 'newest' | 'oldest' | 'id';
+  export type PageOpts = {
+    /** newest (default) and oldest go by `at`; id goes by id (use with prefix). */
+    order?: Order;
+    /** Records per page, 1 to 500 (default 50). */
     limit?: number;
-    /** Newest first (default: oldest first). */
-    newestFirst?: boolean;
+    /** Only ids that start with this (order "id"). */
+    prefix?: string;
   };
-  export type Collection<T> = {
-    readonly name: string;
-    /** Adds a record. `at` defaults to now. */
-    add(value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
-    /** Changes fields of a record (and its time with `at`). Resolves false if it is gone. */
-    update(id: string, patch: Partial<T> & { at?: number | Date }): Promise<boolean>;
-    /** Deletes a record. Resolves false if it was not there. */
-    remove(id: string): Promise<boolean>;
-    get(id: string): Promise<DataRecord<T> | null>;
-    query(q?: DataQuery<T>): Promise<DataRecord<T>[]>;
-    count(q?: DataQuery<T>): Promise<number>;
-    /** Called after every change, from any app. Returns an unsubscribe function. */
-    subscribe(fn: () => void): () => void;
+  export type Totals = { count: number; sum: Record<string, number>; capped: boolean };
+  export type TotalsOpts = {
+    /** Only records with `at` from this time (ms or Date). Without since/until/where the engine reads one stored total. */
+    since?: number | Date;
+    until?: number | Date;
+    /** Only records whose fields equal these. */
+    where?: Record<string, string | number | boolean>;
   };
-  export type HatchData = {
-    /**
-     * A collection by name: lowercase words joined by dots, "<topic>.<thing>"
-     * ("water.glasses"). The first app to write one owns it. Using another
-     * app's collection asks the person once; calls reject if they say no.
-     */
-    collection<T = Record<string, unknown>>(name: string): Collection<T>;
-    /** Every collection on the phone and the app that owns it. */
-    list(): Promise<{ name: string; owner: string | null }[]>;
-    /** Start of today (local time), in ms. */
-    today(): number;
-    /** Start of the day `n` days ago (local time), in ms. daysAgo(0) = today(). */
-    daysAgo(n: number): number;
+  /** A file kept in a record; open it with db.files.uri(file). */
+  export type HatchFile = { hatchFile: 1; scope: string; core: string; blob: unknown; size: number; name: string; type: string };
+
+  export type Db = {
+    /** "personal" or the group id. */
+    readonly scope: string;
+    /** Adds a record with a new id (time-ordered). Shows at once; resolves when the engine has it. */
+    add<T extends object>(collection: string, value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
+    /** Sets a whole record (makes it if new). Use ids you choose for things that must be one record (a vote per person). */
+    put<T extends object>(collection: string, id: string, value: T, opts?: { at?: number | Date }): Promise<DataRecord<T>>;
+    /** Changes some fields; null deletes a field. Resolves null if the record is gone. */
+    update<T extends object>(collection: string, id: string, patch: Partial<{ [K in keyof T]: T[K] | null }>, opts?: { at?: number | Date }): Promise<DataRecord<T> | null>;
+    del(collection: string, id: string): Promise<boolean>;
+    get<T = Record<string, unknown>>(collection: string, id: string): Promise<DataRecord<T> | null>;
+    /** One page: {items, next}; pass `next` as `after` for the following page. Never a full scan. */
+    page<T = Record<string, unknown>>(collection: string, opts?: PageOpts & { after?: string | null }): Promise<{ items: DataRecord<T>[]; next: string | null }>;
+    /** Count and sums of every number field, kept by the engine (or over a time window). */
+    totals(collection: string, opts?: TotalsOpts): Promise<Totals>;
+    files: {
+      /** Adds a file (up to 64 MB) to this scope. Keep the reference in a record. */
+      add(bytes: Uint8Array | { base64: string }, opts?: { name?: string; type?: string }): Promise<HatchFile>;
+      /** A file:// URI, downloaded from whoever has it if needed. Rejects if nobody who has it is online. */
+      uri(file: HatchFile): Promise<string>;
+    };
   };
+
+  export type HatchData = (scope?: string | { app: string } | null) => Db;
 
   // ---- actions: the Hatch bar runs these without opening the app (SPEC 6.8) ----
 
@@ -229,11 +245,6 @@ declare module 'hatch' {
      * Apps from someone else are refused, and cannot call this.
      */
     action(appId: string, action: string, params?: Record<string, unknown>): Promise<AppActionResult>;
-  };
-
-  export type HatchShared = {
-    /** The app's own Y.Doc (the one useShared, useSharedList and useSharedText use). */
-    doc(): Y.Doc;
   };
 
   // ---- hatch.net (bytes are Uint8Array; a string is sent as UTF-8) ----
@@ -872,21 +883,13 @@ declare module 'hatch' {
     ): () => void;
   };
 
-  // ---- groups: share this app's data with friends (SPEC 6.10) ----
+  // ---- groups: records shared with friends (SPEC 6.6) ----
   // End-to-end encrypted, kept on every member's phone, synced with whoever is
-  // online. No server. Writes made offline merge when phones meet.
+  // online. No server. Writes made offline merge when phones meet. One app can
+  // have many groups (a chat per circle of friends). Read and write a group's
+  // records with hatch.data(groupId).
 
-  export type GroupMember = {
-    /** Stable per phone. */
-    id: string;
-    name: string;
-    /** This phone. */
-    me: boolean;
-    /** Connected right now (always true for you). */
-    online: boolean;
-    /** Made the group. Their app changes reach everyone. */
-    creator: boolean;
-  };
+  export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean };
 
   export type GroupInfo = {
     id: string;
@@ -895,90 +898,42 @@ declare module 'hatch' {
     appName: string | null;
     /** This phone's member id. */
     me: string;
-    /** The creator's member id. */
     creator: string | null;
     members: GroupMember[];
-    /** How many members are online, you included. */
+    /** Members online now, you included. */
     online: number;
     /** Last time something arrived from another phone (ms), or null. */
     lastSync: number | null;
-    /** You can write (false for a moment right after joining). */
+    /** False for a moment right after joining. */
     writable: boolean;
-    /** You were removed or left: the data you had stays, nothing new arrives. */
+    /** You were removed or left: what you had stays, nothing new arrives. */
     removed: boolean;
   };
 
-  /** A record in a group collection: your fields plus id, at (ms), by (member id) and first (who added it). */
-  export type GroupRecord<T> = T & { id: string; at: number; by: string; first: string };
-
-  /** A file in a group: keep it in a record; anyone in the group can open it. */
-  export type GroupFile = { core: string; blob: unknown; size: number; name: string; type: string };
-
-  export type GroupCollection<T> = {
-    readonly name: string;
-    /** Adds a record with a new id. */
-    add(value: T, opts?: { id?: string; at?: number | Date }): Promise<GroupRecord<T>>;
-    /** Sets a record (replaces all its fields). */
-    set(id: string, value: T, opts?: { at?: number | Date }): Promise<void>;
-    /** Changes some fields. `null` deletes a field. Resolves false if the record is gone. */
-    update(id: string, patch: Partial<{ [K in keyof T]: T[K] | null }>): Promise<boolean>;
-    remove(id: string): Promise<boolean>;
-    get(id: string): Promise<GroupRecord<T> | null>;
-    /** All records, oldest first by `at`. */
-    list(): Promise<GroupRecord<T>[]>;
-    /** Called after every change to this collection, from any member. */
-    subscribe(fn: () => void): () => void;
-  };
-
-  export type GroupInvite = {
+  export type Invite = {
     /** https://hatch.mempoolsurfer.com/j/... Send it any way you like. */
     link: string;
-    /** The link as a QR code: an SVG path in a size x size box (draw with react-native-svg, or use <InviteQr />). */
+    /** The link as a QR code: an SVG path in a size x size box (draw with <InviteQr />). */
     qr: { path: string; size: number };
-    /** When the link stops working (ms). */
     expires: number;
   };
 
-  export type Group = {
-    readonly id: string;
-    info(): Promise<GroupInfo>;
-    collection<T = Record<string, unknown>>(name: string): GroupCollection<T>;
-    members(): Promise<GroupMember[]>;
-    /** Your member id in this group. */
-    me(): Promise<string>;
-    files: {
-      /** Adds a file (up to 64 MB). Keep the reference in a record. */
-      add(bytes: Uint8Array | { base64: string }, opts?: { name?: string; type?: string }): Promise<GroupFile>;
-      /** A file:// URI for the file, downloaded from whoever has it if needed. Rejects ERR_GROUP_UNAVAILABLE if nobody who has it is online. */
-      uri(file: GroupFile): Promise<string>;
-    };
-    /** A link (and QR code) that lets one or more people join for 7 days, or `days`. */
-    invite(opts?: { days?: number }): Promise<GroupInvite>;
-    rename(name: string): Promise<void>;
-    /** Removes a member: the group moves to new keys they do not get. */
-    remove(memberId: string): Promise<void>;
-    /** Leaves the group. Your copy stays on your phone. */
-    leave(): Promise<void>;
-    /** Called on any change: records, members, who is online, sync. */
-    subscribe(fn: (e: GroupEvent) => void): () => void;
-  };
-
-  export type GroupEvent =
-    | { type: 'change'; group: string; collection: string }
-    | { type: 'members' | 'status' | 'app'; group: string }
-    | { type: 'joined'; group: string; name: string }
-    | { type: 'moved'; group: string; to: string };
-
   export type HatchGroups = {
-    /** False on a Hatch without groups (an old version). */
-    readonly available: boolean;
     /** This app's groups on this phone. */
     list(): Promise<GroupInfo[]>;
-    /** Makes a group for this app, with you in it. */
-    create(name: string): Promise<Group>;
-    open(id: string): Group;
-    /** Called when this app's groups change (one added, joined, left, renamed). */
-    subscribe(fn: () => void): () => void;
+    /** Makes a group of this app, with you in it. */
+    create(opts: { name: string }): Promise<GroupInfo>;
+    info(groupId: string): Promise<GroupInfo>;
+    members(groupId: string): Promise<GroupMember[]>;
+    /** A link (and QR code) that lets people join for 7 days, or `days`. Anyone in the group who is online lets them in. */
+    invite(groupId: string, opts?: { days?: number }): Promise<Invite>;
+    /** Joins from a link someone sent (Hatch also opens invite links itself: app.json "handles": {"invite": true}). */
+    join(link: string): Promise<GroupInfo>;
+    rename(groupId: string, name: string): Promise<void>;
+    /** Removes a member (only who made the group): the group moves to new keys they do not get. */
+    remove(groupId: string, memberId: string): Promise<void>;
+    /** Leaves. What you had stays on your phone. */
+    leave(groupId: string): Promise<void>;
   };
 
   // ---- worker: this app's own background part (SPEC 6.10) ----
@@ -1010,9 +965,8 @@ declare module 'hatch' {
     app: HatchApp;
     apps: HatchApps;
     device: HatchDevice;
-    store: HatchStore;
-    shared: HatchShared;
     data: HatchData;
+    groups: HatchGroups;
     launcher: HatchLauncher;
     ble: HatchBle;
     nearby: HatchNearby;
@@ -1024,7 +978,6 @@ declare module 'hatch' {
     notifications: HatchNotifications;
     wifiDirect: NotYet;
     net: HatchNet;
-    group: HatchGroups;
     worker: HatchWorker;
     /** Rules: run things on events and conditions, in the background (SPEC 6.9). */
     automations: HatchAutomations;
@@ -1037,9 +990,8 @@ declare module 'hatch' {
   export const app: HatchApp;
   export const apps: HatchApps;
   export const device: HatchDevice;
-  export const store: HatchStore;
-  export const shared: HatchShared;
   export const data: HatchData;
+  export const groups: HatchGroups;
   export const launcher: HatchLauncher;
   export const net: HatchNet;
   export const ble: HatchBle;
@@ -1050,6 +1002,5 @@ declare module 'hatch' {
   export const contacts: HatchContacts;
   export const photos: HatchPhotos;
   export const notifications: HatchNotifications;
-  export const group: HatchGroups;
   export const worker: HatchWorker;
 }

@@ -27,7 +27,7 @@ class HatchRuntimeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onUiChanged", "onBarRequest", "onSelfTest", "onAppVisible")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onUiChanged", "onBarRequest", "onSelfTest", "onAppVisible", "onOpenTarget")
 
     // Only a trusted instance receives the scripting intents' reload events.
     OnCreate {
@@ -35,10 +35,12 @@ class HatchRuntimeModule : Module() {
         instance = WeakReference(this@HatchRuntimeModule)
         synchronized(trusted) { trusted.add(WeakReference(this@HatchRuntimeModule)) }
       }
+      synchronized(everyone) { everyone.add(WeakReference(this@HatchRuntimeModule)) }
     }
 
     OnDestroy {
       synchronized(trusted) { trusted.removeAll { it.get() == null || it.get() === this@HatchRuntimeModule } }
+      synchronized(everyone) { everyone.removeAll { it.get() == null || it.get() === this@HatchRuntimeModule } }
       watchers.values.forEach { it.stop() }
       watchers.clear()
       themeWatcher?.stopWatching()
@@ -169,13 +171,14 @@ class HatchRuntimeModule : Module() {
 
     /**
      * openApp with options: `bar: "typing"` opens the app's Hatch bar for
-     * typing ("Change it"). Host only.
+     * typing ("Change it"); `open` is an open target as JSON (a notification
+     * tap: SPEC 6.6). Host only.
      */
     Function("openAppWith") { id: String, opts: Map<String, Any?>? ->
       requireId(id)
       hatchOnly()
       val ctx = appContext.currentActivity ?: context
-      openMiniApp(ctx, id, opts?.get("name") as? String, opts?.get("color") as? String, opts?.get("bar") as? String)
+      openMiniApp(ctx, id, opts?.get("name") as? String, opts?.get("color") as? String, opts?.get("bar") as? String, opts?.get("open") as? String)
     }
 
     Function("closeApp") { id: String ->
@@ -259,13 +262,6 @@ class HatchRuntimeModule : Module() {
       }
       out
     }
-
-    // ---- per-app state in private storage (SPEC 6.6) ----
-    Function("sharedLoad") { id: String -> requireOwn(id); LocalState.sharedLoad(context, id) }
-    Function("sharedAppend") { id: String, update: String -> requireOwn(id); LocalState.sharedAppend(context, id, update) }
-    Function("sharedCompact") { id: String, state: String -> requireOwn(id); LocalState.sharedCompact(context, id, state) }
-    Function("storeRead") { id: String -> requireOwn(id); LocalState.storeRead(context, id) }
-    Function("storeWrite") { id: String, json: String -> requireOwn(id); LocalState.storeWrite(context, id, json) }
 
     // ---- the engine (Termux + hatchd) ----
     // The engine can run anything (Claude with all tools): never for received apps (SPEC 13 "never the shell").
@@ -372,6 +368,19 @@ class HatchRuntimeModule : Module() {
     var instance: WeakReference<HatchRuntimeModule>? = null
     /** Every trusted (non-received) instance: the shared one and home's. */
     private val trusted = ArrayList<WeakReference<HatchRuntimeModule>>()
+    /** Every instance, received apps' too (open targets reach whichever runs the app). */
+    private val everyone = ArrayList<WeakReference<HatchRuntimeModule>>()
+
+    /** An open app was opened again for something (SPEC 6.6). JS filters by appId. */
+    fun emitOpenTarget(appId: String, json: String) {
+      val list = synchronized(everyone) { everyone.mapNotNull { it.get() } }
+      for (m in list) {
+        try {
+          m.sendEvent("onOpenTarget", mapOf("appId" to appId, "json" to json))
+        } catch (_: Exception) {
+        }
+      }
+    }
 
     /** An open app was asked to open its Hatch bar (onNewIntent with the BAR extra). JS filters by appId. */
     fun emitBarRequest(appId: String, mode: String) {
@@ -406,7 +415,7 @@ class HatchRuntimeModule : Module() {
       }
     }
 
-    fun openMiniApp(ctx: Context, id: String, name: String?, color: String?, bar: String? = null) {
+    fun openMiniApp(ctx: Context, id: String, name: String?, color: String?, bar: String? = null, open: String? = null) {
       var n = name
       var c = color
       if (n == null || c == null) {
@@ -418,6 +427,7 @@ class HatchRuntimeModule : Module() {
         }
       }
       val intent = MiniAppActivity.intentFor(ctx, id, n, c, bar)
+      if (open != null) MiniAppActivity.putOpen(intent, open)
       if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       ctx.startActivity(intent)
     }

@@ -12,9 +12,11 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The groups engine (SPEC 6.10): one Bare process running
- * packages/bare/src/main.js `groups`, data in files/hatch/groups (Hatch's
- * private storage, never /sdcard, not in Auto Backup).
+ * The data engine (SPEC 6.6): one long-lived Bare process running
+ * packages/bare/src/main.js `groups`, the phone's one Corestore in
+ * files/hatch/groups (Hatch's private storage, never /sdcard, not in Auto
+ * Backup). It holds every app's personal records, every group and the
+ * owner's devices; nothing else opens that store.
  *
  * When it runs: while any Hatch screen is in front, and for 2 minutes after
  * (so a message sent just before leaving still goes out); then the swarm is
@@ -42,7 +44,7 @@ object GroupsEngine {
 
   fun available(context: Context) = BareHost.available(context)
 
-  /** Events from the engine: change, members, status, app, joined, moved, shareProgress, shareUpdate. */
+  /** Events from the engine: change, members, status, app, joined, moved, devicePaired, error, shareProgress, shareUpdate. */
   fun onEvent(fn: (JSONObject) -> Unit): () -> Unit {
     synchronized(listeners) { listeners.add(fn) }
     return { synchronized(listeners) { listeners.remove(fn) } }
@@ -98,10 +100,11 @@ object GroupsEngine {
 
   /**
    * One call. `asApp` is null for Hatch itself, else the calling app's id: the
-   * engine then lets it reach only its own groups (packages/bare/src/main.js).
-   * Resolves the JSON result as a string.
+   * engine then lets it reach only its own records and groups
+   * (packages/bare/src/route.js). `ns` is another app's personal records, for
+   * an app the owner allowed (HatchDataModule). Resolves the JSON result as a string.
    */
-  suspend fun call(context: Context, method: String, args: JSONArray, asApp: String?): String {
+  suspend fun call(context: Context, method: String, args: JSONArray, asApp: String?, ns: String? = null): String {
     val p = ensure(context)
     withTimeout(30_000) { ready.await() }
     if (suspended && method != "suspend") resume(context)
@@ -110,6 +113,7 @@ object GroupsEngine {
     synchronized(waiting) { waiting[id] = d }
     val msg = JSONObject().put("id", id).put("m", method).put("a", args)
     if (asApp != null) msg.put("as", asApp)
+    if (ns != null) msg.put("ns", ns)
     p.sendJson(msg)
     val reply = withTimeout(if (method in LONG_CALLS) 180_000 else 60_000) { d.await() }
     reply.optJSONObject("e")?.let { e ->
