@@ -73,7 +73,9 @@ export function sheetStep(tool) {
       if (target) return changedStep(target);
       if (/\bsed\s+-i|\bmv\s|\bcp\s|\brm\s/.test(cmd)) return { kind: 'changed', part: 'the main screen' };
       if (/^\s*(cd\s+\S+\s*[;&]+\s*)?(cat|ls|grep|rg|sed\s+-n|head|tail|find|wc)\b/.test(cmd)) return { kind: 'looked' };
-      return { kind: 'tried' };
+      // Anything else (date, node -e, a sum) is Claude thinking, not trying the app: no step.
+      // "Tried it out" comes only from Hatch's own run of the app (engine selfTest).
+      return null;
     }
     default:
       return null;
@@ -149,7 +151,10 @@ export function stepLine(tool) {
       }
       if (/\bsed\s+-i|\bmv\s|\bcp\s|\brm\s/.test(cmd)) return S.changing;
       if (/^\s*(cd\s+\S+\s*[;&]+\s*)?(cat|ls|grep|rg|sed\s+-n|head|tail|find|wc)\b/.test(cmd)) return S.looking;
-      return S.tryingIt;
+      if (/\b(tsc|typecheck|bun\s+test|node\s+--test|npm\s+test)\b/.test(cmd)) return S.checking;
+      // Anything else (date, node -e, a sum) says nothing: the bar keeps its line ("Thinking…").
+      // "Trying your app out…" is sent only when Hatch really runs the app (engine.mjs selfTest).
+      return null;
     }
     default:
       return null;
