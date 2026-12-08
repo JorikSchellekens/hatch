@@ -48,7 +48,7 @@ const T = {
   automationsBody: 'See and switch them in the Automations app. To add one, say it in the Hatch bar.', // settings.automations.body
   share: 'Share your home screen', // settings.home.share
   shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
-  shareNearby: 'Send to nearby phone', // home.menu.send
+  shareLink: 'Share', // home.menu.share
   shareFile: 'Share as file', // home.menu.shareFile
   tour: 'Show the tour again', // onboarding.showTour
   tourBody: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
@@ -220,7 +220,7 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
           <Section title={T.share}>
             <Text color="onSurfaceVariant">{T.shareBody}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.sm }}>
-              <Button title={T.shareNearby} variant="tonal" onPress={() => void hatch.share.sendNearby('home').catch(() => 'failed')} />
+              <Button title={T.shareLink} variant="tonal" onPress={() => void hatch.share.shareLink('home').catch(() => 'failed')} />
               <Button title={T.shareFile} variant="tonal" onPress={() => void hatch.share.shareFile('home').catch(() => {})} />
             </View>
           </Section>

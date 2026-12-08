@@ -86,18 +86,18 @@ class HatchBareModule : Module() {
       out
     }
 
-    /** Host only: sends this app's current code to the groups this phone made (on invite, after a change). */
+    /** Host only: serves this app's current code on its link and in the groups this phone made (on invite, after a change). */
     AsyncFunction("groupPublish") Coroutine { appId: String ->
       if (locked) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed", null)
       if (!HatchPaths.isValidId(appId)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $appId", null)
-      GroupApps.publish(context, appId)
+      SharedApps.publish(context, appId) != null
     }
 
-    /** Host only: puts back the code from before the group's last update. */
+    /** Host only: puts back the code from before the last update from the sender. */
     AsyncFunction("groupUndoUpdate") Coroutine { appId: String ->
       if (locked && Instances.appIdOf(instanceId) != appId) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed", null)
       if (!HatchPaths.isValidId(appId)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $appId", null)
-      GroupApps.undoUpdate(context, appId)
+      SharedApps.undoUpdate(context, appId)
     }
 
     // ---- workers ----

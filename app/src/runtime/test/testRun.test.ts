@@ -36,7 +36,7 @@ function realApi() {
     net: { http: act('net.http'), text: (b: Uint8Array) => `text ${b.length}`, bytes: () => new Uint8Array(1), on: act('net.on', () => {}) },
     ble: { scan: act('ble.scan'), on: act('ble.on', () => {}) },
     nearby: { advertise: act('nearby.advertise') },
-    share: { sendNearby: act('share.sendNearby') },
+    share: { shareLink: act('share.shareLink') },
   };
   return { api, reached };
 }
@@ -125,7 +125,7 @@ describe('test run (self-test) API', () => {
     expect(typeof hatch.net.on('message', () => {})).toBe('function');
     expect(typeof hatch.ble.on('device', () => {})).toBe('function');
     expect(hatch.net.text(new Uint8Array(3))).toBe('text 3');
-    await expect(hatch.share.sendNearby('x')).rejects.toThrow(TEST_RUN_BLOCKED);
+    await expect(hatch.share.shareLink('x')).rejects.toThrow(TEST_RUN_BLOCKED);
     expect(reached).toEqual([]);
   });
 

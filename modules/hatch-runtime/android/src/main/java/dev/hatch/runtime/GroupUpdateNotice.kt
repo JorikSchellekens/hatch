@@ -9,9 +9,10 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * "{sender} changed {app}" with Undo (SPEC 6.10): shown on a member's phone when
- * the group's creator sent a new version and it replaced the app's code here.
- * Undo puts the old code back and skips that version (GroupApps.undoUpdate).
+ * "{sender} changed {app}" with Undo (SPEC 6.5): shown when the person who
+ * shared an app (by link or in a group) sent a new version and it replaced the
+ * app's code here. Undo puts the old code back and skips that version
+ * (SharedApps.undoUpdate).
  */
 object GroupUpdateNotice {
   private const val CHANNEL = "hatch-groups"
@@ -43,7 +44,7 @@ class GroupUndoReceiver : BroadcastReceiver() {
     val pending = goAsync()
     Thread {
       try {
-        GroupApps.undoUpdate(context, appId)
+        SharedApps.undoUpdate(context, appId)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(intent.getIntExtra("n", 0))
       } finally {

@@ -729,7 +729,7 @@ chat and History is `fixing.request`.
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |
-| `home.menu.send` | Send to nearby phone |
+| `home.menu.share` | Share |
 | `home.menu.shareFile` | Share as file |
 | `home.menu.history` | History |
 | `home.menu.delete` | Delete |
@@ -760,19 +760,14 @@ chat and History is `fixing.request`.
 | Key | String |
 |---|---|
 | `send.title` | Send {name} |
-| `send.body` | Open Hatch on the other phone and keep it close. |
-| `send.looking` | Looking for phones nearby… |
-| `send.none` | No phones found yet. Is Hatch open on the other phone? |
-| `send.sending` | Sending to {phone}… |
-| `send.sent` | Sent to {phone} |
-| `send.failed` | That didn't send. Bring the phones closer and try again. |
-| `send.retry` | Try again |
+
+(Share as file's share sheet title. Send to nearby phone is gone: Share as file's
+share sheet has Quick Share for a phone next to you.)
 
 ### Receiving
 
 | Key | String |
 |---|---|
-| `receive.title` | {sender} sent you {name}. Add it? |
 | `receive.body` | It starts locked, and asks before it uses anything on your phone. |
 | `receive.add` | Add it |
 | `receive.no` | No thanks |
@@ -786,6 +781,36 @@ chat and History is `fixing.request`.
 | `receive.home.theirLayout` | Use their layout too |
 | `receive.home.no` | Not now |
 | `receive.home.trying` | Switching to the new home screen… |
+
+### Sharing by link (SPEC 6.5)
+
+Share sends a link as plain text, so any chat app carries it. The app comes
+from the sender's phone, so the words say "their phone", never a server.
+
+| Key | String |
+|---|---|
+| `link.share.title` | Share {name} |
+| `link.message` | {sender} shared {name} with you: {link} |
+| `link.message.noSender` | Here's {name}, an app for Hatch: {link} |
+| `link.share.failed` | That didn't work. Try again, or share it as a file. |
+| `link.title` | {sender} shared {name}. Add it? |
+| `link.title.noSender` | Add {name}? |
+| `link.no` | Not now |
+| `link.getting` | Getting {name}… |
+| `link.connecting` | Reaching {sender}'s phone… |
+| `link.progress` | {percent}% of {size} |
+| `link.away.title` | {sender}'s phone isn't reachable right now |
+| `link.away.body` | Ask them to open Hatch, or to send the app as a file. |
+| `link.bad` | That link isn't a Hatch app, or it's damaged. |
+| `link.notAnApp` | That link didn't bring a Hatch app. |
+| `link.unavailable` | This version of Hatch can't open app links yet. Update Hatch first. |
+| `link.page.title` | {sender} shared {name} on Hatch |
+| `link.page.body` | Open this link on an Android phone with Hatch, and Hatch asks if you want to add it. |
+
+The body under `link.title` is `receive.body`; Add is `receive.add`. After an
+update from the sender, the notification is `group.update.title` /
+`group.update.body` / `group.update.undo`, the same as group apps. Try again and
+Later are `group.join.retry` and `group.join.later`.
 
 ### Groups: apps you share with friends (SPEC 6.10)
 

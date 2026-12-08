@@ -1,6 +1,7 @@
 // Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
 // WorkerHost on the phone):
 //   main.js groups --dir <private dir> [--bootstrap host:port,...] [--link-base url]
+//     (groups, and share links for single apps: shareApp, shareFetch, ...)
 //   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
 // stdout carries frames (frames.js) only; console output goes to stderr, which
 // Hatch writes to the app's log.
@@ -39,7 +40,7 @@ async function groups() {
   // Hatch itself calls without `as` (join, the app package, sync control).
   // An app's call carries `as: <appId>`, set natively from its React instance
   // for apps from other people: it reaches only its own groups.
-  const HATCH = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'getApp', 'setMe', 'suspend', 'resume']);
+  const HATCH = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'setMe', 'suspend', 'resume', 'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow']);
   const APP = new Set(['info', 'list', 'create', 'invite', 'leave', 'remove', 'rename', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet']);
   const ready = engine.ready();
   const call = async (msg) => {

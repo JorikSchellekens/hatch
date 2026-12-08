@@ -188,7 +188,7 @@ This module gives the home screen everything it needs, as JS APIs and native vie
 - **What's on it:** a grid of Android apps and mini-apps (mini-apps get a subtle badge), a dock, folders, pages, notification dots and widgets. Swiping up on empty space opens an alphabetical app drawer, searchable through the Hatch bar.
 - **Long-press menus:**
   - normal app: Shortcuts, App info, Uninstall, Hide;
-  - mini-app: **Change it** (opens the Hatch bar for that app), **Send to nearby phone**, **History**, Delete.
+  - mini-app: **Change it** (opens the Hatch bar for that app), **Share** (a link, §6.5), **Share as file**, **History**, Delete.
 - **Layout:** stored in `home/layout.json`, written by the home app. Rearranging by hand and changing by asking both edit the same file, so they don't conflict.
 - **Search:** the Hatch bar sits at the bottom and doubles as search. Typed or spoken text that matches app names launches them; otherwise, the first suggestion is "Make: <what you said>".
 - **Performance:** under 400 ms from the home button to a drawn home screen when warm. Never tear down the home instance while Hatch is the default home app. Use FlashList (or similar) for the drawer, and cache icon images.
@@ -628,14 +628,50 @@ Decided: **local apps share one React Native instance; received apps and `home` 
 
 ### 6.5 Sharing
 
-- **Send to nearby phone:**
-  1. Hatch zips the app folder: source plus built bundle, no `.hatch/`.
-  2. It finds nearby Hatch phones via Nearby Connections (service id `dev.hatch.share`) and sends the zip.
-  3. The receiver sees "Jorik sent you Tip Splitter. Add it?", taps once, and the app is in their grid, **locked** (§13).
+One package, one transport, one update path for every app that travels between phones: apps
+shared by link, and group apps (6.10). (Owner 2026-12-08: "just an intent and it fetches over
+p2p"; updates travel too; no second path.) Code: `packages/bare/src/shares.js` (Bare, in the
+groups process) and `SharedApps.kt` (native).
 
-  No internet is needed, and no engine on the receiving phone, because the bundle runs as is.
-- **Share as file:** the same zip, saved as a `.hatch` file and sent through the Android share sheet. Opening it in Hatch on another phone imports it.
-- **Sharing the home screen (malleability rule, 2026-12-06):** home (with its `ui.json`, so the bar and sheets look come along) is sent the same two ways, from Home settings. It includes `layout.json`, which lists the sender's apps. The receiver is never switched silently:
+- **The package:** the app folder as a `.hatch` zip (source, app.json, built `dist/`; never
+  `.hatch/`, `node_modules/`, `.git`). Version = hash of `dist/`. Every receiver runs the same
+  checks: safe paths, at most 64 MB unpacked and 2000 files, app.json with a valid id, a built
+  bundle. Apps from other people install **locked** (§13).
+- **Share (the default, a link):**
+  1. Hatch packs the app and the groups engine serves it from this phone. One link per app:
+     `https://hatch.mempoolsurfer.com/a/<id>#<payload>`. `<id>` is the first 16 hex of the share's
+     discovery key; the payload (the share's Hypercore key, a 32-byte secret, the app's name and
+     the sender's name) is only in the fragment, never sent to the website.
+  2. The Android share sheet opens with plain text: "Jorik shared Tip Splitter with you: <link>",
+     so it works in WhatsApp, Signal, SMS, anything.
+  3. On a phone with Hatch the link is an App Link (same verified host as `/j/`) and opens
+     ShareLinkActivity: "Jorik shared Tip Splitter. Add it?", Add it / Not now. Add fetches the
+     app from the sender's phone with a progress line, checks it and installs it locked. If the
+     sender's phone cannot be reached within 45 s: "Jorik's phone isn't reachable right now. Ask
+     them to open Hatch, or to send the app as a file.", with Try again. Without Hatch, the `/a/`
+     page explains.
+  4. **Updates follow the link.** The receiver follows the share while its engine runs. After
+     each change on the sender's phone the same link serves the new version, and the receiver's
+     copy is replaced: "Jorik changed Tip Splitter" with Undo (keeps the old code, skips that
+     version). A receiver who changes their copy has a fork and stops following. app.json keeps
+     `"share": {id, version, code, skip, forked}`.
+  - **Transport:** one Hypercore per shared app in the engine's store. Each version is appended
+    in one batch: the zip sealed with a key derived from the secret (secretbox), cut into 64 KB
+    blocks, then a sealed header (version, size, sha256, names). Versions older than the previous
+    one are cleared. The core key alone, the discovery topic, or `/a/<id>` read nothing: the
+    secret is required. The sender serves (Hyperswarm server); receivers are clients and keep
+    only the latest version.
+  - **When it works:** while the sender's groups engine runs: Hatch on screen and 2 minutes after,
+    plus the catch-up job (6.10, about every 30 minutes for a minute). There is no always-on
+    copy: a link to a phone that is off does not fetch.
+  - Apps cannot share or fetch links: only Hatch's own calls (packages/bare/src/main.js). No new
+    Android permissions.
+- **Share as file:** the same zip, saved as a `.hatch` file and sent through the Android share
+  sheet. Opening it in Hatch on another phone imports it (locked, no updates). It is the way
+  when the sender's phone will be off, and the share sheet's Quick Share covers a phone next to
+  you with no internet. (Send to nearby phone, Hatch's own Nearby sheet, was removed 2026-12-08:
+  Quick Share does the same with no Hatch code.)
+- **Sharing the home screen (malleability rule, 2026-12-06):** home (with its `ui.json`, so the bar and sheets look come along) is sent the same two ways (a link or a file), from Home settings. A home from a link is not followed: each new home is the owner's choice. It includes `layout.json`, which lists the sender's apps. The receiver is never switched silently:
   1. Hatch asks "Sam sent you their home screen. Try it?" with **Try it** (keeps your layout), **Use their layout too**, or **Not now**, and says plainly that a home screen can open your apps like your own.
   2. On yes, the package is checked like any received app (safe paths, size, app.json, a built bundle), staged in `/sdcard/Hatch/.incoming/home/`, and home's saved permission answers are cleared, because they were given to the old code.
   3. hatchd replaces home's code with theirs (their `layout.json` only if chosen; `.hatch/` and the owner's data never), and commits "Use Sam's home screen": one card in home's Changes, and Go back puts the old home back. If the new home fails, safe mode (§3.3) offers Undo.
@@ -907,7 +943,8 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   Ed25519 key (Corestore), also its swarm identity, so a connection tells who is online.
 - Records: `collection/id -> {v, at, by, first}`; `put`, `patch` (field merge, `null` deletes),
   `del`. The view applies only ops of current members, deterministically on every phone.
-  Files: Hyperblobs, encrypted, fetched from whoever has them (64 MB each).
+  Files: Hyperblobs, encrypted, fetched from whoever has them (64 MB each). The app itself is
+  not a file: it travels as its share link (below).
 - **Scope.** An app reaches only its own groups: native sets the caller's app id for every
   call, and the engine checks it. Received apps keep the received-app locks (§13); groups
   need no grant (like `useShared`, data stays in Hatch and goes only to members). Join, app
@@ -919,9 +956,12 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   Trip to Lisbon", Join / Not now, asks the person's name once. Nobody online: "Nobody from the
   group is online", Try again. Without Hatch, the `/j/` page explains; a web version is not
   built (owner: friends must have Hatch; do not design it out).
-- **The app travels in the group.** The creator's Hatch packs the app (`.hatch` zip, version =
-  hash of `dist/`) into the group on invite and after every change. Members get it from the
-  group's phones and install it **locked**, as an app from someone else.
+- **The app travels in the group as its share link (6.5).** The creator's Hatch serves the app
+  on its link and puts the link in the group (`app` record: link, version, name) on invite and
+  after every change. Members fetch it from the creator's phone, install it **locked**, and
+  follow the link like anyone who got it: one package, one transport, one update path. A
+  removed member keeps the link, so they can still fetch later versions of the app's code
+  (not the group's data); see PROGRESS "Groups: open decisions".
 - **Who can change a shared app (open decision, PROGRESS.md).** Default now: the creator's
   changes reach every member automatically ("Jorik changed Trip Split", with Undo, which keeps
   the old code and skips that version). A member who changes their copy has a local fork:
@@ -1134,7 +1174,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
   - the Lawnchair P1 polish.
 - **Then:**
   1. `hatch.net` + `udp-ping`; `hatch.ble` + `ble-scanner`.
-  2. `hatch.nearby` + `nearby-chat`; Send to nearby phone; `.hatch` files; the sandbox for received apps.
+  2. `hatch.nearby` + `nearby-chat`; sharing apps (now a link, §6.5); `.hatch` files; the sandbox for received apps.
   3. Background mode, `hatch.wifiDirect`, `hatch.fs`, `hatch.store`, `hatch.shell`, `hatch.app.ask`, self-update, backup.
   4. **Sync across my phones (§6.6):** pairing, the Nearby and Wi-Fi routes, then the Google Drive mailbox, then syncing the apps themselves.
   5. The website (§14). This can happen any time after A2.
@@ -1166,7 +1206,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 
 **Hardware and sharing**
 13. `ble-scanner` lists nearby devices and reads a characteristic.
-14. Send to nearby phone delivers an app to a second phone with Wi-Fi and mobile data off. It runs there with no engine set up, and stays locked until allowed.
+14. Share delivers an app to a second phone as a link (any chat app), fetched from the first phone over P2P. It runs there with no engine set up, stays locked until allowed, and gets the sender's later changes with Undo.
 15. `nearby-chat`, with `background: true`, keeps receiving messages with the screen off for 10 minutes.
 16. With two paired phones, ticking an item in a shopping-list app on one shows up on the other: within 2 s in the same room or on the same Wi-Fi, and within a minute when they're apart (one on mobile data). Edits made on both phones while offline merge cleanly when they reconnect.
 

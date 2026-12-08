@@ -9,7 +9,7 @@ export type NearbyEvents = {
   'nearby:disconnected'(e: { endpointId: string }): void;
   /** bytes is base64. */
   'nearby:payload'(e: { endpointId: string; bytes: string }): void;
-  /** Another app (or Send to nearby phone) took over advertising or discovery. */
+  /** Another app took over advertising or discovery. */
   'nearby:stopped'(e: { what: 'advertise' | 'discover' }): void;
 };
 
@@ -46,7 +46,8 @@ declare class HatchGrantsNative extends NativeModule {
 }
 
 declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: string }): void; onHomeShared(e: { appId: string }): void }> {
-  sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
+  /** Share as a link (SPEC 6.5): served from this phone, sent as text through the share sheet. */
+  shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
 }
 

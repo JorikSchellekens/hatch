@@ -45,7 +45,7 @@ which the Play Store does not allow.
 - **Automations:** "every day at 9, tell me how many glasses I've had".
 - **Overnight:** while charging, Hatch may make one small improvement to an app
   you use. It is a card in Changes, and can be turned off per app.
-- **Sharing:** send an app, or your whole home screen, to a nearby phone or as a file.
+- **Sharing:** send an app, or your whole home screen, as a link (fetched straight from your phone) or as a file.
 
 ## How it works
 

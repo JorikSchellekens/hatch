@@ -80,12 +80,12 @@ describe('hatch.nearby facade', () => {
   test('share passes the app id through', async () => {
     const seen: string[] = [];
     const share = createShare({
-      sendNearby: async (id) => (seen.push(id), 'sent'),
+      shareLink: async (id) => (seen.push(`link ${id}`), 'shared'),
       shareFile: async (id) => void seen.push(`file ${id}`),
     });
-    expect(await share.sendNearby('tip-splitter')).toBe('sent');
     await share.shareFile('hello');
-    expect(seen).toEqual(['tip-splitter', 'file hello']);
+    expect(await share.shareLink('notes')).toBe('shared');
+    expect(seen).toEqual(['file hello', 'link notes']);
   });
 });
 

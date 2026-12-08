@@ -9,7 +9,7 @@
 //   put      {t,c,id,v,at}                             c/<c>/<id> = {v,at,by,first}
 //   patch    {t,c,id,v,at}                             fields merged into c/<c>/<id>
 //   del      {t,c,id}                                  c/<c>/<id> deleted
-//   app      {t,version,name,core,blob,sha256,size,at} app             (creator only)
+//   app      {t,link,version,name,at}                  app             (creator only; the app's share link)
 //   remove   {t,device}                                m/<device>.removed (creator only)
 //   leave    {t}                                       m/<own device>.removed
 //   moved    {t,key,sealed,at}                         moved           (creator only)
@@ -89,7 +89,7 @@ export async function apply(nodes, view, host) {
         if (NAME_RE.test(op.c ?? '') && ID_RE.test(op.id ?? '')) await view.del(`c/${op.c}/${op.id}`);
         break;
       case 'app':
-        if (isCreator) await view.put('app', { version: op.version, name: op.name, core: op.core, blob: op.blob, sha256: op.sha256, size: op.size, at: op.at, by: device });
+        if (isCreator && typeof op.link === 'string') await view.put('app', { link: op.link.slice(0, 1024), version: String(op.version), name: op.name ?? null, at: op.at, by: device });
         break;
       case 'rename':
         if (isCreator) await view.put('meta', { ...meta, name: String(op.name).slice(0, 80) });

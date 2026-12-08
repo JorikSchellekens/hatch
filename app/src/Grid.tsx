@@ -30,9 +30,9 @@ function iconUri(id: string): string | null {
 }
 
 /**
- * The A1 grid's long-press menu: Send to nearby phone and Share as file
- * (SPEC 6.5), and Permissions (what the app may use; SPEC 13). Strings:
- * home.menu.send, home.menu.shareFile, home.menu.permissions. Permissions is
+ * The A1 grid's long-press menu: Share (a link) and Share as file (SPEC 6.5),
+ * and Permissions (what the app may use; SPEC 13). Strings: home.menu.share,
+ * home.menu.shareFile, home.menu.permissions. Permissions is
  * here too because home's own menu only updates after "Reset home".
  */
 function shareMenu(tile: Tile) {
@@ -42,7 +42,7 @@ function shareMenu(tile: Tile) {
     return;
   }
   Alert.alert(tile.name, undefined, [
-    { text: 'Send to nearby phone', onPress: () => void HatchShare.sendNearby(tile.id) },
+    { text: 'Share', onPress: () => void HatchShare.shareLink(tile.id).catch(() => 'failed') },
     { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
     permissions,
   ], { cancelable: true });
@@ -162,7 +162,7 @@ export default function Grid() {
     HatchRuntime.installEngineFiles().catch(() => {});
     engine.connect();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
-    // An app arrived from a nearby phone or a .hatch file.
+    // An app arrived from a link or a .hatch file.
     const received = HatchShare.addListener('onAppsChanged', () => refresh());
     // New apps, changed names or icons, undo: redraw the grid.
     const off = engine.onMessage((m) => {

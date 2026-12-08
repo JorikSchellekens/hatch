@@ -8,7 +8,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Send to nearby phone and Share as file (SPEC 6.5). Local instances only. */
+/** Share (a link) and Share as file (SPEC 6.5). Local instances only. */
 class HatchShareModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
@@ -31,13 +31,11 @@ class HatchShareModule : Module() {
       unsubscribeHome?.invoke()
     }
 
-    /** Resolves "sent", "cancelled" or "failed". */
-    AsyncFunction("sendNearby") Coroutine { appId: String ->
+    /** Serves the app on its link and opens the share sheet with the text. Resolves "shared" or "failed". */
+    AsyncFunction("shareLink") Coroutine { appId: String ->
       requireLocal(appId)
       val activity = appContext.currentActivity ?: Foreground.current() ?: return@Coroutine "failed"
-      withContext(Dispatchers.Main) {
-        Share.sendNearby(activity, appId) { HatchNearbyModule.ensurePermissions(appContext.permissions, context) }
-      }
+      withContext(Dispatchers.Main) { SharedApps.shareLink(activity, appId) }
     }
 
     AsyncFunction("shareFile") Coroutine { appId: String ->

@@ -1,7 +1,7 @@
 // Long-press menus (DESIGN 7): an M3 menu (level 3, radius md) next to the
 // icon, app shortcuts on top and actions below.
 //   Android app: Shortcuts, App info, Uninstall, Hide.
-//   Mini-app: Change it, Send to nearby phone, Share as file, History, Delete.
+//   Mini-app: Change it, Share (a link), Share as file, History, Delete.
 // Plus the empty-space menu: Widgets, Wallpaper, Home settings.
 import React from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -17,7 +17,6 @@ const T = {
   uninstall: 'Uninstall', // home.menu.uninstall
   hide: 'Hide', // home.menu.hide
   changeIt: 'Change it', // home.menu.changeIt
-  send: 'Send to nearby phone', // home.menu.send
   history: 'History', // home.menu.history
   permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
@@ -36,6 +35,7 @@ const T = {
   resize: 'Resize', // PLACEHOLDER
   widgetSettings: 'Widget settings', // PLACEHOLDER
   shareFile: 'Share as file', // home.menu.shareFile
+  share: 'Share', // home.menu.share
 };
 
 export type MenuTarget =
@@ -170,9 +170,9 @@ export function ItemMenu(props: {
       // Received from another phone: who sent it (no action).
       if (target.from) top.push({ icon: 'account-arrow-left-outline', label: T.from(target.from), onPress: () => {}, disabled: true });
       rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => L.miniApps.changeIt(item.id)) });
-      // Hatch's own send sheet shows looking, sending, sent and failed (COPY "send.*").
-      rows.push({ icon: 'cellphone-wireless', label: T.send, onPress: close(() => void hatch.share.sendNearby(item.id).catch(() => 'failed')) });
-      rows.push({ icon: 'share-variant-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
+      // Share sends a link (SPEC 6.5); Share as file is the fallback (COPY "link.*").
+      rows.push({ icon: 'share-variant-outline', label: T.share, onPress: close(() => void hatch.share.shareLink(item.id).catch(() => 'failed')) });
+      rows.push({ icon: 'file-send-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
       rows.push({ icon: 'shield-check-outline', label: T.permissions, onPress: close(() => void L.miniApps.permissions(item.id).catch(() => false)) });
       rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });

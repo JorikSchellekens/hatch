@@ -64,7 +64,24 @@
       </intent-filter>
     </activity>
 
-    <!-- Undo on "{sender} changed {app}" (SPEC 6.10). -->
+    <!-- Share links for one app (SPEC 6.5): /a/<id>#<secret>, the same verified App Link host. -->
+    <activity
+      android:name="dev.hatch.runtime.ShareLinkActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:noHistory="false"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" />
+        <data android:host="hatch.mempoolsurfer.com" />
+        <data android:pathPrefix="/a/" />
+      </intent-filter>
+    </activity>
+
+    <!-- Undo on "{sender} changed {app}" (SPEC 6.10, and apps added from a link). -->
     <receiver android:name="dev.hatch.runtime.GroupUndoReceiver" android:exported="false" />
   </application>
 </manifest>

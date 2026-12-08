@@ -1,0 +1,460 @@
+// Share links (SPEC 6.5): one app sent as a link, fetched over P2P from the
+// sender's phone.
+//
+// The sender keeps one Hypercore per shared app (in the engine's store, name
+// "share/<appId>") and a 32-byte secret, both in <dir>/shares.json (Hatch's
+// private storage). Each version of the app is appended in one batch:
+//   [chunk 0 .. chunk n-1, header]
+// chunks: the .hatch zip sealed with the secret (secretbox, random nonce),
+//         cut into 64 KB blocks
+// header: {v, start, blocks, size, sha256, name, from, version, at}, sealed too
+// so the core key alone (or the discovery topic, or the site's /a/<id>) reads
+// nothing. Versions older than the previous one are cleared after an append.
+//
+// The link carries the core key and the secret in the fragment
+// (link.js makeShareLink). The receiver joins the core's discovery topic as a
+// client, reads the last block (the header), downloads the chunks with
+// progress events, opens the box, checks the sha256 and writes the zip into
+// <dir>/incoming/. The caller (Hatch) runs the same checks as a .hatch file.
+// After installing, the receiver follows the share (follow below): the
+// sender's later versions arrive as "shareUpdate" events.
+//
+// The transport is one append-only log of sealed blocks keyed per share. It
+// does not depend on groups, so it can move onto another primitive (an
+// Autobase view, a group's blobs) by replacing _seed/_header/_download.
+import b4a from 'b4a';
+import crypto from 'hypercore-crypto';
+import sodium from 'sodium-native';
+import fs from 'fs';
+import path from 'path';
+import { makeShareLink, parseShareLink } from './link.js';
+
+const hex = (b) => b4a.toString(b, 'hex');
+const unhex = (s) => b4a.from(s, 'hex');
+export const CHUNK = 64 * 1024;
+// The import checks allow 64 MB unpacked; a zip is never bigger than that.
+export const MAX_PACKAGE = 64 * 1024 * 1024;
+const APP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+class ShareError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The key that seals a share's blocks, derived from the link secret. */
+function boxKey(secret) {
+  const out = b4a.alloc(sodium.crypto_secretbox_KEYBYTES);
+  sodium.crypto_generichash(out, b4a.from('hatch-share-v1'), secret);
+  return out;
+}
+
+export function seal(msg, key) {
+  const nonce = b4a.alloc(sodium.crypto_secretbox_NONCEBYTES);
+  sodium.randombytes_buf(nonce);
+  const out = b4a.alloc(nonce.length + msg.length + sodium.crypto_secretbox_MACBYTES);
+  out.set(nonce, 0);
+  sodium.crypto_secretbox_easy(out.subarray(nonce.length), msg, nonce, key);
+  return out;
+}
+
+export function open(box, key) {
+  const n = sodium.crypto_secretbox_NONCEBYTES;
+  if (box.length < n + sodium.crypto_secretbox_MACBYTES) return null;
+  const out = b4a.alloc(box.length - n - sodium.crypto_secretbox_MACBYTES);
+  return sodium.crypto_secretbox_open_easy(out, box.subarray(n), box.subarray(0, n), key) ? out : null;
+}
+
+function sha256(bytes) {
+  const out = b4a.alloc(32);
+  sodium.crypto_hash_sha256(out, bytes);
+  return hex(out);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class Shares {
+  /**
+   * @param {object} o
+   * @param {import('corestore')} o.store
+   * @param {import('hyperswarm')} o.swarm
+   * @param {string} o.dir
+   * @param {string} o.linkBase
+   * @param {() => string} o.me     the sender's name, for the link
+   * @param {(e:object)=>void} o.onEvent
+   */
+  constructor({ store, swarm, dir, linkBase, me, onEvent, followEvery = 60000 }) {
+    this.store = store;
+    this.swarm = swarm;
+    this.dir = dir;
+    this.linkBase = linkBase;
+    this.me = me;
+    this.onEvent = onEvent;
+    this.index = {}; // appId -> { secret, version, sha256, name, at }
+    this.open = new Map(); // appId -> core
+    this.fetching = new Map(); // share id -> promise
+    this.follows = {}; // receiver: appId on this phone -> { id, key, secret, version, told }
+    this.followed = new Map(); // appId -> { core, discovery, key, timer }
+    this.followEvery = followEvery;
+    this.suspended = false;
+  }
+
+  async ready() {
+    try {
+      this.index = JSON.parse(fs.readFileSync(path.join(this.dir, 'shares.json'), 'utf-8'));
+    } catch {
+      this.index = {};
+    }
+    for (const appId of Object.keys(this.index)) await this._seed(appId).catch(() => {});
+    await this._openFollows();
+  }
+
+  _save() {
+    const f = path.join(this.dir, 'shares.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify(this.index));
+    fs.renameSync(f + '.tmp', f);
+  }
+
+  async _core(appId) {
+    let core = this.open.get(appId);
+    if (core) return core;
+    core = this.store.get({ name: 'share/' + appId });
+    await core.ready();
+    this.open.set(appId, core);
+    return core;
+  }
+
+  async _seed(appId, { flush = false } = {}) {
+    const core = await this._core(appId);
+    // Serve only: this phone is never the one looking for the topic.
+    const d = this.swarm.join(core.discoveryKey, { server: true, client: false });
+    // On share, wait until the topic is announced, so the link works the moment it is sent.
+    if (flush) await d.flushed().catch(() => {});
+    return core;
+  }
+
+  _link(appId, core) {
+    const rec = this.index[appId];
+    return makeShareLink(this.linkBase, { id: hex(core.discoveryKey).slice(0, 16), key: core.key, secret: unhex(rec.secret), name: rec.name, from: this.me() });
+  }
+
+  /**
+   * Makes (or reuses) the share for one app and serves the given package.
+   * Re-sharing after the app changed appends the new version; the link stays the same.
+   */
+  async share(appId, { path: from, base64, name, version }) {
+    if (typeof appId !== 'string' || !APP_ID_RE.test(appId)) throw new ShareError('BAD_ARGS', 'Not a valid app id');
+    const zip = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
+    if (!zip.length) throw new ShareError('BAD_ARGS', 'The package is empty');
+    if (zip.length > MAX_PACKAGE) throw new ShareError('TOO_BIG', 'Apps are at most 64 MB to share');
+    let rec = this.index[appId];
+    if (!rec) {
+      rec = { secret: hex(crypto.randomBytes(32)), at: Date.now() };
+      this.index[appId] = rec;
+    }
+    rec.name = String(name || appId).slice(0, 80);
+    const core = await this._seed(appId, { flush: true });
+    const sum = sha256(zip);
+    // Same code (same version, or the same bytes): nothing new to serve. A zip packed twice differs
+    // in timestamps, so the version (hash of dist/, from Hatch) decides when there is one.
+    const same = core.length > 0 && (version != null ? rec.version === String(version) : rec.sha256 === sum);
+    if (!same) {
+      const key = boxKey(unhex(rec.secret));
+      const box = seal(zip, key);
+      const blocks = [];
+      for (let i = 0; i < box.length; i += CHUNK) blocks.push(box.subarray(i, i + CHUNK));
+      const start = core.length;
+      const header = { v: 1, start, blocks: blocks.length, size: zip.length, sha256: sum, name: rec.name, from: this.me() || null, version: String(version ?? sum.slice(0, 12)), at: Date.now() };
+      blocks.push(seal(b4a.from(JSON.stringify(header)), key));
+      await core.append(blocks);
+      // Keep the version before this one too: a follower may be reading its header right now.
+      if (rec.start > 0) await core.clear(0, rec.start).catch(() => {});
+      rec.start = start;
+      rec.sha256 = sum;
+      rec.version = header.version;
+      rec.size = zip.length;
+    }
+    this._save();
+    return { link: this._link(appId, core), id: hex(core.discoveryKey).slice(0, 16), version: rec.version, size: rec.size };
+  }
+
+  /** Apps this phone is sharing by link (and serving while the engine runs). */
+  list() {
+    return Object.entries(this.index).map(([appId, r]) => ({ appId, name: r.name, version: r.version ?? null, size: r.size ?? null, at: r.at }));
+  }
+
+  /** Stops serving one app's link: anyone holding it can no longer fetch. */
+  async stop(appId) {
+    const rec = this.index[appId];
+    if (!rec) return false;
+    const core = await this._core(appId);
+    await this.swarm.leave(core.discoveryKey).catch(() => {});
+    await core.purge().catch(() => {});
+    this.open.delete(appId);
+    delete this.index[appId];
+    this._save();
+    return true;
+  }
+
+  /** Reads a share link without fetching: what the "shared with you" sheet shows. */
+  peek(link) {
+    const p = parseShareLink(link);
+    return { id: p.id, name: p.name, from: p.from };
+  }
+
+  /**
+   * Fetches the app from the sender's phone. `reach` is how long to wait for
+   * the sender (NOT_REACHABLE after that); `timeout` bounds the whole fetch.
+   * Emits {type:'shareProgress', id, got, total} while blocks arrive.
+   */
+  fetch(link, opts = {}) {
+    const p = parseShareLink(link);
+    if (hex(crypto.discoveryKey(p.key)).slice(0, 16) !== p.id) throw new ShareError('BAD_LINK', 'That share link is damaged');
+    const running = this.fetching.get(p.id);
+    if (running) return running;
+    const run = this._fetch(p, opts).finally(() => this.fetching.delete(p.id));
+    this.fetching.set(p.id, run);
+    return run;
+  }
+
+  async _fetch(p, { reach = 45000, timeout = 170000 } = {}) {
+    const t0 = Date.now();
+    const deadline = t0 + timeout;
+    const own = Object.keys(this.index).find((a) => this.open.get(a) && b4a.equals(this.open.get(a).key, p.key));
+    const followed = [...this.followed.values()].find((f) => b4a.equals(f.core.key, p.key));
+    const core = this.store.get({ key: p.key });
+    await core.ready();
+    const key = boxKey(p.secret);
+    const topic = core.discoveryKey;
+    let discovery = null;
+    try {
+      if (!own && !followed) {
+        const done = core.findingPeers();
+        discovery = this.swarm.join(topic, { server: false, client: true });
+        this.swarm.flush().then(done, done);
+      }
+      await this._reach(core, followed?.discovery ?? discovery, t0, reach);
+      const h = await this._header(core, key, Math.max(1000, deadline - Date.now()));
+      return { ...(await this._download(core, key, h, p.id, deadline)), name: String(h.name ?? '').slice(0, 80) || p.name, from: h.from ?? p.from, ms: Date.now() - t0 };
+    } catch (err) {
+      throw notReachable(err);
+    } finally {
+      if (discovery) await this.swarm.leave(topic).catch(() => {});
+      // The receiver keeps nothing of the share but the zip it asked for.
+      if (!own && !followed) await core.purge().catch(() => {});
+      await core.close().catch(() => {});
+    }
+  }
+
+  /** Waits until the sender's core has data; looks the topic up again every few seconds. */
+  async _reach(core, discovery, t0, reach) {
+    let looked = Date.now();
+    while (core.length === 0) {
+      if (Date.now() - t0 > reach) throw new ShareError('NOT_REACHABLE', "The sender's phone isn't reachable right now");
+      if (core.peers.length) await Promise.race([core.update({ wait: true }).catch(() => false), sleep(1000)]);
+      else await sleep(250);
+      if (discovery && !core.peers.length && Date.now() - looked > 3000) {
+        looked = Date.now();
+        discovery.refresh({ client: true, server: false }).catch(() => {});
+      }
+    }
+  }
+
+  /** The latest version's header (the last block). BAD_SECRET when the link's secret does not open it. */
+  async _header(core, key, timeout) {
+    const headBox = await core.get(core.length - 1, { timeout });
+    const head = headBox && open(headBox, key);
+    if (!head) throw new ShareError('BAD_SECRET', 'That share link is damaged');
+    let h;
+    try {
+      h = JSON.parse(b4a.toString(head));
+    } catch {
+      throw new ShareError('BAD_SECRET', 'That share link is damaged');
+    }
+    if (h.v !== 1 || !(h.blocks > 0) || !(h.size > 0) || h.size > MAX_PACKAGE || h.start + h.blocks !== core.length - 1) {
+      throw new ShareError('BAD_APP', 'The app did not arrive intact');
+    }
+    return h;
+  }
+
+  /** The chunks of one version, with progress events; checks and writes the zip. */
+  async _download(core, key, h, id, deadline) {
+    const left = () => Math.max(1000, deadline - Date.now());
+    const range = core.download({ start: h.start, end: h.start + h.blocks });
+    const parts = [];
+    let bytes = 0;
+    this.onEvent({ type: 'shareProgress', id, got: 0, total: h.blocks, bytes, size: h.size });
+    try {
+      for (let i = 0; i < h.blocks; i++) {
+        if (Date.now() > deadline) throw new ShareError('NOT_REACHABLE', "The sender's phone stopped answering");
+        const b = await core.get(h.start + i, { timeout: Math.min(60000, left()) });
+        if (!b) throw new ShareError('NOT_REACHABLE', "The sender's phone stopped answering");
+        parts.push(b);
+        bytes += b.length;
+        if (bytes > MAX_PACKAGE + 1024) throw new ShareError('TOO_BIG', 'Apps are at most 64 MB to share');
+        this.onEvent({ type: 'shareProgress', id, got: i + 1, total: h.blocks, bytes, size: h.size });
+      }
+    } finally {
+      range.destroy?.();
+    }
+    const zip = open(b4a.concat(parts), key);
+    if (!zip || zip.length !== h.size || sha256(zip) !== h.sha256) throw new ShareError('BAD_APP', 'The app did not arrive intact');
+    const dir = path.join(this.dir, 'incoming');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, `${id}.hatch`);
+    fs.writeFileSync(out + '.tmp', zip);
+    fs.renameSync(out + '.tmp', out);
+    return { path: out, size: zip.length, version: h.version ?? null };
+  }
+
+  // ---- following a share: the receiver's copy gets the sender's changes ----
+  //
+  // After installing an app from a link, Hatch follows the share under the
+  // app's id on this phone (follows.json). While the engine runs, the core
+  // stays open as a client on its topic; when the sender appends a version
+  // other than the one installed, a {type:'shareUpdate', appId, version}
+  // event goes to Hatch, which decides (fork, skipped version) and calls
+  // followGet for the zip. Only the latest version's blocks are kept.
+
+  async _openFollows() {
+    try {
+      this.follows = JSON.parse(fs.readFileSync(path.join(this.dir, 'follows.json'), 'utf-8'));
+    } catch {
+      this.follows = {};
+    }
+    for (const appId of Object.keys(this.follows)) await this._watch(appId).catch(() => {});
+  }
+
+  _saveFollows() {
+    const f = path.join(this.dir, 'follows.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify(this.follows));
+    fs.renameSync(f + '.tmp', f);
+  }
+
+  async _watch(appId) {
+    const rec = this.follows[appId];
+    if (!rec || this.followed.has(appId)) return;
+    const core = this.store.get({ key: unhex(rec.key) });
+    await core.ready();
+    const discovery = this.swarm.join(core.discoveryKey, { server: false, client: true });
+    const f = { core, discovery, key: boxKey(unhex(rec.secret)), timer: null, checking: false, again: false };
+    this.followed.set(appId, f);
+    core.on('append', () => this._check(appId));
+    core.on('peer-add', () => core.update({ wait: true }).then(() => this._check(appId), () => {}));
+    // No peer: look the topic up again now and then (the sender may have come online).
+    f.timer = setInterval(() => {
+      if (this.suspended) return;
+      if (core.peers.length) core.update({ wait: true }).then(() => this._check(appId), () => {});
+      else discovery.refresh({ client: true, server: false }).catch(() => {});
+    }, this.followEvery);
+    f.timer.unref?.();
+    this._check(appId);
+  }
+
+  _check(appId) {
+    const f = this.followed.get(appId);
+    if (!f) return;
+    // A version that lands while a check runs is checked right after it.
+    if (f.checking) {
+      f.again = true;
+      return;
+    }
+    f.checking = true;
+    f.again = false;
+    this._checkOnce(appId, f)
+      .catch(() => {})
+      .finally(() => {
+        f.checking = false;
+        if (f.again && this.followed.get(appId) === f) this._check(appId);
+      });
+  }
+
+  async _checkOnce(appId, f) {
+    await null; // never run inside the caller's tick (append handlers)
+    const rec = this.follows[appId];
+    if (!rec || f.core.length === 0) return;
+    // Short wait: a header the sender already replaced (and cleared) never comes;
+    // the newer one arrives as another append, or on the next tick.
+    const h = await this._header(f.core, f.key, 5000);
+    if (h.version === rec.version || h.version === rec.told) return;
+    rec.told = h.version;
+    this.onEvent({ type: 'shareUpdate', appId, id: rec.id, version: h.version, name: h.name ?? null, from: h.from ?? null });
+  }
+
+  /** Starts following a share for an installed app (its id on this phone). */
+  async follow(link, { appId, version = null } = {}) {
+    if (typeof appId !== 'string' || !APP_ID_RE.test(appId)) throw new ShareError('BAD_ARGS', 'Not a valid app id');
+    const p = parseShareLink(link);
+    if (hex(crypto.discoveryKey(p.key)).slice(0, 16) !== p.id) throw new ShareError('BAD_LINK', 'That share link is damaged');
+    await this.unfollow(appId);
+    this.follows[appId] = { id: p.id, key: hex(p.key), secret: hex(p.secret), version, at: Date.now() };
+    this._saveFollows();
+    await this._watch(appId);
+    return true;
+  }
+
+  /** The newest version of a followed app as a zip (from the sender, or already here). */
+  async followGet(appId, { timeout = 170000 } = {}) {
+    const f = this.followed.get(appId);
+    if (!f) throw new ShareError('NOT_FOLLOWING', 'This app does not follow a share');
+    const t0 = Date.now();
+    try {
+      if (f.core.length === 0) await this._reach(f.core, f.discovery, t0, Math.min(timeout, 45000));
+      const h = await this._header(f.core, f.key, timeout);
+      const got = await this._download(f.core, f.key, h, this.follows[appId].id, t0 + timeout);
+      // Keep only this version's blocks.
+      if (h.start > 0) await f.core.clear(0, h.start).catch(() => {});
+      return { ...got, name: h.name ?? null, from: h.from ?? null };
+    } catch (err) {
+      throw notReachable(err);
+    }
+  }
+
+  /** Hatch installed (or skipped) this version: no more events for it. */
+  followSet(appId, version) {
+    const rec = this.follows[appId];
+    if (!rec) return false;
+    rec.version = String(version);
+    this._saveFollows();
+    return true;
+  }
+
+  followList() {
+    return Object.entries(this.follows).map(([appId, r]) => ({ appId, id: r.id, version: r.version ?? null }));
+  }
+
+  /** Stops following (the app was deleted, or the owner changed it and keeps their own). */
+  async unfollow(appId) {
+    const f = this.followed.get(appId);
+    if (f) {
+      clearInterval(f.timer);
+      this.followed.delete(appId);
+      await this.swarm.leave(f.core.discoveryKey).catch(() => {});
+      await f.core.purge().catch(() => {});
+      await f.core.close().catch(() => {});
+    }
+    if (!this.follows[appId]) return false;
+    delete this.follows[appId];
+    this._saveFollows();
+    return true;
+  }
+
+  async close() {
+    for (const f of this.followed.values()) {
+      clearInterval(f.timer);
+      await f.core.close().catch(() => {});
+    }
+    this.followed.clear();
+    for (const core of this.open.values()) await core.close().catch(() => {});
+    this.open.clear();
+  }
+}
+
+/** A timed-out block read from hypercore means the sender went away. */
+function notReachable(err) {
+  if (err && !(err instanceof ShareError) && /timeout|REQUEST_TIMEOUT|REQUEST_CANCELLED/i.test(String(err.code ?? err.message))) {
+    return new ShareError('NOT_REACHABLE', "The sender's phone stopped answering");
+  }
+  return err;
+}

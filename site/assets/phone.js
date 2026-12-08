@@ -305,7 +305,7 @@
       p.home(['water', 'ball', 'tip', 'photos', 'camera', 'clock', 'maps', 'notes']);
       q.home(['photos', 'camera', 'clock', 'maps', 'notes', null, null, null]);
       new Bar(p); new Bar(q);
-      var dimA = h('div', 'dim'), menu = h('div', 'menu', '<div>Change it</div><div class="s">Send to nearby phone</div><div>History</div><div>Delete</div>');
+      var dimA = h('div', 'dim'), menu = h('div', 'menu', '<div>Change it</div><div class="s">Share</div><div>History</div><div>Delete</div>');
       var tipCell = p.cells[2], pos = { x: 0, y: 0 };
       p.screen.appendChild(dimA); p.screen.appendChild(menu);
       var send = h('div', 'send', '<h5>Send Tip Splitter</h5><p>Open Hatch on the other phone and keep it close.</p><div class="who"><i>A</i>Alex\'s phone</div><div class="state">Looking for phones nearby…</div>');

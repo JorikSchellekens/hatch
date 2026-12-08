@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An app for you, on Hatch</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { --surface: #f5fbf7; --ink: #171d1b; --muted: #3f4946; --primary: #056b5b; --on-primary: #fff; --container: #e9efec;
+    --sans: "Avenir Next", Avenir, Seravek, "Gill Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --surface: #0e1513; --ink: #dee4e0; --muted: #bec9c5; --primary: #84d6c3; --on-primary: #00382f; --container: #1b211f; } }
+  body { margin: 0; background: var(--surface); color: var(--ink); font: 18px/1.5 var(--sans); }
+  main { max-width: 30rem; margin: 0 auto; padding: 3rem 1.5rem; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+  p { color: var(--muted); }
+  .card { background: var(--container); border-radius: 1rem; padding: 1.25rem; margin: 1.5rem 0; }
+  a.button { display: inline-block; background: var(--primary); color: var(--on-primary); padding: .75rem 1.25rem; border-radius: 999px; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Someone shared an app on Hatch</h1>
+  <p id="body">Open this link on an Android phone with Hatch, and Hatch asks if you want to add it.</p>
+  <div class="card">
+    <p style="margin-top:0">If this page opened instead of Hatch:</p>
+    <p>Hatch is early and invite only. Ask the person who sent you this link to get you in, then open the link again.</p>
+    <a class="button" id="open" href="#">Open in Hatch</a>
+  </div>
+  <p style="font-size:.9rem">The part of the link after # stays on your phone: this website never sees it.</p>
+</main>
+<script>
+  // The part after # (the key that opens the app, its name, who shared it) is read
+  // here, on the phone, only to show the name. It is never sent anywhere.
+  // Format: base64url JSON {v, k, s, n, f} (packages/bare/src/link.js makeShareLink).
+  // The app itself comes from the sender's phone over P2P, never from this site.
+  (function () {
+    var h = location.hash.slice(1);
+    try {
+      var bin = atob(h.replace(/-/g, '+').replace(/_/g, '/'));
+      var d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); })));
+      var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+      if (d.n) document.getElementById('title').innerHTML = (d.f ? esc(d.f) + ' shared ' : 'Someone shared ') + esc(d.n) + ' on Hatch';
+    } catch (e) {}
+    // An intent link opens Hatch even where App Links are not verified (some browsers).
+    var path = location.pathname + location.hash;
+    document.getElementById('open').href = 'intent://' + location.host + path + '#Intent;scheme=https;package=dev.hatch;end';
+  })();
+</script>
+</body>
+</html>

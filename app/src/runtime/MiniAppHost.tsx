@@ -40,12 +40,12 @@ import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 import { appRules } from '../../../packages/kit/src/rules';
 
 /**
- * Groups (SPEC 6.10): the creator's changes reach everyone in the app's groups.
- * Native packs the app only if its code changed and this phone made the group;
- * it does nothing for apps without groups or from someone else.
+ * Shared apps (SPEC 6.5, 6.10): after a change, the new version is served on the
+ * app's link and in the groups this phone made, so everyone who has it gets it.
+ * Native does nothing for apps that were never shared and have no group.
  */
 function publishToGroups(appId: string) {
-  const bare = requireOptionalNativeModule('HatchBare') as { available(): boolean; groupPublish(id: string): Promise<number> } | null;
+  const bare = requireOptionalNativeModule('HatchBare') as { available(): boolean; groupPublish(id: string): Promise<boolean> } | null;
   try {
     if (!bare?.available()) return;
     bare.groupPublish(appId).catch(() => {});

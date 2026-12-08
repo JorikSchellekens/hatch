@@ -8,18 +8,9 @@ import android.content.Context
  * marked PLACEHOLDER have no COPY.md key yet.
  */
 object Copy {
-  fun sendTitle(name: String) = "Send $name" // send.title
-  const val SEND_BODY = "Open Hatch on the other phone and keep it close." // send.body
-  const val SEND_LOOKING = "Looking for phones nearby…" // send.looking
-  const val SEND_NONE = "No phones found yet. Is Hatch open on the other phone?" // send.none
-  fun sendSending(phone: String) = "Sending to $phone…" // send.sending
-  fun sendSent(phone: String) = "Sent to $phone ✓" // send.sent
-  const val SEND_FAILED = "That didn't send. Bring the phones closer and try again." // send.failed
-  const val SEND_RETRY = "Try again" // send.retry
-  const val CANCEL = "Cancel" // PLACEHOLDER (dismisses the send sheet)
+  fun sendTitle(name: String) = "Send $name" // send.title (the share sheet for Share as file)
   const val CLOSE = "Close" // crash.close
 
-  fun receiveTitle(sender: String, name: String) = "$sender sent you $name. Add it?" // receive.title
   const val RECEIVE_BODY = "It starts locked, and asks before it uses anything on your phone." // receive.body
   const val RECEIVE_ADD = "Add it" // receive.add
   const val RECEIVE_NO = "No thanks" // receive.no
@@ -28,6 +19,29 @@ object Copy {
   const val RECEIVE_FILE_BODY = "Someone sent you this as a file. It starts locked." // receive.file.body
   const val RECEIVE_BAD_FILE = "That file isn't a Hatch app." // PLACEHOLDER
   const val RECEIVE_NO_FILES = "Hatch couldn't save it. Open Hatch, allow Files, then try again." // PLACEHOLDER
+
+  // Share as a link (SPEC 6.5, design/COPY.md "Sharing by link").
+  fun linkShareTitle(name: String) = "Share $name" // link.share.title
+  fun linkMessage(sender: String?, name: String, link: String) =
+    if (sender != null) "$sender shared $name with you: $link" else "Here's $name, an app for Hatch: $link" // link.message, link.message.noSender
+  const val LINK_SHARE_FAILED = "That didn't work. Try again, or share it as a file." // link.share.failed
+  fun linkTitle(sender: String?, name: String?): String {
+    val app = name ?: "an app"
+    return if (sender != null) "$sender shared $app. Add it?" else "Add $app?" // link.title, link.title.noSender
+  }
+  const val LINK_NO = "Not now" // link.no
+  fun linkGetting(name: String?) = "Getting ${name ?: "the app"}…" // link.getting
+  fun linkConnecting(sender: String?) = if (sender != null) "Reaching $sender's phone…" else "Reaching their phone…" // link.connecting
+  fun linkProgress(percent: Int, bytes: Long) = "$percent% of ${sizeText(bytes)}" // link.progress
+  fun linkAwayTitle(sender: String?) = if (sender != null) "$sender's phone isn't reachable right now" else "Their phone isn't reachable right now" // link.away.title
+  const val LINK_AWAY_BODY = "Ask them to open Hatch, or to send the app as a file." // link.away.body
+  const val LINK_BAD = "That link isn't a Hatch app, or it's damaged." // link.bad
+  const val LINK_NOT_AN_APP = "That link didn't bring a Hatch app." // link.notAnApp
+  const val LINK_UNAVAILABLE = "This version of Hatch can't open app links yet. Update Hatch first." // link.unavailable
+  private fun sizeText(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> "${(bytes + 1023) / 1024} KB"
+  }
 
   // A shared home screen (SPEC 6.5): never switched silently.
   fun receiveHomeTitle(sender: String) = "$sender sent you their home screen. Try it?" // receive.home.title

@@ -15,17 +15,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * Opens an invite link (SPEC 6.10): https://hatch.mempoolsurfer.com/j/<id>#<invite>.
  * "Jorik invited you to Trip to Lisbon" with Join / Not now. Join asks a member
  * who is online to let this phone in (blind pairing), gets the app from the
- * group's phones (not from a server), installs it locked like any app from
- * someone else, ties the group to it, and opens it. Transparent: only dialogs show.
+ * creator's phone through the link in the group (SharedApps, not from a server),
+ * installs it locked like any app from someone else, ties the group to it, and
+ * opens it. Transparent: only dialogs show.
  */
 class JoinActivity : Activity() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -106,14 +105,14 @@ class JoinActivity : Activity() {
         slow.cancel()
         progress.dismiss()
         Dialogs.toast(this@JoinActivity, Copy.joined(info.optString("name")))
-        Share.emitAppsChanged(id)
         HatchRuntimeModule.openMiniApp(this@JoinActivity, id, null, null)
         finish()
       } catch (e: Exception) {
         Log.w(TAG, "join failed: ${e.message}")
         slow.cancel()
         progress.dismiss()
-        val nobody = (e as? GroupsEngine.GroupsException)?.code == "NOBODY_ONLINE" || e is kotlinx.coroutines.TimeoutCancellationException
+        val code = (e as? GroupsEngine.GroupsException)?.code
+        val nobody = code == "NOBODY_ONLINE" || code == "NOT_REACHABLE" || e is kotlinx.coroutines.TimeoutCancellationException
         Dialogs.builder(this@JoinActivity)
           .setTitle(if (nobody) Copy.JOIN_NOBODY_TITLE else Copy.JOIN_FAILED_TITLE)
           .setMessage(if (nobody) Copy.JOIN_NOBODY_BODY else Copy.JOIN_FAILED_BODY)
@@ -133,22 +132,18 @@ class JoinActivity : Activity() {
     return null
   }
 
-  /** Waits for the app record, downloads it from the group's phones, installs it locked. */
+  /** Waits for the app's link in the group, then installs it like any shared link (SharedApps). */
   private suspend fun installApp(groupId: String, from: String): String {
     val t0 = System.currentTimeMillis()
-    while (true) {
-      val app = GroupsEngine.call(this, "appInfo", JSONArray().put(groupId), null)
-      if (app != "null") break
+    var app = GroupsEngine.call(this, "appInfo", JSONArray().put(groupId), null)
+    while (app == "null") {
       if (System.currentTimeMillis() - t0 > 120_000) throw IllegalStateException("the app did not arrive")
       delay(1000)
+      app = GroupsEngine.call(this, "appInfo", JSONArray().put(groupId), null)
     }
-    val got = JSONObject(GroupsEngine.call(this, "getApp", JSONArray().put(groupId), null))
-    return withContext(Dispatchers.IO) {
-      val pkg = File(got.getString("path")).inputStream().use { ReceivedApps.unpack(this@JoinActivity, it) }
-      val id = ReceivedApps.install(this@JoinActivity, pkg, from)
-      Groups.markGroupApp(id, groupId, got.optString("version"))
-      id
-    }
+    val link = JSONObject(app).getString("link")
+    return SharedApps.installFromLink(this, link, from.ifEmpty { null }, onProgress = { _, _ -> }, onHome = { pkg, _ -> pkg.dir.deleteRecursively() })
+      ?: throw IllegalStateException("a group cannot carry a home screen")
   }
 
   companion object {
@@ -172,18 +167,5 @@ object GroupNames {
     val device = Settings.Global.getString(c.contentResolver, Settings.Global.DEVICE_NAME) ?: return ""
     val m = Regex("^(.+?)['’]s ").find(device) ?: return ""
     return m.groupValues[1].trim().take(40)
-  }
-}
-
-/** Group apps on this phone: app.json gets "group": {id, version} (read by the host). */
-object Groups {
-  fun markGroupApp(appId: String, groupId: String, version: String) {
-    val f = File(HatchPaths.appDir(appId), "app.json")
-    try {
-      val json = JSONObject(f.readText())
-      json.put("group", JSONObject().put("id", groupId).put("version", version).put("code", GroupApps.codeVersion(appId) ?: ""))
-      f.writeText(json.toString(2))
-    } catch (_: Exception) {
-    }
   }
 }

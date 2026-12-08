@@ -8,6 +8,40 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Share an app as a link (APK after the feat/share-link merge; needs two phones with this APK)
+
+The sender is phone A, the receiver phone B. Both on any network (not the same Wi-Fi on purpose,
+once: try B on mobile data).
+
+- [ ] A: long-press one of your apps. The menu shows **Share**, then Share as file.
+- [ ] A: Share opens the Android share sheet with text like "Jorik shared Tip Splitter with you:
+      https://hatch.mempoolsurfer.com/a/...". Send it to B in WhatsApp or Signal (or SMS).
+- [ ] B: tap the link. Hatch (not the browser) asks "Jorik shared Tip Splitter. Add it?" If the
+      browser opens instead, say so (App Link verification for `/a/`), and try the Open in Hatch
+      button on the page.
+- [ ] B: Add it. "Getting Tip Splitter…", then a percent. How long from Add to the app opening?
+      (needs measuring: write the seconds here).
+- [ ] B: the app opens, is on the home screen, and is locked: its menu shows "From Jorik", and
+      anything like Bluetooth asks first.
+- [ ] A: change the app ("make the button green"). With Hatch open on both, B gets a
+      notification "Jorik changed Tip Splitter" and the app shows the change. Undo puts the old one
+      back. How long did it take?
+- [ ] B: change B's copy yourself, then A changes it again: B keeps B's own version (no update).
+- [ ] Sender offline: share another app from A, then close Hatch on A and wait 3 minutes (or turn
+      on flight mode). B opens the link and taps Add it: after about 45 s, "Jorik's phone isn't
+      reachable right now. Ask them to open Hatch, or to send the app as a file." with Try again.
+      Open Hatch on A, tap Try again on B: it arrives.
+- [ ] The link opened on a laptop shows the `/a/` page: "Jorik shared Tip Splitter on Hatch"
+      (needs Caddy to serve `/a/*` with `a/index.html`, see PROGRESS).
+- [ ] Share as file still works from the same menu, and its share sheet offers Quick Share
+      for the phone next to you (Send to nearby phone is gone).
+- [ ] A group app: make a group in an app on A and invite B. B joins and gets the app (now through
+      the app's link). A changes the app: B gets "Jorik changed ...", Undo works.
+- [ ] Home settings, Share your home screen, Share: B opens the link and is asked "Try it?"; B's
+      home does not change again when A changes theirs.
+
+---
+
 ## Builds 222 to 227 on the S22 Ultra, checked by the manager over adb (2026-12-07)
 
 - [x] Agent decides (hatchd 0.8.2+): "whats happening tomorrow" on home answers from the calendar in 12 s, no app made, no commit, no Undo; the sheet opens itself with the answer (227).

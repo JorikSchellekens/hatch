@@ -15,7 +15,8 @@ import sodium from 'sodium-native';
 import fs from 'fs';
 import path from 'path';
 import { Group, NAME_RE, ID_RE } from './group.js';
-import { makeLink, parseLink } from './link.js';
+import { makeLink, parseLink, parseShareLink } from './link.js';
+import { Shares } from './shares.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
@@ -38,7 +39,8 @@ export class GroupEngine {
    * @param {{key:string}[]} [o.blindPeers] always-on mirrors (none yet; SPEC 6.10)
    * @param {(e:object)=>void} [o.onEvent]
    */
-  constructor({ dir, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {} }) {
+  constructor({ dir, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000 }) {
+    this.followEvery = followEvery;
     this.dir = dir;
     this.swarmOpts = swarm;
     this.linkBase = linkBase;
@@ -76,6 +78,8 @@ export class GroupEngine {
       this.me = JSON.parse(fs.readFileSync(path.join(this.dir, 'me.json'), 'utf-8'));
     } catch {}
     for (const rec of this.index) if (!rec.left) await this._open(rec);
+    this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
+    await this.shares.ready();
     return { device: this.device };
   }
 
@@ -334,19 +338,20 @@ export class GroupEngine {
     return { path: out, size: bytes.length };
   }
 
-  // ---- the app itself travels in the group ----
+  // ---- the app travels in the group, as its share link ----
 
-  /** The creator publishes the app's package (.hatch zip). Members get it from peers. */
-  async setApp(id, { path: from, base64, version, name }) {
+  /**
+   * The creator points the group at the app's share link (shares.js): members
+   * fetch and follow it like anyone who got the link (SPEC 6.5, 6.10).
+   */
+  async setApp(id, { link, version, name }) {
     const e = this._writable(id);
     const meta = await e.group.get('meta');
     if (meta?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
-    const bytes = from ? fs.readFileSync(from) : b4a.from(base64, 'base64');
-    const sha256 = hex(sha256Of(bytes));
+    parseShareLink(link);
     const cur = await e.group.get('app');
-    if (cur?.sha256 === sha256 || (version != null && cur?.version === String(version))) return cur;
-    const blob = await e.group.blobs.put(bytes);
-    await e.group.append({ t: 'app', version: String(version ?? sha256.slice(0, 12)), name, core: hex(e.group.blobs.core.key), blob, sha256, size: bytes.length, at: Date.now() });
+    if (cur?.link === link && cur?.version === String(version)) return cur;
+    await e.group.append({ t: 'app', link, version: String(version), name, at: Date.now() });
     await e.group.update();
     return e.group.get('app');
   }
@@ -355,18 +360,49 @@ export class GroupEngine {
     return this._entry(id).group.get('app');
   }
 
-  /** Downloads the app package and checks its hash; resolves the zip's path. */
-  async getApp(id, { timeout = 120000 } = {}) {
-    const e = this._entry(id);
-    const app = await e.group.get('app');
-    if (!app) throw new EngineError('NO_APP', 'The app has not arrived yet');
-    const got = await this.fileGet(id, { core: app.core, blob: app.blob }, { timeout });
-    const sum = hex(sha256Of(fs.readFileSync(got.path)));
-    if (sum !== app.sha256) {
-      fs.rmSync(got.path, { force: true });
-      throw new EngineError('BAD_APP', 'The app did not arrive intact');
-    }
-    return { ...app, path: got.path };
+  // ---- share links: one app, fetched from the sender's phone (SPEC 6.5) ----
+
+  /** Makes or reuses the link for an app and serves this package from now on. */
+  shareApp(appId, pkg) {
+    return this.shares.share(appId, pkg ?? {});
+  }
+
+  shareList() {
+    return this.shares.list();
+  }
+
+  shareStop(appId) {
+    return this.shares.stop(appId);
+  }
+
+  sharePeek(link) {
+    return this.shares.peek(link);
+  }
+
+  /** Fetches a shared app from the sender's phone; resolves the zip's path for Hatch's import checks. */
+  shareFetch(link, opts) {
+    return this.shares.fetch(link, opts ?? {});
+  }
+
+  /** Receiver: keep following the share for an installed app; "shareUpdate" events follow. */
+  shareFollow(link, opts) {
+    return this.shares.follow(link, opts ?? {});
+  }
+
+  shareFollowGet(appId, opts) {
+    return this.shares.followGet(appId, opts ?? {});
+  }
+
+  shareFollowSet(appId, version) {
+    return this.shares.followSet(appId, version);
+  }
+
+  shareFollowList() {
+    return this.shares.followList();
+  }
+
+  shareUnfollow(appId) {
+    return this.shares.unfollow(appId);
   }
 
   // ---- invites (blind pairing) ----
@@ -502,10 +538,7 @@ export class GroupEngine {
       await e.group.append({ t: 'put', c, id: rid, v: value.v, at: value.at });
     }
     const app = await old.group.get('app');
-    if (app) {
-      const got = await this.fileGet(old.group.id, { core: app.core, blob: app.blob }).catch(() => null);
-      if (got) await this.setApp(e.group.id, { path: got.path, version: app.version, name: app.name });
-    }
+    if (app?.link) await this.setApp(e.group.id, { link: app.link, version: app.version, name: app.name });
     // Hand the new keys to each remaining member, sealed to their device key.
     const sealed = {};
     const secret = b4a.from(JSON.stringify({ key: e.group.id, encryptionKey: rec.encryptionKey }));
@@ -559,6 +592,7 @@ export class GroupEngine {
 
   /** Offline on purpose (app closed, catch-up done): no network until resume(). */
   async suspend() {
+    if (this.shares) this.shares.suspended = true;
     this.pairing.suspend?.();
     await this.swarm.suspend();
     for (const e of this.groups.values()) {
@@ -568,6 +602,7 @@ export class GroupEngine {
   }
 
   async resume() {
+    if (this.shares) this.shares.suspended = false;
     await this.swarm.resume();
     this.pairing.resume?.();
   }
@@ -576,15 +611,10 @@ export class GroupEngine {
     this.closing = true;
     await this.pairing.close().catch(() => {});
     await this.swarm.destroy();
+    await this.shares?.close();
     for (const e of this.groups.values()) await e.group.close().catch(() => {});
     await this.store.close();
   }
-}
-
-function sha256Of(bytes) {
-  const out = b4a.alloc(32);
-  sodium.crypto_hash_sha256(out, bytes);
-  return out;
 }
 
 function seal(msg, edPublicKey) {

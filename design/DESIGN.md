@@ -405,7 +405,7 @@ Top to bottom:
 - **Folders:** open as a card (radius `lg`, `surfaceContainerHigh`) over a 32 %
   `scrim`, 3 columns, editable name at top in `title`.
 - **Long-press menu:** M3 menu (level 3, radius `md`), with shortcuts on top
-  and actions below. Mini-apps: Change it, Send to nearby phone, History,
+  and actions below. Mini-apps: Change it, Share, Share as file, History,
   Delete.
 - **Icons:** system adaptive icon shape (whatever the phone uses), themed
   (monochrome) icons when the user has them on.

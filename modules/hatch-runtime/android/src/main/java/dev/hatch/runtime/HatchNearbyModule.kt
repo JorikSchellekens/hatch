@@ -71,13 +71,10 @@ class HatchNearbyModule : Module(), NearbyHub.Owner {
     AsyncFunction("stopAll") { NearbyHub.stopAll(this@HatchNearbyModule) }
   }
 
-  /** Grants check (received apps), the reserved share service, and Android runtime permissions. */
+  /** Grants check (received apps) and Android runtime permissions. */
   private suspend fun gate(serviceId: String?) {
     if (!Grants.checkGrant(instanceId, Grants.NEARBY)) {
       throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to use nearby phones", null)
-    }
-    if (serviceId == NearbyHub.SHARE_SERVICE) {
-      throw CodedException("ERR_RESERVED", "${NearbyHub.SHARE_SERVICE} is reserved for Send to nearby phone", null)
     }
     if (!ensurePermissions(appContext.permissions, context)) {
       throw CodedException("ERR_NO_PERMISSION", "Hatch needs the Nearby devices permission", null)

@@ -16,17 +16,17 @@ import java.lang.ref.WeakReference
  *   am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
  */
 class HatchRuntimePackage : Package {
-  // Process start: track the screen on top (native dialogs), listen for apps
-  // from nearby phones while Hatch is open, and warm a spare instance for
-  // received apps if there are any (SPEC 6.4, 6.5).
+  // Process start: track the screen on top (native dialogs), start the groups
+  // engine on screen when this phone shares or follows apps by link, and warm a
+  // spare instance for received apps if there are any (SPEC 6.4, 6.5).
   override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         // The engine process (":engine", modules/hatch-engine) runs no UI: no
-        // Nearby receiver and no spare React instance there.
+        // share seeding and no spare React instance there.
         if (Application.getProcessName().endsWith(":engine")) return
         Foreground.init(application)
-        Share.startReceiver(application)
+        SharedApps.startSeeding(application)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Instances.warmSpare(application) }, 5_000)
       }
     })

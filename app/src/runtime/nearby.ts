@@ -27,7 +27,7 @@ export type NearbyNativeLike = {
 };
 
 export type ShareNativeLike = {
-  sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
+  shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
 };
 
@@ -93,8 +93,8 @@ export function createNearby(native: NearbyNativeLike, appId: string, register: 
 
 export function createShare(native: ShareNativeLike) {
   return {
-    /** Send one of your apps to a phone next to you (SPEC 6.5). Shows Hatch's send sheet. */
-    sendNearby: (appId: string) => native.sendNearby(appId),
+    /** Share one of your apps as a link (SPEC 6.5): any chat app carries it; Hatch on the other phone fetches it from this one. */
+    shareLink: (appId: string) => native.shareLink(appId),
     /** Share one of your apps as a .hatch file through the share sheet. */
     shareFile: (appId: string) => native.shareFile(appId),
   };

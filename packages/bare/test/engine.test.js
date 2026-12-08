@@ -72,19 +72,28 @@ test('files: put on one phone, fetched on demand by another', async (t) => {
   assert.ok(got.path.startsWith(b.dir), 'files stay in the engine folder');
 });
 
-test('the app travels in the group, hash-checked', async (t) => {
+test('the app travels in the group as its share link; members follow it', async (t) => {
   const { engines, teardown } = await setup(2);
   t.after(teardown);
   const [a, b] = engines;
   const { id } = await groupOf(engines);
-  const zip = Buffer.from('PK fake app zip ' + 'x'.repeat(5000));
-  await a.setApp(id, { base64: zip.toString('base64'), version: 'v1', name: 'Trip Splitter' });
-  await assert.rejects(b.setApp(id, { base64: zip.toString('base64'), version: 'v2' }), /Only the person who made the group/);
-  await until(() => b.appInfo(id), 15000, 'app record');
-  const app = await b.getApp(id);
-  assert.equal(app.version, 'v1');
-  assert.deepEqual(fs.readFileSync(app.path), zip);
+  const v1 = Buffer.from('PK fake app zip ' + 'x'.repeat(5000));
+  const { link } = await a.shareApp('trip-splitter', { base64: v1.toString('base64'), version: 'v1', name: 'Trip Splitter' });
+  await a.setApp(id, { link, version: 'v1', name: 'Trip Splitter' });
+  await assert.rejects(b.setApp(id, { link, version: 'v2' }), /Only the person who made the group/);
+  await assert.rejects(a.setApp(id, { link: 'https://example.com/a/x', version: 'v2' }), (e) => e.code === 'BAD_LINK');
+  const app = await until(() => b.appInfo(id), 15000, 'app record');
+  assert.equal(app.link, link);
   assert.ok(b.events.some((e) => e.type === 'app'));
+  // The member installs it like anyone with the link, and follows it.
+  const got = await b.shareFetch(app.link, { reach: 20000 });
+  assert.equal(got.version, 'v1');
+  assert.deepEqual(fs.readFileSync(got.path), v1);
+  await b.shareFollow(app.link, { appId: 'trip-splitter', version: got.version });
+  const v2 = Buffer.from('PK fake app zip v2 ' + 'y'.repeat(6000));
+  await a.shareApp('trip-splitter', { base64: v2.toString('base64'), version: 'v2', name: 'Trip Splitter' });
+  await until(() => b.events.find((e) => e.type === 'shareUpdate' && e.version === 'v2'), 20000, 'update');
+  assert.deepEqual(fs.readFileSync((await b.shareFollowGet('trip-splitter')).path), v2);
 });
 
 test('remove a member: the rest move to a new key, the removed one sees nothing new', async (t) => {
@@ -93,8 +102,11 @@ test('remove a member: the rest move to a new key, the removed one sees nothing 
   const [a, b, c] = engines;
   const { id } = await groupOf(engines, { appId: 'chat', name: 'Friends' });
   await a.put(id, 'chat.messages', 'm1', { text: 'hi all' });
+  const { link } = await a.shareApp('chat', { base64: Buffer.from('PK chat').toString('base64'), version: 'c1', name: 'Chat' });
+  await a.setApp(id, { link, version: 'c1', name: 'Chat' });
   for (const e of [b, c]) await until(() => e.get(id, 'chat.messages', 'm1'), 15000, 'm1');
   const moved = await a.remove(id, c.device);
+  assert.equal((await a.appInfo(moved.id)).link, link, 'the app link moves with the group');
   assert.notEqual(moved.id, id);
   // b follows to the new group and can write there.
   await until(async () => (await b.list({ appId: 'chat' })).some((g) => g.id === moved.id && g.writable), 30000, 'b in new group');

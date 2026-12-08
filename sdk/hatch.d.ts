@@ -659,8 +659,12 @@ declare module 'hatch' {
 
   /** Sending apps to other people (used by the home screen). */
   export type HatchShare = {
-    /** Shows Hatch's send sheet for one of your apps. */
-    sendNearby(appId: string): Promise<'sent' | 'cancelled' | 'failed'>;
+    /**
+     * Shares one of your apps as a link through the share sheet (plain text, any chat app).
+     * Hatch on the other phone fetches the app from this phone over P2P while Hatch runs here,
+     * and keeps getting your changes. Resolves "shared" once the share sheet opened.
+     */
+    shareLink(appId: string): Promise<'shared' | 'failed'>;
     /** Shares one of your apps as a .hatch file through the share sheet. */
     shareFile(appId: string): Promise<void>;
   };

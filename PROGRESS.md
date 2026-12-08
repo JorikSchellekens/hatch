@@ -1,6 +1,51 @@
 # Hatch progress
 
 ## Status
+- 2026-12-08: One way for apps to travel between phones: Share sends a link, the app comes over
+  P2P from the sender's phone, and the sender's changes follow it (owner: "would be great if it
+  was just an intent and it fetches over p2p"; then "app updates must also travel over P2P"; then
+  "no backward compatibility ... delete superseded code"). Branch feat/share-link. SPEC 6.5, 6.10.
+  - Link: `https://hatch.mempoolsurfer.com/a/<id>#<payload>`; `<id>` = 16 hex of the share
+    core's discovery key; payload (fragment only) = base64url JSON {v, k: core key, s: secret,
+    n: app name, f: sender}. 235 characters for "Tip Splitter" from "Jorik".
+  - Bare (packages/bare/src/shares.js, in the groups process): one Hypercore per shared app,
+    each version appended as sealed 64 KB chunks plus a sealed header (secretbox, key from the
+    link secret); versions older than the previous one cleared. Calls (Hatch only, apps refused):
+    shareApp, shareList, shareStop, sharePeek, shareFetch, shareFollow, shareFollowGet,
+    shareFollowSet, shareFollowList, shareUnfollow; events shareProgress, shareUpdate.
+  - Group apps now travel the same way: the group's `app` record is {link, version, name}; the
+    creator serves the app on its link; members fetch and follow it. Removed: the group blob path
+    (engine getApp, setApp with bytes, the sha256 check, the copy on move), GroupApps.kt (its
+    member-side update and Undo now live in SharedApps.kt for both), app.json "group" state
+    (the engine's bind keeps group to app).
+  - Removed: Send to nearby phone (Share.kt send sheet and receiver, the reserved
+    `dev.hatch.share` service, `hatch.share.sendNearby`, COPY send.* and home.menu.send). Why:
+    Share covers phones far away, and Share as file through the share sheet includes Quick Share
+    for the phone next to you with no internet, with no Hatch code. `hatch.nearby` for apps stays.
+  - Native: SharedApps (pack, serve, share sheet text, publish after each change for apps that
+    are shared or have a group, installFromLink, follow, update with Undo, fork stops following,
+    engine started on foreground when anything is shared or followed, catch-up counts shares),
+    ShareLinkActivity (`/a/` App Link), JoinActivity installs through the link in the group.
+  - JS: `hatch.share.shareLink(appId)`; home's menu and the A1 grid: Share, Share as file; Home
+    settings shares home by link or file (a home from a link is offered, never followed).
+    Strings: COPY.md "Sharing by link". site/a/index.html.
+  - Measured (Mac, local HyperDHT testnet): 1 MB fetched between two engines in 390 to 1291 ms
+    over runs; 3 MB between two Bare processes in 644 to 1669 ms; a new version noticed by a
+    follower 61 to 82 ms after the sender appended it. Default app packages (.hatch zips with
+    dist): tip-splitter 2.8 KB, hello 4.2 KB, trip-split 5.7 KB, torrent 8.3 KB, home 67 KB. On
+    phones over the real DHT: needs measuring (TESTING.md).
+  - Found on the way: a follower reading the header of a version the sender had just cleared
+    waited until timeout; the sender now keeps the previous version too.
+  - Tests: packages/bare/test/link.test.js (4), share.test.js (6: fetch, wrong secret, wrong id,
+    new version same link, sender offline then back, stop serving, follow + update + restart +
+    unfollow, two Bare processes, apps refused), engine.test.js (the app travels in the group as
+    its link and members follow it; the link moves with the group on remove).
+  - Kotlin is not compiled here (no Gradle run locally); CI's build is the first compile.
+  - Owner to do: Caddy must serve `/a/*` with `a/index.html` (like `/j/*`). assetlinks.json needs
+    no change.
+  - Not done: no always-on copy, so a link only fetches while the sender's engine runs (on
+    screen, 2 minutes after, catch-up minutes); no UI to stop sharing a link (engine has
+    shareStop); the sender's name in a link is what the link says (as with invites).
 - 2026-12-07: Build 222 fixes (owner phone, APK 222). Branch fix/build222-nits.
   - "whats happening tomorrow" on home answered as a chat but showed Undo and no sheet: the
     turn committed home/ with `git add -A home/`, which swept in home/layout.json (uncommitted
@@ -957,6 +1002,16 @@
   could connect in; workers get a `net` that binds every interface, as Node does.
 
 ### Groups: open decisions
+- **A removed member keeps the app's link** (owner, undecided). The group moves to new keys,
+  but the app's share link is the same for everyone, so a removed member can still fetch later
+  versions of the app's code (never the group's data). Fix if it matters: a new link per group
+  move (shareStop + shareApp under a new name), which also cuts off everyone the owner shared
+  the link with directly.
+- **Share links: how long a link works** (owner, undecided). Now a link serves forever while
+  the app exists and the sender's engine runs; no expiry, no "stop sharing" in the UI.
+- **Share links: one data primitive** (review pending). shares.js is a plain Hypercore of sealed
+  blocks with no group dependency; it can move onto an Autobase view or a group's blobs by
+  replacing _seed/_header/_download.
 - **Who can change a shared app** (owner, undecided). Now: the creator's changes reach every
   member automatically, each member can Undo (notification), and a member who changes their
   copy keeps their own version (updates stop for them). Alternatives: members propose changes

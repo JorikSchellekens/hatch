@@ -26,17 +26,15 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * One Nearby Connections client for the whole process (Google Play services),
- * shared by hatch.nearby in every React instance and by Send to nearby phone.
+ * shared by hatch.nearby in every React instance.
  *
  * Nearby allows one advertising session and one discovery session per app at a
- * time, so each has an owner. A new owner takes over (last caller wins); the
- * share receiver is the lowest priority and steps aside for any app.
+ * time, so each has an owner. A new owner takes over (last caller wins).
  * Strategy P2P_CLUSTER, and every incoming connection is accepted (SPEC 7).
  */
 object NearbyHub {
   private const val TAG = "HatchNearby"
   val STRATEGY: Strategy = Strategy.P2P_CLUSTER
-  const val SHARE_SERVICE = "dev.hatch.share"
 
   interface Owner {
     fun onFound(endpointId: String, name: String, serviceId: String) {}

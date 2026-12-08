@@ -26,6 +26,8 @@ object GroupsEngine {
   private const val TAG = "HatchGroups"
   private const val LINGER_MS = 2 * 60 * 1000L
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
+  /** Calls that wait on other phones: up to 3 minutes. */
+  private val LONG_CALLS = setOf("join", "fileGet", "shareFetch", "shareFollowGet")
 
   private val main = Handler(Looper.getMainLooper())
   private var proc: BareHost.Proc? = null
@@ -40,7 +42,7 @@ object GroupsEngine {
 
   fun available(context: Context) = BareHost.available(context)
 
-  /** Events from the engine: change, members, status, app, joined, moved. */
+  /** Events from the engine: change, members, status, app, joined, moved, shareProgress, shareUpdate. */
   fun onEvent(fn: (JSONObject) -> Unit): () -> Unit {
     synchronized(listeners) { listeners.add(fn) }
     return { synchronized(listeners) { listeners.remove(fn) } }
@@ -90,7 +92,7 @@ object GroupsEngine {
     })
     proc = p
     suspended = false
-    GroupApps.hook(app)
+    SharedApps.hook(app)
     return p
   }
 
@@ -109,7 +111,7 @@ object GroupsEngine {
     val msg = JSONObject().put("id", id).put("m", method).put("a", args)
     if (asApp != null) msg.put("as", asApp)
     p.sendJson(msg)
-    val reply = withTimeout(if (method == "join" || method == "getApp" || method == "fileGet") 180_000 else 60_000) { d.await() }
+    val reply = withTimeout(if (method in LONG_CALLS) 180_000 else 60_000) { d.await() }
     reply.optJSONObject("e")?.let { e ->
       throw GroupsException(e.optString("code", "ERROR"), e.optString("message", "That did not work"))
     }
@@ -150,7 +152,7 @@ object GroupsEngine {
   suspend fun catchUp(context: Context, ms: Long) {
     if (!available(context)) return
     val list = call(context, "list", JSONArray(), null)
-    if (JSONArray(list).length() == 0) return
+    if (JSONArray(list).length() == 0 && !SharedApps.busy(context)) return
     kotlinx.coroutines.delay(ms)
     if (!Foreground.inForeground) {
       suspended = true
