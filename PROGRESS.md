@@ -28,6 +28,38 @@
   - Not done: the WhatsApp card that exists on the S22 is not rewritten; it gets NeedsAccess the
     next time Claude touches it (or ask "fix the WhatsApp card"). Spotify's media browser
     (route 2) still only works for Spotify's partners.
+- 2026-12-08: One data layer (branch feat/one-data-layer; SPEC 6.6, 6.7, 6.10). No backward
+  compatibility: old saved state is not migrated.
+  - One Corestore per phone, owned by the Bare engine (`packages/bare/src/scope.js`, `engine.js`,
+    `route.js`). Scopes: personal (the owner's devices; each app under its own namespace) and
+    groups (one Autobase per group, many per app). Records `{v, at, by}`; put / update (field
+    merge) / del; last writer wins per record. Paged reads (newest, oldest, id+prefix) on a
+    time index; totals (count, sums) kept in the view; window totals walk the index only.
+    Blobs on Hyperblobs. Engine deletes old `LOG.old.*` files on start (keeps 3).
+  - Kit: `useData`, `useList`, `useRecord`, `useTotals`, `useGroups`, `useGroup`,
+    `useOpenTarget`, `GroupSwitch`, `InviteButton`, `GroupStart`, `DevicesSection`;
+    `hatch.data(scope?)`, `hatch.groups`. A JS cache per collection with optimistic writes.
+  - Own devices: Home settings, Your devices: Add a device (code + QR), Join my other device
+    (paste), Take out (moves the personal scope to new keys).
+  - Intents: app.json `handles` {invite, open, share}. JoinActivity opens the app on the joined
+    group; notification taps open the record (`notify({open})`); ShareToActivity takes Android
+    "share to" for apps that declare the type. hatchd checks re-validate (`handles.mjs`).
+  - Rules: `data` states ask the engine for totals, `write` steps put records as the rule's app,
+    `data` triggers fire on engine change events. They share the one engine process.
+  - Deleted: useShared / useSharedList / useSharedText / useStore, hatch.shared, hatch.store,
+    hatch.data.collection and its JSON-lines store (DataStore keeps only grants), hatch.group,
+    useGroupList, the host "Add someone" sheet, yjs and lib0, the app's old shims.
+  - Cross-app reads (`useList(c, {app})`) are isolated in `records.ts` (`ctxFor`) and
+    `HatchDataModule.mayUse`, to be replaced by `uses` + connect.json (design/DEPENDENCIES.md).
+    Rules' optional `app` field is the same coupling and goes with it.
+  - Measured on the Mac (loaded by other agents, not phone numbers): engine put until readable
+    7 to 50 ms median over runs (p95 29 to 231 ms, n=200); first page of 50: 0.6 to 2.1 ms;
+    stored total 0.08 to 0.17 ms, 7-day window total 0.30 to 0.55 ms; device join on the local
+    testnet 242 to 399 ms; kit write visible in a list 0.02 to 0.04 ms median (fake engine).
+    Phone numbers: needs measuring (TESTING.md).
+  - Tests: packages/bare/test 38 pass (data.test.js, engine, process, share, link, examples);
+    kit records.test.ts 8; hatchd handles 3, rules 12, harness and review pass.
+  - Not run on a phone: all of it (Kotlin compiles only in CI). See TESTING.md "One data layer".
 - 2026-12-08: One way for apps to travel between phones: Share sends a link, the app comes over
   P2P from the sender's phone, and the sender's changes follow it (owner: "would be great if it
   was just an intent and it fetches over p2p"; then "app updates must also travel over P2P"; then

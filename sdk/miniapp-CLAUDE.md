@@ -132,24 +132,23 @@ And export them from `index.tsx` under the same ids:
 ```tsx
 import hatch, { type Actions, type DataRecord } from 'hatch';
 
-const glasses = hatch.data.collection<{ ml: number }>('water.glasses');
-
 export const actions: Actions = {
   addGlass: async ({ count = 1 }) => {
+    const db = hatch.data();
     const added: DataRecord<{ ml: number }>[] = [];
-    for (let i = 0; i < count; i++) added.push(await glasses.add({ ml: 250 }));
-    const today = await glasses.count({ since: hatch.data.today() });
+    for (let i = 0; i < count; i++) added.push(await db.add('glasses', { ml: 250 }));
+    const { count: today } = await db.totals('glasses', { since: new Date(new Date().setHours(0, 0, 0, 0)) });
     return {
       text: `${today} ${today === 1 ? 'glass' : 'glasses'} today`,
-      undo: async () => { for (const r of added) await glasses.remove(r.id); },
+      undo: async () => { for (const r of added) await db.del('glasses', r.id); },
     };
   },
 };
 ```
 
 - The action runs **without the app's screen**: no hooks, no React state, no
-  UI. Use `hatch.data` (or `hatch.store`, `hatch.device.notify`). The open app
-  sees the change at once through `useCollection`.
+  UI. Use `hatch.data()` (or `hatch.device.notify`). The open app sees the
+  change at once through `useList` / `useTotals`.
 - Return the one line the bar shows (under 40 characters, plain words, the new
   total is best), or `{ text, undo }`. Give an `undo` whenever the action adds
   or changes something.
@@ -181,7 +180,7 @@ rules you did not make, and only change the ones you were asked to.
       "id": "waterNudge",
       "name": "Water nudge",
       "when": { "type": "time", "at": "21:00" },
-      "if": [{ "type": "data", "collection": "water.glasses", "since": "today", "measure": "count", "op": "<", "value": 6 }],
+      "if": [{ "type": "data", "collection": "glasses", "since": "today", "measure": "count", "op": "<", "value": 6 }],
       "do": [{ "type": "notify", "body": "Time for a glass of water", "buttons": [{ "label": "Add a glass", "action": "addGlass" }] }]
     }
   ]
@@ -198,7 +197,7 @@ rules you did not make, and only change the ones you were asked to.
   `appOpened {package}` (an Android app: opened from anywhere with usage access, else only
   from Hatch's home) or `{app}` (a Hatch app id),
   `notification {package, label?, contains?, match?, number?, every?}` (another app's notifications),
-  `calendar {on "start"|"end", before? minutes, contains?}`, `data {collection}` (a record was added),
+  `calendar {on "start"|"end", before? minutes, contains?}`, `data {collection, app?}` (a record was added to this app's collection, or `app`'s),
   `event {name, app?}` (an app emitted it), `manual {}` (only Run now).
 - **if** (all must hold, optional): `time {from, to}`, `day {days}`, `place {place, at}`,
   `wifi {ssid?, on}`, `bluetooth {device?, on}`, `charging {on}`, `battery {op, value}`,
@@ -309,8 +308,9 @@ import {
   TextField, NumberField, Switch, Slider, SegmentedButtons, Chip, FAB, IconButton,
   Icon, Avatar, Badge, Divider, Progress, Dialog, Toast, Wave,
   Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear,
-  useTheme, useHaptics, useHatchBarInset, useShared, useSharedList, useSharedText, useStore,
-  ThemeProvider,
+  useTheme, useHaptics, useHatchBarInset, ThemeProvider,
+  useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget,
+  GroupSwitch, InviteButton,
 } from '@hatch/kit';
 ```
 
@@ -367,152 +367,147 @@ import {
   so its last row ends above the bar. Never draw your own line, fade or bar at the bottom.
 - `<ThemeProvider seed="#hex">` around your root re-colours just this app.
 
-### Saving data: useShared vs useStore
+### Saving data: records
 
-Everything the person would expect to still be there tomorrow must be saved.
-Never keep it only in `useState`.
+Everything the person would expect to still be there tomorrow is saved as
+**records**. Never keep it only in `useState`. A record is a small JSON object
+in a **collection** (`messages`, `glasses`, `items`): one record per thing.
+Hatch adds `id`, `at` (when it happened, ms; defaults to now, pass `{at}` to
+log something earlier) and `by` (the device that last wrote it). At most 64 KB
+per record: files go in `db.files`.
 
-- **`useShared(key, initial)`**, like `useState` but saved, and shared across the
-  person's phones (once they pair a second phone; it already works locally).
-  Use it for anything they would expect to see on their other phone: lists,
-  notes, scores, settings, history. Values are plain JSON.
-- **`useSharedList(key)`** returns `{items, push, insert, update, remove, move, clear}`.
-  Use it for lists edited item by item (shopping list, to-dos): two phones can
-  add and tick at once and both edits survive.
-- **`useSharedText(key)`** returns `[text, setText]` for longer text several
-  phones may edit (notes).
-- **`useStore(key, initial)`**, like `useState`, saved on **this phone only**. For
-  things that belong to one device: the tab last open here, a dismissed hint.
+Records live in a **scope**:
 
-```tsx
-const [goal, setGoal] = useShared('goal', 8);
-const shopping = useSharedList<{ text: string; done: boolean }>('shopping');
-shopping.push({ text: 'Milk', done: false });
-shopping.update(0, { ...shopping.items[0], done: true });
-const [lastTab, setLastTab] = useStore('lastTab', 'today');
-```
-
-Keys are per app. Pick stable keys; renaming a key loses its data (if you must,
-read the old key and copy it over once).
-
-### The person's data: hatch.data collections
-
-Things that happen in the person's life and that other apps may want too go in
-a **collection**, not in `useShared`: glasses of water, puffs, runs, moods,
-meals, expenses, sleep. Collections are shared across all their apps on this
-phone, so "how did my water and vaping go this week?" can become an app that
-reads both, and a new water app starts with their history.
-
-- Name: `<topic>.<thing>`, lowercase, joined by dots: `water.glasses`,
-  `vaping.puffs`, `runs.sessions`. Each turn's prompt ends with a Hatch note
-  listing the collections on the phone and their fields. **Reuse an existing
-  collection** for the same kind of thing (same name, same field names and
-  types); never make a parallel one. Add new fields freely; never change what
-  an existing field means.
-- One record per event, with plain JSON fields. Hatch adds `id`, `at` (when it
-  happened, ms; defaults to now, pass `{at}` to log something earlier) and `app`.
-- The app that first writes a collection owns it. Reading or writing another
-  app's collection asks the person once ("Report wants to use your Water
-  data. Allow?"); if they say no, calls reject and `useCollection` gives
-  `error`. Show a calm sentence then. The home screen and the person's own
-  apps never ask each other: home may use any of their apps' collections, and
-  their apps may use any collection home started.
-- Keep app settings (goals, units, last tab) in `useShared` / `useStore`.
-- An existing app that keeps a log in `useShared`: when you next change it and
-  the log fits a collection, move it over once (read the old key, `add` each
-  entry with its time, then clear the key) and note it in NOTES.md.
+- **Personal** (`useData()`): this app's own records. They sync to the
+  person's other devices once they pair one (Home settings, Your devices),
+  and nowhere else. Use it for everything that is theirs: logs, notes,
+  settings, history, goals.
+- **A group** (`useData(groupId)`): records shared with the people in that
+  group (below).
 
 ```tsx
-import { useCollection } from '@hatch/kit';
-import hatch from 'hatch';
+import { useData, useList, useRecord, useTotals } from '@hatch/kit';
 
 type Glass = { ml: number };
-const today = useCollection<Glass>('water.glasses', { since: hatch.data.today() });
-// today.records: [{ id, at, app, ml }], live; today.ready; today.error
-<Button title="Add a glass" onPress={() => today.add({ ml: 250 })} />
-
-// Outside React (actions, effects): the same data
-const glasses = hatch.data.collection<Glass>('water.glasses');
-const n = await glasses.count({ since: hatch.data.today() });
-const week = await glasses.query({ since: hatch.data.daysAgo(6), newestFirst: true });
-await glasses.update(id, { ml: 300 });
-await glasses.remove(id);
-const all = await hatch.data.list(); // [{ name, owner }]
+const db = useData();                                     // add, put, update, del, get, page, totals, files
+const recent = useList<Glass>('glasses', { limit: 20 });  // newest first; recent.items, ready, hasMore, loadMore()
+const today = useTotals('glasses', { since: startOfToday }); // { count, sum: { ml }, ready }
+const goal = useRecord<{ n: number }>('settings', 'goal'); // one record by id
+await db.add('glasses', { ml: 250 });                     // new time-ordered id; shows at once
+await db.put('settings', 'goal', { n: 8 });               // a record whose id you choose
+await db.update('glasses', id, { ml: 300 });              // changes some fields; null deletes a field
+await db.del('glasses', id);
 ```
 
-Query options: `since`, `until` (ms or Date), `where` (equal fields), `limit`,
-`newestFirst`. Values never leave the phone; never write them into code or
-NOTES.md.
+- **Never load a whole collection.** `useList` shows a page (50 by default, at
+  most 500; `loadMore()` for the next) in `order` `newest` (default),
+  `oldest` or `id` (with `prefix`). Counts and sums come from `useTotals` /
+  `db.totals` (the engine keeps them; `since` / `until` / `where` for a
+  window), never from adding up `items`.
+- **Records that merge well.** Two devices may write at the same time,
+  offline. Each record merges on its own: the last write of a record wins, and
+  `update` keeps fields the other device did not change. So:
+  - One record per thing a person does (a message, an expense, a vote, a
+    glass), never one big object or array that everyone rewrites.
+  - When there must be one record, choose its id (`put('votes',
+    \`${option}_${me}\`, ...)`, `put('items', itemId('Milk'), ...)`): one vote
+    per person per option, one Milk however many add it.
+  - Work results out from records (balances, scores, whose turn), never keep a
+    running total yourself. Put that logic in `logic.ts`, pure and typed.
+- Collection names: a word or two in camelCase (`glasses`, `doneChores`). Each
+  turn's prompt ends with a Hatch note listing the collections your apps keep
+  and their fields. Reuse a collection for the same kind of thing; add fields
+  freely; never change what a field means.
+- Data that belongs to this device only and does not matter tomorrow (draft
+  text, which tab is open) stays in `useState`.
+- Things that change many times a second (a timer's ticks, a drag, sensor
+  readings) never go in records: keep them in `useState` and save the result
+  (the run, the final position) as one record.
+- Values never leave the person's devices; never write them into code or NOTES.md.
+
+Outside React (actions, effects), the same calls: `hatch.data()` (personal)
+and `hatch.data(groupId)` return the same `db`. `db.page(c, {after})` pages by
+hand.
+
+**Another of the person's apps.** `useList('glasses', { app: 'water' })` and
+`hatch.data({ app: 'water' })` read that app's personal records. The person
+is asked once ("Report wants to use your Water data. Allow?"); if they say no,
+`error` is set: show a calm sentence. Home and the person's own apps do not
+ask each other. Keep this to reading; each app writes its own records.
+
+**Files** (photos, PDFs, up to 64 MB): `const file = await db.files.add(bytes,
+{ name, type })`, keep `file` in a record, and `await db.files.uri(file)` gives
+a `file://` URI. In a group the file is fetched from whoever has it; it
+rejects if nobody who has it is online.
 
 ### Groups: apps shared with friends
 
 When the person wants to use an app **with other people** ("a Splitwise for my
 Lisbon trip with my mates", "a shopping list for the flat", "a chat for the
-climbing crew"), make it a **group app**. A group is the people who share the
-app's data. Every member's phone keeps an end-to-end encrypted copy and syncs
-with whoever is online, straight between phones (no server, nobody else can
-read it). Writes made offline merge when phones meet. Friends need Hatch.
+climbing crew"), the app keeps that data in a **group**. Every member's phone
+keeps an end-to-end encrypted copy and syncs with whoever is online, straight
+between phones (no server). Friends need Hatch.
 
-- Put `"groups": true` in app.json. That shows "Add someone" in Hatch.
-- `useGroup()` gives the app's group (`group`, `info`, `status`, `create`).
-  Before there is one, show `<GroupStart>`: a name field and Start.
-- `useGroupList<T>(group, 'name')` is a live collection: `items`, `add`,
-  `set`, `update`, `remove`. Collection names are lowercase (`expenses`,
-  `items`, `messages`). Each record gets `id`, `at` (ms), `by` (the member id
-  who last wrote it) and `first` (who added it). At most 64 KB per record:
-  put photos and files in `group.files`.
-- Show `status` at the top ("3 of 5 here now", "Up to date just now") and an
-  `<InviteButton group={group} />` ("Add someone": link + QR code). Members
-  who joined have no Hatch bar in the app, so the button must be in the app.
-- Names come from `info.members` (`id`, `name`, `me`, `online`, `creator`).
-  Store member **ids** in records, never names.
-- Design for merging. Two phones may write at the same time, offline:
-  - One record per thing a person does (an expense, a message, a vote), not
-    one big shared object.
-  - When everyone should end up with one record, choose the id yourself
-    (`set(itemId('Milk'), ...)`, `add(v, { id: \`${photo}_${me}\` })`): one
-    like per person, one vote per person per option.
-  - `update` merges fields, so two people changing different fields both win.
-  - Work results out from the records (balances, scores, whose turn), never
-    store totals. Put that logic in `logic.ts`, pure and typed.
-- Data that is only for this phone (draft text, which tab is open) stays in
-  `useState` / `useStore`, not in the group.
-- The person who made the group sends the app with it: friends get the app
-  from the group, locked like any app from someone else. Later changes the
-  creator makes reach everyone (each member can Undo on their phone).
+- **One app, many groups.** A chat app has a group per chat; a trip app a group
+  per trip. `<GroupSwitch name="Trip Split" title="Split costs with friends"
+  placeholder="Trip to Lisbon">{(group, back) => <Trip group={group} back={back} />}</GroupSwitch>`
+  is the whole first screen: the list of this app's groups, Start another, and
+  with one open, your screen for it (put `<AppBar onBack={back} />` on it).
+- Inside a group: `useData(group.id)`, and `{ group: group.id }` on `useList`,
+  `useRecord`, `useTotals`. `useGroup(group.id)` gives live `info` (members,
+  who is online, `me`) and `status` ("3 of 5 here now"): show it at the top.
+- **Invites**: `<InviteButton groupId={group.id} />` ("Add someone": a link
+  and its QR code, valid 7 days). Put it in the app: members who joined have no
+  Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
+  an invite link in this app on the group (GroupSwitch does this; with your own
+  screens use `useOpenTarget()`).
+- `useGroups()` lists this app's groups and has `create({name})`,
+  `invite(id)`, `join(link)`, `leave(id)`, `remove(id, memberId)` (only who made
+  it; they keep what they saw and see nothing new), `rename(id, name)`.
+- Store member **ids** (`info.me`, `members[].id`, a record's `by`), never names.
+- The person who made a group sends the app with it: friends get it locked,
+  like any app from someone else, and later changes reach them.
 
 ```tsx
-import { GroupStart, InviteButton, useGroup, useGroupList } from '@hatch/kit';
-import hatch, { type GroupFile } from 'hatch';
-
-type Expense = { what: string; cents: number; paidBy: string; split: string[] };
-const g = useGroup();
-const expenses = useGroupList<Expense>(g.group, 'expenses');
-if (!g.ready) return <Screen><AppBar title="Trip Split" /></Screen>;
-if (!g.group || !g.info) return <GroupStart title="Split costs with friends" placeholder="Trip to Lisbon" onStart={g.create} />;
-// g.info: { id, name, me, members, online, lastSync, ... }; g.status: "2 of 4 here now"
-await expenses.add({ what: 'Dinner', cents: 4200, paidBy: g.info.me, split: [] });
-<InviteButton group={g.group} />
-
-// Files (photos, PDFs, up to 64 MB): stored on the phone that added them,
-// fetched from whoever has them.
-const [p] = await hatch.photos.pick();
-const file: GroupFile = await g.group.files.add(await hatch.photos.read(p.uri), { name: 'photo.jpg', type: 'image/jpeg' });
-await photos.add({ file, caption });
-const uri = await g.group.files.uri(file); // file://...; rejects ERR_GROUP_UNAVAILABLE if nobody who has it is online
+const db = useData(group.id);
+const expenses = useList<Expense>('expenses', { group: group.id, order: 'oldest', limit: 500 });
+await db.add('expenses', { what: 'Dinner', cents: 4200, paidBy: info.me, split: [] });
 ```
-
-Outside React: `hatch.group.list()`, `hatch.group.create(name)`,
-`hatch.group.open(id)` give the same `Group`: `collection(name)` (`add`, `set`,
-`update`, `remove`, `get`, `list`, `subscribe`), `files`, `members()`, `me()`,
-`invite()`, `rename(name)`, `remove(memberId)` (they keep what they saw, see
-nothing new), `leave()`, `subscribe(fn)`. Examples: `examples/trip-split`,
-`photo-feed`, `file-drop`, `group-chat`, `shopping-list`, `meetup-poll`,
-`chores`, `word-game` (each has `logic.ts`).
 
 Honest limits, for your replies: changes reach a friend when both phones are
 online at the same time; Hatch checks in about every 30 minutes in the
-background, and Android may stretch that. Nobody keeps a copy on a server.
+background, and Android may stretch that.
+
+### Opened for something: `handles` and `useOpenTarget`
+
+Hatch opens an app for three things, only when app.json says it may:
+
+```json
+"handles": { "invite": true, "open": ["messages"], "share": ["text/plain", "image/*"] }
+```
+
+- `invite`: an invite link to one of its groups was joined.
+- `open`: a tap on its notification about a record. Send it with
+  `hatch.device.notify({ title, body, open: { group, collection: 'messages', id } })`.
+- `share`: another Android app shared text, a link or files to it ("Send to").
+
+`useOpenTarget()` (or `hatch.app.onOpen(fn)` outside React) gives
+`{ group?, collection?, id?, share?: { text?, subject?, uris?, type } }`, a new
+object each time, or null when opened from the home screen. Show what it names
+(open that group, scroll to that record, start a new entry from the shared
+text). The checks refuse an app that declares `handles` and never reads them,
+and an app that makes invite links without `"invite": true`.
+
+### Examples
+
+- **A group chat with many chats**: `examples/group-chat` (GroupSwitch, a page
+  of messages with loadMore, reactions and read marks as their own records).
+- **A household list**: `examples/shopping-list` (one record per item, its id
+  from its name, so two people adding Milk offline get one Milk).
+- **A private log that syncs to your devices**: `examples/water` (personal
+  records, `useTotals` for today, an action for the Hatch bar).
+- More groups: `trip-split`, `chores`, `meetup-poll`, `word-game`,
+  `photo-feed`, `file-drop` (each has `logic.ts`).
 
 ### Workers: an app's own background part with real networking
 
@@ -578,15 +573,15 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 
 - `hatch.app`: `id`, `reload()`, `close()`, `log(...args)`, `openApp(id)`,
   `broadcast(channel, data)`, `onMessage(fn)` (messages from other open apps).
-- `hatch.device`: `info()`, `notify({title, body?, id?})`, `keepAwake(on)`,
+- `hatch.app.openTarget()`, `hatch.app.onOpen(fn)`: what Hatch opened the app for
+  (see "Opened for something").
+- `hatch.device`: `info()`, `notify({title, body?, id?, open?})`, `keepAwake(on)`,
   `openUrl(url)`, `share(text)`, `startIntent({action?, data?, package?, extras?})`,
   `launchApp(packageName)`.
-- `hatch.store`: `get(key)`, `set(key, value)`, `delete(key)`, `all()` (same data as `useStore`).
-- `hatch.shared.doc()`: the app's own Yjs `Y.Doc`, for custom shared structures
-  (`useShared*` covers almost everything; prefer them).
-- `hatch.data`: the person's collections, shared across apps (see "The person's
-  data" above): `collection(name)` with `add`, `update`, `remove`, `get`,
-  `query`, `count`, `subscribe`; `list()`; `today()`, `daysAgo(n)`.
+- `hatch.data()`, `hatch.data(groupId)`: records (see "Saving data"): `add`,
+  `put`, `update`, `del`, `get`, `page`, `totals`, `files`.
+- `hatch.groups`: this app's groups: `list()`, `create({name})`, `info(id)`,
+  `members(id)`, `invite(id)`, `join(link)`, `rename`, `remove`, `leave`.
 - `hatch.automations`: rules (see "Rules" above): `set(rules)`, `list()`,
   `setEnabled(key, on)`, `runNow(key)`, `runs()`, `on(trigger, fn)`, `emit(name, data)`,
   `state()`, `places()`, `describe(trigger)`. Every app's rules (`listAll()`) asks once.
@@ -717,7 +712,7 @@ const people = await hatch.contacts.list({ query: 'Sam' });   // [{id, name, pho
 const soon = people.filter((p) => p.birthday);                  // "1990-04-12" or "--04-12"
 const [photo] = await hatch.photos.pick();                      // [] if they backed out
 <Image source={{ uri: photo.uri }} style={{ width: 120, height: 120 }} />
-// keep photo.uri with useShared to show it again later; hatch.photos.read(uri) gives the bytes
+// keep photo.uri in a record to show it again later; hatch.photos.read(uri) gives the bytes
 ```
 
 ```tsx
@@ -1008,10 +1003,9 @@ and cannot be fixed, all of them go back.
   here first if it is missing, see Actions). It runs without opening the app,
   like the Hatch bar's "log a puff", and resolves `{ ok, text, undo }`: show
   `text` for a moment, and offer Undo when `undo` is there.
-- To show this app's numbers somewhere else, keep them in a `hatch.data`
-  collection (see "The person's data") and read it there with `useCollection`.
-  Home reads the person's own apps' collections without asking. Never read
-  another app's `useShared` or `useStore` keys.
+- To show this app's numbers somewhere else, keep them as records (see "Saving
+  data") and read them there with `useTotals(c, { app })` or `useList(c, { app })`.
+  Home reads the person's own apps' records without asking.
 - Never remove or rename another app's actions, saved keys or screens to make
   your change fit.
 - Apps from someone else (received, or from a group) are locked: never change
@@ -1020,12 +1014,12 @@ and cannot be fixed, all of them go back.
 
 ```tsx
 // In ../home: a "Log a puff" button for the quit-vaping app, with today's count
-import { Button, Text, useCollection } from '@hatch/kit';
+import { Button, Text, useTotals } from '@hatch/kit';
 import hatch from 'hatch';
 
-const puffs = useCollection('vaping.puffs', { since: hatch.data.today() });
+const puffs = useTotals('puffs', { app: 'quit-vaping', since: startOfToday });
 const [line, setLine] = React.useState<string | null>(null);
-<Text>{`${puffs.records.length} puffs today`}</Text>
+<Text>{`${puffs.count} puffs today`}</Text>
 <Button
   title="Log a puff"
   onPress={async () => {
@@ -1248,7 +1242,7 @@ The kit, the host's libraries or the built-in apps changed under it.
 - Adapt to the new kit: read `../../sdk/kit.d.ts` and `../../sdk/hatch.d.ts`
   for what an import or prop is called now, and change the app's code to match.
   Never copy an old version of the kit into the app.
-- Never change stored data or its shape (`useShared`/`useStore` keys, files).
+- Never change stored data or its shape (collection names, record fields, files).
   In `home`, never touch `layout.json`.
 - Hatch runs the checks and a test run after your turn. Make them pass.
 - End with the usual SUMMARY line. The person sees a "Fixing ..." screen

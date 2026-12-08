@@ -43,6 +43,55 @@ access > Hatch off).
       shows messages (after Hatch's own OK for WhatsApp notifications).
 - [ ] 9. Battery: with an appOpened rule on and usage access on, a normal day; note any battery
       or heat difference (the 2 s poll's cost needs measuring).
+## One data layer: records, groups, your devices (APK after the feat/one-data-layer merge; needs two phones with this APK)
+
+This build drops the old saved state (useShared, useStore, hatch.data) with no migration: apps
+start empty and the after-update pass moves their code to the new API. Phone A and phone B.
+
+**Two-device personal sync**
+- [ ] A: Home settings shows **Your devices** with this phone. Tap **Add a device**: a code
+      and a QR code. Send it (Send it) to B.
+- [ ] B: Home settings, **Join my other device**, paste the code, Join. "Done. Your data is on
+      both devices now." How long did it take? (needs measuring: write the seconds here.)
+- [ ] Both: Your devices lists both phones; the other one says "Here now".
+- [ ] A: open Water (or any app that logs), add 3 glasses. B: the same app shows 3 without a
+      restart. How long?
+- [ ] B: add one while A is in airplane mode. A back online: both show 4.
+- [ ] A: **Take out** B. B keeps what it had; new glasses on A no longer reach B.
+
+**Group chat with two groups**
+- [ ] A: Group Chat (from examples): start "Climbers", then go back and start "Family". The
+      list shows both.
+- [ ] A: in Climbers, Add someone: the link and QR code. Send the link to B.
+- [ ] B: tap the link: Join. Group Chat opens **on Climbers** (not the list).
+- [ ] Write from both sides; messages show at once on the writer's phone and within a few
+      seconds on the other (how long?). Long-press a message, react; the other sees it.
+- [ ] A: invite B to Family too. B's list shows both chats; Climbers messages never show in
+      Family.
+- [ ] Scroll up in a chat with more than 50 messages: Older messages loads the rest.
+
+**Invite routing**
+- [ ] B: with Group Chat already open on another screen, tap a second invite link: the app
+      comes to the front on the new group.
+- [ ] An app without `"handles": {"invite": true}` cannot make invite links (its checks fail
+      when Claude makes one).
+
+**Share-to routing**
+- [ ] Make an app that takes shared text ("a reading list I can share links to"). Its app.json
+      has `"handles": {"share": ["text/plain"]}`.
+- [ ] Chrome, Share a page: **Hatch** is in the share sheet. Pick it: with one such app it
+      opens at once with the link; with two, "Send to" lists them.
+- [ ] Share a photo from Gallery to an app with `"share": ["image/*"]`: the app gets the picture.
+
+**Notification taps**
+- [ ] An app that notifies with `open` (a chat message): tap the notification; the app opens
+      on that group and message.
+
+**Rules on records**
+- [ ] "At 21:00 if I've had fewer than 6 glasses, nudge me": the rule fires with the right
+      count from the new records.
+
+---
 
 ## Share an app as a link (APK after the feat/share-link merge; needs two phones with this APK)
 

@@ -341,7 +341,7 @@ changed again since gets just that change reversed, or is left as it is if that 
 applies). Locks hold: an app from someone else is never changed by another app's turn, and a turn
 for an app from someone else changes only its own folder; hatchd puts any such change back.
 `hatch.apps.action(appId, action, params)` lets home run an app's action without opening it (as
-the bar does), and home reads the owner's own apps' `hatch.data` collections without asking.
+the bar does), and home reads the owner's own apps' records without asking.
 
 ### 4.3 hatchd protocol
 - **Where it runs:** hatchd is a Node daemon shipped in the APK (`assets/hatchd/`). Setup copies it into Termux.
@@ -420,8 +420,8 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
   instance (`HatchMiniApp` with `selfTest: true`). Pictures come from the ImageReader. Taps are
   real `MotionEvent`s dispatched into that window. Nothing shows on the screen and no permission
   is needed: an app may always use its own private display.
-- The app runs on a **scratch copy of its data**: `useShared` and `useStore` read the real data
-  and keep writes in memory only; side effects (notifications, intents, launching apps, opening
+- The app runs on a **scratch copy of its data**: its records are read from the real app
+  and writes are kept in memory only; side effects (notifications, intents, launching apps, opening
   links, shell, sockets, Bluetooth, Nearby, `app.ask`) do nothing. Usage is not recorded.
   A test run never fails an app for what it leaves out (`app/src/runtime/testRun.ts`):
   subscriptions (`launcher.on`, `notifications.on`, ...) return a no-op unsubscribe; phone data
@@ -481,7 +481,7 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
 - The turn: self-test before; a prompt with the usage digest, the pictures and errors, asking
   Claude to reason about what the owner is trying to do, and make **one** focused improvement
   (speed, look, ease of use, or a small, clearly wanted feature). It **must not delete data or
-  change how stored data is shaped** (`useShared`/`useStore` keys and value shapes,
+  change how stored data is shaped** (collection names and record fields,
   files). All checks must pass, then a self-test after.
 - It lands as a normal history entry with Undo, marked "Overnight" (git trailer
   `Hatch-Auto: overnight`). Claude's last line, `SUMMARY: <what>: <why from usage>`, becomes the
@@ -602,7 +602,7 @@ The fixed component kit, compiled into the host. **Mini-apps build from it**, an
 - **Input:** `Button` (filled / tonal / text), `FAB`, `TextField`, `NumberField`, `Switch`, `Slider`, `SegmentedButtons`, `DateTime` pickers, `Search`.
 - **Feedback:** `Toast`, `Progress`, `Skeleton`.
 - **Motion and drawing:** `Animated*` presets, `Wave` (the Hatch wave), and Skia `Canvas` helpers for charts and meters.
-- **Hooks:** `useTheme()`, `useShared(key, default)` (synced across your phones, §6.6), `useStore(key, default)` (this phone only), `useHaptics()`, `useHatchBarInset()`, `useNearby()`, `useBle()`.
+- **Hooks:** `useTheme()`, `useData()`, `useList()`, `useTotals()`, `useGroups()` (records, §6.6), `useHaptics()`, `useHatchBarInset()`, `useNearby()`, `useBle()`.
 - **Launcher components** (used by `home`, available to any app): `AppIcon`, `AppGrid`, `Dock`, `Folder`, `Drawer`, `WidgetSlot` (wraps `<HatchWidget>`), `NotificationDot`.
 - Every kit component is tagged for point-at mode (§4.0).
 
@@ -696,49 +696,116 @@ groups process) and `SharedApps.kt` (native).
   3. hatchd replaces home's code with theirs (their `layout.json` only if chosen; `.hatch/` and the owner's data never), and commits "Use Sam's home screen": one card in home's Changes, and Go back puts the old home back. If the new home fails, safe mode (§3.3) offers Undo.
   The received home runs as home (trusted), not locked: choosing it is the same decision as unlocking an app, and the words say so.
 
-### 6.6 Shared state that syncs across your phones
+### 6.6 The one data layer (owner decision 2026-12-08)
 
-Every mini-app gets **state that's the same on all of the owner's phones**, by default, with no setup in the app. Build the API and local storage now (A2/A3) and the syncing later (§11), so apps written today sync automatically once syncing ships.
+Every app keeps its data as **records** in one store per phone, in one of two kinds of
+**scope**: the owner's **personal** scope (synced to their own devices) or a **group** (synced
+to its members, §6.10). One API for both; apps never write merge logic.
 
-**The API (built on Yjs, a pure-JS CRDT library, compiled into the host runtime)**
-- Kit hooks: `useShared(key, default)` returns `[value, set]`, like `useState`, but persistent and synced. Also `useSharedList(key)` and `useSharedText(key)` for lists and collaborative text.
-- Lower level: `hatch.shared.doc()` gives the app's own `Y.Doc` for anything custom.
-- `miniapp-CLAUDE.md` tells Claude to use `useShared` for any data the user would expect to see on their other phone (lists, notes, scores, settings). Use `useStore` only for things that belong to one device (e.g. "last tab open on this phone").
-- Edits from different phones merge automatically without conflicts; that's the point of the CRDT. Apps never write merge logic.
+**One store, one process.** The phone has one Corestore, opened only by the long-lived Bare
+data engine (`packages/bare`, `groups` mode, started by `GroupsEngine.kt`; files in
+`files/hatch/groups`, private, not in Auto Backup). Corestore takes a file lock, so nothing
+else may open it: rules, the kit and Hatch's own screens all call the engine. Rules due at the
+same wake share one engine start (the process stays up; its swarm suspends 2 minutes after
+Hatch leaves the front). On start the engine deletes old RocksDB `LOG.old.*` files, keeping
+the newest 3 per folder.
 
-**Local storage**
-- Each app's doc is persisted in Hatch's private storage as an append-only update log, compacted periodically, and included in backup (§13).
+**Scopes.** Each scope is one encrypted Autobase with a Hyperbee view.
+- Personal: writers are the owner's devices. Each app's records sit under its app id
+  (namespace), so an app reaches only its own unless the owner allowed another app's (§6.7).
+- Group: one Autobase per group; an app can have many groups. A group's records have no
+  namespace: the group belongs to one app.
 
-**My phones** (pairing, done once)
-- Settings → My phones → *Add a phone*: tap the two phones together (Nearby), or scan a QR code. Pairing shares a random group key, stored in the Android Keystore.
-- All sync traffic is encrypted end to end with that key (AES-GCM; add a small native `hatch-core` crypto helper now, since it's native).
-- Paired phones also sync **the apps themselves**: when an app is created or changed on one phone, its source and bundle are sent to the others, so all phones have the same apps with the same data.
+**Records.** `{v, at, by}` under `r/<ns>/<collection>/<id>`: your fields, `at` (when it
+happened, ms; default now) and `by` (the device that last put it). Ops: `put` (whole record),
+`update` (field merge, `null` deletes a field), `del`. The view applies them deterministically
+on every device. **Last writer wins per record**, so apps keep many small records (one message,
+one item, one vote) and choose ids when two writes must become one record. At most 64 KB per
+record. Collection names: `^[A-Za-z][A-Za-z0-9_.-]{0,47}$`; ids `^[A-Za-z0-9_-]{1,64}$`.
 
-**How phones sync, best route first, all automatic**
-1. **Same room:** Nearby Connections. Works with no internet.
-2. **Same Wi-Fi:** mDNS discovery plus a direct TCP connection.
-3. **Far apart:** Google Drive's hidden app folder (`appDataFolder`) as an encrypted mailbox. Each phone uploads its new updates as small files and reads the others', then compacts old ones. This uses the user's own Google account and costs nothing; Google only ever sees encrypted data. It needs Google sign-in with the `drive.appdata` scope, which is shared with the backup fallback in §13.
+**Reads never scan.** `records` returns a page (1 to 500, `next` cursor) by `newest` /
+`oldest` (a time index `t/<ns>/<c>/<at>/<id>` kept in the view) or `id` (with `prefix`).
+**Aggregates**: the view keeps `count` and the sum of every number field per collection,
+updated in apply, so a stored total costs one get (measured 0.08 ms on the Mac, loaded);
+`since` / `until` / `where` walk the time index for that window only (cap 5000 records,
+`capped` when cut). `catalog` lists collections with field types and counts (Hatch only).
 
-**Rules**
-- Received apps sync their own state between the owner's phones like any other app, with no grant needed. They never get access to other apps' docs.
-- A "Synced" / "Syncing…" indicator lives in the app's conversation sheet, not in the app's UI, so apps stay clean.
-- **Other people's phones:** see §6.10 Groups (`hatch.group`), which replaced the planned `hatch.shared.room(name)`.
+**Blobs.** Files go on Hyperblobs, one core per scope and namespace, encrypted with a key
+derived from the scope's key. A record keeps the reference `{hatchFile, scope, core, blob,
+size, name, type}`; `fileGet` downloads from whoever has it. Up to 64 MB a file.
 
-### 6.7 Personal data shared across apps (owner decision 2026-12-06)
+**High-frequency state stays out.** An Autobase op per tap is fine; one per animation frame,
+drag or sensor sample is not (every op is signed, replicated and kept). Apps keep that in
+`useState` and write the result as one record.
 
-One store on the phone, in typed **collections** named `<topic>.<thing>` (`water.glasses`, `vaping.puffs`). It lets the owner ask for "an app that shows how my water and vaping went this week" and get one that reads both, and lets a new app start with the owner's history. Asked as a question on home ("how did my water go this week?"), it goes to the Hatch agent, which answers as a chat: it sees the collections but not their values, so it says so and offers to make that app (owner 2026-12-07: a question never makes an app by itself).
+**The kit API** (`packages/kit/src/records.ts`, `dataHooks.tsx`; `sdk/kit.d.ts`)
+- `useData()` / `useData(groupId)` (and `hatch.data()` / `hatch.data(groupId)` outside React):
+  `add`, `put`, `update`, `del`, `get`, `page`, `totals`, `files.add`, `files.uri`.
+- `useList(c, {limit, order, prefix, group?})` (live, cached, paginated: `items`, `ready`,
+  `hasMore`, `loadMore`), `useRecord(c, id)`, `useTotals(c, {since, until, where})`.
+- Groups: `useGroups()` (`groups`, `create`, `invite`, `join`, `leave`, `remove`, `rename`,
+  `members`), `useGroup(id)` (`info`, `status`), and `<GroupSwitch>`, `<InviteButton>`.
+- `useOpenTarget()` (below).
 
-**Decisions**
-- **API:** `hatch.data.collection<T>(name)` with `add`, `update`, `remove`, `query({since, until, where, limit, newestFirst})`, `count`, `subscribe`; `hatch.data.list()`; the kit hook `useCollection(name, query)`. Records are `{id, at, app, ...fields}`; `at` is when it happened (defaults to now).
-- **Storage:** one append-only JSON-lines file per collection in Hatch's private storage (`files/hatch/data/<name>.jsonl`), the same pattern as the `useShared` logs. A line is a record version `{id, at, app, v}` or a delete `{id, del}`; the newest line for an id wins. A native module (`HatchData`) appends, loads, compacts (natively, under one lock) and sends each new line to the other trusted React instances, so home and the shared instance see the same data at once. Phone-to-phone sync later is a union by record id, so no CRDT library is needed.
-- **Ownership and grants:** the app that first writes a collection owns it. Another app that reads or writes it asks once: "{name} wants to use your {owner} data. Allow?" (Always / Allow once / No), stored natively in Hatch's private storage. Received apps get **no** data access, checked natively per React instance, until the owner allows the `data` capability; then the same per-collection asks apply.
-- **Claude's view:** the host sends hatchd each collection's name, owner and field types (never values or counts). hatchd adds them to every turn's prompt, so Claude reuses existing collections instead of inventing parallel ones. Data never leaves the phone.
-- **Existing apps:** no migration. `useShared` and `useStore` stay as they are (app-private state); Claude moves an app's history into a collection when the owner next changes that app, if it fits.
+**The JS cache.** One cache per app, scope, namespace and collection, in each React instance.
+Writes apply optimistically: they show in every watched list at once and are replaced by the
+engine's answer (or taken back, and the call rejects). The engine's `change` events
+(`{scope, ns, collection}`, from this device or another) reload the watched windows, totals
+and records of that collection, debounced. Measured in `packages/kit/test/records.test.ts`
+(fake engine, so kit overhead only): a write is visible in the list 0.02 to 0.04 ms (median)
+after the call. The engine path is in `packages/bare/test/data.test.js`: put until readable
+7 to 17 ms median on a loaded Mac (phone: needs measuring).
+
+**Calls and who may make them** (`packages/bare/src/route.js`). Frames carry `as` (the calling
+app, set natively from its React instance; an app from someone else always uses its own id)
+and `ns`. Apps reach their own namespace and their own groups. Hatch (no `as`) reaches
+everything, including devices and share links. Native (`HatchBareModule.engineCall`) checks
+`ns` against the owner's data grants before sending.
+
+**Intents: Hatch opens an app for something.** app.json `"handles"`:
+`{"invite": true, "open": ["messages"], "share": ["text/plain", "image/*"]}`.
+- `invite`: JoinActivity opens the app on the group it joined.
+- `open`: a tap on the app's notification (`hatch.device.notify({..., open: {group?, collection,
+  id}})`) opens it on that record (home's instance listens for taps).
+- `share`: Android "share to" (ShareToActivity) lists the apps that take the type; files are
+  copied into Hatch's cache first.
+The app gets `{group?, collection?, id?, share?, at}` from `useOpenTarget()` /
+`hatch.app.onOpen`, at launch (`open` launch prop) and when already open (`onOpenTarget`).
+Targets name a scope and a record, never a screen. hatchd's checks (`hatchd/src/handles.mjs`)
+re-validate the declarations on every change: the shape, `"invite": true` for apps that make
+invite links, and code that reads the target.
+
+**Self-tests** (SPEC 4.4) read the real app's records and keep their writes in memory.
+
+### 6.7 The owner's devices, and other apps' records (owner decisions 2026-12-06, 2026-12-08)
+
+**Own devices.** Home settings, Your devices: *Add a device* shows a one-time code (10 minutes)
+and its QR code; *Join my other device* takes the code pasted on the other device. Blind
+pairing, as for group invites. The joining device switches to the owner's personal scope and
+copies its own records (and files) into it, so both end with the union. *Take out* moves the
+personal scope to new keys the removed device does not get (it keeps what it had). Scanning the
+QR code from the joining device is not built (paste only).
+
+**Another app's records** (to be replaced by `uses` and `connect.json`, design/DEPENDENCIES.md).
+`useList(c, {app})`, `hatch.data({app})` read another app's personal namespace. The owner is
+asked once ("{name} wants to use your {owner} data. Allow?", Always / Allow once / No; answers
+in `files/hatch/data/_grants.json`). Home and the owner's own apps do not ask each other. An
+app from someone else first needs the `data` capability. The path is isolated in one place
+(`ctxFor` in `records.ts`, `HatchDataModule.mayUse`) so it can be swapped.
+
+**Claude's view.** The host sends hatchd each app's collections and field types (`catalog`,
+never values or counts); hatchd adds them to every turn's prompt so Claude reuses them.
+
+**Rules** read and write records through the engine: a `data` state asks `totals` (the rule's
+app, or `app`), a `write` step puts a record as the rule's app, and a `data` trigger fires on
+the engine's change events for that collection (only while the engine runs).
 
 **Rejected**
-- expo-sqlite: a second storage system with its own migrations, no change events between the two React instances, and harder to merge for sync.
-- One Yjs doc per collection: compacting safely while two React instances append needs Yjs in native code; records do not need a text CRDT.
-- Files on /sdcard: hatchd could read them, but so could received apps and every other app with storage access.
+- One process per scope: Corestore's lock makes a second process fail, and each start costs
+  about 0.9 s on the phone (measured).
+- Yjs for app state (the old `useShared`): one document per app had no paging and no
+  aggregates, and merged a whole JSON value per key.
+- expo-sqlite next to the engine: two stores with two sync paths.
 
 ### 6.8 Actions: use an app from the bar without opening it (owner decision 2026-12-06)
 
@@ -772,7 +839,7 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
 ```json
 { "id": "waterNudge", "name": "Water nudge",
   "when": { "type": "time", "at": "21:00" },
-  "if": [ { "type": "data", "collection": "water.glasses", "since": "today", "measure": "count", "op": "<", "value": 6 } ],
+  "if": [ { "type": "data", "collection": "glasses", "since": "today", "measure": "count", "op": "<", "value": 6 } ],
   "do": [ { "type": "notify", "body": "Time for water", "buttons": [ { "label": "Add a glass", "action": "addGlass" } ] } ] }
 ```
 
@@ -991,18 +1058,14 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 - Wire: stdin/stdout frames, JSON lines plus binary frames (`{"bin":1,"n":N,...}\n` + N bytes);
   stderr is the job's log. Lines up to 1 MB, binary frames up to 16 MB.
 
-**Groups** (`hatch.group`, kit `useGroup`, `useGroupList`, `InviteButton`, `GroupStart`)
-- A group is an encrypted Autobase (multi-writer log) with a Hyperbee view, one per group,
-  in Hatch's private storage (`files/hatch/groups`, never /sdcard). Each phone has one
-  Ed25519 key (Corestore), also its swarm identity, so a connection tells who is online.
-- Records: `collection/id -> {v, at, by, first}`; `put`, `patch` (field merge, `null` deletes),
-  `del`. The view applies only ops of current members, deterministically on every phone.
-  Files: Hyperblobs, encrypted, fetched from whoever has them (64 MB each). The app itself is
-  not a file: it travels as its share link (below).
+**Groups** (`hatch.groups`, `hatch.data(groupId)`; kit `useGroups`, `useGroup`, `GroupSwitch`, `InviteButton`)
+- A group is a scope of the one data layer (§6.6): an encrypted Autobase with a Hyperbee view,
+  one per group, many per app. Each phone has one Ed25519 key (Corestore), also its swarm
+  identity, so a connection tells who is online. The view applies only ops of current members.
 - **Scope.** An app reaches only its own groups: native sets the caller's app id for every
   call, and the engine checks it. Received apps keep the received-app locks (§13); groups
-  need no grant (like `useShared`, data stays in Hatch and goes only to members). Join, app
-  packages and sync control are Hatch's own calls.
+  need no grant (data stays in Hatch and goes only to members). Join, app packages and sync
+  control are Hatch's own calls.
 - **Invites.** `https://hatch.mempoolsurfer.com/j/<id>#<invite>`: the secret is only in the
   fragment (never sent to the website), plus a QR code. Blind pairing: any member who is online
   can admit (the invite is a record in the group). Valid 7 days. Android App Link
@@ -1082,14 +1145,15 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 **`hatch.fs`**
 - `read`, `write`, `list`, `delete`, `exists`. Relative paths resolve to the app's own folder.
 
-**`hatch.store`**
-- Per-app persistent key/value: `get`, `set`, `delete`, `all`. Backs the kit's `useStore`.
+**`hatch.data`, `hatch.groups`** (§6.6)
+- `hatch.data(scope?)`: `add`, `put`, `update`, `del`, `get`, `page`, `totals`, `files`. `hatch.groups`: `list`, `create`, `info`, `members`, `invite`, `join`, `rename`, `remove`, `leave`.
+- `hatch.app.openTarget()`, `hatch.app.onOpen(fn)`: what Hatch opened the app for.
 
 **`hatch.device`**
-- `info()`, `notify({title, body, id?})`, `keepAwake(bool)`, `openUrl()`, `share(text)`, `startIntent({action, data, extras, package})`, `launchApp(pkg)`.
+- `info()`, `notify({title, body, id?, open?})`, `keepAwake(bool)`, `openUrl()`, `share(text)`, `startIntent({action, data, extras, package})`, `launchApp(pkg)`.
 - Sensors, location, camera, audio, clipboard and haptics use the preinstalled Expo modules directly, gated the same way.
 
-**Phone data** (owner decision 2026-12-06; `modules/hatch-personal`; not the same as `hatch.data`, §6.7). Each one is a grant the owner allows per app, for their own apps too (§13).
+**Phone data** (owner decision 2026-12-06; `modules/hatch-personal`; not the same as `hatch.data`, §6.6). Each one is a grant the owner allows per app, for their own apps too (§13).
 - `hatch.health`: Health Connect, read only. `steps({from, to?, by?: day|hour|total})`, `stepsToday()`, `hasStepData()` (false when nothing on the phone wrote steps in 30 days, so an app says so instead of 0), `sleep(range)`, `heartRate(range)`, `exercise(range)`, `status()`, `openSettings()`. Granted per kind (`health:steps`, `health:sleep`, `health:heartRate`, `health:exercise`; owner 2026-12-06): one ask names only the kinds the app reads (app.json `health: [...]` if set, else the `hatch.health.*` calls in its code), and Health Connect's own sheet asks only for those. The old all-in-one `health` grant still covers every kind.
 - `hatch.calendar`: `calendars()`, `events(range)` (the same event in two calendars, same title, start and end, comes once); `addEvent`, `updateEvent`, `deleteEvent` need the separate `calendarWrite` grant and only touch events the app added.
 - `hatch.contacts`: `list({query?, limit?})`, `get(id)`: names, numbers, emails, birthdays. Read only.
@@ -1219,7 +1283,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
   - a minimal engine setup and Claude sign-in (working, not yet beautiful);
   - the Hatch bar: text input, plus Working and Done states with a simple wave;
   - per-app sessions with `NOTES.md`, and new apps opening automatically;
-  - `useShared` / `useStore` with local storage only (syncing comes later), so every app is written sync-ready from day one.
+  - app state saved on the phone (now records in the one data layer, §6.6).
 - **A3. Change an app.** The Hatch bar inside apps, the conversation sheet, undo and history, auto-fix, error boundaries, and `theme.json`.
 - **A4. Become the launcher.** The owner sets it as their home screen at this step.
   - the HOME activity;
@@ -1234,7 +1298,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 - **Then:**
   1. `hatch.net` + `udp-ping`; `hatch.ble` + `ble-scanner`.
   2. `hatch.nearby` + `nearby-chat`; sharing apps (now a link, §6.5); `.hatch` files; the sandbox for received apps.
-  3. Background mode, `hatch.wifiDirect`, `hatch.fs`, `hatch.store`, `hatch.shell`, `hatch.app.ask`, self-update, backup.
+  3. Background mode, `hatch.wifiDirect`, `hatch.fs`, `hatch.shell`, `hatch.app.ask`, self-update, backup.
   4. **Sync across my phones (§6.6):** pairing, the Nearby and Wi-Fi routes, then the Google Drive mailbox, then syncing the apps themselves.
   5. The website (§14). This can happen any time after A2.
   6. **v2: bundled runtime.** Ship Node, git and esbuild as `jniLibs/arm64-v8a/lib*.so`, run them from `nativeLibraryDir`, and put `HOME`/`PREFIX` inside Hatch's data folder. hatchd then runs in-process, Termux is no longer needed, and onboarding screens 2 and 3 disappear.
