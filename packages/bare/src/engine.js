@@ -1,10 +1,13 @@
-// The groups engine: every group on this phone, one swarm, one store.
-// Runs in Hatch's Bare process (worker.js) on the phone; tests run it in Node.
+// The data engine: every scope on this phone (the owner's personal scope and
+// every group), one swarm, one store. It is the only process that opens the
+// store (RocksDB locks it to one process); apps, rules and Hatch reach data
+// through it (SPEC 6.6). Runs in Hatch's Bare process on the phone; tests run it
+// in Node.
 //
 // Identity: one Ed25519 key pair per device, derived from the store's primary
 // key. It is the swarm key pair too, so a connection's remote key tells which
-// member is online. Groups live in <dir>/store (RocksDB) and <dir>/groups.json
-// (group keys and encryption keys: Hatch's private storage, never /sdcard).
+// device is online. Scopes live in <dir>/store (RocksDB) and <dir>/scopes.json
+// (scope keys and encryption keys: Hatch's private storage, never /sdcard).
 import Corestore from 'corestore';
 import Hyperswarm from 'hyperswarm';
 import BlindPairing from 'blind-pairing';
@@ -14,14 +17,17 @@ import crypto from 'hypercore-crypto';
 import sodium from 'sodium-native';
 import fs from 'fs';
 import path from 'path';
-import { Group, NAME_RE, ID_RE } from './group.js';
-import { makeLink, parseLink, parseShareLink } from './link.js';
+import { Scope, NS_RE, C_RE, ID_RE, MAX_VALUE } from './scope.js';
+import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
 const INVITE_DAYS = 7;
+const DEVICE_MINUTES = 10;
 const MAX_FILE = 64 * 1024 * 1024;
+const KEEP_LOGS = 3;
+const BATCH = 200;
 
 export class EngineError extends Error {
   constructor(code, message) {
@@ -30,7 +36,53 @@ export class EngineError extends Error {
   }
 }
 
-export class GroupEngine {
+/** A file reference as records keep it. */
+export const isFileRef = (x) => !!x && typeof x === 'object' && x.hatchFile === 1 && typeof x.core === 'string' && !!x.blob;
+
+/**
+ * RocksDB adds one LOG.old.* info log (about 55 KB) per open and the binding
+ * cannot cap them (measured, bench/autobase RESULTS.md). Keep the newest few.
+ */
+export function cleanLogs(dir, keep = KEEP_LOGS) {
+  const found = [];
+  const walk = (d, depth) => {
+    let names = [];
+    try {
+      names = fs.readdirSync(d);
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      const p = path.join(d, n);
+      if (n.startsWith('LOG.old.')) found.push(p);
+      else if (depth < 2) {
+        try {
+          if (fs.statSync(p).isDirectory()) walk(p, depth + 1);
+        } catch {}
+      }
+    }
+  };
+  walk(dir, 0);
+  const byDir = new Map();
+  for (const p of found) {
+    const d = path.dirname(p);
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d).push(p);
+  }
+  let removed = 0;
+  for (const list of byDir.values()) {
+    list.sort(); // LOG.old.<microseconds>: name order is age order
+    for (const p of list.slice(0, Math.max(0, list.length - keep))) {
+      try {
+        fs.rmSync(p);
+        removed++;
+      } catch {}
+    }
+  }
+  return removed;
+}
+
+export class Engine {
   /**
    * @param {object} o
    * @param {string} o.dir            private folder for this engine
@@ -46,16 +98,16 @@ export class GroupEngine {
     this.linkBase = linkBase;
     this.blindPeers = blindPeers;
     this.onEvent = onEvent;
-    this.groups = new Map(); // id -> { group, rec, members:Map, lastSync, version }
-    this.index = []; // persisted records
+    this.scopes = new Map(); // id -> entry {scope, rec, online, version, lastSync}
+    this.index = []; // persisted scope records
     this.me = { name: '' };
-    this.pending = new Map(); // join id -> candidate
     this.members = new Map(); // invite discoveryKey hex -> pairing member
     this.closing = false;
   }
 
   async ready() {
     fs.mkdirSync(this.dir, { recursive: true });
+    this.logsRemoved = cleanLogs(path.join(this.dir, 'store'));
     this.store = new Corestore(path.join(this.dir, 'store'));
     await this.store.ready();
     this.keyPair = await this.store.createKeyPair('hatch-device');
@@ -70,7 +122,7 @@ export class GroupEngine {
     });
     this.pairing = new BlindPairing(this.swarm, { poll: 15000 });
     try {
-      this.index = JSON.parse(fs.readFileSync(path.join(this.dir, 'groups.json'), 'utf-8'));
+      this.index = JSON.parse(fs.readFileSync(path.join(this.dir, 'scopes.json'), 'utf-8'));
     } catch {
       this.index = [];
     }
@@ -78,13 +130,16 @@ export class GroupEngine {
       this.me = JSON.parse(fs.readFileSync(path.join(this.dir, 'me.json'), 'utf-8'));
     } catch {}
     for (const rec of this.index) if (!rec.left) await this._open(rec);
+    const personal = this._personalEntry();
+    if (!personal) await this._newPersonal();
+    else if (personal.rec.removed) await this._newPersonal(personal);
     this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
     await this.shares.ready();
     return { device: this.device };
   }
 
   _save() {
-    const f = path.join(this.dir, 'groups.json');
+    const f = path.join(this.dir, 'scopes.json');
     fs.writeFileSync(f + '.tmp', JSON.stringify(this.index));
     fs.renameSync(f + '.tmp', f);
   }
@@ -95,29 +150,77 @@ export class GroupEngine {
     return this.me;
   }
 
+  /** The current personal scope: the newest one that was not left or moved away from. */
+  _personalEntry() {
+    let best = null;
+    for (const e of this.scopes.values()) {
+      if (e.rec.kind !== 'personal' || e.rec.left || e.rec.movedTo) continue;
+      if (!best || e.rec.at > best.rec.at) best = e;
+    }
+    return best;
+  }
+
+  /** A background step failed: reported as an event, never thrown (nothing waits on it). Quiet while closing. */
+  _failed(where, err) {
+    if (this.closing) return;
+    this.onEvent({ type: 'error', where, message: String(err?.message ?? err) });
+  }
+
+  _label(e) {
+    return e.rec.kind === 'personal' ? 'personal' : e.scope.id;
+  }
+
   _entry(id) {
-    const e = this.groups.get(id);
-    if (!e) throw new EngineError('NO_GROUP', 'No such group on this phone');
+    const e = id === 'personal' ? this._personalEntry() : this.scopes.get(id);
+    if (!e) throw new EngineError('NO_GROUP', id === 'personal' ? 'Your data is not ready yet' : 'No such group on this phone');
+    return e;
+  }
+
+  _group(id) {
+    const e = this._entry(id);
+    if (e.rec.kind !== 'group') throw new EngineError('NO_GROUP', 'No such group on this phone');
     return e;
   }
 
   async _open(rec) {
-    const group = new Group({ store: this.store.namespace('g-' + rec.ns), key: rec.key ? unhex(rec.key) : null, encryptionKey: unhex(rec.encryptionKey) });
-    await group.ready();
-    const e = { group, rec, lastSync: rec.lastSync ?? 0, version: 0, online: new Set() };
-    this.groups.set(group.id, e);
-    group.base.on('update', () => this._changed(e));
-    this.swarm.join(group.discoveryKey);
+    const scope = new Scope({ store: this.store.namespace('s-' + rec.ns), key: rec.key ? unhex(rec.key) : null, encryptionKey: unhex(rec.encryptionKey) });
+    await scope.ready();
+    const e = { scope, rec, lastSync: rec.lastSync ?? 0, version: 0, online: new Set() };
+    this.scopes.set(scope.id, e);
+    scope.base.on('update', () => this._changed(e).catch((err) => this._failed('update', err)));
+    this.swarm.join(scope.discoveryKey);
     await this._watchInvites(e);
-    this._maybeMoved(e);
+    this._maybeMoved(e).catch((err) => this._failed('moved', err));
+    return e;
+  }
+
+  async _create(kind, { appId = null, appName = null, name = '' } = {}) {
+    const rec = { ns: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), kind, appId, at: Date.now() };
+    const e = await this._open(rec);
+    rec.key = e.scope.id;
+    this.index.push(rec);
+    this._save();
+    await e.scope.append({ t: 'meta', kind, name: String(name || appName || (kind === 'personal' ? '' : 'Group')), appId, appName, creator: this.device, memberName: this.me.name, at: Date.now() });
+    await e.scope.update();
+    return e;
+  }
+
+  /** A fresh personal scope; with `from`, the records (and files) of an old one are copied in. */
+  async _newPersonal(from = null) {
+    const e = await this._create('personal');
+    if (from) {
+      await this._copyRecords(from, e, { rewriteFiles: true });
+      from.rec.left = true;
+      this._save();
+    }
     return e;
   }
 
   // ---- presence and sync state ----
 
   async _presence(remote) {
-    for (const e of this.groups.values()) {
-      const m = await e.group.get('m/' + remote).catch(() => null);
+    for (const e of this.scopes.values()) {
+      const m = await e.scope.get('m/' + remote).catch(() => null);
       if (!m || m.removed) continue;
       const online = [...this.swarm.connections].some((c) => hex(c.remotePublicKey) === remote);
       const had = e.online.has(remote);
@@ -125,15 +228,21 @@ export class GroupEngine {
       else e.online.delete(remote);
       if (online !== had) {
         if (online) this._syncSoon(e);
-        this.onEvent({ type: 'members', group: e.group.id });
+        this._emit(e, { type: 'members' });
       }
     }
+  }
+
+  _emit(e, ev) {
+    const out = { ...ev, scope: this._label(e) };
+    if (e.rec.kind === 'group') out.group = e.scope.id;
+    this.onEvent(out);
   }
 
   async _recomputeOnline(e) {
     const connected = new Set([...this.swarm.connections].map((c) => hex(c.remotePublicKey)));
     const next = new Set();
-    for (const m of await e.group.members()) if (!m.removed && connected.has(m.device)) next.add(m.device);
+    for (const m of await e.scope.members()) if (!m.removed && connected.has(m.device)) next.add(m.device);
     e.online = next;
   }
 
@@ -141,40 +250,47 @@ export class GroupEngine {
     clearTimeout(e.syncTimer);
     e.syncTimer = setTimeout(async () => {
       try {
-        await e.group.update();
+        await e.scope.update();
         e.lastSync = Date.now();
         e.rec.lastSync = e.lastSync;
         this._save();
-        this.onEvent({ type: 'status', group: e.group.id });
+        this._emit(e, { type: 'status' });
       } catch {}
     }, 250);
   }
 
   async _changed(e) {
     if (this.closing) return;
-    const view = e.group.view;
+    const view = e.scope.view;
     const from = e.version;
     e.version = view.version;
-    const collections = new Set();
+    const collections = new Set(); // "<ns>/<c>"
+    let all = false;
     let members = false;
     let app = false;
     let invites = false;
     try {
       if (from > 0 && from <= view.version) {
+        let n = 0;
         for await (const d of view.createDiffStream(from)) {
           const key = (d.left || d.right).key;
-          if (key.startsWith('c/')) collections.add(key.split('/')[1]);
-          else if (key.startsWith('m/')) members = true;
+          if (key.startsWith('r/')) {
+            const [, ns, c] = key.split('/');
+            collections.add(ns + '/' + c);
+            if (++n > 2000) {
+              all = true;
+              break;
+            }
+          } else if (key.startsWith('m/')) members = true;
           else if (key === 'app') app = true;
           else if (key.startsWith('i/')) invites = true;
           else if (key === 'moved' || key === 'meta' || key.startsWith('k/')) members = true;
         }
       } else {
-        members = app = invites = true;
-        for (const { key } of await e.group.list('c/')) collections.add(key.split('/')[0]);
+        members = app = invites = all = true;
       }
     } catch {
-      members = app = invites = true;
+      members = app = invites = all = true;
     }
     if (e.online.size) {
       e.lastSync = Date.now();
@@ -185,53 +301,221 @@ export class GroupEngine {
       await this._recomputeOnline(e);
       await this._maybeMoved(e);
       await this._serveRekeys(e);
-      const me = await e.group.get('m/' + this.device);
-      if (me?.removed && !e.rec.removed) {
-        e.rec.removed = true;
-        this._save();
+      const me = await e.scope.get('m/' + this.device);
+      if (me?.removed) await this._removed(e);
+    }
+    if (all) this._emit(e, { type: 'change', ns: null, collection: null });
+    else {
+      for (const k of collections) {
+        const [ns, c] = k.split('/');
+        this._emit(e, { type: 'change', ns, collection: c });
       }
     }
-    for (const c of collections) this.onEvent({ type: 'change', group: e.group.id, collection: c });
-    if (members) this.onEvent({ type: 'members', group: e.group.id });
-    if (app) this.onEvent({ type: 'app', group: e.group.id });
-    this.onEvent({ type: 'status', group: e.group.id });
+    if (members) this._emit(e, { type: 'members' });
+    if (app) this._emit(e, { type: 'app' });
+    this._emit(e, { type: 'status' });
   }
 
-  // ---- groups ----
+  /**
+   * This device is out of a scope (removed, or left out of a move). A device
+   * taken out of the owner's devices keeps a copy of what it had, in a
+   * personal scope of its own.
+   */
+  async _removed(e) {
+    if (e.rec.removed) return;
+    const wasPersonal = e.rec.kind === 'personal' && this._personalEntry() === e;
+    e.rec.removed = true;
+    this._save();
+    if (!wasPersonal) return;
+    await this._newPersonal(e);
+    this.onEvent({ type: 'change', scope: 'personal', ns: null, collection: null });
+    this.onEvent({ type: 'members', scope: 'personal' });
+  }
+
+  // ---- records (SPEC 6.6) ----
+
+  _writable(id) {
+    const e = this._entry(id);
+    if (e.rec.removed) throw new EngineError('REMOVED', e.rec.kind === 'personal' ? 'This phone was taken out of your devices' : 'You are no longer in this group');
+    if (!e.scope.writable) throw new EngineError('NOT_YET', 'Still joining this group');
+    return e;
+  }
+
+  /** Namespace a call writes and reads in: the app in the personal scope, "_" in a group. */
+  _ns(e, ns) {
+    if (e.rec.kind === 'group') return '_';
+    if (!NS_RE.test(ns ?? '') || ns === '_') throw new EngineError('BAD_ARGS', `Bad app id: ${ns}`);
+    return ns;
+  }
+
+  _check(c, id) {
+    if (!C_RE.test(c ?? '')) throw new EngineError('BAD_ARGS', `Bad collection name: ${c}`);
+    if (id !== undefined && !ID_RE.test(id ?? '')) throw new EngineError('BAD_ARGS', `Bad record id: ${id}`);
+  }
+
+  _value(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new EngineError('BAD_ARGS', 'A record is an object');
+    if (JSON.stringify(v).length > MAX_VALUE) throw new EngineError('TOO_BIG', 'Records are at most 64 KB; put big things in files');
+  }
+
+  /** Appends and waits until the view shows it, so a read right after sees the write. */
+  async _write(e, op) {
+    await e.scope.append(op);
+    await e.scope.update();
+  }
+
+  /** Sets a whole record. Resolves the record as stored. */
+  async put({ scope = 'personal', ns, c, id, v, at }) {
+    this._check(c, id);
+    this._value(v);
+    const e = this._writable(scope);
+    const n = this._ns(e, ns);
+    await this._write(e, { t: 'put', ns: n, c, id, v, at: typeof at === 'number' ? at : Date.now() });
+    return e.scope.getRecord(n, c, id);
+  }
+
+  /** Changes some fields (null deletes one). Resolves the record, or null if it is gone. */
+  async update({ scope = 'personal', ns, c, id, v, at }) {
+    this._check(c, id);
+    this._value(v);
+    const e = this._writable(scope);
+    const n = this._ns(e, ns);
+    if (!(await e.scope.getRecord(n, c, id))) return null;
+    await this._write(e, { t: 'update', ns: n, c, id, v, ...(typeof at === 'number' ? { at } : {}) });
+    return e.scope.getRecord(n, c, id);
+  }
+
+  async del({ scope = 'personal', ns, c, id }) {
+    this._check(c, id);
+    const e = this._writable(scope);
+    const n = this._ns(e, ns);
+    if (!(await e.scope.getRecord(n, c, id))) return false;
+    await this._write(e, { t: 'del', ns: n, c, id });
+    return true;
+  }
+
+  /** Several writes in one append: one round trip. */
+  async write({ scope = 'personal', ns, ops }) {
+    if (!Array.isArray(ops) || ops.length === 0 || ops.length > 500) throw new EngineError('BAD_ARGS', 'ops is a list of 1 to 500 writes');
+    const e = this._writable(scope);
+    const n = this._ns(e, ns);
+    const out = [];
+    for (const o of ops) {
+      if (!['put', 'update', 'del'].includes(o?.t)) throw new EngineError('BAD_ARGS', 'Each write is put, update or del');
+      this._check(o.c, o.id);
+      if (o.t !== 'del') this._value(o.v);
+      out.push({ t: o.t, ns: n, c: o.c, id: o.id, ...(o.t === 'del' ? {} : { v: o.v }), ...(typeof o.at === 'number' ? { at: o.at } : o.t === 'put' ? { at: Date.now() } : {}) });
+    }
+    await e.scope.append(out);
+    await e.scope.update();
+    return out.length;
+  }
+
+  async get({ scope = 'personal', ns, c, id }) {
+    this._check(c, id);
+    const e = this._entry(scope);
+    return e.scope.getRecord(this._ns(e, ns), c, id);
+  }
+
+  /** One page: {items, next}. order "newest" | "oldest" (by at) | "id"; limit at most 500. */
+  async records({ scope = 'personal', ns, c, order, limit, after, prefix }) {
+    this._check(c);
+    if (prefix != null && !/^[A-Za-z0-9_-]{0,64}$/.test(prefix)) throw new EngineError('BAD_ARGS', 'prefix is the start of an id');
+    const e = this._entry(scope);
+    return e.scope.page(this._ns(e, ns), c, { order, limit, after, prefix: prefix ?? '' });
+  }
+
+  /** {count, sum, capped}: stored totals, or a time window ({since, until} ms, optional where). */
+  async totals({ scope = 'personal', ns, c, since, until, where }) {
+    this._check(c);
+    const e = this._entry(scope);
+    const w = where && typeof where === 'object' && !Array.isArray(where) && Object.keys(where).length ? where : null;
+    return e.scope.totals(this._ns(e, ns), c, { since: since ?? null, until: until ?? null, where: w });
+  }
+
+  /** Collections in the personal scope, per app, with field types and counts (never values). */
+  async catalog({ ns } = {}) {
+    const all = await this._entry('personal').scope.catalog();
+    return ns ? all.filter((x) => x.ns === ns) : all;
+  }
+
+  // ---- files ----
+
+  /** Adds a file from a path or base64. Returns a reference to keep in a record. */
+  async filePut({ scope = 'personal', ns, path: from, base64, name = 'file', type = 'application/octet-stream' }) {
+    const e = this._writable(scope);
+    const n = this._ns(e, ns);
+    const bytes = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
+    if (bytes.length > MAX_FILE) throw new EngineError('TOO_BIG', 'Files are at most 64 MB');
+    const blobs = await e.scope.blobsFor(n);
+    const blob = await blobs.put(bytes);
+    return { hatchFile: 1, scope: e.scope.id, core: hex(blobs.core.key), blob, size: bytes.length, name: String(name).slice(0, 120), type: String(type).slice(0, 80) };
+  }
+
+  /**
+   * Downloads a file (from whoever has it) into the cache; resolves its local
+   * path. The reference names the scope it was added in; a scope this phone has
+   * left or moved away from still opens its old files. The namespace decides
+   * the key, so another app's file reference opens nothing.
+   */
+  async fileGet({ ref, ns, timeout = 60000 }) {
+    if (!isFileRef(ref) || typeof ref.scope !== 'string') throw new EngineError('BAD_ARGS', 'Not a file reference');
+    let e = this.scopes.get(ref.scope);
+    let transient = false;
+    if (!e) {
+      const rec = this.index.find((r) => r.key === ref.scope);
+      if (!rec) throw new EngineError('NO_GROUP', 'That file is from a group this phone is not in');
+      const scope = new Scope({ store: this.store.namespace('s-' + rec.ns), key: unhex(rec.key), encryptionKey: unhex(rec.encryptionKey) });
+      await scope.ready();
+      e = { scope, rec };
+      transient = true;
+    }
+    const n = this._ns(e, ns);
+    const dir = path.join(this.dir, 'files', ref.scope.slice(0, 16), n);
+    const name = `${ref.core.slice(0, 16)}-${ref.blob.blockOffset}-${ref.blob.blockLength}`;
+    const out = path.join(dir, name);
+    try {
+      if (fs.existsSync(out)) return { path: out, size: fs.statSync(out).size };
+      const blobs = await e.scope.remoteBlobs(n, ref.core);
+      const bytes = await blobs.get(ref.blob, { timeout });
+      if (!bytes) throw new EngineError('UNAVAILABLE', 'Nobody who has this file is online');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(out + '.tmp', bytes);
+      fs.renameSync(out + '.tmp', out);
+      return { path: out, size: bytes.length };
+    } finally {
+      if (transient) await e.scope.close().catch(() => {});
+    }
+  }
+
+  // ---- groups (SPEC 6.6) ----
 
   /** Makes a group for an app ("Trip to Lisbon" for the trip splitter). */
   async create({ appId, appName = null, name }) {
-    if (typeof appId !== 'string' || !appId) throw new EngineError('BAD_ARGS', 'appId is required');
-    const rec = { ns: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), appId, at: Date.now() };
-    const e = await this._open(rec);
-    rec.key = e.group.id;
-    this.index.push(rec);
-    this._save();
-    await e.group.append({ t: 'meta', name: String(name || appName || 'Group'), appId, appName, creator: this.device, memberName: this.me.name, at: Date.now() });
-    await e.group.update();
-    return this.info(e.group.id);
+    if (typeof appId !== 'string' || !NS_RE.test(appId) || appId === '_') throw new EngineError('BAD_ARGS', 'appId is required');
+    const e = await this._create('group', { appId, appName, name });
+    return this.info(e.scope.id);
   }
 
   /** Groups on this phone, optionally only those of one app. */
   async list({ appId } = {}) {
     const out = [];
-    for (const e of this.groups.values()) {
-      if (appId && (await this.info(e.group.id)).appId !== appId) continue;
-      out.push(await this.info(e.group.id));
+    for (const e of this.scopes.values()) {
+      if (e.rec.kind !== 'group') continue;
+      const info = await this.info(e.scope.id);
+      if (appId && info.appId !== appId) continue;
+      out.push(info);
     }
     return out;
   }
 
   async info(id) {
-    const e = this._entry(id);
-    const meta = (await e.group.get('meta')) ?? {};
-    const all = await e.group.members();
-    const members = all
-      .filter((m) => !m.removed)
-      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator }));
-    const moved = await e.group.get('moved');
+    const e = this._group(id);
+    const meta = (await e.scope.get('meta')) ?? {};
+    const members = await this._members(e);
+    const moved = await e.scope.get('moved');
     return {
-      id: e.group.id,
+      id: e.scope.id,
       appId: e.rec.appId ?? meta.appId ?? null,
       name: meta.name ?? '',
       appName: meta.appName ?? null,
@@ -240,102 +524,29 @@ export class GroupEngine {
       members,
       online: members.filter((m) => m.online).length,
       lastSync: e.lastSync || null,
-      writable: e.group.writable,
+      writable: e.scope.writable,
       removed: !!e.rec.removed,
       moving: !!moved && !e.rec.removed,
     };
   }
 
+  async _members(e) {
+    return (await e.scope.members())
+      .filter((m) => !m.removed)
+      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator }));
+  }
+
   /** Ties a group to the app on this phone that uses it (a received app may get a new id). */
   bind(id, appId) {
-    const e = this._entry(id);
+    const e = this._group(id);
     e.rec.appId = appId;
     this._save();
     return true;
   }
 
   async rename(id, name) {
-    await this._writable(id).group.append({ t: 'rename', name: String(name) });
+    await this._writable(this._group(id).scope.id).scope.append({ t: 'rename', name: String(name) });
     return true;
-  }
-
-  _writable(id) {
-    const e = this._entry(id);
-    if (e.rec.removed) throw new EngineError('REMOVED', 'You are no longer in this group');
-    if (!e.group.writable) throw new EngineError('NOT_YET', 'Still joining this group');
-    return e;
-  }
-
-  // ---- records ----
-
-  _check(c, rid) {
-    if (!NAME_RE.test(c ?? '')) throw new EngineError('BAD_ARGS', `Bad collection name: ${c}`);
-    if (rid !== undefined && !ID_RE.test(rid ?? '')) throw new EngineError('BAD_ARGS', `Bad record id: ${rid}`);
-  }
-
-  async put(id, c, rid, v, at) {
-    this._check(c, rid);
-    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new EngineError('BAD_ARGS', 'A record is an object');
-    if (JSON.stringify(v).length > 64 * 1024) throw new EngineError('TOO_BIG', 'Records are at most 64 KB; put big things in files');
-    await this._writable(id).group.append({ t: 'put', c, id: rid, v, at: at ?? Date.now() });
-    return true;
-  }
-
-  async patch(id, c, rid, v, at) {
-    this._check(c, rid);
-    const e = this._writable(id);
-    if (!(await e.group.get(`c/${c}/${rid}`))) return false;
-    await e.group.append({ t: 'patch', c, id: rid, v, at });
-    return true;
-  }
-
-  async del(id, c, rid) {
-    this._check(c, rid);
-    const e = this._writable(id);
-    if (!(await e.group.get(`c/${c}/${rid}`))) return false;
-    await e.group.append({ t: 'del', c, id: rid });
-    return true;
-  }
-
-  async query(id, c) {
-    this._check(c);
-    const e = this._entry(id);
-    return (await e.group.list(`c/${c}/`)).map(({ key, value }) => ({ ...value.v, id: key, at: value.at, by: value.by, first: value.first }));
-  }
-
-  async get(id, c, rid) {
-    this._check(c, rid);
-    const r = await this._entry(id).group.get(`c/${c}/${rid}`);
-    return r ? { ...r.v, id: rid, at: r.at, by: r.by, first: r.first } : null;
-  }
-
-  // ---- files ----
-
-  /** Adds a file from a path or base64. Returns a reference to keep in a record. */
-  async filePut(id, { path: from, base64, name = 'file', type = 'application/octet-stream' }) {
-    const e = this._writable(id);
-    const bytes = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
-    if (bytes.length > MAX_FILE) throw new EngineError('TOO_BIG', 'Files are at most 64 MB');
-    const blob = await e.group.blobs.put(bytes);
-    return { core: hex(e.group.blobs.core.key), blob, size: bytes.length, name: String(name).slice(0, 120), type };
-  }
-
-  /** Downloads a file (from whoever has it) into the cache; resolves its local path. */
-  async fileGet(id, ref, { timeout = 60000 } = {}) {
-    const e = this._entry(id);
-    if (!ref || typeof ref.core !== 'string' || !ref.blob) throw new EngineError('BAD_ARGS', 'Not a file reference');
-    const dir = path.join(this.dir, 'files', e.group.id.slice(0, 16));
-    const name = `${ref.core.slice(0, 16)}-${ref.blob.blockOffset}-${ref.blob.blockLength}`;
-    const out = path.join(dir, name);
-    if (fs.existsSync(out)) return { path: out, size: fs.statSync(out).size };
-    const blobs = e.group.remoteBlobs(ref.core);
-    await blobs.ready();
-    const bytes = await blobs.get(ref.blob, { timeout });
-    if (!bytes) throw new EngineError('UNAVAILABLE', 'Nobody who has this file is online');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(out + '.tmp', bytes);
-    fs.renameSync(out + '.tmp', out);
-    return { path: out, size: bytes.length };
   }
 
   // ---- the app travels in the group, as its share link ----
@@ -345,20 +556,20 @@ export class GroupEngine {
    * fetch and follow it like anyone who got the link (SPEC 6.5, 6.10).
    */
   async setApp(id, { link, version, name }) {
-    const e = this._writable(id);
-    const meta = await e.group.get('meta');
+    const e = this._writable(this._group(id).scope.id);
+    const meta = await e.scope.get('meta');
     if (meta?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
     if (e.rec.left) throw new EngineError('MOVED', 'This group moved to new keys');
     parseShareLink(link);
-    const cur = await e.group.get('app');
+    const cur = await e.scope.get('app');
     if (cur?.link === link && cur?.version === String(version)) return cur;
-    await e.group.append({ t: 'app', link, version: String(version), name, at: Date.now() });
-    await e.group.update();
-    return e.group.get('app');
+    await e.scope.append({ t: 'app', link, version: String(version), name, at: Date.now() });
+    await e.scope.update();
+    return e.scope.get('app');
   }
 
   async appInfo(id) {
-    return this._entry(id).group.get('app');
+    return this._group(id).scope.get('app');
   }
 
   // ---- share links: one app, fetched from the sender's phone (SPEC 6.5) ----
@@ -369,10 +580,10 @@ export class GroupEngine {
    */
   async shareApp(appId, pkg = {}) {
     if (pkg.scope != null) {
-      const e = this._writable(pkg.scope);
+      const e = this._writable(this._group(pkg.scope).scope.id);
       // A group that moved to new keys never gets its app again: the removed phone would follow it.
       if (e.rec.left) throw new EngineError('MOVED', 'This group moved to new keys');
-      if ((await e.group.get('meta'))?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
+      if ((await e.scope.get('meta'))?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
     }
     return this.shares.share(appId, pkg);
   }
@@ -388,9 +599,9 @@ export class GroupEngine {
   /** What a share link says, and whether its sender's name is someone in a group on this phone. */
   async sharePeek(link) {
     const names = new Set();
-    for (const e of this.groups.values()) {
-      if (e.rec.removed) continue;
-      for (const m of await e.group.members().catch(() => [])) if (!m.removed && m.device !== this.device && m.name) names.add(m.name);
+    for (const e of this.scopes.values()) {
+      if (e.rec.removed || e.rec.kind !== 'group') continue;
+      for (const m of await e.scope.members().catch(() => [])) if (!m.removed && m.device !== this.device && m.name) names.add(m.name);
     }
     return this.shares.peek(link, names);
   }
@@ -421,24 +632,30 @@ export class GroupEngine {
     return this.shares.unfollow(appId);
   }
 
-  // ---- invites (blind pairing) ----
+  // ---- invites (blind pairing): groups and the owner's own devices ----
+
+  async _invite(e, ms) {
+    const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key);
+    const iid = hex(discoveryKey).slice(0, 16);
+    const expires = Date.now() + ms;
+    await e.scope.append({ t: 'invite', id: iid, publicKey: hex(publicKey), discoveryKey: hex(discoveryKey), expires, at: Date.now() });
+    await e.scope.update();
+    await this._watchInvites(e);
+    return { iid, invite: hex(invite), expires };
+  }
 
   /** A link anyone in the group can admit with while online. */
   async invite(id, { days = INVITE_DAYS } = {}) {
-    const e = this._writable(id);
-    const meta = (await e.group.get('meta')) ?? {};
-    const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.group.key);
-    const iid = hex(discoveryKey).slice(0, 16);
-    await e.group.append({ t: 'invite', id: iid, publicKey: hex(publicKey), discoveryKey: hex(discoveryKey), expires: Date.now() + days * 86400000, at: Date.now() });
-    await e.group.update();
-    await this._watchInvites(e);
-    const link = makeLink(this.linkBase, { id: iid, invite: hex(invite), group: meta.name, from: this.me.name, app: meta.appName });
-    return { link, id: iid, expires: Date.now() + days * 86400000 };
+    const e = this._writable(this._group(id).scope.id);
+    const meta = (await e.scope.get('meta')) ?? {};
+    const { iid, invite, expires } = await this._invite(e, days * 86400000);
+    const link = makeLink(this.linkBase, { id: iid, invite, group: meta.name, from: this.me.name, app: meta.appName });
+    return { link, id: iid, expires };
   }
 
   async _watchInvites(e) {
-    if (e.rec.removed) return;
-    const invites = await e.group.list('i/').catch(() => []);
+    if (e.rec.removed || e.rec.left) return;
+    const invites = await e.scope.list('i/').catch(() => []);
     const now = Date.now();
     for (const { key, value } of invites) {
       const dk = value.discoveryKey;
@@ -448,17 +665,19 @@ export class GroupEngine {
         discoveryKey: unhex(dk),
         onadd: async (candidate) => {
           try {
-            if (!e.group.writable || e.rec.removed) return;
-            const inv = await e.group.get('i/' + key);
+            if (!e.scope.writable || e.rec.removed || e.rec.left) return;
+            const inv = await e.scope.get('i/' + key);
             if (!inv || inv.expires < Date.now()) return;
             candidate.open(publicKey);
             const u = JSON.parse(b4a.toString(candidate.userData));
             if (typeof u.d !== 'string' || typeof u.w !== 'string') return;
-            const old = await e.group.get('m/' + u.d);
+            const old = await e.scope.get('m/' + u.d);
             if (old?.removed) return;
-            await e.group.append({ t: 'member', device: u.d, writer: u.w, name: String(u.n ?? '').slice(0, 40), at: Date.now() });
-            candidate.confirm({ key: e.group.key, encryptionKey: e.group.encryptionKey });
-            this.onEvent({ type: 'joined', group: e.group.id, name: u.n ?? '' });
+            await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: String(u.n ?? '').slice(0, 40), at: Date.now() });
+            if (e.rec.kind === 'personal') await e.scope.append({ t: 'uninvite', id: key }); // a device code works once
+            candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
+            if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: u.n ?? '' });
+            else this._emit(e, { type: 'joined', name: u.n ?? '' });
           } catch (err) {
             this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) });
           }
@@ -474,14 +693,10 @@ export class GroupEngine {
     return { id: p.id, group: p.group ?? null, from: p.from ?? null, app: p.app ?? null };
   }
 
-  /**
-   * Joins from a link. Resolves when a member who is online has let this phone in
-   * (or rejects after `timeout`; the caller may try again later).
-   */
-  async join(link, { appId, timeout = 120000 } = {}) {
-    const p = parseLink(link);
+  /** Blind pairing as a candidate: resolves the scope's keys and the namespace prepared for it. */
+  async _pair(invite, timeout) {
     const ns = hex(crypto.randomBytes(8));
-    const nsStore = this.store.namespace('g-' + ns);
+    const nsStore = this.store.namespace('s-' + ns);
     const local = Autobase.getLocalCore(nsStore);
     await local.ready();
     const writer = hex(local.key);
@@ -493,7 +708,7 @@ export class GroupEngine {
         reject(new EngineError('NOBODY_ONLINE', 'Nobody from the group is online right now'));
       }, timeout);
       const cand = this.pairing.addCandidate({
-        invite: unhex(p.invite),
+        invite: unhex(invite),
         userData,
         onadd: (r) => {
           clearTimeout(timer);
@@ -501,30 +716,156 @@ export class GroupEngine {
         },
       });
     });
-    const id = hex(result.key);
-    if (this.groups.has(id)) return this.info(id);
-    const rec = { ns, key: id, encryptionKey: hex(result.encryptionKey), appId: appId ?? null, at: Date.now(), joined: true };
+    return { ns, key: hex(result.key), encryptionKey: hex(result.encryptionKey) };
+  }
+
+  async _openJoined(rec, timeout) {
     this.index.push(rec);
     this._save();
     const e = await this._open(rec);
     const t0 = Date.now();
-    while (!e.group.writable && Date.now() - t0 < timeout) {
-      await e.group.update();
-      if (!e.group.writable) await sleep(100);
+    while ((!e.scope.writable || !(await e.scope.get('meta'))) && Date.now() - t0 < timeout) {
+      await e.scope.update();
+      if (!e.scope.writable) await sleep(100);
     }
-    return this.info(id);
+    return e;
+  }
+
+  /**
+   * Joins a group from a link. Resolves when a member who is online has let this
+   * phone in (or rejects after `timeout`; the caller may try again later).
+   */
+  async join(link, { appId, timeout = 120000 } = {}) {
+    const p = parseLink(link);
+    const r = await this._pair(p.invite, timeout);
+    if (this.scopes.has(r.key)) return this.info(r.key);
+    const e = await this._openJoined({ ns: r.ns, key: r.key, encryptionKey: r.encryptionKey, kind: 'group', appId: appId ?? null, at: Date.now(), joined: true }, timeout);
+    const meta = await e.scope.get('meta');
+    if (meta && meta.kind !== 'group') {
+      await this._drop(e);
+      throw new EngineError('BAD_LINK', 'That is not a group invite');
+    }
+    return this.info(r.key);
+  }
+
+  // ---- the owner's own devices: one personal scope (SPEC 6.6) ----
+
+  /** This phone and the owner's other devices. */
+  async devices() {
+    const e = this._entry('personal');
+    return { id: e.scope.id, me: this.device, devices: await this._members(e) };
+  }
+
+  /** A one-time code (valid 10 minutes) that lets the owner's other device join this personal scope. */
+  async deviceInvite({ minutes = DEVICE_MINUTES } = {}) {
+    const e = this._writable('personal');
+    const { iid, invite, expires } = await this._invite(e, minutes * 60000);
+    return { code: makeDeviceCode({ id: iid, invite, from: this.me.name }), expires };
+  }
+
+  /**
+   * This phone becomes another of the owner's devices: it joins their personal
+   * scope from a code made on that device, copies in its own records (and
+   * files), and from then on all personal data syncs between them.
+   */
+  async joinDevice(code, { timeout = 120000 } = {}) {
+    const p = parseDeviceCode(code);
+    const old = this._entry('personal');
+    const r = await this._pair(p.invite, timeout);
+    if (r.key === old.scope.id) return this.devices();
+    const e = await this._openJoined({ ns: r.ns, key: r.key, encryptionKey: r.encryptionKey, kind: 'personal', appId: null, at: Date.now(), joined: true }, timeout);
+    const meta = await e.scope.get('meta');
+    if (!meta || meta.kind !== 'personal' || !e.scope.writable) {
+      await this._drop(e);
+      throw new EngineError('BAD_CODE', 'That code is not from one of your devices');
+    }
+    const copied = await this._copyRecords(old, e, { rewriteFiles: true });
+    old.rec.left = true;
+    this._save();
+    await old.scope.close().catch(() => {});
+    this.scopes.delete(old.scope.id);
+    this.swarm.leave(old.scope.discoveryKey);
+    this.onEvent({ type: 'change', scope: 'personal', ns: null, collection: null });
+    this.onEvent({ type: 'members', scope: 'personal' });
+    return { ...(await this.devices()), copied };
+  }
+
+  /** Takes a device out of the owner's devices: the rest move to new keys it does not get. */
+  async removeDevice(device) {
+    const e = this._writable('personal');
+    if (device === this.device) throw new EngineError('BAD_ARGS', 'Use another device to take this one out');
+    await e.scope.append({ t: 'remove', device, at: Date.now() });
+    await e.scope.update();
+    await this._move(e);
+    return this.devices();
+  }
+
+  async _drop(e) {
+    this.swarm.leave(e.scope.discoveryKey);
+    e.rec.left = true;
+    this._save();
+    await e.scope.close().catch(() => {});
+    this.scopes.delete(e.scope.id);
+  }
+
+  /**
+   * Copies every record of one scope into another, BATCH per append. With
+   * rewriteFiles, files referenced by the records are copied too (the new
+   * scope has other keys), and the references rewritten.
+   */
+  async _copyRecords(from, to, { rewriteFiles = false } = {}) {
+    let ops = [];
+    let n = 0;
+    const flush = async () => {
+      if (!ops.length) return;
+      await to.scope.append(ops);
+      ops = [];
+    };
+    for await (const { key, value } of from.scope.view.createReadStream({ gt: 'r/', lt: 'r/\xff' })) {
+      const [, ns, c, id] = key.split('/');
+      const tns = to.rec.kind === 'group' ? '_' : ns;
+      let v = value.v;
+      if (rewriteFiles) v = await this._copyFiles(from, to, ns, tns, v);
+      ops.push({ t: 'put', ns: tns, c, id, v, at: value.at });
+      n++;
+      if (ops.length >= BATCH) await flush();
+    }
+    await flush();
+    await to.scope.update();
+    return n;
+  }
+
+  async _copyFiles(from, to, ns, tns, v) {
+    const out = { ...v };
+    for (const [k, x] of Object.entries(v)) {
+      if (isFileRef(x) && x.scope === from.scope.id) out[k] = await this._copyFile(from, to, ns, tns, x);
+      else if (Array.isArray(x) && x.some(isFileRef)) {
+        out[k] = [];
+        for (const y of x) out[k].push(isFileRef(y) && y.scope === from.scope.id ? await this._copyFile(from, to, ns, tns, y) : y);
+      }
+    }
+    return out;
+  }
+
+  async _copyFile(from, to, ns, tns, ref) {
+    try {
+      const src = await from.scope.remoteBlobs(ns, ref.core);
+      const bytes = await src.get(ref.blob, { timeout: 2000 });
+      if (!bytes) return ref;
+      const dst = await to.scope.blobsFor(tns);
+      const blob = await dst.put(bytes);
+      return { ...ref, scope: to.scope.id, core: hex(dst.core.key), blob };
+    } catch {
+      return ref;
+    }
   }
 
   // ---- leaving, removing, moving to a new key ----
 
   async leave(id) {
-    const e = this._entry(id);
-    if (e.group.writable && !e.rec.removed) await e.group.append({ t: 'leave', at: Date.now() }).catch(() => {});
-    this.swarm.leave(e.group.discoveryKey);
-    e.rec.left = true;
-    this._save();
-    await e.group.close();
-    this.groups.delete(id);
+    const e = this._group(id);
+    if (e.scope.writable && !e.rec.removed) await e.scope.append({ t: 'leave', at: Date.now() }).catch(() => {});
+    await this._drop(e);
     return true;
   }
 
@@ -533,81 +874,81 @@ export class GroupEngine {
    * see nothing new. They keep what they already had: nobody can take that back.
    */
   async remove(id, device) {
-    const e = this._writable(id);
-    const meta = await e.group.get('meta');
+    const e = this._writable(this._group(id).scope.id);
+    const meta = await e.scope.get('meta');
     if (meta?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group can remove people');
-    await e.group.append({ t: 'remove', device, at: Date.now() });
-    await e.group.update();
+    await e.scope.append({ t: 'remove', device, at: Date.now() });
+    await e.scope.update();
     return this._move(e);
   }
 
   async _move(old) {
-    const meta = await old.group.get('meta');
-    const members = (await old.group.members()).filter((m) => !m.removed);
-    const rec = { ns: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), appId: old.rec.appId, at: Date.now() };
+    const meta = await old.scope.get('meta');
+    const members = (await old.scope.members()).filter((m) => !m.removed);
+    const kind = old.rec.kind;
+    const rec = { ns: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), kind, appId: old.rec.appId, at: Date.now() };
     const e = await this._open(rec);
-    rec.key = e.group.id;
-    await e.group.append({ t: 'meta', name: meta.name, appId: meta.appId, appName: meta.appName, creator: this.device, memberName: this.me.name, at: Date.now() });
-    // Copy the current state: records, the app.
-    for (const { key, value } of await old.group.list('c/')) {
-      const [c, rid] = key.split('/');
-      await e.group.append({ t: 'put', c, id: rid, v: value.v, at: value.at });
-    }
+    rec.key = e.scope.id;
+    await e.scope.append({ t: 'meta', kind, name: meta.name, appId: meta.appId, appName: meta.appName, creator: this.device, memberName: this.me.name, at: Date.now() });
+    // Copy the current state: records (files stay where they are: every
+    // remaining member can still open the old scope's files).
+    await this._copyRecords(old, e);
     // The app's group share moves to a new core and secret; the old one stops, so the
     // removed phone keeps its copy and gets no more updates. Direct links are untouched.
-    const app = await old.group.get('app');
+    const app = kind === 'group' ? await old.scope.get('app') : null;
     if (app?.link && old.rec.appId) {
-      const next = await this.shares.rotate(old.rec.appId, old.group.id, e.group.id).catch(() => null);
-      if (next) await this.setApp(e.group.id, { link: next.link, version: next.version, name: app.name });
+      const next = await this.shares.rotate(old.rec.appId, old.scope.id, e.scope.id).catch(() => null);
+      if (next) await this.setApp(e.scope.id, { link: next.link, version: next.version, name: app.name });
     }
     // Hand the new keys to each remaining member, sealed to their device key.
     const sealed = {};
-    const secret = b4a.from(JSON.stringify({ key: e.group.id, encryptionKey: rec.encryptionKey }));
+    const secret = b4a.from(JSON.stringify({ key: e.scope.id, encryptionKey: rec.encryptionKey }));
     for (const m of members) if (m.device !== this.device) sealed[m.device] = hex(seal(secret, unhex(m.device)));
-    await old.group.append({ t: 'moved', key: hex(crypto.hash(e.group.key)), sealed, at: Date.now() });
+    await old.scope.append({ t: 'moved', key: hex(crypto.hash(e.scope.key)), sealed, at: Date.now() });
     old.rec.left = true;
-    old.rec.movedTo = e.group.id;
+    old.rec.movedTo = e.scope.id;
     this.index.push(rec);
     this._save();
     old.successor = e;
     e.predecessor = old;
     await this._serveRekeys(old);
-    this.onEvent({ type: 'moved', group: old.group.id, to: e.group.id });
-    return this.info(e.group.id);
+    this._emit(old, { type: 'moved', to: e.scope.id });
+    if (kind === 'personal') this.onEvent({ type: 'change', scope: 'personal', ns: null, collection: null });
+    return kind === 'group' ? this.info(e.scope.id) : null;
   }
 
-  /** A member sees "moved": opens the new group and asks to be let in. */
+  /** A member sees "moved": opens the new scope and asks to be let in. */
   async _maybeMoved(e) {
     if (e.rec.removed || e.rec.movedTo) return;
-    const moved = await e.group.get('moved').catch(() => null);
+    const moved = await e.scope.get('moved').catch(() => null);
     if (!moved) return;
     const sealed = moved.sealed?.[this.device];
     if (!sealed) {
-      e.rec.removed = true;
-      this._save();
+      await this._removed(e);
       return;
     }
     const secret = unseal(unhex(sealed), this.keyPair);
     if (!secret) return;
     const { key, encryptionKey } = JSON.parse(b4a.toString(secret));
-    const rec = { ns: hex(crypto.randomBytes(8)), key, encryptionKey, appId: e.rec.appId, at: Date.now(), joined: true };
-    e.rec.movedTo = key;
+    if (this.scopes.has(key)) return;
+    const rec = { ns: hex(crypto.randomBytes(8)), key, encryptionKey, kind: e.rec.kind, appId: e.rec.appId, at: Date.now(), joined: true };
     this.index.push(rec);
-    this._save();
     const next = await this._open(rec);
-    await e.group.append({ t: 'rekey', device: this.device, writer: hex(next.group.writerKey), base: key }).catch(() => {});
-    this.onEvent({ type: 'moved', group: e.group.id, to: key });
+    e.rec.movedTo = key; // only now: the personal scope is never missing in between
+    this._save();
+    await e.scope.append({ t: 'rekey', device: this.device, writer: hex(next.scope.writerKey), base: key }).catch(() => {});
+    this._emit(e, { type: 'moved', to: key });
   }
 
-  /** The creator lets members of the old group into the new one. */
+  /** The device that moved the scope lets members of the old one into the new one. */
   async _serveRekeys(old) {
-    const next = old.successor ?? (old.rec.movedTo ? this.groups.get(old.rec.movedTo) : null);
-    if (!next || !next.group.writable) return;
-    for (const { key: device, value } of await old.group.list('k/')) {
-      const m = await old.group.get('m/' + device);
+    const next = old.successor ?? (old.rec.movedTo ? this.scopes.get(old.rec.movedTo) : null);
+    if (!next || !next.scope.writable) return;
+    for (const { key: device, value } of await old.scope.list('k/')) {
+      const m = await old.scope.get('m/' + device);
       if (!m || m.removed) continue;
-      if (await next.group.get('m/' + device)) continue;
-      await next.group.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now() });
+      if (await next.scope.get('m/' + device)) continue;
+      await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now() });
     }
   }
 
@@ -616,9 +957,9 @@ export class GroupEngine {
     if (this.shares) this.shares.suspended = true;
     this.pairing.suspend?.();
     await this.swarm.suspend();
-    for (const e of this.groups.values()) {
+    for (const e of this.scopes.values()) {
       e.online.clear();
-      this.onEvent({ type: 'members', group: e.group.id });
+      this._emit(e, { type: 'members' });
     }
   }
 
@@ -633,7 +974,7 @@ export class GroupEngine {
     await this.pairing.close().catch(() => {});
     await this.swarm.destroy();
     await this.shares?.close();
-    for (const e of this.groups.values()) await e.group.close().catch(() => {});
+    for (const e of this.scopes.values()) await e.scope.close().catch(() => {});
     await this.store.close();
   }
 }

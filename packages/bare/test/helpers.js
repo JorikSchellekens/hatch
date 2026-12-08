@@ -3,7 +3,7 @@ import createTestnet from 'hyperdht/testnet.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { GroupEngine } from '../src/engine.js';
+import { Engine } from '../src/engine.js';
 
 export async function setup(n = 2, names = ['Jorik', 'Sam', 'Ana', 'Ben']) {
   const testnet = await createTestnet(3);
@@ -24,8 +24,9 @@ export async function setup(n = 2, names = ['Jorik', 'Sam', 'Ana', 'Ben']) {
 
 export async function start(dir, testnet, name) {
   const events = [];
-  const e = new GroupEngine({ dir, swarm: { bootstrap: testnet.bootstrap }, onEvent: (ev) => events.push(ev) });
+  const e = new Engine({ dir, swarm: { bootstrap: testnet.bootstrap }, onEvent: (ev) => events.push(ev) });
   e.events = events;
+  e.t = short(e);
   await e.ready();
   if (name) e.setMe({ name });
   return e;
@@ -49,4 +50,30 @@ export async function groupOf(engines, { appId = 'trip-splitter', name = 'Trip t
   const { link } = await a.invite(g.id);
   for (const b of rest) await b.join(link, { appId, timeout: 30000 });
   return { id: g.id, link };
+}
+
+/**
+ * Short positional calls for tests: t.put(scope, c, id, v, at), t.query(scope, c)
+ * (every record, id order), t.patch, t.del, t.get, t.filePut(scope, file),
+ * t.fileGet(scope, ref). Personal scope calls take ns 'test'.
+ */
+export function short(e, ns = 'test') {
+  return {
+    put: (scope, c, id, v, at) => e.put({ scope, ns, c, id, v, at }),
+    patch: (scope, c, id, v) => e.update({ scope, ns, c, id, v }),
+    del: (scope, c, id) => e.del({ scope, ns, c, id }),
+    get: (scope, c, id) => e.get({ scope, ns, c, id }),
+    query: async (scope, c) => {
+      const out = [];
+      let after = null;
+      do {
+        const p = await e.records({ scope, ns, c, order: 'id', limit: 500, after });
+        out.push(...p.items);
+        after = p.next;
+      } while (after);
+      return out;
+    },
+    filePut: (scope, f) => e.filePut({ scope, ns, ...f }),
+    fileGet: (scope, ref) => e.fileGet({ ref, ns }),
+  };
 }

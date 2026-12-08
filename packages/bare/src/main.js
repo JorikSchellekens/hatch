@@ -1,12 +1,13 @@
 // Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
 // WorkerHost on the phone):
 //   main.js groups --dir <private dir> [--bootstrap host:port,...] [--link-base url]
-//     (groups, and share links for single apps: shareApp, shareFetch, ...)
+//     (the data engine: personal data, groups, devices, and share links: route.js)
 //   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
 // stdout carries frames (frames.js) only; console output goes to stderr, which
 // Hatch writes to the app's log.
 import { input, output, errput, argv, exit, onFatal } from '#stdio';
 import { Decoder, encodeJson, encodeBin } from './frames.js';
+import { route } from './route.js';
 
 const args = parseArgs(argv);
 const write = (buf) => output.write(buf);
@@ -30,33 +31,15 @@ else {
 }
 
 async function groups() {
-  const { GroupEngine } = await import('./engine.js');
+  const { Engine } = await import('./engine.js');
   const swarm = {};
   if (args.bootstrap) swarm.bootstrap = args.bootstrap.split(',').map((hp) => {
     const [host, port] = hp.split(':');
     return { host, port: Number(port) };
   });
-  const engine = new GroupEngine({ dir: args.dir, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
-  // Hatch itself calls without `as` (join, the app package, sync control).
-  // An app's call carries `as: <appId>`, set natively from its React instance
-  // for apps from other people: it reaches only its own groups.
-  const HATCH = new Set(['info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet', 'setApp', 'appInfo', 'setMe', 'suspend', 'resume', 'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow']);
-  const APP = new Set(['info', 'list', 'create', 'invite', 'leave', 'remove', 'rename', 'put', 'patch', 'del', 'query', 'get', 'filePut', 'fileGet']);
+  const engine = new Engine({ dir: args.dir, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
   const ready = engine.ready();
-  const call = async (msg) => {
-    const a = msg.a ?? [];
-    if (msg.as == null) {
-      if (!HATCH.has(msg.m)) throw Object.assign(new Error(`Unknown call ${msg.m}`), { code: 'BAD_CALL' });
-      return engine[msg.m](...a);
-    }
-    if (!APP.has(msg.m)) throw Object.assign(new Error(`Apps cannot call ${msg.m}`), { code: 'NOT_ALLOWED' });
-    if (msg.m === 'create') return engine.create({ ...(a[0] ?? {}), appId: msg.as });
-    if (msg.m === 'list') return engine.list({ appId: msg.as });
-    const info = await engine.info(a[0]);
-    if (info.appId !== msg.as) throw Object.assign(new Error('That group belongs to another app'), { code: 'NOT_ALLOWED' });
-    if (msg.m === 'filePut' && a[1]?.path) throw Object.assign(new Error('Apps add files as bytes'), { code: 'NOT_ALLOWED' });
-    return engine[msg.m](...a);
-  };
+  const call = (msg) => route(engine, msg);
   const decoder = new Decoder(async (msg) => {
     if (msg.m === 'close' && msg.as == null) {
       await engine.close().catch(() => {});

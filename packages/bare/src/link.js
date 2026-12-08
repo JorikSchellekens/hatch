@@ -53,3 +53,28 @@ export function parseShareLink(link) {
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
 const toUrl = (b64) => b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromUrl = (u) => u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (u.length % 4)) % 4);
+
+// Device codes (SPEC 6.6): "Add a device" shows one as a QR code and as text;
+// the owner's other device scans or pastes it in Hatch's settings. Not a link:
+// nothing outside Hatch opens it, and a group invite link never joins the
+// personal scope.
+const DEVICE_PREFIX = 'hatch-device:';
+
+export function makeDeviceCode({ id, invite, from }) {
+  const payload = { v: 1, id, i: invite, f: from || undefined };
+  return DEVICE_PREFIX + toUrl(b4a.toString(b4a.from(JSON.stringify(payload)), 'base64'));
+}
+
+export function parseDeviceCode(code) {
+  const s = String(code ?? '').trim();
+  const bad = () => Object.assign(new Error('That is not a Hatch device code'), { code: 'BAD_CODE' });
+  if (!s.startsWith(DEVICE_PREFIX) || !/^[A-Za-z0-9_-]+$/.test(s.slice(DEVICE_PREFIX.length))) throw bad();
+  let p;
+  try {
+    p = JSON.parse(b4a.toString(b4a.from(fromUrl(s.slice(DEVICE_PREFIX.length)), 'base64')));
+  } catch {
+    throw bad();
+  }
+  if (!p || p.v !== 1 || typeof p.i !== 'string' || !/^[0-9a-f]+$/.test(p.i)) throw bad();
+  return { id: String(p.id ?? ''), invite: p.i, from: str(p.f, 40) };
+}

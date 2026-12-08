@@ -31,10 +31,10 @@ test(`groups process (${runtime}): create, invite, join, sync`, async (t) => {
   const { link } = await a.call('invite', g.id);
   assert.equal((await b.call('peek', link)).group, 'Trip to Lisbon');
   await b.call('join', link, { appId: 'trip', timeout: 30000 });
-  await b.call('put', g.id, 'trip.expenses', 'e1', { what: 'Dinner', amount: 60 });
+  await b.call('put', { scope: g.id, c: 'trip.expenses', id: 'e1', v: { what: 'Dinner', amount: 60 } });
   await a.waitEvent((e) => e.type === 'change' && e.collection === 'trip.expenses');
-  const rows = await a.call('query', g.id, 'trip.expenses');
-  assert.equal(rows[0].what, 'Dinner');
+  const rows = await a.call('records', { scope: g.id, c: 'trip.expenses' });
+  assert.equal(rows.items[0].what, 'Dinner');
   await assert.rejects(a.call('nope'), /Unknown call/);
   await a.call('close');
   assert.equal(await a.exited, 0);
@@ -84,10 +84,10 @@ test(`groups process (${runtime}): an app reaches only its own groups`, async (t
   const mine = await p.call('create', { appId: 'chat', name: 'Friends' });
   const other = await p.call('create', { appId: 'trip', name: 'Lisbon' });
   assert.ok(mine && other);
-  await assert.rejects(p.callAs('chat', 'query', other.id, 'trip.expenses'), /another app/);
+  await assert.rejects(p.callAs('chat', 'records', { scope: other.id, c: 'trip.expenses' }), /another app/);
   assert.deepEqual((await p.callAs('chat', 'list')).map((g) => g.id), [mine.id]);
   const made = await p.callAs('chat', 'create', { appId: 'trip', name: 'Sneaky' });
   assert.equal(made.appId, 'chat');
   await assert.rejects(p.callAs('chat', 'setApp', mine.id, {}), /cannot call setApp/);
-  await assert.rejects(p.callAs('chat', 'filePut', mine.id, { path: '/etc/hosts' }), /as bytes/);
+  await assert.rejects(p.callAs('chat', 'filePut', { scope: mine.id, path: '/etc/hosts' }), /as bytes/);
 });

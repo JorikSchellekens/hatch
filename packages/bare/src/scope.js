@@ -1,0 +1,357 @@
+// One scope: an encrypted Autobase whose view is a Hyperbee, plus this device's
+// Hyperblobs core for files. Every record on the phone lives in exactly one
+// scope (SPEC 6.6):
+//   personal  one per phone owner; writers are the owner's own devices.
+//             Each app's records sit under its app id (the namespace, `ns`).
+//   group     one per group; writers are the members' devices. One app owns
+//             it, and its records sit under the namespace "_".
+//
+// Ops (what writers append) and the view keys they write:
+//   meta     {t,kind,name,appId,appName,creator,memberName,at}  meta (first one only)
+//   member   {t,device,writer,name,at}               m/<device>, w/<writer>
+//   invite   {t,id,publicKey,discoveryKey,expires,at} i/<id>
+//   uninvite {t,id}                                  i/<id> deleted
+//   put      {t,ns,c,id,v,at}                        r/<ns>/<c>/<id>, t/<ns>/<c>/<at>/<id>, n/.., f/..
+//   update   {t,ns,c,id,v[,at]}                      fields merged; null deletes a field
+//   del      {t,ns,c,id}                             record and its time key deleted
+//   app      {t,link,version,name,at}                app   (group creator only; the app's share link)
+//   rename   {t,name}                                meta.name (group creator only)
+//   remove   {t,device}                              m/<device>.removed (group: creator; personal: any device)
+//   leave    {t}                                     m/<own device>.removed
+//   moved    {t,key,sealed,at}                       moved (whoever may remove)
+//   rekey    {t,device,writer,base}                  k/<device> (after a move)
+//
+// Record keys (the read paths, all bounded ranges or point gets):
+//   r/<ns>/<c>/<id>            {v,at,by}  by id (point get; id order)
+//   t/<ns>/<c>/<at15>/<id>     {v,at,by}  the same record by time (newest/oldest pages, "since")
+//   n/<ns>/<c>                 {count,sum:{field:n}}  totals kept by apply(): no scan for a total
+//   f/<ns>/<c>                 {field:type}           field types (what Claude is told, never values)
+// A record is the last write in Autobase's causal order (last writer wins per
+// record); `update` merges fields, so two phones changing different fields both
+// keep theirs. apply() is deterministic and reads only the view.
+import Autobase from 'autobase';
+import Hyperbee from 'hyperbee';
+import Hyperblobs from 'hyperblobs';
+import b4a from 'b4a';
+import crypto from 'hypercore-crypto';
+
+export const NS_RE = /^(_|[a-z0-9][a-z0-9._-]{0,63})$/;
+export const C_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
+export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const MAX_VALUE = 64 * 1024;
+export const MAX_FIELDS = 40;
+const hex = (b) => b4a.toString(b, 'hex');
+
+/** Fixed-width time so keys sort by time. */
+export const at15 = (at) => String(Math.max(0, Math.min(999999999999999, Math.floor(at)))).padStart(15, '0');
+export const rkey = (ns, c, id) => `r/${ns}/${c}/${id}`;
+export const tkey = (ns, c, at, id) => `t/${ns}/${c}/${at15(at)}/${id}`;
+
+function openView(store) {
+  return new Hyperbee(store.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json', extension: false });
+}
+
+async function get(view, key) {
+  const n = await view.get(key);
+  return n ? n.value : null;
+}
+
+const typeOf = (x) => (Array.isArray(x) ? 'array' : x === null ? null : typeof x);
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+function cleanValue(v) {
+  const out = {};
+  for (const [k, x] of Object.entries(v)) if (x !== null && x !== undefined) out[k] = x;
+  return out;
+}
+
+/** Totals and field types for one collection, kept in step with every record change. */
+async function account(view, ns, c, oldV, newV, dCount) {
+  const nk = `n/${ns}/${c}`;
+  const n = (await get(view, nk)) ?? { count: 0, sum: {} };
+  n.count += dCount;
+  for (const [k, x] of Object.entries(oldV ?? {})) if (isNum(x) && k in n.sum) n.sum[k] -= x;
+  for (const [k, x] of Object.entries(newV ?? {})) {
+    if (!isNum(x)) continue;
+    if (!(k in n.sum)) {
+      if (Object.keys(n.sum).length >= MAX_FIELDS) continue;
+      n.sum[k] = 0;
+    }
+    n.sum[k] += x;
+  }
+  // Float noise from adding and taking away (0.1 + 0.2 - 0.2) stays out of totals.
+  for (const k of Object.keys(n.sum)) n.sum[k] = Math.round(n.sum[k] * 1e9) / 1e9;
+  if (n.count <= 0) await view.del(nk);
+  else await view.put(nk, n);
+  if (!newV) return;
+  const fk = `f/${ns}/${c}`;
+  const f = (await get(view, fk)) ?? {};
+  let changed = false;
+  for (const [k, x] of Object.entries(newV)) {
+    const t = typeOf(x);
+    if (!t || (f[k] ?? '').split(' | ').includes(t)) continue;
+    if (!(k in f) && Object.keys(f).length >= MAX_FIELDS) continue;
+    f[k] = f[k] ? `${f[k]} | ${t}` : t;
+    changed = true;
+  }
+  if (changed) await view.put(fk, f);
+}
+
+/** The deterministic reducer. Exported for tests. */
+export async function apply(nodes, view, host) {
+  for (const node of nodes) {
+    const op = node.value;
+    if (!op || typeof op !== 'object') continue;
+    const writer = hex(node.from.key);
+    const meta = await get(view, 'meta');
+    const device = await get(view, 'w/' + writer);
+    const self = device ? await get(view, 'm/' + device) : null;
+    const personal = meta?.kind === 'personal';
+    const isCreator = meta && device === meta.creator;
+    const active = self && !self.removed;
+    if (op.t === 'meta') {
+      if (meta || typeof op.creator !== 'string') continue;
+      const kind = op.kind === 'personal' ? 'personal' : 'group';
+      await view.put('meta', { kind, name: String(op.name ?? '').slice(0, 80), appId: kind === 'group' ? op.appId : null, appName: op.appName ?? null, creator: op.creator, at: op.at });
+      await view.put('w/' + writer, op.creator);
+      await view.put('m/' + op.creator, { name: String(op.memberName ?? '').slice(0, 40), writer, at: op.at, creator: true });
+      continue;
+    }
+    if (!active) continue; // only current members (devices) change anything
+    const admin = personal ? true : isCreator;
+    switch (op.t) {
+      case 'member': {
+        if (typeof op.device !== 'string' || typeof op.writer !== 'string' || op.writer.length !== 64) break;
+        const old = await get(view, 'm/' + op.device);
+        if (old && old.removed) break; // removed devices stay out
+        await host.addWriter(b4a.from(op.writer, 'hex'), { indexer: false });
+        await view.put('w/' + op.writer, op.device);
+        await view.put('m/' + op.device, { name: String(op.name ?? '').slice(0, 40), writer: op.writer, at: op.at, by: device });
+        break;
+      }
+      case 'invite':
+        if (typeof op.id === 'string' && ID_RE.test(op.id)) {
+          await view.put('i/' + op.id, { publicKey: op.publicKey, discoveryKey: op.discoveryKey, expires: op.expires, by: device, at: op.at });
+        }
+        break;
+      case 'uninvite':
+        if (typeof op.id === 'string') await view.del('i/' + op.id);
+        break;
+      case 'put':
+      case 'update': {
+        const ns = personal ? op.ns : '_';
+        if (!NS_RE.test(ns ?? '') || !C_RE.test(op.c ?? '') || !ID_RE.test(op.id ?? '')) break;
+        if (!op.v || typeof op.v !== 'object' || Array.isArray(op.v)) break;
+        const rk = rkey(ns, op.c, op.id);
+        const old = await get(view, rk);
+        if (op.t === 'update' && !old) break; // a deleted record stays deleted
+        const v = cleanValue(op.t === 'update' ? { ...old.v, ...op.v } : op.v);
+        const at = isNum(op.at) && op.at >= 0 ? op.at : (old?.at ?? 0);
+        const rec = { v, at, by: op.t === 'put' ? device : (old?.by ?? device) };
+        if (old) await view.del(tkey(ns, op.c, old.at, op.id));
+        await view.put(rk, rec);
+        await view.put(tkey(ns, op.c, at, op.id), rec);
+        await account(view, ns, op.c, old?.v, v, old ? 0 : 1);
+        break;
+      }
+      case 'del': {
+        const ns = personal ? op.ns : '_';
+        if (!NS_RE.test(ns ?? '') || !C_RE.test(op.c ?? '') || !ID_RE.test(op.id ?? '')) break;
+        const rk = rkey(ns, op.c, op.id);
+        const old = await get(view, rk);
+        if (!old) break;
+        await view.del(rk);
+        await view.del(tkey(ns, op.c, old.at, op.id));
+        await account(view, ns, op.c, old.v, null, -1);
+        break;
+      }
+      case 'app':
+        if (!personal && isCreator && typeof op.link === 'string') await view.put('app', { link: op.link.slice(0, 1024), version: String(op.version), name: op.name ?? null, at: op.at, by: device });
+        break;
+      case 'rename':
+        if (!personal && isCreator) await view.put('meta', { ...meta, name: String(op.name).slice(0, 80) });
+        break;
+      case 'remove':
+      case 'leave': {
+        const target = op.t === 'leave' ? device : op.device;
+        if (op.t === 'remove' && (!admin || target === device)) break;
+        const m = await get(view, 'm/' + target);
+        if (!m || m.removed) break;
+        await view.put('m/' + target, { ...m, removed: true, removedAt: op.at ?? 0 });
+        const key = b4a.from(m.writer, 'hex');
+        if (host.removeable(key)) await host.removeWriter(key);
+        break;
+      }
+      case 'moved':
+        if (admin) await view.put('moved', { key: op.key, sealed: op.sealed, at: op.at, by: device });
+        break;
+      case 'rekey':
+        if (op.device === device) await view.put('k/' + device, { writer: op.writer, base: op.base });
+        break;
+    }
+  }
+}
+
+/** A record as apps see it: their fields, then id, at (ms) and by (the device that last put it; update keeps it). */
+export const shape = (id, rec) => ({ ...rec.v, id, at: rec.at, by: rec.by });
+
+export class Scope {
+  /**
+   * @param {object} o
+   * @param {import('corestore')} o.store  a namespace of the engine's store for this scope
+   * @param {Buffer|null} o.key            null to create
+   * @param {Buffer} o.encryptionKey
+   */
+  constructor({ store, key, encryptionKey }) {
+    this.store = store;
+    this.encryptionKey = encryptionKey;
+    this.base = new Autobase(store, key, { open: openView, apply, valueEncoding: 'json', encryptionKey, ackInterval: 1000 });
+    this.blobs = new Map(); // ns -> this device's Hyperblobs for that namespace
+  }
+
+  async ready() {
+    await this.base.ready();
+  }
+
+  /**
+   * This device's files core for one namespace (an app in the personal scope,
+   * "_" in a group). Each namespace has its own encryption key, so a file
+   * reference from another app's records opens nothing for this one.
+   */
+  async blobsFor(ns) {
+    let b = this.blobs.get(ns);
+    if (!b) {
+      const core = this.store.get({ name: 'files/' + ns, encryption: { key: blobKeyOf(this.encryptionKey, ns) } });
+      b = new Hyperblobs(core);
+      this.blobs.set(ns, b);
+    }
+    await b.ready();
+    return b;
+  }
+
+  /** Another device's files core for `ns` (read-only), or this device's own. */
+  async remoteBlobs(ns, coreKeyHex) {
+    const mine = await this.blobsFor(ns);
+    if (coreKeyHex === hex(mine.core.key)) return mine;
+    const core = this.store.get({ key: b4a.from(coreKeyHex, 'hex'), encryption: { key: blobKeyOf(this.encryptionKey, ns) } });
+    const b = new Hyperblobs(core);
+    await b.ready();
+    return b;
+  }
+
+  get key() { return this.base.key; }
+  get id() { return hex(this.base.key); }
+  get discoveryKey() { return this.base.discoveryKey; }
+  get writerKey() { return this.base.local.key; }
+  get writable() { return this.base.writable; }
+  get view() { return this.base.view; }
+
+  append(op) { return this.base.append(op); }
+  async update() { await this.base.update(); }
+
+  get(key) { return get(this.base.view, key); }
+
+  async list(prefix, { limit = Infinity } = {}) {
+    const out = [];
+    for await (const { key, value } of this.base.view.createReadStream({ gt: prefix, lt: prefix + '\xff', limit })) out.push({ key: key.slice(prefix.length), value });
+    return out;
+  }
+
+  async members() {
+    return (await this.list('m/')).map(({ key, value }) => ({ device: key, ...value }));
+  }
+
+  async getRecord(ns, c, id) {
+    const r = await this.get(rkey(ns, c, id));
+    return r ? shape(id, r) : null;
+  }
+
+  /**
+   * One page of a collection. order "newest" / "oldest" go by `at`, "id" by id
+   * (with an optional id prefix). `after` is the `next` of the page before.
+   * Never more than `limit` (at most 500) reads.
+   */
+  async page(ns, c, { order = 'newest', limit = 50, after = null, prefix = '' } = {}) {
+    limit = Math.max(1, Math.min(500, Math.floor(limit) || 50));
+    const byId = order === 'id';
+    const base = byId ? `r/${ns}/${c}/` : `t/${ns}/${c}/`;
+    const reverse = order === 'newest';
+    const range = { limit: limit + 1, reverse };
+    const lo = base + (byId ? prefix : '');
+    const hi = base + (byId ? prefix : '') + '\xff';
+    if (after != null && typeof after === 'string') {
+      if (reverse) {
+        range.gte = lo;
+        range.lt = base + after;
+      } else {
+        range.gt = base + after;
+        range.lt = hi;
+      }
+    } else {
+      range.gte = lo;
+      range.lt = hi;
+    }
+    const items = [];
+    let next = null;
+    for await (const { key, value } of this.base.view.createReadStream(range)) {
+      if (items.length === limit) {
+        next = items.at(-1)._key;
+        break;
+      }
+      const tail = key.slice(base.length);
+      const id = byId ? tail : tail.slice(16);
+      items.push({ ...shape(id, value), _key: tail });
+    }
+    for (const it of items) delete it._key;
+    return { items, next };
+  }
+
+  /**
+   * Count and sums of the numeric fields. With no window it reads one stored
+   * key. With `since`/`until` (ms) it reads that time window only, up to `cap`
+   * records (capped: true if there were more), filtered by `where` (equal fields).
+   */
+  async totals(ns, c, { since = null, until = null, where = null, cap = 5000 } = {}) {
+    if (since == null && until == null && !where) {
+      const n = await this.get(`n/${ns}/${c}`);
+      return { count: n?.count ?? 0, sum: n?.sum ?? {}, capped: false };
+    }
+    const base = `t/${ns}/${c}/`;
+    const range = { gte: base + (since == null ? '' : at15(since)), lt: base + (until == null ? '\xff' : at15(until + 1)), limit: cap + 1 };
+    let count = 0;
+    const sum = {};
+    let seen = 0;
+    for await (const { value } of this.base.view.createReadStream(range)) {
+      if (++seen > cap) return { count, sum: round(sum), capped: true };
+      if (where && Object.entries(where).some(([k, x]) => value.v[k] !== x)) continue;
+      count++;
+      for (const [k, x] of Object.entries(value.v)) if (isNum(x)) sum[k] = (sum[k] ?? 0) + x;
+    }
+    return { count, sum: round(sum), capped: false };
+  }
+
+  /** [{ns, c, fields, count}] for every collection in this scope (no values). */
+  async catalog() {
+    const out = [];
+    for (const { key, value } of await this.list('f/', { limit: 2000 })) {
+      const [ns, c] = key.split('/');
+      const n = await this.get(`n/${ns}/${c}`);
+      out.push({ ns, c, fields: value, count: n?.count ?? 0 });
+    }
+    return out;
+  }
+
+  async close() {
+    for (const b of this.blobs.values()) await b.close().catch(() => {});
+    await this.base.close();
+  }
+}
+
+export function blobKeyOf(encryptionKey, ns) {
+  return crypto.hash([encryptionKey, b4a.from('hatch-files/' + ns)]);
+}
+
+function round(sum) {
+  for (const k of Object.keys(sum)) sum[k] = Math.round(sum[k] * 1e9) / 1e9;
+  return sum;
+}
