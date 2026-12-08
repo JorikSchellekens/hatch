@@ -887,6 +887,14 @@ async function conversationsRun(id) {
   ok(cl.items.every((c, i) => i === 0 || cl.items[i - 1].last >= c.last) && cl.items.length <= 30, 'newest first, at most 30');
   ok(cl.items.some((c) => c.appId === 'home' && c.name === 'Home' && c.title === 'what could I build to sleep better?' && c.turns === 2), 'the talk on home is a conversation named Home');
   ok(fs.readFileSync(path.join(cdir, '.hatch', 'chat.jsonl'), 'utf8') === raw, 'nothing on disk changed');
+  // Older conversations (home's list, UX pass 2026-12-08): every one on the phone, the 10-day-old one too.
+  {
+    const n0 = msgs.length;
+    send({ type: 'conversations', all: true });
+    const ca = await wait((m) => m.type === 'conversations' && m.all === true && msgs.indexOf(m) >= n0);
+    const allMine = ca.items.filter((c) => c.appId === 'convtest');
+    ok(allMine.length === 4 && allMine.at(-1).title === 'old one' && ca.items.every((c, i) => i === 0 || ca.items[i - 1].last >= c.last), `all: the week's three and the old one, newest first (${allMine.map((c) => c.title.slice(0, 8)).join(' / ')})`);
+  }
 
   // One conversation's turns: the chat window.
   const chatWin = async (extra) => {

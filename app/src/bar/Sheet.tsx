@@ -106,6 +106,8 @@ export default function Sheet({
   const [confirmForget, setConfirmForget] = React.useState(false);
   // An app's own list of its conversations (owner 2026-12-08: go back to an earlier one and carry on).
   const [appList, setAppList] = React.useState(false);
+  // Home's list: every conversation the phone keeps, not only the last week (power users).
+  const [older, setOlder] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -125,7 +127,7 @@ export default function Sheet({
         setRecent(r.items);
         setRemoved(r.removed);
       });
-      engine.conversations().then((r) => r && g === gen.current && setConvs(r));
+      engine.conversations(null, older).then((r) => r && g === gen.current && setConvs(r));
     } else if (appId && mode === 'chat' && winRef.current) {
       // One conversation: follow it by id as it grows, then ask for its window only.
       engine
@@ -152,7 +154,7 @@ export default function Sheet({
         setHist(r.items);
         setWaiting(r.waiting);
       });
-  }, [appId, mode, winId, appList]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [appId, mode, winId, appList, older]); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(refresh, [refresh]);
 
@@ -388,6 +390,11 @@ export default function Sheet({
           </Pressable>
         ))}
         {appList && !hasConvs && convs ? <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetNoConversations}</Text> : null}
+        {!appList && convs && !older ? (
+          <View style={{ alignItems: 'flex-start' }}>
+            <Button title={S.sheetOlder} variant="text" onPress={() => setOlder(true)} />
+          </View>
+        ) : null}
         {/* Forget everything lives with the conversations it forgets: last, quiet, behind a question. */}
         {appList && convs ? (
           <View style={{ marginTop: t.space.lg, alignItems: 'flex-start' }}>
@@ -746,7 +753,7 @@ function Turn({
       </View>
       <View style={{ flex: 1, gap: t.space.xs }}>
         <View style={{ alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.colors.primaryContainer, borderRadius: t.radius.md, paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
-          <Text style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
+          <Text selectable style={{ color: t.colors.onPrimaryContainer }}>{prompt}</Text>
         </View>
         {answer ? <RichAnswer text={answer} /> : null}
         {failed ? <Text color="onSurfaceVariant">{failed}</Text> : null}
@@ -1018,10 +1025,11 @@ function RichAnswer({ text }: { text: string }) {
         return bullet ? (
           <View key={i} style={{ flexDirection: 'row', gap: t.space.sm, paddingLeft: t.space.xs }}>
             <Text>{/^\d/.test(bullet[1]) ? bullet[1] : '\u2022'}</Text>
-            <Text style={{ flex: 1 }}>{inline}</Text>
+            <Text selectable style={{ flex: 1 }}>{inline}</Text>
           </View>
         ) : (
-          <Text key={i}>{inline}</Text>
+          // Long-press to select and copy (power users).
+          <Text key={i} selectable>{inline}</Text>
         );
       })}
     </View>

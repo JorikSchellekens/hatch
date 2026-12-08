@@ -8,6 +8,60 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## UX pass: talking to Hatch (APK after the ux-pass branch lands; design/UX_PASS.md)
+
+Voice everywhere:
+- [ ] 1. Tap the bar to type. A mic sits at the right of the field. Tap it and say "make it
+      blue": the words appear in the field as you talk and the mic has a halo that moves with
+      your voice. Tap anywhere: it stops, the words stay in the field, the send arrow is there.
+- [ ] 2. Type "make it", tap the mic, say "blue": the field reads "make it blue" (one space).
+- [ ] 3. Hold the mic in the typing field, say something, let go: the words land in the field,
+      a thin line drains along its bottom for about 1.5 s, then it sends. Again, but touch the
+      field before the line runs out: nothing is sent, the words wait.
+- [ ] 4. Tap the mic, start talking, then press send before stopping: it sends once your last
+      words are in (they are part of the sent request).
+- [ ] 5. Swipe up in an app with a conversation: the reply box has the same mic. Steps 1 to 4
+      work there too; a held mic sends a reply into this conversation.
+- [ ] 6. Tap the mic in the typing field, then press Back to close the keyboard: the mic stops
+      (no listening with nothing on screen saying so).
+- [ ] 7. Mic permission off (Settings > Apps > Hatch > Permissions): tap the mic. The system asks;
+      deny: the placeholder (bar) or the line under the reply box says "Allow the microphone in
+      Settings to talk." Say nothing after tapping the mic: "Didn't catch that. Try again?".
+- [ ] 8. Hold to talk on the bar itself still works as before (hold, talk, let go, countdown).
+
+Never lose what was said:
+- [ ] 9. Airplane mode, then ask for a change in an app. The red pill shows "Couldn't reach
+      Claude..." with a Try again chip for about 6 s. Wi-Fi back on, tap Try again: the same
+      request runs (the heard capsule shows the words).
+- [ ] 10. Same failure, let the red pill go away by itself. Tap the bar: the typing field opens
+      with your words, selected (typing replaces them, send sends them).
+- [ ] 11. Tap the red words themselves (not the chip): the typing field opens with them to change.
+- [ ] 12. Signed out of Claude: ask for something. "Sign in to Claude"; sign in. When you come
+      back, the request runs by itself.
+- [ ] 13. During a usage limit, ask for something. After the amber pill, tap the bar: your words
+      are back in the field.
+
+The conversation sheet:
+- [ ] 14. A turn that failed (step 9) shows a calm line in the sheet ("Couldn't reach Claude, so
+      nothing happened.") and Try again on the newest one; Try again sends it into the same
+      conversation. Details shows the raw reason in small type.
+- [ ] 15. The header shows the app's name and three icons: Conversations, Changes (clock), New
+      conversation. A long app name is no longer cut short by text buttons.
+- [ ] 16. New conversation starts at once (no dialog) and the line under the reply box says
+      "New conversation. The last one is in Conversations." Open Conversations: the last one
+      is there and a reply in it carries on. The New conversation icon is not shown while a
+      change runs or while the conversation is still empty.
+- [ ] 17. Conversations list in an app: last, a quiet "Forget everything about <name>". It asks
+      first; Forget empties the list, the app and its saved things stay.
+- [ ] 18. Tap a turn's small picture on the rail: Changes opens, scrolled to that change (before
+      and after). The app is NOT put back. Go back to here still goes back.
+- [ ] 19. Long-press a reply or your own message in the sheet: the text can be selected and copied.
+- [ ] 20. Home, swipe up: at the end of Conversations, "Older conversations" shows ones older
+      than a week too.
+- [ ] 21. An empty conversation's reply box reads "What should change?" (app) or "Make an app,
+      or find one" (home), not "Reply".
+- [ ] 22. The tour's rescue page says "Swipe up on the bar to see every change and conversation."
+
 ## Automations tell the truth (APK after fix/automations-truth, hatchd 0.8.6)
 
 Start with notification access and usage access OFF for Hatch (Settings > Notifications >

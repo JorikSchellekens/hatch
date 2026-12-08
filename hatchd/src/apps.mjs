@@ -226,6 +226,8 @@ export function readChatBetween(id, start, end) {
 export const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 export const CONVERSATION_DAYS = 7;
 export const CONVERSATIONS_MAX = 30;
+/** Home's Older conversations: everything on the phone, newest first, up to this many. */
+export const CONVERSATIONS_ALL_MAX = 200;
 
 /**
  * One app's chat.jsonl lines as conversations, oldest first: a run of lines split at
@@ -287,18 +289,19 @@ export function groupConversations(lines, { appId, name }) {
 /**
  * Recent conversations across the person's own apps and home, newest first (the
  * main screen's list): the last 7 days, at most 30. Older ones are only hidden;
- * nothing on disk changes. busy: app ids with a turn running or waiting now; the
- * newest conversation of such an app is running.
+ * nothing on disk changes. all: every one on the phone (Older conversations), at
+ * most 200. busy: app ids with a turn running or waiting now; the newest
+ * conversation of such an app is running.
  */
-export function conversations({ now = Date.now(), busy = new Set(), appId = null } = {}) {
+export function conversations({ now = Date.now(), busy = new Set(), appId = null, all = false } = {}) {
   let ids = [];
   try {
     ids = fs.readdirSync(config.apps).filter((n) => ID_RE.test(n) && (n === 'home' || fs.existsSync(path.join(appDir(n), 'app.json'))));
   } catch {}
   // One app's own list (its sheet's earlier conversations): every one it has, not only the last week.
   if (appId) ids = ids.filter((n) => n === appId);
-  const since = appId ? 0 : now - CONVERSATION_DAYS * 24 * 60 * 60 * 1000;
-  const all = [];
+  const since = appId || all ? 0 : now - CONVERSATION_DAYS * 24 * 60 * 60 * 1000;
+  const found = [];
   for (const id of ids) {
     const m = readManifest(id) || {};
     // An app from someone else: its chat is not the owner's conversation.
@@ -309,9 +312,9 @@ export function conversations({ now = Date.now(), busy = new Set(), appId = null
       const mine = list.find((c) => c.sid && c.sid === sid);
       (mine ?? list.reduce((a, b) => (b.last > a.last ? b : a))).running = true;
     }
-    all.push(...list.filter((c) => c.last >= since));
+    found.push(...list.filter((c) => c.last >= since));
   }
-  return all.sort((a, b) => b.last - a.last).slice(0, CONVERSATIONS_MAX);
+  return found.sort((a, b) => b.last - a.last).slice(0, all ? CONVERSATIONS_ALL_MAX : CONVERSATIONS_MAX);
 }
 
 /** Apps by their newest change, for "Recently made" on home. */

@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.10';
+export const HATCHD_VERSION = '0.8.11';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -796,8 +796,12 @@ export async function chat(appId: string, window?: { start: number; end: number 
 }
 
 /** Conversations of the last 7 days, newest first; with appId, every conversation of that one app. */
-export async function conversations(appId?: string | null): Promise<ConversationItem[] | null> {
-  const r = await request<{ items?: ConversationItem[] }>({ type: 'conversations', ...(appId ? { appId } : null) }, (m) => m.type === 'conversations' && (m.appId ?? null) === (appId ?? null));
+/** all: every conversation the phone keeps (home's Older conversations), not only the last week. */
+export async function conversations(appId?: string | null, all = false): Promise<ConversationItem[] | null> {
+  const r = await request<{ items?: ConversationItem[] }>(
+    { type: 'conversations', ...(appId ? { appId } : null), ...(all ? { all: true } : null) },
+    (m) => m.type === 'conversations' && (m.appId ?? null) === (appId ?? null) && !!m.all === all
+  );
   return r ? r.items ?? [] : null;
 }
 

@@ -33,6 +33,7 @@ export const S = {
   bringBack: (name: string) => `Bring back ${name}`, // sheet.home.bringBack
   broughtBack: (name: string) => `${name} is back`, // bar.done.broughtBack
   sheetConversations: 'Conversations', // PLACEHOLDER sheet.home.conversations
+  sheetOlder: 'Older conversations', // sheet.home.older (home's list: every conversation the phone keeps)
   sheetHomeTitle: 'Hatch', // PLACEHOLDER (title of a home conversation)
   sheetConversationsBack: 'All conversations', // PLACEHOLDER (a11y label of the back arrow to the list)
   sheetReply: 'Reply', // PLACEHOLDER sheet.reply.placeholder

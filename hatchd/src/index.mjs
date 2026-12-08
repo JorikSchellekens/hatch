@@ -25,7 +25,8 @@
 //                                         in ms, only what has t within [start, end]: one conversation)
 //   {type:"conversations"}             -> {type:"conversations", items:[{id, appId, name, start, last, title,
 //                                         turns, running, commits}]} (newest first, last 7 days, at most 30;
-//                                         see apps.conversations)
+//                                         see apps.conversations). all:true: every one kept, at most 200
+//                                         (home's Older conversations); the answer carries all:true
 //   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
 //   prompt and chat take sid: a reply continues that conversation's Claude session; chat returns that conversation's turns
 //   {type:"forgetApp", appId}          -> {type:"forgetApp", appId, ok, busy?, commit?}  (Forget everything)
@@ -379,7 +380,7 @@ async function handle(ws, msg) {
       return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChat(msg.appId), turns: apps.readTurns(msg.appId) });
     }
     case 'conversations':
-      return send(ws, { type: 'conversations', ...(msg.appId ? { appId: msg.appId } : null), items: apps.conversations({ busy: engine.busyApps(), appId: msg.appId && apps.ID_RE.test(msg.appId) ? msg.appId : null }) });
+      return send(ws, { type: 'conversations', ...(msg.appId ? { appId: msg.appId } : null), ...(msg.all ? { all: true } : null), items: apps.conversations({ busy: engine.busyApps(), appId: msg.appId && apps.ID_RE.test(msg.appId) ? msg.appId : null, all: !!msg.all }) });
     case 'forgetApp':
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'forgetApp', appId: msg.appId, ok: false });
       return engine.forgetApp(msg.appId).then(

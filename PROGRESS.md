@@ -1,6 +1,19 @@
 # Hatch progress
 
 ## Status
+- 2026-12-08: UX pass on talking to Hatch (branch ux-pass, hatchd 0.8.11; audit and plan in
+  design/UX_PASS.md). Voice everywhere: a mic in the bar's typing field and the sheet's reply box
+  (app/src/bar/Dictate.tsx, rules in dictateRules.ts: tap = words into the field, hold = talk
+  and send after the bar's countdown). Never lose what was said (keptWords.ts): Try again on a
+  failed request, its words back at the next tap, a request that needed sign-in runs after it.
+  hatchd tags failures with `why` (checks, limit, login, reach) on `error` and the chat line;
+  the sheet says why per turn with Try again and Details. Sheet header: three icons; New
+  conversation without a dialog; Forget everything last in an app's Conversations; a turn's
+  picture opens Changes at that change (it used to Go back). Home: Older conversations
+  (`conversations` with `all:true`, up to 200). Replies selectable. Tests: dictate.test.ts,
+  keptWords.test.ts, conversations.test.ts failLine, harness (why on errors and chat lines,
+  all conversations). Phone checks: TESTING.md "UX pass". Not done: conversation search, a cap
+  on chat.jsonl (its size after real use needs measuring on the S23).
 - 2026-12-08: Automations tell the truth (branch fix/automations-truth, hatchd 0.8.6; the
   routing-gaps branch may also bump HATCHD_VERSION: take the next free number when merging).
   Measured on the S22 (build 227): a `once` play step said ok while Spotify only opened its

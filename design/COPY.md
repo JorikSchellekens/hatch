@@ -229,7 +229,7 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.rules.dots.button` | Allow |
 | `onboarding.rules.dots.done` | Notification access is on |
 | `onboarding.rescue.title` | Nothing can lock you out |
-| `onboarding.rescue.body` | Every change can be undone. And the rescue tile always gets your home screen back. |
+| `onboarding.rescue.body` | Every change can be undone. Swipe up on the bar to see every change and conversation. And the rescue tile always gets your home screen back. |
 | `onboarding.rescue.tile` | Hatch rescue |
 | `onboarding.rescue.qsTiles` | Wi-Fi / Bluetooth / Torch |
 | `onboarding.rescue.tapTile` | Tap the tile |
@@ -574,6 +574,7 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.step.polished` | Polished the details |
 | `sheet.synced` | Synced |
 | `sheet.syncing` | Syncing… |
+| `sheet.home.older` | Older conversations (after home's last-week list: shows every conversation on the phone, newest first, up to 200) |
 | `sheet.home.recent` | Recently made |
 | `sheet.home.recentEmpty` | Nothing made yet. Ask for something below. |
 | `sheet.home.removed` | Recently removed |

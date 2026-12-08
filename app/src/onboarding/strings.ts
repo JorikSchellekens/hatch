@@ -165,7 +165,7 @@ export const O = {
   rulesDotsDone: 'Notification access is on', // onboarding.rules.dots.done
 
   rescueTitle: 'Nothing can lock you out', // onboarding.rescue.title
-  rescueBody: 'Every change can be undone. And the rescue tile always gets your home screen back.', // onboarding.rescue.body
+  rescueBody: 'Every change can be undone. Swipe up on the bar to see every change and conversation. And the rescue tile always gets your home screen back.', // onboarding.rescue.body
   rescueTile: 'Hatch rescue', // onboarding.rescue.tile
   qsTiles: ['Wi-Fi', 'Bluetooth', 'Torch'], // onboarding.rescue.qsTiles (the pretend Quick Settings)
   rescueTapTile: 'Tap the tile', // onboarding.rescue.tapTile
