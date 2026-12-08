@@ -38,6 +38,19 @@ class HatchShareModule : Module() {
       withContext(Dispatchers.Main) { SharedApps.shareLink(activity, appId) }
     }
 
+    /** This app's active direct link: [{at}] or [] (read without the engine). */
+    Function("links") { appId: String ->
+      requireLocal(appId)
+      SharedApps.directLink(context, appId)?.let { listOf(mapOf("at" to it.optLong("at"))) } ?: emptyList()
+    }
+
+    /** Shared links: when, and Stop sharing. Resolves "stopped", "kept" or "none". */
+    AsyncFunction("manageLinks") Coroutine { appId: String ->
+      requireLocal(appId)
+      val activity = appContext.currentActivity ?: Foreground.current() ?: return@Coroutine "none"
+      SharedApps.manageLinks(activity, appId)
+    }
+
     AsyncFunction("shareFile") Coroutine { appId: String ->
       requireLocal(appId)
       val activity = appContext.currentActivity ?: Foreground.current()

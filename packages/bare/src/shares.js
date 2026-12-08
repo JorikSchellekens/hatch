@@ -35,6 +35,10 @@ export const CHUNK = 64 * 1024;
 // The import checks allow 64 MB unpacked; a zip is never bigger than that.
 export const MAX_PACKAGE = 64 * 1024 * 1024;
 const APP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// How long a stopped share keeps answering "stopped" (followers who were offline learn it then).
+const STOPPED_KEEP = 30 * 86400000;
+/** shares.json key: the app's direct link, or its share for one group. */
+const shareKey = (appId, scope) => (scope ? `${appId}~${scope}` : appId);
 
 class ShareError extends Error {
   constructor(code, message) {
@@ -91,8 +95,8 @@ export class Shares {
     this.linkBase = linkBase;
     this.me = me;
     this.onEvent = onEvent;
-    this.index = {}; // appId -> { secret, version, sha256, name, at }
-    this.open = new Map(); // appId -> core
+    this.index = {}; // share key -> { appId, scope, secret, version, sha256, name, at, start } or { appId, scope, stopped }
+    this.open = new Map(); // share key -> core
     this.fetching = new Map(); // share id -> promise
     this.follows = {}; // receiver: appId on this phone -> { id, key, secret, version, told }
     this.followed = new Map(); // appId -> { core, discovery, key, timer }
@@ -106,7 +110,18 @@ export class Shares {
     } catch {
       this.index = {};
     }
-    for (const appId of Object.keys(this.index)) await this._seed(appId).catch(() => {});
+    for (const [k, rec] of Object.entries(this.index)) {
+      // A stopped share keeps answering "stopped" for a while, then goes.
+      if (rec.stopped && Date.now() - rec.stopped > STOPPED_KEEP) {
+        const core = await this._core(k).catch(() => null);
+        await core?.purge().catch(() => {});
+        this.open.delete(k);
+        delete this.index[k];
+        continue;
+      }
+      await this._seed(k).catch(() => {});
+    }
+    this._save();
     await this._openFollows();
   }
 
@@ -116,17 +131,17 @@ export class Shares {
     fs.renameSync(f + '.tmp', f);
   }
 
-  async _core(appId) {
-    let core = this.open.get(appId);
+  async _core(k) {
+    let core = this.open.get(k);
     if (core) return core;
-    core = this.store.get({ name: 'share/' + appId });
+    core = this.store.get({ name: 'share/' + k });
     await core.ready();
-    this.open.set(appId, core);
+    this.open.set(k, core);
     return core;
   }
 
-  async _seed(appId, { flush = false } = {}) {
-    const core = await this._core(appId);
+  async _seed(k, { flush = false } = {}) {
+    const core = await this._core(k);
     // Serve only: this phone is never the one looking for the topic.
     const d = this.swarm.join(core.discoveryKey, { server: true, client: false });
     // On share, wait until the topic is announced, so the link works the moment it is sent.
@@ -134,27 +149,39 @@ export class Shares {
     return core;
   }
 
-  _link(appId, core) {
-    const rec = this.index[appId];
+  _link(k, core) {
+    const rec = this.index[k];
     return makeShareLink(this.linkBase, { id: hex(core.discoveryKey).slice(0, 16), key: core.key, secret: unhex(rec.secret), name: rec.name, from: this.me() });
   }
 
   /**
-   * Makes (or reuses) the share for one app and serves the given package.
+   * Makes (or reuses) a share of one app and serves the given package.
+   * `scope` (a group id) makes a separate share for that group: its own core
+   * and secret, so it can be rotated without touching the direct link.
    * Re-sharing after the app changed appends the new version; the link stays the same.
    */
-  async share(appId, { path: from, base64, name, version }) {
+  async share(appId, { path: from, base64, name, version, scope = null }) {
     if (typeof appId !== 'string' || !APP_ID_RE.test(appId)) throw new ShareError('BAD_ARGS', 'Not a valid app id');
+    if (scope != null && !/^[0-9a-f]{64}$/.test(scope)) throw new ShareError('BAD_ARGS', 'Not a valid group id');
     const zip = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
     if (!zip.length) throw new ShareError('BAD_ARGS', 'The package is empty');
     if (zip.length > MAX_PACKAGE) throw new ShareError('TOO_BIG', 'Apps are at most 64 MB to share');
-    let rec = this.index[appId];
+    const k = shareKey(appId, scope);
+    let rec = this.index[k];
+    // A stopped share is never revived: sharing again makes a new link.
+    if (rec?.stopped) {
+      const old = await this._core(k);
+      await this.swarm.leave(old.discoveryKey).catch(() => {});
+      await old.purge().catch(() => {});
+      this.open.delete(k);
+      rec = null;
+    }
     if (!rec) {
-      rec = { secret: hex(crypto.randomBytes(32)), at: Date.now() };
-      this.index[appId] = rec;
+      rec = { appId, scope, secret: hex(crypto.randomBytes(32)), at: Date.now() };
+      this.index[k] = rec;
     }
     rec.name = String(name || appId).slice(0, 80);
-    const core = await this._seed(appId, { flush: true });
+    const core = await this._seed(k, { flush: true });
     const sum = sha256(zip);
     // Same code (same version, or the same bytes): nothing new to serve. A zip packed twice differs
     // in timestamps, so the version (hash of dist/, from Hatch) decides when there is one.
@@ -176,31 +203,66 @@ export class Shares {
       rec.size = zip.length;
     }
     this._save();
-    return { link: this._link(appId, core), id: hex(core.discoveryKey).slice(0, 16), version: rec.version, size: rec.size };
+    return { link: this._link(k, core), id: hex(core.discoveryKey).slice(0, 16), version: rec.version, size: rec.size, at: rec.at };
   }
 
-  /** Apps this phone is sharing by link (and serving while the engine runs). */
-  list() {
-    return Object.entries(this.index).map(([appId, r]) => ({ appId, name: r.name, version: r.version ?? null, size: r.size ?? null, at: r.at }));
+  /** Active shares (served while the engine runs). Direct links have scope null; group shares the group id. */
+  list({ appId } = {}) {
+    return Object.values(this.index)
+      .filter((r) => !r.stopped && (!appId || r.appId === appId))
+      .map((r) => ({ appId: r.appId, scope: r.scope ?? null, name: r.name, version: r.version ?? null, size: r.size ?? null, at: r.at }));
   }
 
-  /** Stops serving one app's link: anyone holding it can no longer fetch. */
-  async stop(appId) {
-    const rec = this.index[appId];
-    if (!rec) return false;
-    const core = await this._core(appId);
-    await this.swarm.leave(core.discoveryKey).catch(() => {});
-    await core.purge().catch(() => {});
-    this.open.delete(appId);
-    delete this.index[appId];
+  /**
+   * Stops a share (the direct link of `appId`, or its share for group `scope`).
+   * The core gets a sealed "stopped" header and loses every version; the
+   * secret is dropped. Followers learn "no longer updated" and keep their copy;
+   * nobody can fetch the app with the link any more. The core keeps answering
+   * "stopped" for 30 days, then goes.
+   */
+  async stop(appId, { scope = null } = {}) {
+    const k = shareKey(appId, scope);
+    const rec = this.index[k];
+    if (!rec || rec.stopped) return false;
+    const core = await this._core(k);
+    const key = boxKey(unhex(rec.secret));
+    const start = core.length;
+    await core.append(seal(b4a.from(JSON.stringify({ v: 1, stopped: true, start, at: Date.now() })), key));
+    if (start > 0) await core.clear(0, start).catch(() => {});
+    this.index[k] = { appId: rec.appId, scope: rec.scope ?? null, at: rec.at, stopped: Date.now() };
     this._save();
     return true;
   }
 
-  /** Reads a share link without fetching: what the "shared with you" sheet shows. */
-  peek(link) {
+  /**
+   * A group moved to new keys (a member was removed): its app share moves to a
+   * new core and secret for the new group, from the version already here; the
+   * old share stops, so the removed phone gets no more updates.
+   */
+  async rotate(appId, fromScope, toScope) {
+    const k = shareKey(appId, fromScope);
+    const rec = this.index[k];
+    if (!rec || rec.stopped) return null;
+    const core = await this._core(k);
+    const key = boxKey(unhex(rec.secret));
+    const h = await this._header(core, key, 5000);
+    const parts = [];
+    for (let i = 0; i < h.blocks; i++) parts.push(await core.get(h.start + i, { wait: false }));
+    const zip = parts.every(Boolean) ? open(b4a.concat(parts), key) : null;
+    if (!zip) throw new ShareError('BAD_APP', 'The app is not complete on this phone');
+    const next = await this.share(appId, { base64: zip.toString('base64'), name: rec.name, version: rec.version, scope: toScope });
+    await this.stop(appId, { scope: fromScope });
+    return next;
+  }
+
+  /**
+   * Reads a share link without fetching: what the "shared with you" sheet
+   * shows. `from` is only what the link says; `known` is true when it is the
+   * name of someone in a group on this phone.
+   */
+  async peek(link, knownNames = new Set()) {
     const p = parseShareLink(link);
-    return { id: p.id, name: p.name, from: p.from };
+    return { id: p.id, name: p.name, from: p.from, known: !!p.from && knownNames.has(p.from) };
   }
 
   /**
@@ -272,6 +334,7 @@ export class Shares {
     } catch {
       throw new ShareError('BAD_SECRET', 'That share link is damaged');
     }
+    if (h.v === 1 && h.stopped === true) throw new ShareError('STOPPED', 'The sender stopped sharing this app');
     if (h.v !== 1 || !(h.blocks > 0) || !(h.size > 0) || h.size > MAX_PACKAGE || h.start + h.blocks !== core.length - 1) {
       throw new ShareError('BAD_APP', 'The app did not arrive intact');
     }
@@ -376,7 +439,19 @@ export class Shares {
     if (!rec || f.core.length === 0) return;
     // Short wait: a header the sender already replaced (and cleared) never comes;
     // the newer one arrives as another append, or on the next tick.
-    const h = await this._header(f.core, f.key, 5000);
+    let h;
+    try {
+      h = await this._header(f.core, f.key, 5000);
+    } catch (err) {
+      if (err?.code !== 'STOPPED') throw err;
+      // Already following another link for this app (the group moved): nothing to end.
+      if (this.followed.get(appId) !== f) return;
+      // The sender stopped sharing (or the group moved on): this copy stays, no more updates.
+      await this.unfollow(appId);
+      this.onEvent({ type: 'shareStopped', appId, id: rec.id });
+      return;
+    }
+    if (this.followed.get(appId) !== f) return;
     if (h.version === rec.version || h.version === rec.told) return;
     rec.told = h.version;
     this.onEvent({ type: 'shareUpdate', appId, id: rec.id, version: h.version, name: h.name ?? null, from: h.from ?? null });

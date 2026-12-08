@@ -23,6 +23,8 @@ export type MiniApp = {
   ready: boolean;
   origin: 'local' | 'received';
   from: string | null;
+  /** Added from a link or a group whose sharing stopped: it keeps working, no more updates. */
+  noUpdates: boolean;
   /** Changes when the generated icon would (app.json, icon.svg, home/ui.json icons). */
   iconStamp: string | null;
 };
@@ -73,6 +75,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         ready: a.hasBundle,
         origin: m.origin === 'received' ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
+        noUpdates: !!(m.share && typeof m.share === 'object' && (m.share as { stopped?: unknown }).stopped === true),
         iconStamp: a.iconStamp ?? null,
       } as MiniApp;
     });

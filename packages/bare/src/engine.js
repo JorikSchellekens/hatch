@@ -348,6 +348,7 @@ export class GroupEngine {
     const e = this._writable(id);
     const meta = await e.group.get('meta');
     if (meta?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
+    if (e.rec.left) throw new EngineError('MOVED', 'This group moved to new keys');
     parseShareLink(link);
     const cur = await e.group.get('app');
     if (cur?.link === link && cur?.version === String(version)) return cur;
@@ -362,21 +363,36 @@ export class GroupEngine {
 
   // ---- share links: one app, fetched from the sender's phone (SPEC 6.5) ----
 
-  /** Makes or reuses the link for an app and serves this package from now on. */
-  shareApp(appId, pkg) {
-    return this.shares.share(appId, pkg ?? {});
+  /**
+   * Makes or reuses the link for an app and serves this package from now on.
+   * `pkg.scope` (a group this phone made): the group's own share of the app.
+   */
+  async shareApp(appId, pkg = {}) {
+    if (pkg.scope != null) {
+      const e = this._writable(pkg.scope);
+      // A group that moved to new keys never gets its app again: the removed phone would follow it.
+      if (e.rec.left) throw new EngineError('MOVED', 'This group moved to new keys');
+      if ((await e.group.get('meta'))?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
+    }
+    return this.shares.share(appId, pkg);
   }
 
-  shareList() {
-    return this.shares.list();
+  shareList(opts) {
+    return this.shares.list(opts ?? {});
   }
 
-  shareStop(appId) {
-    return this.shares.stop(appId);
+  shareStop(appId, opts) {
+    return this.shares.stop(appId, opts ?? {});
   }
 
-  sharePeek(link) {
-    return this.shares.peek(link);
+  /** What a share link says, and whether its sender's name is someone in a group on this phone. */
+  async sharePeek(link) {
+    const names = new Set();
+    for (const e of this.groups.values()) {
+      if (e.rec.removed) continue;
+      for (const m of await e.group.members().catch(() => [])) if (!m.removed && m.device !== this.device && m.name) names.add(m.name);
+    }
+    return this.shares.peek(link, names);
   }
 
   /** Fetches a shared app from the sender's phone; resolves the zip's path for Hatch's import checks. */
@@ -537,8 +553,13 @@ export class GroupEngine {
       const [c, rid] = key.split('/');
       await e.group.append({ t: 'put', c, id: rid, v: value.v, at: value.at });
     }
+    // The app's group share moves to a new core and secret; the old one stops, so the
+    // removed phone keeps its copy and gets no more updates. Direct links are untouched.
     const app = await old.group.get('app');
-    if (app?.link) await this.setApp(e.group.id, { link: app.link, version: app.version, name: app.name });
+    if (app?.link && old.rec.appId) {
+      const next = await this.shares.rotate(old.rec.appId, old.group.id, e.group.id).catch(() => null);
+      if (next) await this.setApp(e.group.id, { link: next.link, version: next.version, name: app.name });
+    }
     // Hand the new keys to each remaining member, sealed to their device key.
     const sealed = {};
     const secret = b4a.from(JSON.stringify({ key: e.group.id, encryptionKey: rec.encryptionKey }));

@@ -29,6 +29,8 @@ export type NearbyNativeLike = {
 export type ShareNativeLike = {
   shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
+  links(appId: string): { at: number }[];
+  manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
 };
 
 export function createNearby(native: NearbyNativeLike, appId: string, register: (appId: string, fn: () => void) => () => void = onRelease) {
@@ -97,5 +99,9 @@ export function createShare(native: ShareNativeLike) {
     shareLink: (appId: string) => native.shareLink(appId),
     /** Share one of your apps as a .hatch file through the share sheet. */
     shareFile: (appId: string) => native.shareFile(appId),
+    /** This app's active link ([{at}]), or [] when it is not shared by link. */
+    links: (appId: string) => native.links(appId),
+    /** Shared links: when the link was made, with Stop sharing. */
+    manageLinks: (appId: string) => native.manageLinks(appId),
   };
 }

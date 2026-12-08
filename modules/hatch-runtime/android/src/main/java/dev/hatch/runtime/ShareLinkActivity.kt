@@ -39,7 +39,7 @@ class ShareLinkActivity : Activity() {
         finish()
         return@launch
       }
-      ask(link, peek.optString("from").ifEmpty { null }, peek.optString("name").ifEmpty { null })
+      ask(link, peek.optString("from").ifEmpty { null }, peek.optBoolean("known"), peek.optString("name").ifEmpty { null })
     }
   }
 
@@ -48,11 +48,14 @@ class ShareLinkActivity : Activity() {
     super.onDestroy()
   }
 
-  private fun ask(link: String, from: String?, name: String?) {
+  private fun ask(link: String, from: String?, known: Boolean, name: String?) {
+    // The name in a link is a claim anyone can write: trusted only when it is someone in a group here.
+    val title = if (from != null && known) Copy.linkTitle(from, name) else Copy.linkTitle(null, name)
+    val body = if (from != null && !known) Copy.linkSays(from) + "\n\n" + Copy.RECEIVE_BODY else Copy.RECEIVE_BODY
     Dialogs.builder(this)
-      .setTitle(Copy.linkTitle(from, name))
-      .setMessage(Copy.RECEIVE_BODY)
-      .setPositiveButton(Copy.RECEIVE_ADD) { _, _ -> fetch(link, from, name) }
+      .setTitle(title)
+      .setMessage(body)
+      .setPositiveButton(Copy.RECEIVE_ADD) { _, _ -> fetch(link, if (known) from else null, name) }
       .setNegativeButton(Copy.LINK_NO) { _, _ -> finish() }
       .setOnCancelListener { finish() }
       .show()
@@ -83,8 +86,12 @@ class ShareLinkActivity : Activity() {
         Log.w(TAG, "fetch failed: ${e.message}")
         progress.dismiss()
         val code = (e as? GroupsEngine.GroupsException)?.code
-        if (code == "BAD_LINK" || code == "BAD_SECRET" || e is SharedApps.NotAnApp) {
-          Dialogs.toast(this@ShareLinkActivity, if (e is SharedApps.NotAnApp) Copy.LINK_NOT_AN_APP else Copy.LINK_BAD)
+        if (code == "BAD_LINK" || code == "BAD_SECRET" || code == "STOPPED" || e is SharedApps.NotAnApp) {
+          Dialogs.toast(this@ShareLinkActivity, when {
+            e is SharedApps.NotAnApp -> Copy.LINK_NOT_AN_APP
+            code == "STOPPED" -> Copy.LINK_STOPPED
+            else -> Copy.LINK_BAD
+          })
           finish()
           return@launch
         }

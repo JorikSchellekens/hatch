@@ -731,6 +731,8 @@ chat and History is `fixing.request`.
 | `home.menu.changeIt` | Change it |
 | `home.menu.share` | Share |
 | `home.menu.shareFile` | Share as file |
+| `home.menu.sharedLinks` | Shared links |
+| `home.menu.noUpdates` | No longer updated |
 | `home.menu.history` | History |
 | `home.menu.delete` | Delete |
 | `home.menu.from` | From {sender} |
@@ -794,7 +796,13 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.message.noSender` | Here's {name}, an app for Hatch: {link} |
 | `link.share.failed` | That didn't work. Try again, or share it as a file. |
 | `link.title` | {sender} shared {name}. Add it? |
-| `link.title.noSender` | Add {name}? |
+| `link.title.unknown` | Someone shared {name}. Add it? |
+| `link.says` | The link says it's from {sender}. Hatch can't check that. |
+| `link.stopped` | They stopped sharing this app. |
+| `links.title` | Shared link for {name} |
+| `links.body` | Shared since {date}. Anyone with the link can add {name} and gets your changes. Stop sharing: nobody new can add it, and people who have it keep their copy without updates. |
+| `links.stop` | Stop sharing |
+| `links.stopped` | Stopped. People who added it keep their copy. |
 | `link.no` | Not now |
 | `link.getting` | Getting {name}… |
 | `link.connecting` | Reaching {sender}'s phone… |
@@ -807,6 +815,11 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.page.title` | {sender} shared {name} on Hatch |
 | `link.page.body` | Open this link on an Android phone with Hatch, and Hatch asks if you want to add it. |
 
+`link.title` names the sender only when that name is someone in a group on this
+phone; otherwise the title is `link.title.unknown` and the body starts with
+`link.says` (a link's names are text anyone can write). The close button of
+`links.*` is `crash.close`. `home.menu.noUpdates` is a disabled row on an app
+whose sender stopped sharing it, or whose group moved on without this phone.
 The body under `link.title` is `receive.body`; Add is `receive.add`. After an
 update from the sender, the notification is `group.update.title` /
 `group.update.body` / `group.update.undo`, the same as group apps. Try again and

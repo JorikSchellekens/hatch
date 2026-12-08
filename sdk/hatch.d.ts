@@ -461,6 +461,8 @@ declare module 'hatch' {
     ready: boolean;
     origin: 'local' | 'received';
     from: string | null;
+    /** Added from a link or a group whose sharing stopped: it keeps working, no more updates. */
+    noUpdates: boolean;
     /** Changes whenever the generated icon would (app.json, icon.svg, home/ui.json icons). */
     iconStamp: string | null;
   };
@@ -667,6 +669,13 @@ declare module 'hatch' {
     shareLink(appId: string): Promise<'shared' | 'failed'>;
     /** Shares one of your apps as a .hatch file through the share sheet. */
     shareFile(appId: string): Promise<void>;
+    /** The app's active share link: [{ at }] (when it was made) while it is shared, else []. */
+    links(appId: string): { at: number }[];
+    /**
+     * "Shared links": when the link was made, with Stop sharing. Stopping means
+     * nobody new can add the app; people who have it keep their copy without updates.
+     */
+    manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
   };
 
   // ---- personal data (health, calendar, contacts, photos, notifications) ----

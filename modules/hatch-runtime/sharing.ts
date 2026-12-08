@@ -49,6 +49,10 @@ declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: 
   /** Share as a link (SPEC 6.5): served from this phone, sent as text through the share sheet. */
   shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
+  /** This app's active link: [{at}] while it is being shared, else []. */
+  links(appId: string): { at: number }[];
+  /** Shared links: when it was made, with Stop sharing. */
+  manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
 }
 
 export const HatchNearby = requireNativeModule<HatchNearbyNative>('HatchNearby');

@@ -45,7 +45,7 @@ import { appRules } from '../../../packages/kit/src/rules';
  * Native does nothing for apps that were never shared and have no group.
  */
 function publishToGroups(appId: string) {
-  const bare = requireOptionalNativeModule('HatchBare') as { available(): boolean; groupPublish(id: string): Promise<boolean> } | null;
+  const bare = requireOptionalNativeModule('HatchBare') as { available(): boolean; groupPublish(id: string): Promise<void> } | null;
   try {
     if (!bare?.available()) return;
     bare.groupPublish(appId).catch(() => {});

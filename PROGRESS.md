@@ -36,16 +36,42 @@
     phones over the real DHT: needs measuring (TESTING.md).
   - Found on the way: a follower reading the header of a version the sender had just cleared
     waited until timeout; the sender now keeps the previous version too.
-  - Tests: packages/bare/test/link.test.js (4), share.test.js (6: fetch, wrong secret, wrong id,
-    new version same link, sender offline then back, stop serving, follow + update + restart +
-    unfollow, two Bare processes, apps refused), engine.test.js (the app travels in the group as
-    its link and members follow it; the link moves with the group on remove).
+  - Tests: packages/bare/test/link.test.js (4), share.test.js (7: fetch, wrong secret, wrong id,
+    new version same link, sender offline then back, stop sharing (followers hear it, new
+    fetches STOPPED, also after a restart, sharing again is a new link), authenticity (another
+    writer with the whole link cannot feed a follower), follow + update + restart + unfollow,
+    two Bare processes, apps refused), engine.test.js (a group's share is its own and only the
+    creator serves it; known sender names; removing a member rotates the group's share: the
+    removed phone gets shareStopped and STOPPED, the rest get the next version on the new link,
+    the moved group refuses the app, the direct link still works). share.test.js and
+    engine.test.js passed 5 of 5 runs each alone and 3 of 3 each with six files running at once.
   - Kotlin is not compiled here (no Gradle run locally); CI's build is the first compile.
   - Owner to do: Caddy must serve `/a/*` with `a/index.html` (like `/j/*`). assetlinks.json needs
     no change.
+  - Security and lifetime (owner: "think hard about the security model and make it good";
+    lifetime "something smart and reasonable"):
+    - Each group has its own share of the app (own core and secret, shares.json key
+      `<appId>~<groupId>`), separate from the direct link. Removing a member rotates it
+      (shares.rotate: same version on a new core and secret for the new group, old one stopped);
+      remaining members follow the new link from the group's `app` event; the removed phone
+      gets "No longer updated". A moved group refuses shareApp/setApp (`MOVED`). Direct links
+      are untouched.
+    - Authenticity: receivers open the core by the key in the link, so only blocks signed by
+      the sender's core key are accepted. Test: someone with the whole link (secret included)
+      cannot append to that core, and a core of their own sealed with the same secret on the
+      same topic never reaches the follower; the real sender's next version still does.
+    - The sender's name in a link is a claim: shown as the sender only when it is the name of
+      someone in a group on this phone (sharePeek returns `known`); otherwise "Someone shared
+      ..." plus "The link says it's from Jorik. Hatch can't check that.", and the app is
+      installed with no "From" name.
+    - Links live until Stop sharing (like a sent file). Long-press menu "Shared links" (only
+      while the app has a link): "Shared since ...", Stop sharing. Stop drops the secret,
+      appends a sealed "stopped" header and clears every version; followers end with
+      shareStopped and show "No longer updated"; new fetches get STOPPED ("They stopped sharing
+      this app."). The stopped core is kept 30 days so offline followers learn it, then purged.
+      Not in the A1 grid menu: an Android alert holds at most three buttons.
   - Not done: no always-on copy, so a link only fetches while the sender's engine runs (on
-    screen, 2 minutes after, catch-up minutes); no UI to stop sharing a link (engine has
-    shareStop); the sender's name in a link is what the link says (as with invites).
+    screen, 2 minutes after, catch-up minutes). Followers are not counted.
 - 2026-12-07: Build 222 fixes (owner phone, APK 222). Branch fix/build222-nits.
   - "whats happening tomorrow" on home answered as a chat but showed Undo and no sheet: the
     turn committed home/ with `git add -A home/`, which swept in home/layout.json (uncommitted
@@ -1002,13 +1028,6 @@
   could connect in; workers get a `net` that binds every interface, as Node does.
 
 ### Groups: open decisions
-- **A removed member keeps the app's link** (owner, undecided). The group moves to new keys,
-  but the app's share link is the same for everyone, so a removed member can still fetch later
-  versions of the app's code (never the group's data). Fix if it matters: a new link per group
-  move (shareStop + shareApp under a new name), which also cuts off everyone the owner shared
-  the link with directly.
-- **Share links: how long a link works** (owner, undecided). Now a link serves forever while
-  the app exists and the sender's engine runs; no expiry, no "stop sharing" in the UI.
 - **Share links: one data primitive** (review pending). shares.js is a plain Hypercore of sealed
   blocks with no group dependency; it can move onto an Autobase view or a group's blobs by
   replacing _seed/_header/_download.

@@ -16,13 +16,15 @@ once: try B on mobile data).
 - [ ] A: long-press one of your apps. The menu shows **Share**, then Share as file.
 - [ ] A: Share opens the Android share sheet with text like "Jorik shared Tip Splitter with you:
       https://hatch.mempoolsurfer.com/a/...". Send it to B in WhatsApp or Signal (or SMS).
-- [ ] B: tap the link. Hatch (not the browser) asks "Jorik shared Tip Splitter. Add it?" If the
-      browser opens instead, say so (App Link verification for `/a/`), and try the Open in Hatch
-      button on the page.
+- [ ] B: tap the link. If B is not in a group with A, Hatch (not the browser) asks "Someone
+      shared Tip Splitter. Add it?" with "The link says it's from Jorik. Hatch can't check that."
+      If B is in a group with A: "Jorik shared Tip Splitter. Add it?" If the browser opens
+      instead, say so (App Link verification for `/a/`), and try the Open in Hatch button on the
+      page.
 - [ ] B: Add it. "Getting Tip Splitter…", then a percent. How long from Add to the app opening?
       (needs measuring: write the seconds here).
-- [ ] B: the app opens, is on the home screen, and is locked: its menu shows "From Jorik", and
-      anything like Bluetooth asks first.
+- [ ] B: the app opens, is on the home screen, and is locked: its menu shows "From Jorik" (only
+      when A's name was known; else no "From"), and anything like Bluetooth asks first.
 - [ ] A: change the app ("make the button green"). With Hatch open on both, B gets a
       notification "Jorik changed Tip Splitter" and the app shows the change. Undo puts the old one
       back. How long did it take?
@@ -37,6 +39,13 @@ once: try B on mobile data).
       for the phone next to you (Send to nearby phone is gone).
 - [ ] A group app: make a group in an app on A and invite B. B joins and gets the app (now through
       the app's link). A changes the app: B gets "Jorik changed ...", Undo works.
+- [ ] Stop sharing: on A, long-press the shared app. **Shared links** shows "Shared since ..."
+      with Stop sharing. Stop. With Hatch open on B, B's app menu shows "No longer updated" (how
+      long did it take?), and the app still works. Opening the old link on a third phone says
+      "They stopped sharing this app." Shared links is gone from A's menu until A shares again.
+- [ ] Group with three phones A (creator), B, C, all with the group's app. A removes C. A changes
+      the app: B gets the change, C does not and C's menu shows "No longer updated". A direct link
+      A sent C before still works for C.
 - [ ] Home settings, Share your home screen, Share: B opens the link and is asked "Try it?"; B's
       home does not change again when A changes theirs.
 

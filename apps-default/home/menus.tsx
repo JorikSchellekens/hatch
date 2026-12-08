@@ -21,6 +21,7 @@ const T = {
   permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
   from: (s: string) => `From ${s}`, // home.menu.from
+  noUpdates: 'No longer updated', // home.menu.noUpdates
   deleteTitle: (n: string) => `Delete ${n}?`, // home.delete.title
   deleteBody: "It's removed from this phone.", // home.delete.body
   deleteYes: 'Delete', // home.delete.yes
@@ -36,16 +37,26 @@ const T = {
   widgetSettings: 'Widget settings', // PLACEHOLDER
   shareFile: 'Share as file', // home.menu.shareFile
   share: 'Share', // home.menu.share
+  sharedLinks: 'Shared links', // home.menu.sharedLinks
 };
 
 export type MenuTarget =
-  | { kind: 'item'; item: LauncherItem; key: string; rect: Rect; onHome: boolean; inFolder?: string; from?: string | null }
+  | { kind: 'item'; item: LauncherItem; key: string; rect: Rect; onHome: boolean; inFolder?: string; from?: string | null; noUpdates?: boolean }
   | { kind: 'widget'; widgetId: number; key: string; rect: Rect }
   | { kind: 'folder'; key: string; name: string; rect: Rect };
 
 type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null };
 
 /** The floating menu card, kept on screen next to `rect`. */
+/** Does the app have a live share link? (Received apps cannot be shared: no.) */
+function sharedLinks(appId: string): boolean {
+  try {
+    return hatch.share.links(appId).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () => void; children: React.ReactNode }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
@@ -169,10 +180,14 @@ export function ItemMenu(props: {
     } else if (item.type === 'mini') {
       // Received from another phone: who sent it (no action).
       if (target.from) top.push({ icon: 'account-arrow-left-outline', label: T.from(target.from), onPress: () => {}, disabled: true });
+      // Its sender stopped sharing it (or the group moved on): it keeps working as it is.
+      if (target.noUpdates) top.push({ icon: 'update', label: T.noUpdates, onPress: () => {}, disabled: true });
       rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => L.miniApps.changeIt(item.id)) });
       // Share sends a link (SPEC 6.5); Share as file is the fallback (COPY "link.*").
       rows.push({ icon: 'share-variant-outline', label: T.share, onPress: close(() => void hatch.share.shareLink(item.id).catch(() => 'failed')) });
       rows.push({ icon: 'file-send-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
+      // Only while the app has a live link: when it was made, and Stop sharing.
+      if (sharedLinks(item.id)) rows.push({ icon: 'link-variant', label: T.sharedLinks, onPress: close(() => void hatch.share.manageLinks(item.id).catch(() => 'none')) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
       rows.push({ icon: 'shield-check-outline', label: T.permissions, onPress: close(() => void L.miniApps.permissions(item.id).catch(() => false)) });
       rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });

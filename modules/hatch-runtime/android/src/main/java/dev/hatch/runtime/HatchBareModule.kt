@@ -90,7 +90,8 @@ class HatchBareModule : Module() {
     AsyncFunction("groupPublish") Coroutine { appId: String ->
       if (locked) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed", null)
       if (!HatchPaths.isValidId(appId)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $appId", null)
-      SharedApps.publish(context, appId) != null
+      SharedApps.publish(context, appId)
+      Unit
     }
 
     /** Host only: puts back the code from before the last update from the sender. */

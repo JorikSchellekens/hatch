@@ -9,6 +9,8 @@ import crypto from 'crypto';
 import b4a from 'b4a';
 import createTestnet from 'hyperdht/testnet.js';
 import { setup, until } from './helpers.js';
+import hcrypto from 'hypercore-crypto';
+const parseShareLinkTopic = (key) => hcrypto.discoveryKey(key);
 import { spawnProcess, bareBin } from './client.js';
 import { parseShareLink, makeShareLink } from '../src/link.js';
 
@@ -25,7 +27,7 @@ test('share: the sender serves, a receiver with the link fetches; a wrong secret
   const zip = zipOf(1024 * 1024 + 123);
   const s = await a.shareApp('tip-splitter', { base64: zip.toString('base64'), name: 'Tip Splitter', version: 'v1' });
   assert.match(s.link, /^https:\/\/hatch\.mempoolsurfer\.com\/a\/[0-9a-f]{16}#/);
-  assert.deepEqual(b.sharePeek(s.link), { id: s.id, name: 'Tip Splitter', from: 'Jorik' });
+  assert.deepEqual(await b.sharePeek(s.link), { id: s.id, name: 'Tip Splitter', from: 'Jorik', known: false }, 'Jorik is not in a group with b: the name is only what the link says');
   // The same app shares under the same link, and an unchanged package is not appended again.
   const again = await a.shareApp('tip-splitter', { base64: zip.toString('base64'), name: 'Tip Splitter', version: 'v1' });
   assert.equal(again.link, s.link);
@@ -84,13 +86,65 @@ test('share: the sender is offline, the receiver hears so after the reach timeou
   assert.equal(got.name, 'Hello');
 });
 
-test('share: stop serving, then the link no longer fetches', async (t) => {
-  const { engines: [a, b], teardown } = await setup(2);
-  t.after(teardown);
-  const { link } = await a.shareApp('hello', { base64: zipOf(10 * 1024).toString('base64'), name: 'Hello' });
+test('stop sharing: new fetches get STOPPED, followers keep their copy and hear "no longer updated"', async (t) => {
+  const s = await setup(2);
+  t.after(s.teardown);
+  const [a, b] = s.engines;
+  const { link, at } = await a.shareApp('hello', { base64: zipOf(10 * 1024).toString('base64'), name: 'Hello', version: 'h1' });
+  assert.ok(at > 0);
+  await b.shareFetch(link, { reach: 20000 });
+  await b.shareFollow(link, { appId: 'hello', version: 'h1' });
+  assert.deepEqual(a.shareList({ appId: 'hello' }).map((x) => x.scope), [null]);
   assert.equal(await a.shareStop('hello'), true);
+  assert.equal(await a.shareStop('hello'), false, 'already stopped');
   assert.deepEqual(a.shareList(), []);
-  await assert.rejects(b.shareFetch(link, { reach: 3000 }), (e) => e.code === 'NOT_REACHABLE');
+  // The secret is gone from the sender's records.
+  assert.ok(!fs.readFileSync(path.join(a.dir, 'shares.json'), 'utf-8').includes(b4a.toString(parseShareLink(link).secret, 'hex')));
+  await until(() => b.events.find((e) => e.type === 'shareStopped' && e.appId === 'hello'), 20000, 'shareStopped');
+  assert.deepEqual(b.shareFollowList(), [], 'the follow ended');
+  // Nobody new can fetch it, now or after the sender restarts.
+  const c = await s.start(fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-groups-')), 'Ana');
+  s.engines.push(c);
+  await assert.rejects(c.shareFetch(link, { reach: 20000 }), (e) => e.code === 'STOPPED');
+  await a.close();
+  const a2 = await s.start(s.dirs[0]);
+  s.engines[0] = a2;
+  await assert.rejects(c.shareFetch(link, { reach: 20000 }), (e) => e.code === 'STOPPED');
+  // Sharing again makes a new link.
+  const again = await a2.shareApp('hello', { base64: zipOf(10 * 1024).toString('base64'), name: 'Hello', version: 'h2' });
+  assert.notEqual(again.link, link);
+  assert.equal((await c.shareFetch(again.link, { reach: 20000 })).version, 'h2');
+});
+
+test('authenticity: only the share core\'s key can feed a follower, even someone holding the link', async (t) => {
+  const s = await setup(3);
+  t.after(s.teardown);
+  const [a, b, mallory] = s.engines;
+  const { link } = await a.shareApp('notes', { base64: zipOf(20 * 1024).toString('base64'), name: 'Notes', version: 'n1' });
+  await b.shareFetch(link, { reach: 20000 });
+  await b.shareFollow(link, { appId: 'notes', version: 'n1' });
+  const p = parseShareLink(link);
+  // Mallory has the whole link but not the core's signing key: the core is not writable for her.
+  const theirs = mallory.store.get({ key: p.key });
+  await theirs.ready();
+  assert.equal(theirs.writable, false);
+  await assert.rejects(theirs.append(b4a.from('forged')));
+  await theirs.close();
+  // She serves her own core, sealed with the stolen secret, on the share's topic.
+  const fake = mallory.store.get({ name: 'fake' });
+  await fake.ready();
+  const { seal } = await import('../src/shares.js');
+  const sodium = (await import('sodium-native')).default;
+  const k = b4a.alloc(32);
+  sodium.crypto_generichash(k, b4a.from('hatch-share-v1'), p.secret);
+  const evil = zipOf(1024, 9);
+  await fake.append([seal(evil, k), seal(b4a.from(JSON.stringify({ v: 1, start: 0, blocks: 1, size: evil.length, sha256: 'x', name: 'Notes', from: 'Jorik', version: 'evil' })), k)]);
+  mallory.swarm.join(parseShareLinkTopic(p.key), { server: true, client: false });
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.ok(!b.events.some((e) => e.type === 'shareUpdate' && e.version === 'evil'), 'no version from another writer');
+  // The real sender still gets through.
+  await a.shareApp('notes', { base64: zipOf(20 * 1024, 2).toString('base64'), name: 'Notes', version: 'n2' });
+  await until(() => b.events.find((e) => e.type === 'shareUpdate' && e.version === 'n2'), 20000, 'real update');
 });
 
 test('follow: the receiver hears about the sender\'s new version and gets it; restart keeps following', async (t) => {

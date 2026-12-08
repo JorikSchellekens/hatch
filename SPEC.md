@@ -638,14 +638,17 @@ groups process) and `SharedApps.kt` (native).
   checks: safe paths, at most 64 MB unpacked and 2000 files, app.json with a valid id, a built
   bundle. Apps from other people install **locked** (§13).
 - **Share (the default, a link):**
-  1. Hatch packs the app and the groups engine serves it from this phone. One link per app:
-     `https://hatch.mempoolsurfer.com/a/<id>#<payload>`. `<id>` is the first 16 hex of the share's
+  1. Hatch packs the app and the groups engine serves it from this phone. One direct link per
+     app, kept until Stop sharing: `https://hatch.mempoolsurfer.com/a/<id>#<payload>`. `<id>` is the first 16 hex of the share's
      discovery key; the payload (the share's Hypercore key, a 32-byte secret, the app's name and
      the sender's name) is only in the fragment, never sent to the website.
   2. The Android share sheet opens with plain text: "Jorik shared Tip Splitter with you: <link>",
      so it works in WhatsApp, Signal, SMS, anything.
   3. On a phone with Hatch the link is an App Link (same verified host as `/j/`) and opens
-     ShareLinkActivity: "Jorik shared Tip Splitter. Add it?", Add it / Not now. Add fetches the
+     ShareLinkActivity: "Jorik shared Tip Splitter. Add it?", Add it / Not now. The sender's
+     name is only text in the link: Hatch shows it like that only when it is the name of someone
+     in a group on this phone. Otherwise: "Someone shared Tip Splitter. Add it?" with "The link
+     says it's from Jorik. Hatch can't check that." Such an app is installed with no "From" name. Add fetches the
      app from the sender's phone with a progress line, checks it and installs it locked. If the
      sender's phone cannot be reached within 45 s: "Jorik's phone isn't reachable right now. Ask
      them to open Hatch, or to send the app as a file.", with Try again. Without Hatch, the `/a/`
@@ -654,7 +657,22 @@ groups process) and `SharedApps.kt` (native).
      each change on the sender's phone the same link serves the new version, and the receiver's
      copy is replaced: "Jorik changed Tip Splitter" with Undo (keeps the old code, skips that
      version). A receiver who changes their copy has a fork and stops following. app.json keeps
-     `"share": {id, version, code, skip, forked}`.
+     `"share": {id, version, code, skip, forked, stopped}`.
+  5. **Lifetime: until Stop sharing** (owner 2026-12-08: "something smart and reasonable"). A
+     link is like a sent file: it stays valid. The app's long-press menu has **Shared links**
+     while the app has one: "Shared since 8 Dec 2026", **Stop sharing**. Stop drops the secret,
+     appends a sealed "stopped" header and clears every version: nobody new can add the app
+     ("They stopped sharing this app."). Followers read the header, stop following and keep
+     their copy; its menu says **No longer updated**. The stopped core answers for 30 days (so
+     followers who were offline learn it), then goes. Sharing again makes a new link. Followers
+     are not counted (the sender does not know who has the app).
+  - **Security model.** What a link gives: the app's code and its later versions, nothing else
+    (no group data, no access to the sender's phone). The link is the capability: anyone it is
+    forwarded to can add the app, so the link is shown as text to send to people, and Stop
+    sharing ends it. Authenticity: receivers open the core by the key in the link, so Hypercore
+    accepts only blocks signed by the sender's core key (a copy of the secret cannot write a
+    version; tested). The `<id>` must match the key (`BAD_LINK`). Every package is checked and
+    installed locked (§13), and an update can never unlock it. Names in a link are claims (see 3).
   - **Transport:** one Hypercore per shared app in the engine's store. Each version is appended
     in one batch: the zip sealed with a key derived from the secret (secretbox), cut into 64 KB
     blocks, then a sealed header (version, size, sha256, names). Versions older than the previous
@@ -956,12 +974,16 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   Trip to Lisbon", Join / Not now, asks the person's name once. Nobody online: "Nobody from the
   group is online", Try again. Without Hatch, the `/j/` page explains; a web version is not
   built (owner: friends must have Hatch; do not design it out).
-- **The app travels in the group as its share link (6.5).** The creator's Hatch serves the app
-  on its link and puts the link in the group (`app` record: link, version, name) on invite and
-  after every change. Members fetch it from the creator's phone, install it **locked**, and
-  follow the link like anyone who got it: one package, one transport, one update path. A
-  removed member keeps the link, so they can still fetch later versions of the app's code
-  (not the group's data); see PROGRESS "Groups: open decisions".
+- **The app travels in the group as its share link (6.5).** Each group has its own share of the
+  app (own core and secret), separate from the app's direct link. The creator's Hatch serves it
+  and puts its link in the group (`app` record: link, version, name; inside the group, so
+  encrypted with the group's key) on invite and after every change. Members fetch it from the
+  creator's phone, install it **locked**, and follow it: one package, one transport, one update
+  path. **Removing a member rotates it:** the new group gets a new share (new core and secret,
+  same version), the old share is stopped, and the remaining members follow the new link. The
+  removed phone keeps its copy, sees "No longer updated", and gets no new versions. Direct
+  links the creator sent elsewhere are not touched. A group that moved never gets the app again
+  (`MOVED`).
 - **Who can change a shared app (open decision, PROGRESS.md).** Default now: the creator's
   changes reach every member automatically ("Jorik changed Trip Split", with Undo, which keeps
   the old code and skips that version). A member who changes their copy has a local fork:

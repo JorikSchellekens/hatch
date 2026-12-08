@@ -10,7 +10,7 @@ import { Button, InviteQr, Text, useTheme } from '@hatch/kit';
 import { appGroups, type GroupInvite } from '../../../packages/kit/src/groups';
 import { S } from '../strings';
 
-type HostBare = { groupPublish(appId: string): Promise<boolean> };
+type HostBare = { groupPublish(appId: string): Promise<void> };
 
 /** True if the app uses groups: app.json "groups": true, or it already has one on this phone. */
 export async function usesGroups(appId: string, manifest: { groups?: boolean } | null): Promise<boolean> {

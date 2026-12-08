@@ -82,10 +82,15 @@ describe('hatch.nearby facade', () => {
     const share = createShare({
       shareLink: async (id) => (seen.push(`link ${id}`), 'shared'),
       shareFile: async (id) => void seen.push(`file ${id}`),
+      links: (id) => (id === 'notes' ? [{ at: 5 }] : []),
+      manageLinks: async (id) => (seen.push(`manage ${id}`), 'stopped'),
     });
     await share.shareFile('hello');
     expect(await share.shareLink('notes')).toBe('shared');
-    expect(seen).toEqual(['file hello', 'link notes']);
+    expect(share.links('notes')).toEqual([{ at: 5 }]);
+    expect(share.links('hello')).toEqual([]);
+    expect(await share.manageLinks('notes')).toBe('stopped');
+    expect(seen).toEqual(['file hello', 'link notes', 'manage notes']);
   });
 });
 

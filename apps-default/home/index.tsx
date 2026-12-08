@@ -248,6 +248,7 @@ export default function Home() {
   );
 
   /** Sender of a received mini-app ("From {sender}" in its menu). */
+  const noUpdatesOf = (i: Resolved) => (i.type === 'mini' ? miniById.get(i.id)?.noUpdates === true : false);
   const fromOf = (i: Resolved) => (i.type === 'mini' ? (miniById.get(i.id)?.origin === 'received' ? miniById.get(i.id)?.from ?? null : null) : null);
 
   const toRef = (i: Resolved): IconRef =>
@@ -645,7 +646,7 @@ export default function Home() {
       if (cell.type === 'widget') return setMenu({ kind: 'widget', widgetId: cell.widgetId, key: cell.key, rect });
       if (cell.type === 'folder') return setMenu({ kind: 'folder', key: cell.key, name: cell.name, rect });
       const r = resolve(cell);
-      if (r) setMenu({ kind: 'item', item: r, key: cell.key, rect, onHome: true, from: fromOf(r) });
+      if (r) setMenu({ kind: 'item', item: r, key: cell.key, rect, onHome: true, from: fromOf(r), noUpdates: noUpdatesOf(r) });
     },
     onSwipe: onSwipeUp,
     ...dragHandlers(
@@ -680,7 +681,7 @@ export default function Home() {
     },
     onLongPress: (c, rect) => {
       const r = c.ref && resolve(c.ref);
-      if (r) setMenu({ kind: 'item', item: r, key: c.key, rect, onHome: true, from: fromOf(r) });
+      if (r) setMenu({ kind: 'item', item: r, key: c.key, rect, onHome: true, from: fromOf(r), noUpdates: noUpdatesOf(r) });
     },
     onSwipe: onSwipeUp,
     ...dragHandlers(
@@ -695,7 +696,7 @@ export default function Home() {
       launchItem(i, rect);
       if (query) animateDrawer(false);
     },
-    onLongPress: (i, rect) => setMenu({ kind: 'item', item: i, key: i.key, rect, onHome: false, from: fromOf(i) }),
+    onLongPress: (i, rect) => setMenu({ kind: 'item', item: i, key: i.key, rect, onHome: false, from: fromOf(i), noUpdates: noUpdatesOf(i) }),
     ...dragHandlers(
       'drawer',
       (i: Resolved) => i.key,
@@ -710,7 +711,7 @@ export default function Home() {
       launchItem(i, rect);
       setFolder(null);
     },
-    onLongPress: (i, rect) => setMenu({ kind: 'item', item: i, key: i.key, rect, onHome: true, inFolder: openFolder?.id, from: fromOf(i) }),
+    onLongPress: (i, rect) => setMenu({ kind: 'item', item: i, key: i.key, rect, onHome: true, inFolder: openFolder?.id, from: fromOf(i), noUpdates: noUpdatesOf(i) }),
   };
 
   // ---- menus ------------------------------------------------------------

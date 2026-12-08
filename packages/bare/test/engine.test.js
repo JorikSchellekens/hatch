@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { setup, until, groupOf } from './helpers.js';
-import { parseLink } from '../src/link.js';
+import { parseLink, parseShareLink, makeShareLink } from '../src/link.js';
 
 const recs = async (e, id, c) => (await e.query(id, c)).sort((x, y) => x.id.localeCompare(y.id));
 
@@ -78,9 +78,17 @@ test('the app travels in the group as its share link; members follow it', async 
   const [a, b] = engines;
   const { id } = await groupOf(engines);
   const v1 = Buffer.from('PK fake app zip ' + 'x'.repeat(5000));
-  const { link } = await a.shareApp('trip-splitter', { base64: v1.toString('base64'), version: 'v1', name: 'Trip Splitter' });
+  const { link } = await a.shareApp('trip-splitter', { base64: v1.toString('base64'), version: 'v1', name: 'Trip Splitter', scope: id });
   await a.setApp(id, { link, version: 'v1', name: 'Trip Splitter' });
   await assert.rejects(b.setApp(id, { link, version: 'v2' }), /Only the person who made the group/);
+  await assert.rejects(b.shareApp('trip-splitter', { base64: v1.toString('base64'), scope: id }), /Only the person who made the group/);
+  // A group's share is its own: the direct link of the same app is a different one.
+  const direct = await a.shareApp('trip-splitter', { base64: v1.toString('base64'), version: 'v1', name: 'Trip Splitter' });
+  assert.notEqual(direct.link, link);
+  // The link's sender is in a group with b: known. A made-up name is not.
+  assert.equal((await b.sharePeek(link)).known, true);
+  const p = parseShareLink(link);
+  assert.equal((await b.sharePeek(makeShareLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: p.secret, from: 'Your bank' }))).known, false);
   await assert.rejects(a.setApp(id, { link: 'https://example.com/a/x', version: 'v2' }), (e) => e.code === 'BAD_LINK');
   const app = await until(() => b.appInfo(id), 15000, 'app record');
   assert.equal(app.link, link);
@@ -91,7 +99,7 @@ test('the app travels in the group as its share link; members follow it', async 
   assert.deepEqual(fs.readFileSync(got.path), v1);
   await b.shareFollow(app.link, { appId: 'trip-splitter', version: got.version });
   const v2 = Buffer.from('PK fake app zip v2 ' + 'y'.repeat(6000));
-  await a.shareApp('trip-splitter', { base64: v2.toString('base64'), version: 'v2', name: 'Trip Splitter' });
+  await a.shareApp('trip-splitter', { base64: v2.toString('base64'), version: 'v2', name: 'Trip Splitter', scope: id });
   await until(() => b.events.find((e) => e.type === 'shareUpdate' && e.version === 'v2'), 20000, 'update');
   assert.deepEqual(fs.readFileSync((await b.shareFollowGet('trip-splitter')).path), v2);
 });
@@ -102,11 +110,34 @@ test('remove a member: the rest move to a new key, the removed one sees nothing 
   const [a, b, c] = engines;
   const { id } = await groupOf(engines, { appId: 'chat', name: 'Friends' });
   await a.put(id, 'chat.messages', 'm1', { text: 'hi all' });
-  const { link } = await a.shareApp('chat', { base64: Buffer.from('PK chat').toString('base64'), version: 'c1', name: 'Chat' });
+  const { link } = await a.shareApp('chat', { base64: Buffer.from('PK chat v1').toString('base64'), version: 'c1', name: 'Chat', scope: id });
   await a.setApp(id, { link, version: 'c1', name: 'Chat' });
+  const direct = await a.shareApp('chat', { base64: Buffer.from('PK chat v1').toString('base64'), version: 'c1', name: 'Chat' });
   for (const e of [b, c]) await until(() => e.get(id, 'chat.messages', 'm1'), 15000, 'm1');
+  // b and c installed the app from the group's link and follow it.
+  for (const e of [b, c]) {
+    await e.shareFetch(link, { reach: 20000 });
+    await e.shareFollow(link, { appId: 'chat', version: 'c1' });
+  }
   const moved = await a.remove(id, c.device);
-  assert.equal((await a.appInfo(moved.id)).link, link, 'the app link moves with the group');
+  // The app's group share rotated: a new link in the new group; the old one stopped.
+  const next = (await a.appInfo(moved.id)).link;
+  assert.ok(next && next !== link, 'a new link for the new group');
+  assert.equal((await a.appInfo(moved.id)).version, 'c1');
+  assert.deepEqual(a.shareList({ appId: 'chat' }).map((x) => x.scope).sort(), [moved.id, null].sort());
+  await until(() => c.events.find((e) => e.type === 'shareStopped' && e.appId === 'chat'), 20000, 'c stops getting updates');
+  // The old group never gets the app again (that would reach the removed phone).
+  await assert.rejects(a.shareApp('chat', { base64: Buffer.from('PK chat v1').toString('base64'), version: 'c1', scope: id }), (e) => e.code === 'MOVED');
+  await assert.rejects(a.setApp(id, { link: next, version: 'c1' }), (e) => e.code === 'MOVED');
+  await assert.rejects(c.shareFetch(link, { reach: 20000 }), (e) => e.code === 'STOPPED');
+  // b follows the new link (what Hatch does on the group's "app" event) and gets the next change.
+  await until(async () => (await b.list({ appId: 'chat' })).some((g) => g.id === moved.id), 30000, 'b in new group');
+  await until(() => b.appInfo(moved.id), 20000, 'new app record at b');
+  await b.shareFollow((await b.appInfo(moved.id)).link, { appId: 'chat', version: 'c1' });
+  await a.shareApp('chat', { base64: Buffer.from('PK chat v2').toString('base64'), version: 'c2', name: 'Chat', scope: moved.id });
+  await until(() => b.events.find((e) => e.type === 'shareUpdate' && e.version === 'c2'), 20000, 'b gets c2');
+  // The direct link is untouched by the rotation.
+  assert.equal((await c.shareFetch(direct.link, { reach: 20000 })).version, 'c1');
   assert.notEqual(moved.id, id);
   // b follows to the new group and can write there.
   await until(async () => (await b.list({ appId: 'chat' })).some((g) => g.id === moved.id && g.writable), 30000, 'b in new group');

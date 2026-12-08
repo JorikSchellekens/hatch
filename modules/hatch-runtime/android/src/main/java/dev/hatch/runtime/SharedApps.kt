@@ -31,7 +31,9 @@ import java.security.MessageDigest
  * group's "app" record (JoinActivity) and do the same. When the sender serves a
  * new version, [applyUpdate] swaps the code in with Undo; a person who changed
  * their copy has a fork and stops following (open decision, PROGRESS.md "who
- * can change a shared app"). app.json keeps "share": {id, version, code, skip, forked}.
+ * can change a shared app"). app.json keeps "share": {id, version, code, skip,
+ * forked, stopped}. Each group has its own share of the app (rotated when a
+ * member is removed); the direct link is separate and lives until Stop sharing.
  */
 object SharedApps {
   private const val TAG = "HatchSharedApps"
@@ -81,49 +83,75 @@ object SharedApps {
 
   // ---- sender ----
 
-  /** Packs and serves the app on its link; resolves the link. */
-  private suspend fun serve(context: Context, appId: String, version: String): String {
+  /** Serves a packed app: its direct link (scope null) or its own share for one group. */
+  private suspend fun serve(context: Context, appId: String, zip: File, version: String, scope: String?): String {
     val name = ReceivedApps.nameOf(HatchPaths.appDir(appId), appId)
+    val pkg = JSONObject().put("path", zip.absolutePath).put("name", name).put("version", version)
+    if (scope != null) pkg.put("scope", scope)
+    val r = JSONObject(GroupsEngine.call(context, "shareApp", JSONArray().put(appId).put(pkg), null))
+    // So a phone in a pocket still serves now and then.
+    GroupsCatchUp.schedule(context)
+    return r.getString("link")
+  }
+
+  private fun sharesFile(context: Context) = File(context.filesDir, "hatch/groups/shares.json")
+
+  /** This app's direct link, if it is being shared (read without the engine): {at} or null. */
+  fun directLink(context: Context, appId: String): JSONObject? = try {
+    JSONObject(sharesFile(context).readText()).optJSONObject(appId)?.takeIf { !it.has("stopped") && it.has("secret") }
+  } catch (_: Exception) {
+    null
+  }
+
+  /**
+   * Serves the current code on the app's direct link (if it has one, or [direct])
+   * and on the own share of each group this phone made, which the group points
+   * at. Called on Share, on invite and after each change. Returns the direct
+   * link when one is served.
+   */
+  suspend fun publish(context: Context, appId: String, direct: Boolean = false): String? {
+    if (appId == "home" && !direct) return null
+    val version = codeVersion(appId) ?: return null
+    val groups = JSONArray(GroupsEngine.call(context, "list", JSONArray().put(JSONObject().put("appId", appId)), null))
+    val mine = (0 until groups.length()).map { groups.getJSONObject(it) }
+      .filter { !it.optBoolean("removed") && !it.optBoolean("moving") && it.optString("creator") == it.optString("me") }
+    val withLink = direct || directLink(context, appId) != null
+    if (!withLink && mine.isEmpty()) return null
     myName(context)?.let { GroupsEngine.call(context, "setMe", JSONArray().put(JSONObject().put("name", it)), null) }
     val tmp = File(context.cacheDir, "share-out/$appId.hatch")
     try {
       withContext(Dispatchers.IO) { ReceivedApps.pack(appId, tmp) }
-      val r = JSONObject(
-        GroupsEngine.call(context, "shareApp", JSONArray().put(appId).put(JSONObject().put("path", tmp.absolutePath).put("name", name).put("version", version)), null)
-      )
-      // So a phone in a pocket still serves now and then.
-      GroupsCatchUp.schedule(context)
-      return r.getString("link")
+      val name = manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId
+      for (g in mine) {
+        val id = g.getString("id")
+        val link = serve(context, appId, tmp, version, id)
+        GroupsEngine.call(context, "setApp", JSONArray().put(id).put(JSONObject().put("link", link).put("version", version).put("name", name)), null)
+      }
+      return if (withLink) serve(context, appId, tmp, version, null) else null
     } finally {
       tmp.delete()
     }
   }
 
-  /** Cheap check without the engine: does shares.json mention this app? */
-  private fun isShared(context: Context, appId: String): Boolean = try {
-    JSONObject(File(context.filesDir, "hatch/groups/shares.json").readText()).has(appId)
-  } catch (_: Exception) {
-    false
-  }
-
-  /**
-   * Serves the current code on the app's link and points the groups this phone
-   * made at it. [force]: share now even if the app was never shared (Share,
-   * invite). Returns the link, or null when there is nothing to do.
-   */
-  suspend fun publish(context: Context, appId: String, force: Boolean = false): String? {
-    if (appId == "home" && !force) return null
-    val version = codeVersion(appId) ?: return null
-    val groups = JSONArray(GroupsEngine.call(context, "list", JSONArray().put(JSONObject().put("appId", appId)), null))
-    val mine = (0 until groups.length()).map { groups.getJSONObject(it) }
-      .filter { !it.optBoolean("removed") && it.optString("creator") == it.optString("me") }
-    if (!force && mine.isEmpty() && !isShared(context, appId)) return null
-    val link = serve(context, appId, version)
-    val name = manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId
-    for (g in mine) {
-      GroupsEngine.call(context, "setApp", JSONArray().put(g.getString("id")).put(JSONObject().put("link", link).put("version", version).put("name", name)), null)
+  /** Shared links: when this app's link was made, with Stop sharing (SPEC 6.5). */
+  suspend fun manageLinks(activity: Activity, appId: String): String {
+    val rec = directLink(activity, appId) ?: return "none"
+    val name = ReceivedApps.nameOf(HatchPaths.appDir(appId), appId)
+    val since = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(rec.optLong("at")))
+    val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    withContext(Dispatchers.Main) {
+      Dialogs.builder(activity)
+        .setTitle(Copy.linksTitle(name))
+        .setMessage(Copy.linksBody(since, name))
+        .setPositiveButton(Copy.LINKS_STOP) { _, _ -> answer.complete(true) }
+        .setNegativeButton(Copy.CLOSE) { _, _ -> answer.complete(false) }
+        .setOnCancelListener { answer.complete(false) }
+        .show()
     }
-    return link
+    if (!answer.await()) return "kept"
+    GroupsEngine.call(activity, "shareStop", JSONArray().put(appId), null)
+    withContext(Dispatchers.Main) { Dialogs.toast(activity, Copy.LINKS_STOPPED) }
+    return "stopped"
   }
 
   /** Share: serve the app, then the share sheet with "Jorik shared Tip Splitter with you: <link>". */
@@ -133,7 +161,7 @@ object SharedApps {
       return "failed"
     }
     return try {
-      val link = publish(activity, appId, force = true) ?: throw IllegalStateException("$appId has no built bundle yet")
+      val link = publish(activity, appId, direct = true) ?: throw IllegalStateException("$appId has no built bundle yet")
       val name = ReceivedApps.nameOf(HatchPaths.appDir(appId), appId)
       val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -159,7 +187,8 @@ object SharedApps {
    * percent and package size while blocks arrive.
    */
   suspend fun installFromLink(activity: Activity, link: String, from: String?, onProgress: (Int, Long) -> Unit, onHome: (ReceivedApps.Package, String?) -> Unit): String? {
-    val shareId = JSONObject(GroupsEngine.call(activity, "sharePeek", JSONArray().put(link), null)).getString("id")
+    val peek = JSONObject(GroupsEngine.call(activity, "sharePeek", JSONArray().put(link), null))
+    val shareId = peek.getString("id")
     val off = GroupsEngine.onEvent { ev ->
       if (ev.optString("type") != "shareProgress" || ev.optString("id") != shareId) return@onEvent
       val total = ev.optInt("total")
@@ -170,7 +199,9 @@ object SharedApps {
     } finally {
       off()
     }
-    val sender = got.optString("from").ifEmpty { null } ?: from
+    // The name in a link is only a claim: shown as is only when it is someone in a group here.
+    // Unknown names are not recorded: the app shows no "From" and updates say "Someone changed".
+    val sender = from?.takeIf { peek.optBoolean("known") }
     val version = got.optString("version")
     val zip = File(got.getString("path"))
     val pkg = try {
@@ -211,9 +242,16 @@ object SharedApps {
     val app = context.applicationContext
     GroupsEngine.onEvent { ev ->
       when (ev.optString("type")) {
-        // The group's creator moved the app to another link (rare): follow that one.
+        // The group points at another link (a member was removed, so its share rotated): follow that one.
         "app" -> scope.launch { runCatching { followGroupApp(app, ev.getString("group")) }.onFailure { Log.w(TAG, "group app: ${it.message}") } }
         "shareUpdate" -> scope.launch { runCatching { update(app, ev) }.onFailure { Log.w(TAG, "update: ${it.message}") } }
+        // The sender stopped sharing, or the group moved on without this phone: keep the copy, quietly.
+        "shareStopped" -> ev.optString("appId").takeIf { HatchPaths.isValidId(it) }?.let { id ->
+          if (manifest(id)?.optJSONObject("share")?.optString("id") == ev.optString("id")) {
+            patchShare(id) { it.put("stopped", true) }
+            Share.emitAppsChanged(id)
+          }
+        }
       }
     }
   }
@@ -228,7 +266,7 @@ object SharedApps {
     val link = JSONObject(raw).optString("link")
     val id = JSONObject(GroupsEngine.call(context, "sharePeek", JSONArray().put(link), null)).getString("id")
     if (id == share.optString("id") || share.optBoolean("forked")) return
-    patchShare(appId) { it.put("id", id) }
+    patchShare(appId) { it.put("id", id).remove("stopped") }
     GroupsEngine.call(context, "shareFollow", JSONArray().put(link).put(JSONObject().put("appId", appId).put("version", share.optString("version"))), null)
   }
 
@@ -247,7 +285,7 @@ object SharedApps {
       return
     }
     val incoming = ev.optString("version")
-    if (incoming.isEmpty() || incoming == g.optString("version") || incoming == g.optString("skip") || g.optBoolean("forked")) return
+    if (incoming.isEmpty() || incoming == g.optString("version") || incoming == g.optString("skip") || g.optBoolean("forked") || g.optBoolean("stopped")) return
     val recorded = g.optString("code")
     if (recorded.isNotEmpty() && codeVersion(appId) != recorded) {
       patchShare(appId) { it.put("forked", true) }
@@ -265,7 +303,8 @@ object SharedApps {
     patchShare(appId) { it.put("version", incoming).put("code", codeVersion(appId) ?: "").remove("skip") }
     GroupsEngine.call(context, "shareFollowSet", JSONArray().put(appId).put(incoming), null)
     Log.i(TAG, "$appId updated to $incoming")
-    GroupUpdateNotice.show(context, appId, manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId, ev.optString("from").ifEmpty { null })
+    // The sender as recorded when it was added (a link's name is only trusted when known then).
+    GroupUpdateNotice.show(context, appId, manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId, manifest(appId)?.optString("from")?.ifEmpty { null })
     Share.emitAppsChanged(appId) // an open app reloads by itself (BundleWatcher)
   }
 

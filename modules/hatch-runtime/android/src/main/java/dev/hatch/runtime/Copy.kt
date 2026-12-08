@@ -27,8 +27,14 @@ object Copy {
   const val LINK_SHARE_FAILED = "That didn't work. Try again, or share it as a file." // link.share.failed
   fun linkTitle(sender: String?, name: String?): String {
     val app = name ?: "an app"
-    return if (sender != null) "$sender shared $app. Add it?" else "Add $app?" // link.title, link.title.noSender
+    return if (sender != null) "$sender shared $app. Add it?" else "Someone shared $app. Add it?" // link.title, link.title.unknown
   }
+  fun linkSays(sender: String) = "The link says it's from $sender. Hatch can't check that." // link.says
+  const val LINK_STOPPED = "They stopped sharing this app." // link.stopped
+  fun linksTitle(name: String) = "Shared link for $name" // links.title
+  fun linksBody(since: String, name: String) = "Shared since $since. Anyone with the link can add $name and gets your changes. Stop sharing: nobody new can add it, and people who have it keep their copy without updates." // links.body
+  const val LINKS_STOP = "Stop sharing" // links.stop
+  const val LINKS_STOPPED = "Stopped. People who added it keep their copy." // links.stopped
   const val LINK_NO = "Not now" // link.no
   fun linkGetting(name: String?) = "Getting ${name ?: "the app"}…" // link.getting
   fun linkConnecting(sender: String?) = if (sender != null) "Reaching $sender's phone…" else "Reaching their phone…" // link.connecting
