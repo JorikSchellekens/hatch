@@ -531,6 +531,8 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `sheet.newConversation.confirm.body` | Claude keeps its notes about this app, but forgets this conversation. |
 | `sheet.newConversation.confirm.yes` | Start fresh |
 | `sheet.newConversation.confirm.no` | Cancel |
+| `sheet.earlier` | Conversations (the label of the button that lists this app's conversations; pick one to carry on in it) |
+| `sheet.earlier.empty` | No conversations yet. |
 | `sheet.forget` | Forget everything (a quieter choice in Start fresh?) |
 | `sheet.forget.confirm.title` | Forget everything about {name}? |
 | `sheet.forget.confirm.body` | Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay. |

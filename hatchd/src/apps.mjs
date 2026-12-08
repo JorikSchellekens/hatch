@@ -105,13 +105,40 @@ export function forgetClaude(id) {
   return [...ids];
 }
 
+/** The app's session id now, without making one. */
+function currentSid(id) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(hatchDir(id), 'session.json'), 'utf8')).sessionId || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Continue an earlier conversation: the app's session becomes `sid` again (resumed when
+ * Claude Code still has its transcript, else started fresh under that id). The caller
+ * drops the warm process first.
+ */
+export function switchSession(id, sid) {
+  const keys = new Set([projectKey(appDir(id))]);
+  try {
+    keys.add(projectKey(fs.realpathSync(appDir(id))));
+  } catch {}
+  const kept = [...keys].some((k) => fs.existsSync(path.join(claudeHome(), 'projects', k, `${sid}.jsonl`)));
+  return saveSession(id, { sessionId: sid, started: kept });
+}
+
 export function appendChat(id, entry) {
   // Never brings back a folder that was removed (a new app that never worked,
   // SPEC 6.2): home lists every folder, so a lone .hatch/ would show as an icon.
   if (!fs.existsSync(appDir(id))) return;
   try {
     fs.mkdirSync(hatchDir(id), { recursive: true });
-    fs.appendFileSync(path.join(hatchDir(id), 'chat.jsonl'), JSON.stringify({ t: Date.now(), ...entry }) + '\n');
+    // sid: the Claude session this line belongs to, so one conversation is one session and an
+    // older one can be continued (owner 2026-12-08). A line a turn in another app wrote here
+    // (via) belongs to that app's session; markers carry none.
+    const sid = entry.via || entry.role === 'newConversation' || entry.sid ? null : currentSid(id);
+    fs.appendFileSync(path.join(hatchDir(id), 'chat.jsonl'), JSON.stringify({ t: Date.now(), ...entry, ...(sid ? { sid } : null) }) + '\n');
   } catch {}
 }
 
@@ -173,6 +200,22 @@ export function readTurnsBetween(id, start, end) {
   return readTurns(id, 20000).filter((x) => x.t >= start && x.t <= end);
 }
 
+/** The app's current conversation (its session now), or null while its chat has no session-stamped lines yet. */
+export function currentSessionTurns(id) {
+  if (!readChat(id, 20000).some((e) => e.sid)) return null;
+  const sid = currentSid(id);
+  return sid ? readTurnsOfSession(id, sid) : [];
+}
+
+/** One conversation's turns by its session id (conversations() sid). */
+export function readTurnsOfSession(id, sid) {
+  const lines = readChat(id, 20000);
+  // Overnight passes and Hatch updates are not the owner's conversation (as in groupConversations).
+  const auto = new Set(lines.filter((e) => e.auto && e.requestId).map((e) => e.requestId));
+  const ids = new Set(lines.filter((e) => e.sid === sid && e.requestId && !auto.has(e.requestId) && !e.via).map((e) => e.requestId));
+  return readTurns(id, 20000).filter((x) => x.kind === 'turn' && ids.has(x.requestId));
+}
+
 /** chat.jsonl lines whose t is within [start, end] (ms). */
 export function readChatBetween(id, start, end) {
   return readChat(id, 20000).filter((e) => e.t >= start && e.t <= end);
@@ -198,8 +241,28 @@ export function groupConversations(lines, { appId, name }) {
   };
   // Overnight passes and Hatch updates are not the owner's conversations: every line of their request is skipped.
   const auto = new Set(lines.filter((e) => e?.auto && e.requestId).map((e) => e.requestId));
+  // A line with a sid belongs to that session's conversation, wherever it falls in time (a
+  // conversation continued later). Older lines, from before sids, split as they always did.
+  const bySid = new Map();
+  const add = (c, e) => {
+    c.start = Math.min(c.start, e.t);
+    c.last = Math.max(c.last, e.t);
+    if (e.role === 'user') {
+      c.turns++;
+      if (!c.title) c.title = String(e.text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    } else if (e.role === 'assistant' && e.commit) c.commits++;
+  };
   for (const e of lines) {
     if (!e || typeof e.t !== 'number' || e.via || e.auto || (e.requestId && auto.has(e.requestId))) continue;
+    if (e.sid) {
+      let c = bySid.get(e.sid);
+      if (!c) {
+        c = { id: `${appId}:${e.t}`, appId, name, sid: e.sid, start: e.t, last: e.t, title: '', turns: 0, running: false, commits: 0 };
+        bySid.set(e.sid, c);
+      }
+      add(c, e);
+      continue;
+    }
     if (e.role === 'newConversation') {
       close();
       continue;
@@ -213,6 +276,8 @@ export function groupConversations(lines, { appId, name }) {
     } else if (e.role === 'assistant' && e.commit) cur.commits++;
   }
   close();
+  for (const c of bySid.values()) if (c.turns > 0) out.push(c);
+  out.sort((a, b) => a.start - b.start);
   for (const c of out) if (!c.title) c.title = S.untitled;
   return out;
 }
@@ -223,19 +288,25 @@ export function groupConversations(lines, { appId, name }) {
  * nothing on disk changes. busy: app ids with a turn running or waiting now; the
  * newest conversation of such an app is running.
  */
-export function conversations({ now = Date.now(), busy = new Set() } = {}) {
+export function conversations({ now = Date.now(), busy = new Set(), appId = null } = {}) {
   let ids = [];
   try {
     ids = fs.readdirSync(config.apps).filter((n) => ID_RE.test(n) && (n === 'home' || fs.existsSync(path.join(appDir(n), 'app.json'))));
   } catch {}
-  const since = now - CONVERSATION_DAYS * 24 * 60 * 60 * 1000;
+  // One app's own list (its sheet's earlier conversations): every one it has, not only the last week.
+  if (appId) ids = ids.filter((n) => n === appId);
+  const since = appId ? 0 : now - CONVERSATION_DAYS * 24 * 60 * 60 * 1000;
   const all = [];
   for (const id of ids) {
     const m = readManifest(id) || {};
     // An app from someone else: its chat is not the owner's conversation.
     if (m.origin === 'received') continue;
     const list = groupConversations(readChat(id, 20000), { appId: id, name: id === 'home' ? S.homeName : m.name || id });
-    if (busy.has(id) && list.length) list[list.length - 1].running = true;
+    if (busy.has(id) && list.length) {
+      const sid = currentSid(id);
+      const mine = list.find((c) => c.sid && c.sid === sid);
+      (mine ?? list.reduce((a, b) => (b.last > a.last ? b : a))).running = true;
+    }
     all.push(...list.filter((c) => c.last >= since));
   }
   return all.sort((a, b) => b.last - a.last).slice(0, CONVERSATIONS_MAX);

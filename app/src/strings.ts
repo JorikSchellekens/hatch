@@ -17,6 +17,8 @@ export const S = {
   sheetNewBody: 'Claude keeps its notes about this app, but forgets this conversation.', // sheet.newConversation.confirm.body
   sheetNewYes: 'Start fresh', // sheet.newConversation.confirm.yes
   sheetNewNo: 'Cancel', // sheet.newConversation.confirm.no
+  sheetEarlier: 'Conversations', // sheet.earlier (a11y label: this app's conversations)
+  sheetNoConversations: 'No conversations yet.', // sheet.earlier.empty
   sheetForget: 'Forget everything', // sheet.forget (in Start fresh?)
   sheetForgetTitle: (name: string) => `Forget everything about ${name}?`, // sheet.forget.confirm.title
   sheetForgetBody: 'Claude forgets every conversation in this app, its notes about it, and any preferences it picked up here. The app and what you saved in it stay.', // sheet.forget.confirm.body

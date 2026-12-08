@@ -76,6 +76,8 @@ export type ConversationItem = {
   turns: number;
   running: boolean;
   commits: number;
+  /** The Claude session this conversation is; a reply with it continues it. Missing on conversations from before sessions were kept. */
+  sid?: string;
 };
 
 /** What the person pointed at (point-at); hatchd adds it to Claude's prompt only. */
@@ -181,7 +183,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.9';
+export const HATCHD_VERSION = '0.8.10';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -702,10 +704,11 @@ export function askFor(appId: string, text: string, from: string | null): string
  * A reply typed in the conversation sheet: always a chat turn in `appId`
  * ("home" for home conversations). `from` is the window whose bar shows it.
  */
-export function askChat(appId: string, text: string, from: string | null): string {
+export function askChat(appId: string, text: string, from: string | null, sid?: string | null): string {
   const requestId = newRequestId();
   addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat' });
-  send({ type: 'prompt', appId, text, requestId, style: 'chat' });
+  // sid: a reply in an earlier conversation continues that conversation's Claude session.
+  send({ type: 'prompt', appId, text, requestId, style: 'chat', ...(sid ? { sid } : null) });
   return requestId;
 }
 
@@ -760,16 +763,21 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
 }
 
 /** The app's chat; with a window, only that conversation's turns (start..end, ms). */
-export async function chat(appId: string, window?: { start: number; end: number }): Promise<ChatItem[] | null> {
-  const msg = window ? { type: 'chat', appId, start: window.start, end: window.end } : { type: 'chat', appId };
-  // The engine echoes start/end for a window: match on them so two windows for one app never cross.
-  const r = await request<{ turns?: ChatItem[] }>(msg, (m) => m.type === 'chat' && m.appId === appId && (window ? m.start === window.start && m.end === window.end : m.start === undefined));
+/**
+ * One app's chat. window: the turns between start and end. sid: one conversation by its
+ * session, or "current" for the app's conversation now (the window is the fallback for an
+ * app whose chat is older than sessions).
+ */
+export async function chat(appId: string, window?: { start: number; end: number }, sid?: string | null): Promise<ChatItem[] | null> {
+  const msg = { type: 'chat', appId, ...(window ? { start: window.start, end: window.end } : null), ...(sid ? { sid } : null) };
+  // The engine echoes start/end and sid: match on them so two windows for one app never cross.
+  const r = await request<{ turns?: ChatItem[] }>(msg, (m) => m.type === 'chat' && m.appId === appId && (m.sid ?? null) === (sid ?? null) && (window ? m.start === window.start && m.end === window.end : m.start === undefined));
   return r ? r.turns ?? [] : null;
 }
 
-/** Conversations of the last 7 days, newest first (the home sheet). */
-export async function conversations(): Promise<ConversationItem[] | null> {
-  const r = await request<{ items?: ConversationItem[] }>({ type: 'conversations' }, (m) => m.type === 'conversations');
+/** Conversations of the last 7 days, newest first; with appId, every conversation of that one app. */
+export async function conversations(appId?: string | null): Promise<ConversationItem[] | null> {
+  const r = await request<{ items?: ConversationItem[] }>({ type: 'conversations', ...(appId ? { appId } : null) }, (m) => m.type === 'conversations' && (m.appId ?? null) === (appId ?? null));
   return r ? r.items ?? [] : null;
 }
 

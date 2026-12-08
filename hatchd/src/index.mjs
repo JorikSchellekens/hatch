@@ -27,6 +27,7 @@
 //                                         turns, running, commits}]} (newest first, last 7 days, at most 30;
 //                                         see apps.conversations)
 //   {type:"newConversation", appId}    -> {type:"newConversation", appId, ok}
+//   prompt and chat take sid: a reply continues that conversation's Claude session; chat returns that conversation's turns
 //   {type:"forgetApp", appId}          -> {type:"forgetApp", appId, ok, busy?, commit?}  (Forget everything)
 //   {type:"fix", appId, error, requestId} (crash screen "Fix it": one turn, shown as "Fix it")
 //   {type:"recent"}                    -> {type:"recent", items:[{appId,name,icon,color,time,message}]}
@@ -362,13 +363,23 @@ async function handle(ws, msg) {
     case 'chat': {
       const win = Number.isFinite(msg.start) && Number.isFinite(msg.end) ? { start: msg.start, end: msg.end } : null;
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'chat', appId: msg.appId, items: [], turns: [], ...win });
+      // One conversation by its session (conversations() sid): its turns wherever they fall in time.
+      // sid "current": the app's conversation now (its own sheet); an app whose chat has no
+      // session-stamped lines yet falls through to the window, as before.
+      if (msg.sid === 'current') {
+        const turns = apps.currentSessionTurns(msg.appId);
+        if (turns) return send(ws, { type: 'chat', appId: msg.appId, sid: msg.sid, items: [], turns, ...win });
+        if (win) return send(ws, { type: 'chat', appId: msg.appId, sid: msg.sid, items: apps.readChatBetween(msg.appId, win.start, win.end), turns: apps.readTurnsBetween(msg.appId, win.start, win.end), ...win });
+      } else if (typeof msg.sid === 'string' && msg.sid) {
+        return send(ws, { type: 'chat', appId: msg.appId, sid: msg.sid, items: [], turns: apps.readTurnsOfSession(msg.appId, msg.sid), ...win });
+      }
       if (win) {
         return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChatBetween(msg.appId, win.start, win.end), turns: apps.readTurnsBetween(msg.appId, win.start, win.end), ...win });
       }
       return send(ws, { type: 'chat', appId: msg.appId, items: apps.readChat(msg.appId), turns: apps.readTurns(msg.appId) });
     }
     case 'conversations':
-      return send(ws, { type: 'conversations', items: apps.conversations({ busy: engine.busyApps() }) });
+      return send(ws, { type: 'conversations', ...(msg.appId ? { appId: msg.appId } : null), items: apps.conversations({ busy: engine.busyApps(), appId: msg.appId && apps.ID_RE.test(msg.appId) ? msg.appId : null }) });
     case 'forgetApp':
       if (!apps.isApp(msg.appId)) return send(ws, { type: 'forgetApp', appId: msg.appId, ok: false });
       return engine.forgetApp(msg.appId).then(

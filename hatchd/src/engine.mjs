@@ -37,6 +37,15 @@ export const REVIEW_MAX_MS = Number(process.env.HATCH_REVIEW_MAX_MS || 150000);
 export const MERGE_MAX_MS = Number(process.env.HATCH_MERGE_MAX_MS || 180000);
 const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? process.env.HATCH_REVIEW : 'new';
 
+// Owner 2026-12-08: the bar waited a long time to show whether a turn is a chat or a change,
+// because Claude reasoned and wrote before its first tool call. It now says so in its first
+// line; hatchd takes the line out and sets the turn's style at once (#claudeTurn). A later
+// file write still makes it a change.
+const EARLY_ASK = '\n\n(Decide at once, before you read files or think it through: will you only answer, or change something? Make the very first line you write "HATCH: answer" or "HATCH: change", then go on.)';
+const EARLY_RE = /^\s*HATCH:\s*(answer|change)\b[^\n]*\n?/i;
+/** Takes a leading "HATCH: answer|change" line off text. */
+export const stripEarly = (text) => String(text ?? '').replace(EARLY_RE, '');
+
 /** Repeated in each turn: the system prompt alone was not followed (device test, build 80). */
 const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line "SUMMARY: <what changed, under 8 plain words>".)';
 // The Hatch agent (owner 2026-12-07): every request said on home is one turn here, in home's
@@ -55,7 +64,7 @@ const HATCH_NOTE = (taken) =>
   `and you cannot see their calendar, contacts, health, photos or notifications: only an app on the phone can. Say so plainly, never guess, ` +
   `and when an app would answer it, offer to make one. Never make an app they did not ask for.\n` +
   `- A new app or tool: make it in a new folder ../<id>/ (id: short, lowercase letters, digits and dashes; not one of: ${taken}). ` +
-  `Write app.json first ({"id", "name", "icon", "color", "entry": "index.tsx", "origin": "local"}), then icon.svg, then index.tsx, then NOTES.md with the Product block. ` +
+  `Write app.json first ({"id", "name", "icon", "color", "entry": "index.tsx", "origin": "local"}), then icon.svg (the app's logo, modern style: see "The logo" in CLAUDE.md), then index.tsx, then NOTES.md with the Product block. ` +
   `${PREMIUM} Do not add it to home yourself: Hatch shows the new app.\n` +
   `- The home screen (layout, dock, icons, widgets, the drawer): change this folder (see CLAUDE.md). Hatch's bar or sheets: ui.json here ("Hatch's own look"). ` +
   `How every app looks: ../../theme.json ("Changing how everything looks").\n` +
@@ -304,7 +313,7 @@ export class Engine {
    * only an answer is a chat (done.style). Only exact paths stay: an app's declared action
    * phrase (tryAction, index.mjs) and an explicit pick from the client.
    */
-  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted }, reply = this.emit) {
+  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid }, reply = this.emit) {
     text = String(text || '').trim();
     if (!text) return this.emit({ type: 'error', requestId, message: S.couldntReach });
     if (Date.now() < this.limitedUntil) {
@@ -332,7 +341,9 @@ export class Engine {
       apps.appendChat('home', { role: 'newConversation' });
       apps.newConversation('home');
     }
-    const turn = { requestId, appId: target, text, hatch, style, isNew, name, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
+    // sid: a reply in an earlier conversation continues that conversation's Claude session (#runTurnNoted).
+    const cont = !isNew && typeof sid === 'string' && /^[0-9a-f-]{8,64}$/i.test(sid) ? sid : null;
+    const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
@@ -364,11 +375,12 @@ export class Engine {
     if (turn.isNew) {
       return (
         `Make a new Hatch mini-app in this folder (app id "${turn.appId}"). The person asked:\n\n${turn.text}\n\n${PREMIUM} ` +
-        `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then draw icon.svg, then write index.tsx, ` +
+        `app.json already exists with a guessed name ("${turn.name}"): update it first (name, icon, color), then draw icon.svg (the app's modern logo), then write index.tsx, ` +
         `then NOTES.md with the Product block.`
       );
     }
-    if (turn.appId === 'home') return `${HATCH_NOTE(takenIds())}\n\nThe person said, on their home screen:\n\n${turn.text}${turn.pointed ?? ''}`;
+    const early = turn.auto || turn.style ? '' : EARLY_ASK;
+    if (turn.appId === 'home') return `${HATCH_NOTE(takenIds())}\n\nThe person said, on their home screen:\n\n${turn.text}${turn.pointed ?? ''}${early}`;
     if (!apps.hasEntry(turn.appId)) {
       // An app whose first making never finished (e.g. the engine stopped):
       // there is no code yet, so "fix it" alone gives Claude nothing to fix.
@@ -378,7 +390,7 @@ export class Engine {
         `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
       );
     }
-    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + (turn.auto ? '' : ANSWER_NOTE) + SUMMARY_ASK;
+    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + (turn.auto ? '' : ANSWER_NOTE) + SUMMARY_ASK + early;
   }
 
   async #runTurn(turn) {
@@ -394,6 +406,14 @@ export class Engine {
     const { appId, requestId } = turn;
     const dir = apps.appDir(appId);
     fs.mkdirSync(dir, { recursive: true });
+    // A reply in an earlier conversation: the app goes back to that conversation's session
+    // (owner 2026-12-08). Only now, with the app's queue ours: no other turn is using it.
+    if (turn.sid && apps.session(appId).sessionId !== turn.sid) {
+      this.pool.drop(appId);
+      apps.switchSession(appId, turn.sid);
+      appLog(appId, `continuing an earlier conversation (session ${turn.sid.slice(0, 8)})`);
+    }
+    else apps.session(appId); // the session exists before the request line, so the line carries its sid
     // auto: an overnight pass or a Hatch update; the main screen's conversations skip it.
     apps.appendChat(appId, { role: 'user', text: turn.text, requestId, ...(turn.auto ? { auto: true } : null) });
     const t0 = Date.now();
@@ -1247,6 +1267,18 @@ export class Engine {
     const warm = proc.alive;
     const result = await proc.run(text, (ev) => {
       if (ev.kind === 'text') {
+        const said = ev.text.match(EARLY_RE);
+        if (said) {
+          ev = { ...ev, text: ev.text.slice(said[0].length) };
+          if (!turn.auto && !turn.style) {
+            if (said[1].toLowerCase() === 'change') this.#dispatching(turn);
+            else {
+              turn.style = 'chat';
+              this.emit({ type: 'style', requestId, appId, style: 'chat' });
+            }
+          }
+          if (!ev.text.trim()) return;
+        }
         // The reply is the text after the last tool use: what Claude says
         // between tools ("Good. Now the notes.") is working talk, not the answer.
         answer += (answer ? '\n' : '') + ev.text;
@@ -1298,7 +1330,7 @@ export class Engine {
       throw err;
     }
     if (!s.started) apps.saveSession(appId, { ...s, started: true });
-    return answer || result.text;
+    return answer || stripEarly(result.text);
   }
 
   // ---- bundling -------------------------------------------------------
@@ -1408,7 +1440,7 @@ export class Engine {
     const hard = fails.length > (typeErrors ? 1 : 0);
     if (glyph && !glyph.ok) {
       stage = stage || 'icon';
-      fails.push(`The icon glyph (icon.svg) cannot be used yet, so the icon shows the Material Symbol instead:\n- ${glyph.problems.join('\n- ')}\nRedraw icon.svg to fix this (see "The icon" in CLAUDE.md).`);
+      fails.push(`The icon glyph (icon.svg) cannot be used yet, so the icon shows the Material Symbol instead:\n- ${glyph.problems.join('\n- ')}\nRedraw icon.svg to fix this (see "The logo" in CLAUDE.md).`);
     }
     turn.timing = { ...(turn.timing || {}), [`checks${turn.rounds}Ms`]: Date.now() - t0, [`static${turn.rounds}Ms`]: stat.wallMs ?? null };
     const skipped = [stat.error, stat.typecheck?.skipped, stat.worklets?.skipped].filter(Boolean);

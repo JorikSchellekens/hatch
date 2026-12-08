@@ -466,6 +466,36 @@ async function fakeRun() {
   const g = await ask('hello again', id);
   ok(g.end.type === 'done', 'a turn after New conversation works');
 
+  // 10'. One conversation is one Claude session; an earlier one can be continued (owner 2026-12-08).
+  {
+    const n0 = msgs.length;
+    send({ type: 'conversations', appId: id });
+    const cl = await wait((m) => m.type === 'conversations' && m.appId === id && msgs.indexOf(m) >= n0);
+    const first = cl.items.find((c) => c.sid === session1.sessionId);
+    const now3 = cl.items.find((c) => c.sid === session3.sessionId);
+    ok(first && now3 && first.turns >= 2 && now3.turns === 1, `the app's list has its sessions as conversations (${cl.items.map((c) => `${c.sid?.slice(0, 4)}:${c.turns}`).join(' ')})`);
+    const n1 = msgs.length;
+    send({ type: 'chat', appId: id, sid: 'current' });
+    const cur = await wait((m) => m.type === 'chat' && m.appId === id && m.sid === 'current' && msgs.indexOf(m) >= n1);
+    ok(cur.turns.length === 1 && cur.turns[0].prompt === 'hello again', `its sheet shows the conversation now only (${cur.turns.map((x) => x.prompt).join(' / ')})`);
+    // Claude Code still has that session's transcript: it is resumed, not started again.
+    const tdir = path.join(env.CLAUDE_CONFIG_DIR, 'projects', path.join(root, 'apps', id).replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(tdir, { recursive: true });
+    fs.writeFileSync(path.join(tdir, `${session1.sessionId}.jsonl`), '{}\n');
+    const back = await ask('and what about before?', id, { style: 'chat', sid: session1.sessionId });
+    const sNow = JSON.parse(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'session.json'), 'utf8'));
+    ok(back.end.type === 'done' && sNow.sessionId === session1.sessionId && sNow.started, `a reply in the earlier one goes back to its session (${sNow.sessionId === session1.sessionId}, started ${sNow.started})`);
+    const n2 = msgs.length;
+    send({ type: 'chat', appId: id, sid: session1.sessionId });
+    const old = await wait((m) => m.type === 'chat' && m.appId === id && m.sid === session1.sessionId && msgs.indexOf(m) >= n2);
+    ok(old.turns.at(-1)?.prompt === 'and what about before?' && old.turns.length === first.turns + 1, `the reply lands in that conversation (${old.turns.length} turns)`);
+    const argsLog = path.join(root, 'claude-args.jsonl');
+    {
+      const last = fs.readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === id).at(-1);
+      ok(last && last.args.includes('--resume') && last.args.includes(session1.sessionId), `claude resumed that session (${last?.args.join(' ').slice(0, 120)})`);
+    }
+  }
+
   // 10a. Forget everything: conversations, Claude Code's files for the app, NOTES.md and the
   // PREFERENCES.md lines this app's turns added go; the app, other apps' lines and data stay.
   {
@@ -780,6 +810,13 @@ async function conversationsRun(id) {
   const qEnd = await settle(q.requestId);
   ok(qEnd.type === 'done' && qEnd.style === 'chat' && qEnd.commit === null && !msgs.some((m) => m.type === 'style' && m.requestId === q.requestId), `only an answer: a chat, nothing committed (${qEnd.style})`);
   ok(!msgs.some((m) => m.requestId === q.requestId && m.type === 'tool' && m.summary === 'Checking it over…'), 'and nothing to check');
+  // The first line "HATCH: answer" makes it a chat at once, and is never shown.
+  const e = await route('why is it blue? EARLY_LINE', id);
+  const eEnd = await settle(e.requestId);
+  const eStyle = msgs.find((m) => m.type === 'style' && m.requestId === e.requestId);
+  const eShown = msgs.filter((m) => m.requestId === e.requestId).map((m) => JSON.stringify(m)).join('\n');
+  ok(eStyle?.style === 'chat' && msgs.indexOf(eStyle) < msgs.indexOf(eEnd) && eEnd.style === 'chat', `"HATCH: answer" first: a chat before it is done (${eStyle?.style})`);
+  ok(!eShown.includes('HATCH:'), 'and the line never reaches the bar');
   const d = await route('make the title bigger', id);
   ok(d.m.type === 'started' && d.m.style === null, 'a change starts neutral too');
   const dEnd = await settle(d.requestId);

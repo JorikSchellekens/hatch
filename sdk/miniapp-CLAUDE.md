@@ -34,7 +34,7 @@ Hatch sends you the error once: fix it with the smallest change.
 ```
 <id>/
   app.json      the manifest (below)
-  icon.svg      the icon's glyph, drawn by you (see "The icon")
+  icon.svg      the app's logo, drawn by you (see "The logo")
   index.tsx     default-exports the root React component
   worker.js     only for an app with a worker (below)
   *.tsx, *.ts   anything else you want
@@ -65,7 +65,7 @@ Hatch sends you the error once: fix it with the smallest change.
   "water_drop", "casino", "timer", "checklist", "directions_run"). This draws
   the home screen and Recents icon. (Icons *inside* the app use the kit's
   Material Community Icons names, below; they are a different set.)
-- `color`: a hex hue that suits the app. It colours the icon tile (see "The icon").
+- `color`: a hex hue that suits the app. It colours the icon tile (see "The logo").
 - `icon.svg` (optional file next to `app.json`): the app's own glyph for its
   icon, drawn by you. See "The icon: `icon.svg`".
 - Leave `entry`, `bar`, `background` and `origin` as they are unless asked.
@@ -889,25 +889,37 @@ Four screens in this style. Copy the structure, not the words.
 ))}
 ```
 
-### The icon: `icon.svg`
+### The logo: `icon.svg`
 
-The home screen icon is a tile in the app's `color` (a soft gradient with a
-light glyph on it, drawn by Hatch). Draw the glyph yourself in `icon.svg`, in
-the app folder, right after `app.json`:
+The home screen icon is the app's logo: a tile in the app's `color` (a soft
+gradient, drawn by Hatch) with your mark on it. Design it the way a modern app
+logo is designed today (think Linear, Things, Arc, Headspace, Duolingo's
+simplicity), not a 2000s desktop icon or clip-art pictogram.
 
-- `viewBox="0 0 24 24"`, only filled `<path>`, `<circle>`, `<ellipse>` and
-  `<rect>`. No strokes, gradients, text, transforms or colours (Hatch colours it).
-- One simple, bold idea that says what the app is about (a leaf with a drop, a
-  stopwatch with a lightning bolt, two coins). Not letters, not a busy scene.
-- Keep it inside 2..22 and fill about 20 to 40 % of the box. Nothing thinner than
-  2 units: it must read at 24 px. `opacity="0.5"` on a shape gives a second,
-  lighter tint (use it for one secondary part, not on top of a solid part).
+- **A mark, not an illustration.** One distinctive, memorable shape built from
+  bold geometry: circles, arcs, rounded rectangles, crisp cuts and negative space.
+  Abstract or lightly suggestive beats literal: a drop cut from a circle, two
+  overlapping rounded shapes, a bold arc, a stylised initial-like form made of
+  geometry. Never a busy scene, a stack of objects, a pencil-on-paper, a
+  gear-plus-something, outlined pictograms or tiny details.
+- **Confident and balanced.** Large, simple forms with generous radii and even
+  optical weight; centred on the tile with breathing room. Use negative space
+  (a cut-out or gap) to add the one clever idea. At most 3 to 4 shapes.
+- **Depth through tint, not detail.** `opacity="0.5"` on one shape gives a second,
+  lighter tint: use it for an overlap or a secondary layer, the way modern logos
+  layer translucent forms. Never on top of a solid part.
+- Rules Hatch's renderer needs: `viewBox="0 0 24 24"`, only filled `<path>`,
+  `<circle>`, `<ellipse>` and `<rect>`. No strokes, gradients, text, transforms
+  or colours (Hatch colours it). Keep it inside 2..22, fill about 20 to 40 % of
+  the box, nothing thinner than 2 units: it must read at 24 px.
 - Hatch checks it at icon size after your turn and tells you what to fix. Until
   it passes, the icon shows the Material Symbol in `app.json` `icon`, so still
-  pick a fitting one. Hatch also writes a preview to `.hatch/icon.png`: read it.
-- `color`: a confident, saturated hue that fits the subject (greens for plants,
-  warm reds and oranges for workouts, blues for water and sleep). Avoid grey and
-  very dark or very light colours: the tile is drawn from it.
+  pick a fitting one. Hatch writes a preview to `.hatch/icon.png`: read it and
+  ask yourself whether it would look at home next to the best apps on a modern
+  phone. If it looks like clip-art, simplify it.
+- `color`: a confident, saturated, contemporary hue that fits the subject
+  (greens for plants, warm reds and oranges for workouts, blues for water and
+  sleep). Avoid grey and very dark or very light colours: the tile is drawn from it.
 
 ### Build from the kit
 

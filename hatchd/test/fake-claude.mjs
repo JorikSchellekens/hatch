@@ -49,6 +49,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 const args = process.argv.slice(2);
+// The argv of every start (claude-args.jsonl next to FAKE_PROMPTS): which session it resumes.
+if (process.env.FAKE_PROMPTS) fs.appendFileSync(path.join(path.dirname(process.env.FAKE_PROMPTS), 'claude-args.jsonl'), JSON.stringify({ cwd: path.basename(process.cwd()), args }) + '\n');
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\n');
 
 if (args[0] === 'auth' && args[1] === 'status') {
@@ -213,6 +215,8 @@ rl.on('line', async (line) => {
   };
   // Inside an app the app's agent only answers a question (ANSWER_ONLY, or "why/what/how ...?").
   if (!/^You are Hatch/.test(text) && !isFix && !overnight && (/ANSWER_ONLY/.test(text) || /^(why|what|how)\b[^\n]*\?/i.test(text))) {
+    // EARLY_LINE: says "HATCH: answer" first, as asked (engine.mjs EARLY_ASK).
+    if (/EARLY_LINE/.test(text) && /"HATCH: answer"/.test(text)) say('HATCH: answer');
     return finish('Because it is the title.');
   }
   const hatchSaid = /^You are Hatch/.test(text) ? (/The person said, on their home screen:\n\n([\s\S]*?)(\n\n\(|$)/.exec(text)?.[1] ?? '') : null;

@@ -100,6 +100,8 @@ export default function Sheet({
   const [removed, setRemoved] = React.useState<engine.RemovedItem[]>([]);
   const [confirmNew, setConfirmNew] = React.useState(false);
   const [confirmForget, setConfirmForget] = React.useState(false);
+  // An app's own list of its conversations (owner 2026-12-08: go back to an earlier one and carry on).
+  const [appList, setAppList] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -111,7 +113,9 @@ export default function Sheet({
   const winId = win?.id ?? null;
   const refresh = React.useCallback(() => {
     const g = ++gen.current;
-    if (mode === 'recent') {
+    if (mode === 'recent' && appList && appIdProp) {
+      engine.conversations(appIdProp).then((r) => r && g === gen.current && setConvs(r));
+    } else if (mode === 'recent') {
       engine.recentAndRemoved().then((r) => {
         if (!r) return;
         setRecent(r.items);
@@ -130,12 +134,13 @@ export default function Sheet({
             w = running ? { ...windowFor(running), start: Math.min(w.start, running.start), open: true } : updateWindow(w, items, appId);
             setWin(w);
           }
-          return engine.chat(appId, windowRange(w, Date.now()));
+          return engine.chat(appId, windowRange(w, Date.now()), w.sid ?? null);
         })
         .then((r) => r && g === gen.current && setChat(r));
     } else if (appId && mode === 'chat') {
       // Old chats do not linger (owner 2026-12-07): an app's sheet shows the last week; changes stay in History.
-      engine.chat(appId, { start: Date.now() - CHAT_DAYS * 24 * 3600_000, end: Date.now() + 24 * 3600_000 }).then((r) => r && g === gen.current && setChat(r));
+      // The app's conversation now (one Claude session); an app older than sessions shows its last week.
+      engine.chat(appId, { start: Date.now() - CHAT_DAYS * 24 * 3600_000, end: Date.now() + 24 * 3600_000 }, 'current').then((r) => r && g === gen.current && setChat(r));
     }
     else if (appId && mode === 'history')
       engine.historyFull(appId).then((r) => {
@@ -143,7 +148,7 @@ export default function Sheet({
         setHist(r.items);
         setWaiting(r.waiting);
       });
-  }, [appId, mode, winId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [appId, mode, winId, appList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(refresh, [refresh]);
 
@@ -167,7 +172,7 @@ export default function Sheet({
     setReply('');
     setMode('recent');
   };
-  const canList = list && mode === 'chat';
+  const canList = (list || appList) && mode === 'chat';
 
   // Reply without closing: a chat turn in this app ("home" for home conversations).
   const sendReply = () => {
@@ -177,7 +182,7 @@ export default function Sheet({
     setReply('');
     // The reply belongs to this conversation: its window now reaches up to now.
     if (winRef.current) setWin({ ...winRef.current, open: true });
-    engine.askChat(appId, q, from === undefined ? appId : from);
+    engine.askChat(appId, q, from === undefined ? appId : from, winRef.current?.sid ?? null);
   };
 
   // Refresh when a turn for this app ends, or after Go back / New conversation.
@@ -262,6 +267,21 @@ export default function Sheet({
     if (mode !== 'chat') scroll.current?.scrollTo({ y: 0, animated: false });
   }, [mode, winId]);
 
+  // A conversation opens at its newest turn and follows it while it grows (owner 2026-12-08:
+  // it opened at the top). Android drops a scrollToEnd made before the ScrollView has its own
+  // height, so it waits for both sizes and goes on the next frame. Scrolling up by hand stops
+  // the following until the person comes back to the bottom.
+  const stick = React.useRef(true);
+  const sizes = React.useRef({ view: 0, content: 0 });
+  const toEnd = React.useCallback(() => {
+    if (mode !== 'chat' || !stick.current || !sizes.current.view || !sizes.current.content) return;
+    requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
+  }, [mode]);
+  React.useEffect(() => {
+    stick.current = true;
+    toEnd();
+  }, [mode, winId, appId, toEnd]);
+
   // Opened from the morning notification: scroll to last night's changes.
   const [nightY, setNightY] = React.useState<number | null>(null);
   React.useEffect(() => {
@@ -269,7 +289,7 @@ export default function Sheet({
   }, [mode, nightY]);
 
   const hasConvs = !!convs && convs.length > 0;
-  const title = mode === 'recent' ? (hasConvs ? S.sheetConversations : S.sheetRecent) : mode === 'history' ? S.historyTitle : name;
+  const title = mode === 'recent' ? (hasConvs || appList ? S.sheetConversations : S.sheetRecent) : mode === 'history' ? S.historyTitle : name;
 
   let content: React.ReactNode;
   if (mode === 'recent') {
@@ -332,13 +352,14 @@ export default function Sheet({
             ) : null}
           </Pressable>
         ))}
-        {hasConvs && recent && recent.length ? (
+        {appList && !hasConvs && convs ? <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetNoConversations}</Text> : null}
+        {!appList && hasConvs && recent && recent.length ? (
           <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.lg, marginBottom: t.space.xs }}>
             {S.sheetRecent}
           </Text>
         ) : null}
-        {made}
-        {removed.length ? (
+        {appList ? null : made}
+        {!appList && removed.length ? (
           <>
             <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.lg, marginBottom: t.space.xs }}>
               {S.sheetRemoved}
@@ -492,11 +513,34 @@ export default function Sheet({
           <View style={[styles.row, { paddingHorizontal: t.space.lg, minHeight: 56, gap: t.space.xs }]}>
             {mode === 'history' && appId ? <IconButton icon="arrow-left" onPress={() => setMode('chat')} accessibilityLabel={S.back} /> : null}
             {canList ? <IconButton icon="arrow-left" onPress={backToList} accessibilityLabel={S.sheetConversationsBack} /> : null}
+            {mode === 'recent' && appList ? (
+              <IconButton
+                icon="arrow-left"
+                onPress={() => {
+                  setAppList(false);
+                  setWin(null);
+                  setChat(null);
+                  setMode('chat');
+                }}
+                accessibilityLabel={S.back}
+              />
+            ) : null}
             <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
               {title}
             </Text>
             {mode === 'chat' && appId ? (
               <>
+                {!canList ? (
+                  <IconButton
+                    icon="forum-outline"
+                    onPress={() => {
+                      setAppList(true);
+                      setChat(null);
+                      setMode('recent');
+                    }}
+                    accessibilityLabel={S.sheetEarlier}
+                  />
+                ) : null}
                 <Button title={S.history} variant="text" onPress={() => setMode('history')} />
                 <Button title={S.sheetNewConversation} variant="text" onPress={() => setConfirmNew(true)} />
               </>
@@ -510,7 +554,19 @@ export default function Sheet({
           ref={scroll}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: t.space.lg, paddingBottom: t.space.lg }}
-          onContentSizeChange={() => mode === 'chat' && scroll.current?.scrollToEnd({ animated: false })}
+          onLayout={(e) => {
+            sizes.current.view = e.nativeEvent.layout.height;
+            toEnd();
+          }}
+          onContentSizeChange={(_w, hgt) => {
+            sizes.current.content = hgt;
+            toEnd();
+          }}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            stick.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 48;
+          }}
+          scrollEventThrottle={64}
         >
           {content}
         </ScrollView>

@@ -29,13 +29,14 @@ export function conversationSub(c: Pick<ConversationItem, 'name' | 'last'>, now:
  * The part of an app's chat a conversation view shows. `open`: still growing
  * (running, or the person replied from here), so it reaches up to now.
  */
-export type ChatWindow = { id: string | null; start: number; end: number; open: boolean };
+/** sid: the conversation's Claude session (a reply continues it); null for one from before sessions. */
+export type ChatWindow = { id: string | null; start: number; end: number; open: boolean; sid?: string | null };
 
 /** Slack on an open window's end, so a turn hatchd stamps a moment late still falls inside. */
 export const OPEN_END_SLACK = 60_000;
 
 export function windowFor(c: ConversationItem): ChatWindow {
-  return { id: c.id, start: c.start, end: c.last, open: c.running };
+  return { id: c.id, start: c.start, end: c.last, open: c.running, sid: c.sid ?? null };
 }
 
 /** The start..end to ask hatchd for. */
@@ -57,12 +58,12 @@ export function runningConversation(list: ConversationItem[], appId: string): Co
  */
 export function updateWindow(w: ChatWindow, list: ConversationItem[], appId: string): ChatWindow {
   const byId = w.id ? list.find((c) => c.id === w.id) : undefined;
-  if (byId) return { id: byId.id, start: Math.min(w.start, byId.start), end: Math.max(w.end, byId.last), open: w.open || byId.running };
+  if (byId) return { id: byId.id, start: Math.min(w.start, byId.start), end: Math.max(w.end, byId.last), open: w.open || byId.running, sid: byId.sid ?? w.sid ?? null };
   if (!w.id) {
     // A conversation of this app with a turn inside the window (newest first). A fresh
     // window (New conversation) never takes an older one whose last turn came before it.
     const found = list.find((c) => c.appId === appId && c.last >= w.start);
-    if (found) return { id: found.id, start: Math.min(w.start, found.start), end: Math.max(w.end, found.last), open: w.open || found.running };
+    if (found) return { id: found.id, start: Math.min(w.start, found.start), end: Math.max(w.end, found.last), open: w.open || found.running, sid: found.sid ?? null };
   }
   return w;
 }

@@ -52,7 +52,7 @@ test('a running conversation, or one replied to, reaches up to now', () => {
 test('the window follows its conversation by id as it grows', () => {
   const w = windowFor(conv({}));
   const next = updateWindow(w, [conv({ id: 'c2', start: NOW - 5 * MIN }), conv({ last: NOW - MIN, running: true })], 'wean');
-  expect(next).toEqual({ id: 'c1', start: NOW - HOUR, end: NOW - MIN, open: true });
+  expect(next).toEqual({ id: 'c1', start: NOW - HOUR, end: NOW - MIN, open: true, sid: null });
 });
 
 test('a followed turn adopts the conversation it lands in', () => {
