@@ -14,6 +14,8 @@ of every chunk of work.
   SPEC section 0, "The malleability rule".
 - No backward compatibility (owner, 2026-12-08): "we're still super early...
   don't worry about compatibility, design everything to be clean and simple.
+- Design authority (owner, 2026-12-08): Claude is lead designer and head engineer. Make design decisions yourself and own their consequences; do not stop for design approval. Still ask before wiping Hatch data, signing in for the owner, granting Android permissions, or publishing personal data.
+
   you can delete stuff that is outdated or no longer useful." Prefer one clean
   mechanism over keeping old ones alongside; delete superseded code, APIs, docs
   and tests instead of shimming them. If people's apps break because the
