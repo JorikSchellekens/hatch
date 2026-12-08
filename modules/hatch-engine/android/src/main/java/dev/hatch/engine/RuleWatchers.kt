@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -24,6 +26,9 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.PowerManager
 import android.provider.CalendarContract
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -56,7 +61,10 @@ import java.time.Instant
  *  - headphones: an AudioDeviceCallback.
  *  - notification: HatchNotificationListener's observers, posted AND updated
  *    (ongoing ones too: a ride's ETA), once per notification until it is gone.
- *  - appOpened: Launcher.launchObservers (apps opened from Hatch's home).
+ *  - appOpened: with usage access, UsageStatsManager events polled every
+ *    USAGE_POLL_MS while the screen is on (opens from anywhere: another
+ *    launcher, recents, a notification); without it, Launcher.launchObservers
+ *    (apps opened from Hatch's home only). Hatch apps always come from there.
  *  - data: DataStore.onAppended; event: Rules.emit.
  */
 object RuleWatchers {
@@ -92,6 +100,7 @@ object RuleWatchers {
       watchScreen(ctx, "screen" in types)
       watchHeadphones(ctx, "headphones" in types)
       watchWifiHere(ctx, "wifi" in types)
+      watchUsage(ctx, list.any { Rules.typeOf(it) == "appOpened" && it.optJSONObject("when")?.optString("package").orEmpty().isNotEmpty() } || Subs.wants("appOpened"))
     }
     watchWifi(ctx, "wifi" in types)
     watchBluetooth(ctx, "bluetooth" in types)
@@ -539,11 +548,106 @@ object RuleWatchers {
 
   private fun onLaunched(ctx: Context, what: String) {
     val isHatch = what.startsWith("hatch:")
+    // Usage events see this open too (it is an Android app): one signal, not two.
+    if (!isHatch && usageOn) return
     val id = what.removePrefix("hatch:")
     Rules.signal(ctx, "appOpened", mapOf("package" to (if (isHatch) "" else what), "app" to (if (isHatch) id else ""))) { t ->
       val hit = if (isHatch) t.optString("app") == id else t.optString("package") == what
       if (hit) emptyMap() else null
     }
+  }
+
+  // ---- apps opened anywhere (usage access) ------------------------------------------------
+
+  /**
+   * How often usage events are read while the screen is on. Android has no
+   * broadcast for "an app came to the front", so this polls; the CPU and
+   * battery cost of a 2 s poll needs measuring on the S22. Off while the
+   * screen is off and while no rule or live trigger wants appOpened.
+   */
+  private const val USAGE_POLL_MS = 2_000L
+  @Volatile private var usageOn = false
+  private var usageThread: HandlerThread? = null
+  private var usageHandler: Handler? = null
+  private var usageScreen: BroadcastReceiver? = null
+  /** Events up to here were read. */
+  private var usageSeen = 0L
+  /** The app in front, as the events last said. */
+  private var usageFront: String? = null
+
+  private val usageTick = object : Runnable {
+    override fun run() {
+      val ctx = Rules.app ?: return
+      if (!usageOn) return
+      pollUsage(ctx)
+      if (usageOn && ctx.getSystemService(PowerManager::class.java)?.isInteractive != false) usageHandler?.postDelayed(this, USAGE_POLL_MS)
+    }
+  }
+
+  /** On the main thread (arm). Needs usage access; without it appOpened stays on launchObservers. */
+  private fun watchUsage(ctx: Context, want: Boolean) {
+    val need = want && RuleAccess.hasUsageAccess(ctx)
+    if (need && !usageOn) {
+      usageOn = true
+      val t = HandlerThread("hatch-usage").also { it.start() }
+      usageThread = t
+      usageHandler = Handler(t.looper)
+      val r = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+          val h = usageHandler ?: return
+          h.removeCallbacks(usageTick)
+          // Screen back on: start from now, so what happened while it was off does not fire.
+          if (intent.action == Intent.ACTION_SCREEN_ON) h.post { usageSeen = System.currentTimeMillis(); usageTick.run() }
+        }
+      }
+      usageScreen = r
+      register(ctx, r, IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_SCREEN_OFF)
+      })
+      usageHandler?.post { usageSeen = System.currentTimeMillis(); usageTick.run() }
+      Log.i(TAG, "appOpened: watching usage events")
+    } else if (!need && usageOn) {
+      usageOn = false
+      try { usageScreen?.let { ctx.unregisterReceiver(it) } } catch (_: Exception) {}
+      usageScreen = null
+      usageHandler?.removeCallbacks(usageTick)
+      usageThread?.quitSafely()
+      usageThread = null
+      usageHandler = null
+      usageFront = null
+      Log.i(TAG, "appOpened: usage events off")
+    }
+  }
+
+  /** On the usage thread: every activity that came to the front since the last read; a new app in front is an open. */
+  private fun pollUsage(ctx: Context) {
+    val usm = ctx.getSystemService(UsageStatsManager::class.java) ?: return
+    val now = System.currentTimeMillis()
+    val from = usageSeen
+    val events = try {
+      usm.queryEvents(from, now)
+    } catch (e: Exception) {
+      Log.w(TAG, "usage events failed", e)
+      return
+    } ?: return
+    val e = UsageEvents.Event()
+    var last = from
+    while (events.hasNextEvent()) {
+      if (!events.getNextEvent(e)) break
+      if (e.timeStamp <= from) continue
+      last = maxOf(last, e.timeStamp)
+      if (e.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
+      val pkg = e.packageName ?: continue
+      if (pkg == usageFront) continue
+      usageFront = pkg
+      // Hatch itself (home, its apps): those come from launchObservers.
+      if (pkg == ctx.packageName) continue
+      Rules.main.post {
+        Rules.signal(ctx, "appOpened", mapOf("package" to pkg, "app" to "")) { t -> if (t.optString("package") == pkg) emptyMap() else null }
+      }
+    }
+    usageSeen = maxOf(last, now - USAGE_POLL_MS)
   }
 
   /** DataStore appended a line (any React instance, this process). Debounced 2 s per collection. */

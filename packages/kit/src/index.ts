@@ -65,6 +65,9 @@ export {
 export type { SharedList } from './shared';
 export { useCollection } from './data';
 export { useTrigger, useRules } from './rules';
+export { NeedsAccess, useAccess } from './access';
+export { accessLine } from './accessLine';
+export type { AccessKind } from './accessLine';
 export type { DataRecord, DataQuery, Collection } from './data';
 export {
   AppIcon,

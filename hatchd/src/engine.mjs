@@ -391,9 +391,11 @@ export class Engine {
     turn.created = new Set();
     // theme.json is outside the apps repo: a turn that edits it is checked and recorded by theme.mjs.
     turn.themeBefore = turn.auto ? undefined : readRaw(theme.themeFile());
+    // The rules before Claude ran: the Done card says what the new ones still need allowed.
+    turn.rulesBefore = turn.auto ? null : rules.snapshot();
     try {
       // Every turn sees the phone's hatch.data collections (SPEC 6.7).
-      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId));
+      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId) + (turn.auto ? '' : rules.accessNote()));
       if (turn.cancelled) return this.#stopped(turn);
 
       // Apps the turn asked Hatch to remove (`REMOVE APP:` lines). This app
@@ -555,6 +557,9 @@ export class Engine {
       const created = [...turn.created].filter((x) => extras.includes(x));
       // Only the look changed: the Done is the theme's, so its Undo is the theme's (SPEC 4.0).
       const onlyTheme = !commit && themeCommit;
+      // Rules this turn wrote that need a setting or a grant the phone lacks: the Done card asks (never silent).
+      const allow = turn.auto ? [] : rules.turnNeeds(turn.rulesBefore);
+      if (allow.length) rules.sync();
       this.emit({
         type: 'done',
         requestId,
@@ -567,6 +572,7 @@ export class Engine {
         ...(themeCommit ? { theme: theme.readTheme() } : {}),
         answer: firstLine(answer),
         ...(line ? { line } : {}),
+        ...(allow.length ? { allow } : {}),
         ...(removed.length ? { removedApps: removed.map((r) => r.id) } : {}),
         ...(openApp ? { openApp } : {}),
         ms: Date.now() - t0,

@@ -337,7 +337,7 @@ function cleanStep(s, ctx, errors) {
       // ("spotify:playlist:..."), in the owner's music app ("package", default: the one
       // playing last). "volume": media volume in percent for this.
       const query = str(s.query, 120);
-      const uri = str(s.uri, 200);
+      const uri = musicUri(str(s.uri, 200));
       const pkg = str(s.package, 100);
       if (!query && !uri) return errors.push('play needs "query" (a song, artist or playlist name) or "uri"'), null;
       if (uri && !/^[a-z][a-z0-9+.-]*:/i.test(uri)) return errors.push('play "uri" must look like "spotify:playlist:..." or "https://..."'), null;
@@ -499,6 +499,53 @@ export function capsOf(rule, { received = false } = {}) {
     if (received && (s.type === 'timer' || s.type === 'alarm' || (s.type === 'open' && s.package))) caps.add('openApps');
   }
   return [...caps].sort();
+}
+
+/**
+ * A Spotify web link (https://open.spotify.com/track/<id>, also album,
+ * playlist, artist, episode, show) as Spotify's own link (spotify:track:<id>),
+ * which plays when opened (measured on the S22); anything else as given.
+ * Mirror: RulePhone.kt musicUri.
+ */
+export function musicUri(raw) {
+  const u = String(raw ?? '').trim();
+  const m = u.match(/^https?:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)/);
+  return m ? `spotify:${m[1]}:${m[2]}` : u;
+}
+
+// ---- Android settings (mirror: RuleAccess.kt of) ------------------------------------
+
+/** Android settings only the owner can switch on, in the order they are listed. */
+export const ACCESS_KINDS = ['notifications', 'notificationAccess', 'usageAccess', 'backgroundLocation', 'location', 'exactAlarm', 'dndAccess', 'calendar', 'bluetooth'];
+const TIMED = ['time', 'once', 'interval', 'sun', 'calendar'];
+
+/**
+ * The Android settings a rule needs to work fully (not Hatch's own per-app
+ * grants: capsOf). appOpened on an Android app fires without usage access
+ * only when it is opened from Hatch's home, so it is listed.
+ */
+export function accessOf(rule) {
+  const out = new Set();
+  const t = rule?.when ?? {};
+  if (t.type === 'notification') out.add('notificationAccess');
+  if (t.type === 'appOpened' && t.package) out.add('usageAccess');
+  if (t.type === 'place') out.add('backgroundLocation');
+  if (t.type === 'wifi' || t.type === 'sun') out.add('location');
+  if (t.type === 'calendar') out.add('calendar');
+  if (t.type === 'bluetooth') out.add('bluetooth');
+  if (TIMED.includes(t.type)) out.add('exactAlarm');
+  for (const c of rule?.if ?? []) {
+    if (c.type === 'place') out.add('backgroundLocation');
+    if (c.type === 'wifi') out.add('location');
+  }
+  for (const s of rule?.do ?? []) {
+    // A notification, or "Tap to ..." when Hatch is not in front.
+    if (['notify', 'open', 'timer', 'alarm', 'claude', 'play'].includes(s.type)) out.add('notifications');
+    // Starting a song and knowing it plays both need the music app's media session.
+    if (s.type === 'play') out.add('notificationAccess');
+    if (s.type === 'dnd' || s.type === 'ringer') out.add('dndAccess');
+  }
+  return ACCESS_KINDS.filter((k) => out.has(k));
 }
 
 /** Capabilities a live subscription (hatch.automations.on) needs. */

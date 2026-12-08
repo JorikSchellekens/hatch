@@ -5,6 +5,7 @@
 import { AppState } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hatchEngine, restartV2 } from './hatchEngine';
+import type { AllowItem } from '../bar/allow';
 
 export type BarPhase = 'idle' | 'working' | 'done' | 'needs' | 'error' | 'choosing';
 
@@ -56,6 +57,8 @@ export type Turn = {
   openedApp?: string;
   /** A rule said in the bar (SPEC 6.9): its Done line is read, and Undo restores the app that owns the rule. */
   rule?: boolean;
+  /** What the rules this turn wrote still need allowed (hatchd rules.turnNeeds): the Done card shows the first with Allow. */
+  allow?: AllowItem[];
   t: number;
 };
 
@@ -451,6 +454,7 @@ function handle(m: any) {
         doneText: m.line || (t.fixing && t.kind === 'fix' ? DONE_FIXED : t.doneText),
         ...(Array.isArray(m.removedApps) && m.removedApps.length ? { removedApps: m.removedApps.map(String) } : {}),
         ...(opened ? { openedApp: opened } : {}),
+        ...(Array.isArray(m.allow) && m.allow.length ? { allow: m.allow as AllowItem[] } : {}),
       }));
     case 'error':
       // A new app that never worked is removed by hatchd; close its window too.

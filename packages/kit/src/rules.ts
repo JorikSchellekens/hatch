@@ -26,6 +26,8 @@ export type RuleInfo = Rule & {
   on: boolean;
   /** Permissions it still needs (askPending asks). */
   missing: string[];
+  /** Android settings it needs that the phone does not allow (openSettings shows each). */
+  access: RuleNeed[];
   /** Next time it runs (time-like triggers), ms. */
   next?: number;
   /** When it runs, in a few words: "every day at 21:00". */
@@ -65,7 +67,7 @@ export type PhoneState = {
 };
 
 /** Android settings rules may need; openSettings shows the owner the switch. */
-export type RuleNeed = 'notifications' | 'notificationAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
+export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
 
 export type HatchAutomations = {
   /** Replaces this app's rules from code (not those in rules.json). Throws with the problems if one is invalid. */
@@ -96,6 +98,8 @@ export type HatchAutomations = {
   askPending(key?: string): Promise<string[]>;
   /** Android settings the rules on the phone need and Hatch does not have. */
   needs(): RuleNeed[];
+  /** True when the phone allows one of those settings now. */
+  has(need: RuleNeed): boolean;
   /** Shows the owner the Android switch or prompt for one need. */
   openSettings(need: RuleNeed): boolean;
   /** "every day at 21:00" for a trigger. */
@@ -118,6 +122,7 @@ type NativeRules = {
   removePlace(app: string, name: string): Promise<void>;
   askPending(app: string, key: string | null): Promise<string>;
   needs(): RuleNeed[];
+  has(kind: string): boolean;
   openSettings(kind: string): boolean;
   addListener(event: 'onSignal', fn: (e: { id: number; app: string; json: string }) => void): { remove(): void };
   addListener(event: 'onRun', fn: (e: { json: string }) => void): { remove(): void };
@@ -227,6 +232,7 @@ export function appRules(appId: string, opts?: { release?: (fn: () => void) => v
     removePlace: (name) => rules().removePlace(appId, name),
     askPending: async (key) => JSON.parse(await rules().askPending(appId, key ?? null)) as string[],
     needs: () => rules().needs(),
+    has: (need) => rules().has(need),
     openSettings: (need) => rules().openSettings(need),
     describe: (t) => whenLine(t, { today: today() }),
   };

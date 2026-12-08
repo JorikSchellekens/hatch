@@ -252,6 +252,7 @@ export const S = {
   rescueVersionFailed: "The update didn't work. Try again.", // rescue.version.failed
   // The bar, once after Hatch updated itself.
   barUpdated: 'Hatch updated', // bar.updated
+  barAllow: 'Allow', // bar.allow
 
   // Getting fixed (COPY.md "Getting fixed"): compiled in, fixed look (SPEC 3.3).
   fixingHomeTitle: 'Fixing your home screen', // fixing.home.title

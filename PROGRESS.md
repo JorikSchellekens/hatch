@@ -1,6 +1,33 @@
 # Hatch progress
 
 ## Status
+- 2026-12-08: Automations tell the truth (branch fix/automations-truth, hatchd 0.8.6; the
+  routing-gaps branch may also bump HATCHD_VERSION: take the next free number when merging).
+  Measured on the S22 (build 227): a `once` play step said ok while Spotify only opened its
+  search; an Instagram appOpened rule never fired (opens from outside Hatch's home are not seen)
+  while Claude promised it would; a WhatsApp home card was invisible without notification access.
+  - play (RulePhone.kt): ok only when the player's session is seen PLAYING/BUFFERING. After the
+    screen intent, with notification access, the app's new session is asked to playFromSearch
+    and checked. Otherwise `{ok:false, route:"opened", why}` (why: needs notification access /
+    cannot confirm / not playing, plus the app's label); Automations words it ("Opened Spotify.
+    Couldn't start the song without notification access"). `https://open.spotify.com/<kind>/<id>`
+    becomes `spotify:<kind>:<id>` (core.mjs and RulePhone.kt musicUri); the ACTION_VIEW link
+    played within 8 s on the S22.
+  - appOpened anywhere (RuleWatchers.kt): with usage access, UsageStatsManager events every 2 s
+    while the screen is on, on a "hatch-usage" thread; launchObservers then skip Android apps
+    (one signal). CPU and battery cost needs measuring on the S22.
+  - Never silent: RuleAccess.kt (has, of, needs, open, access.json for hatchd); HatchRules
+    `has`, `needs` with usageAccess, `list` gives `access` per rule, a sync when Hatch comes to
+    the front. hatchd: `accessNote` in every turn prompt, `turnNeeds` on Done as `allow`; the bar
+    shows the first still missing with Allow (app/src/bar/allow.ts). Kit: `NeedsAccess`,
+    `useAccess`, `accessLine`. Docs: miniapp-CLAUDE.md Rules and Phone data, SPEC 6.9, COPY.md
+    bar.allow.*, automations.run.play.*, kit.needsAccess.*.
+  - Tests: hatchd/test/ruleAccess.test.mjs (7), app/src/engine/test/allow.test.ts (4),
+    packages/kit/test/needsAccess.test.ts (3). Kotlin: CI compile only. Phone checks: TESTING.md
+    "Automations tell the truth".
+  - Not done: the WhatsApp card that exists on the S22 is not rewritten; it gets NeedsAccess the
+    next time Claude touches it (or ask "fix the WhatsApp card"). Spotify's media browser
+    (route 2) still only works for Spotify's partners.
 - 2026-12-08: One way for apps to travel between phones: Share sends a link, the app comes over
   P2P from the sender's phone, and the sender's changes follow it (owner: "would be great if it
   was just an intent and it fetches over p2p"; then "app updates must also travel over P2P"; then

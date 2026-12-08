@@ -1,15 +1,6 @@
 package dev.hatch.engine
 
-import android.Manifest
-import android.app.AlarmManager
-import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import dev.hatch.launcher.HatchNotificationListener
 import dev.hatch.runtime.Foreground
 import dev.hatch.runtime.Grants
 import dev.hatch.runtime.Instances
@@ -63,6 +54,11 @@ class HatchRulesModule : Module() {
       Rules.logListeners.add(logListener)
       Rules.changeListeners.add(changeListener)
     }
+    // Back from Android's settings: what the phone allows may have changed (usage access
+    // re-arms the appOpened watcher; hatchd reads access.json for the next turn).
+    OnActivityEntersForeground {
+      appContext.reactContext?.applicationContext?.let { c -> Thread({ Rules.sync(c) }, "hatch-rules-sync").start() }
+    }
     OnDestroy {
       Rules.logListeners.remove(logListener)
       Rules.changeListeners.remove(changeListener)
@@ -110,6 +106,7 @@ class HatchRulesModule : Module() {
         val o = JSONObject(r.toString())
           .put("on", Rules.isOn(r, ov))
           .put("missing", JSONArray(Rules.missing(ctx, r)))
+          .put("access", JSONArray(RuleAccess.lacking(ctx, r)))
           .put("appName", Rules.appName(Rules.appOf(r)))
         if (Rules.typeOf(r) in Rules.TIMED) Rules.nextFire(ctx, r, maxOf(last, now))?.let { o.put("next", it) }
         out.put(o)
@@ -245,56 +242,27 @@ class HatchRulesModule : Module() {
     }
 
     /**
-     * Android settings the rules need and Hatch does not have yet:
-     * notifications (posting), notificationAccess, backgroundLocation,
-     * exactAlarm, dndAccess, calendar, bluetooth. Hatch never turns these on
-     * itself; openSettings shows the owner the switch.
+     * Android settings the enabled rules need and Hatch does not have yet
+     * (RuleAccess.KINDS: notifications, notificationAccess, usageAccess,
+     * backgroundLocation, location, exactAlarm, dndAccess, calendar,
+     * bluetooth). Hatch never turns these on itself; openSettings shows the
+     * owner the switch.
      */
     Function("needs") {
       val c = ctx
       val list = Rules.enabled(c)
-      val types = list.map { Rules.typeOf(it) }.toSet()
-      val steps = list.flatMap { r -> r.optJSONArray("do")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("type") } } ?: emptyList() }.toSet()
-      val out = ArrayList<String>()
-      if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) out.add("notifications")
-      if (("notification" in types || "play" in steps) && !HatchNotificationListener.hasAccess(c)) out.add("notificationAccess")
-      if (list.any { Rules.typeOf(it) == "place" || Rules.capsOf(it, false).contains(Grants.AUTO_PLACE) } && !RuleWatchers.hasBackgroundLocation(c)) out.add("backgroundLocation")
-      if (("wifi" in types || "sun" in types) && c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) out.add("location")
-      if (types.any { it in Rules.TIMED } && Build.VERSION.SDK_INT >= 31 && c.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == false) out.add("exactAlarm")
-      if (("dnd" in steps || "ringer" in steps) && c.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == false) out.add("dndAccess")
-      if ("calendar" in types && c.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) out.add("calendar")
-      if ("bluetooth" in types && Build.VERSION.SDK_INT >= 31 && c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) out.add("bluetooth")
+      val out = RuleAccess.needs(c, list).toMutableList()
+      // Rules post notifications ("Tap to ...", Stop this) whatever their steps.
+      if (list.isNotEmpty() && "notifications" !in out && !RuleAccess.has(c, "notifications")) out.add(0, "notifications")
       out
     }
 
+    /** True when the phone allows one of the kinds above now (cards and the bar check before saying so). */
+    Function("has") { kind: String -> RuleAccess.has(ctx, kind) }
+
     /** Shows the owner the Android screen or prompt for one of needs(). Never grants anything itself. */
     Function("openSettings") { kind: String ->
-      val c = ctx
-      val activity = appContext.currentActivity ?: Foreground.current()
-      fun ask(vararg perms: String): Boolean {
-        val a = activity ?: return false
-        a.requestPermissions(arrayOf(*perms), 0x7A1)
-        return true
-      }
-      fun open(intent: Intent): Boolean = try {
-        (activity ?: c).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-      } catch (_: Exception) {
-        false
-      }
-      val pkg = Uri.parse("package:${c.packageName}")
-      when (kind) {
-        "notifications" -> if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS) else false
-        "notificationAccess" -> open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        // Android asks "Allow all the time" on its own page, after the location ask.
-        "backgroundLocation" -> if (c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) else ask(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        "location" -> ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        "exactAlarm" -> if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)) else false
-        "dndAccess" -> open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-        "calendar" -> ask(Manifest.permission.READ_CALENDAR)
-        "bluetooth" -> if (Build.VERSION.SDK_INT >= 31) ask(Manifest.permission.BLUETOOTH_CONNECT) else false
-        else -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
-      }
+      RuleAccess.open(ctx, appContext.currentActivity ?: Foreground.current(), kind)
     }
 
     /** The headless task "HatchAutomation" finished (app/src/runtime/automationTask.ts). Hatch's own instance only. */

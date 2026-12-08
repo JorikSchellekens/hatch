@@ -194,6 +194,142 @@ export function recentRuns(limit = 50) {
   }
 }
 
+// ---- what the phone allows (never silent about it) ----------------------------------------
+
+const accessFile = () => path.join(dir(), 'access.json');
+const grantsFile = (appId) => path.join(priv(), 'grants', `${appId}.json`);
+
+/**
+ * {kind: allowed} for the Android settings in core.ACCESS_KINDS, as Android
+ * last wrote them (RuleAccess.kt, on every rules sync and when Hatch comes
+ * to the front). null when Android never wrote it: then hatchd does not know
+ * and claims nothing.
+ */
+export function phoneAccess() {
+  const j = readJson(accessFile(), null);
+  if (!j || typeof j !== 'object') return null;
+  const out = {};
+  for (const k of core.ACCESS_KINDS) if (typeof j[k] === 'boolean') out[k] = j[k];
+  return out;
+}
+
+/** The kinds the phone does not allow (kinds Android did not report are not claimed). */
+export function lacking(kinds, access = phoneAccess()) {
+  if (!access) return [];
+  return kinds.filter((k) => access[k] === false);
+}
+
+/** Hatch's personal grants: asked per app, for the owner's own apps too (mirror: Grants.kt PERSONAL). */
+const PERSONAL = new Set(['health', 'calendar', 'calendarWrite', 'contacts', 'photos', 'auto:place', 'auto:apps', 'auto:claude', 'auto:manage']);
+const isPersonal = (cap) => PERSONAL.has(cap) || (cap.startsWith('notifications:') && cap.length > 14);
+
+/**
+ * Hatch grants a rule of `appId` needs and the app does not have saved
+ * ("Always"). The owner's own apps only ask for personal ones; an app from
+ * someone else asks for all. An "Allow once" still running is not seen here,
+ * so at worst the bar offers an Allow that finds nothing left to ask.
+ */
+export function missingGrants(appId, rule) {
+  const received = apps.readManifest(appId)?.origin === 'received';
+  const saved = readJson(grantsFile(appId), {}) || {};
+  return core.capsOf(rule, { received }).filter((c) => (received || isPersonal(c)) && saved[c] !== true);
+}
+
+/** Every app's rules.json rules as {key: JSON}, to see what a turn added or changed. */
+export function snapshot() {
+  const out = {};
+  for (const appId of ['home', ...apps.listApps().map((x) => x.appId)]) {
+    for (const rule of readApp(appId).rules) out[`${appId}/${rule.id}`] = JSON.stringify(rule);
+  }
+  return out;
+}
+
+/** The done card's line per need (bar.allow.*, design/COPY.md). */
+export const ALLOW_LINES = {
+  notifications: 'It can tell you once you allow notifications', // bar.allow.notifications
+  notificationAccess: 'Works once Hatch can read notifications', // bar.allow.notificationAccess
+  usageAccess: 'Works from anywhere once you allow usage access', // bar.allow.usageAccess
+  backgroundLocation: 'Works once location is allowed all the time', // bar.allow.backgroundLocation
+  location: 'Works once you allow location', // bar.allow.location
+  exactAlarm: 'Runs on the minute once you allow alarms', // bar.allow.exactAlarm
+  dndAccess: 'Works once you allow Do Not Disturb access', // bar.allow.dndAccess
+  calendar: 'Works once you allow the calendar', // bar.allow.calendar
+  bluetooth: 'Works once you allow nearby devices', // bar.allow.bluetooth
+  grant: 'Starts once you allow it', // bar.allow.grant
+  apps: 'Starts once you allow it to see which apps you open', // bar.allow.apps
+  place: 'Starts once you allow it to use your places', // bar.allow.place
+  notificationsFrom: (label) => `Starts once you allow it to read ${label} notifications`, // bar.allow.notificationsFrom
+};
+
+/** A short name for a package: the few Claude uses most, else its last meaningful part. */
+export function packageLabel(pkg) {
+  const known = { 'com.whatsapp': 'WhatsApp', 'com.instagram.android': 'Instagram', 'com.spotify.music': 'Spotify', 'com.ubercab': 'Uber', 'org.telegram.messenger': 'Telegram', 'com.google.android.gm': 'Gmail', 'com.Slack': 'Slack' };
+  if (known[pkg]) return known[pkg];
+  const last = String(pkg).split('.').filter((p) => !['com', 'org', 'net', 'android', 'app', 'apps', 'mobile'].includes(p)).pop() || String(pkg);
+  return last.charAt(0).toUpperCase() + last.slice(1);
+}
+
+function grantLine(cap) {
+  if (cap === 'auto:apps') return ALLOW_LINES.apps;
+  if (cap === 'auto:place') return ALLOW_LINES.place;
+  if (cap.startsWith('notifications:')) return ALLOW_LINES.notificationsFrom(packageLabel(cap.slice(14)));
+  return ALLOW_LINES.grant;
+}
+
+/**
+ * What the rules a turn added or changed (and left on) need and the phone or
+ * Hatch does not allow yet, in the order the bar asks: Android settings
+ * first, then Hatch's grants. `before`: snapshot() from the turn's start.
+ * {kind, line} for a setting; {kind: 'grant', cap, app, key, line} for a grant.
+ */
+export function turnNeeds(before, { after = snapshot(), access = phoneAccess() } = {}) {
+  if (!before) return [];
+  const settings = new Set();
+  const grants = new Map();
+  for (const [key, json] of Object.entries(after)) {
+    if (before[key] === json) continue;
+    let rule;
+    try {
+      rule = JSON.parse(json);
+    } catch {
+      continue;
+    }
+    if (rule.on === false) continue;
+    const app = key.slice(0, key.indexOf('/'));
+    for (const k of lacking(core.accessOf(rule), access)) settings.add(k);
+    for (const cap of missingGrants(app, rule)) if (!grants.has(cap)) grants.set(cap, { kind: 'grant', cap, app, key, line: grantLine(cap) });
+  }
+  return [...core.ACCESS_KINDS.filter((k) => settings.has(k)).map((kind) => ({ kind, line: ALLOW_LINES[kind] })), ...grants.values()];
+}
+
+/** What each missing setting stops, for Claude (accessNote). */
+const ACCESS_WHAT = {
+  notifications: 'posting notifications (notify steps, "Tap to ..." prompts)',
+  notificationAccess: "notification access (notification triggers; play steps starting and confirming music; cards that show other apps' notifications)",
+  usageAccess: "usage access (appOpened on an Android app fires only when it is opened from Hatch's home)",
+  backgroundLocation: 'location all the time (place triggers and states)',
+  location: 'location (Wi-Fi names, sunrise and sunset)',
+  exactAlarm: 'exact alarms (timed rules can run late)',
+  dndAccess: 'Do Not Disturb access (dnd steps, the silent ringer)',
+  calendar: 'the calendar (calendar triggers)',
+  bluetooth: 'nearby devices (Bluetooth names)',
+};
+
+/**
+ * A line for the turn prompt: the Android settings this phone has not given
+ * Hatch, so Claude knows instead of guessing. '' when it allows them all or
+ * Android never said.
+ */
+export function accessNote(access = phoneAccess()) {
+  const missing = lacking(core.ACCESS_KINDS, access);
+  if (!missing.length) return '';
+  return (
+    `\n\n(Hatch note, not from the person: this phone has not given Hatch ${missing.map((k) => ACCESS_WHAT[k]).join('; ')}. ` +
+    `A rule or card that needs one of these does not work until the person allows it: say so in one plain line ` +
+    `("It starts working once you allow notification access"); the Done card shows an Allow button. Never say it works already.)`
+  );
+}
+
 /** Every rule on the phone, for the bar's answers and the Settings list. */
 export function all() {
   const reg = readJson(registryFile(), { rules: [] });

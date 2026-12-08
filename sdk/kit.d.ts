@@ -285,6 +285,21 @@ declare module '@hatch/kit' {
   /** This app's rules (or every app's with `all`, which asks once), fresh after each run. */
   export function useRules(opts?: { all?: boolean }): { rules: RuleInfo[]; ready: boolean; error: string | null; reload(): void };
 
+  // ---- what only the owner can switch on: never render nothing ----
+  /** Android settings a card or rule can need (as hatch.automations.needs()). */
+  export type AccessKind = import('hatch').RuleNeed;
+  /**
+   * Shows `children` when the phone allows `kind`; otherwise one calm row,
+   * "Allow notification access to show WhatsApp messages here", with Allow
+   * (opens the Android switch; the row goes once it is on). Wrap any card that
+   * reads another app's notifications, usage, location or the calendar.
+   */
+  export function NeedsAccess(props: { kind: AccessKind; what?: string; children?: React.ReactNode; compact?: boolean }): React.JSX.Element;
+  /** Whether the phone allows `kind` now (checked again when Hatch comes back), and a way to ask. */
+  export function useAccess(kind: AccessKind): { allowed: boolean; allow(): void };
+  /** The row's line: "Allow usage access to show your screen time here". */
+  export function accessLine(kind: AccessKind, what?: string): string;
+
   // ---- groups (SPEC 6.10): the same API as hatch.group, as hooks ----
   type Group = import('hatch').Group;
   type GroupInfo = import('hatch').GroupInfo;

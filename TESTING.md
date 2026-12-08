@@ -8,6 +8,42 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Automations tell the truth (APK after fix/automations-truth, hatchd 0.8.6)
+
+Start with notification access and usage access OFF for Hatch (Settings > Notifications >
+Device and app notifications > Hatch off; Settings > Apps > Special access > Usage data
+access > Hatch off).
+
+- [ ] 1. Home bar: "at <2 minutes from now> play Mr. Brightside by The Killers on Spotify".
+      Claude's answer says it starts working once you allow notification access; the Done
+      card shows "Works once Hatch can read notifications" with Allow. Do not tap Allow.
+      When it fires: Spotify opens; Automations shows "Opened Spotify. Couldn't start the song
+      without notification access" (not "Played music").
+- [ ] 2. Tap Allow on a new Done card (or Automations > the rule > Allow), switch notification
+      access on, come back. Automations no longer lists it. Spotify running and paused: say the
+      same with a time 2 minutes ahead. The song plays, and the run says "Played music".
+- [ ] 3. Spotify fully closed (swipe it away in recents), access on: same rule again. Spotify
+      opens and plays the song; note how long it took (log line `run {...}` has `ms`).
+- [ ] 4. Paste a Spotify link: "at <2 min> play https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B".
+      rules.json has `"uri": "spotify:track:003vvx7Niy0yvhvHt4a68B"`. It plays. With
+      notification access off it plays too, and the run says "Can't tell if it played without
+      notification access".
+- [ ] 5. "Whenever I open Instagram, remind me to breathe". Done card: "Works from anywhere
+      once you allow usage access" with Allow; tap it, it opens Usage data access, switch
+      Hatch on, come back. Then open Automations: the rule says "Waiting for your OK"; Allow
+      asks Hatch's own OK ("see which apps you open"): Always.
+- [ ] 6. Open Instagram from recents, from another launcher (or a notification), not from
+      Hatch home: the notification comes within about 2 s. Open it from Hatch home: exactly
+      one notification, not two. `adb logcat -s HatchRules` shows "appOpened: watching usage events".
+- [ ] 7. Usage access off again: opening Instagram from recents does nothing; from Hatch home
+      it still fires. Screen off for a minute then on in Instagram: no notification.
+- [ ] 8. Home bar: "add a card on my home screen with my latest WhatsApp messages", with
+      notification access off. The card shows "Allow notification access to show WhatsApp
+      messages here" and Allow (not an empty space). Allow, switch it on, come back: the card
+      shows messages (after Hatch's own OK for WhatsApp notifications).
+- [ ] 9. Battery: with an appOpened rule on and usage access on, a normal day; note any battery
+      or heat difference (the 2 s poll's cost needs measuring).
+
 ## Share an app as a link (APK after the feat/share-link merge; needs two phones with this APK)
 
 The sender is phone A, the receiver phone B. Both on any network (not the same Wi-Fi on purpose,

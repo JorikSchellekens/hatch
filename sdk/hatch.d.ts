@@ -144,6 +144,8 @@ declare module 'hatch' {
     on: boolean;
     /** Permissions it still needs; askPending asks for them. */
     missing: string[];
+    /** Android settings it needs that the phone does not allow yet; openSettings shows each. */
+    access: RuleNeed[];
     /** Next run (time-like triggers), ms. */
     next?: number;
     /** "every day at 21:00". */
@@ -161,13 +163,19 @@ declare module 'hatch' {
     state?: string;
     needs?: string[];
     switched?: 'on' | 'off';
-    steps?: { type: string; ok: boolean; error?: string; route?: string }[];
+    /**
+     * What each step did. A play step is ok only when Hatch saw the music play;
+     * route "opened" with ok false means the music app opened and `why` says what
+     * is not known ("needs notification access", "cannot confirm", "not playing");
+     * `label` is the music app's name.
+     */
+    steps?: { type: string; ok: boolean; error?: string; route?: string; why?: string; label?: string }[];
     error?: string;
     ms?: number;
   };
   export type PhoneState = { charging: boolean; battery: number | null; wifi: string | null; bluetooth: string[]; headphones: boolean; screen: boolean; dnd: boolean; places?: string[]; time: string };
   /** Android settings rules may need. Hatch never turns them on itself: openSettings shows the owner the switch. */
-  export type RuleNeed = 'notifications' | 'notificationAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
+  export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
   export type HatchAutomations = {
     /** Replaces this app's rules from code (rules.json ones stay). Throws with the problems if one is invalid. */
     set(rules: Rule[]): Promise<void>;
@@ -200,6 +208,8 @@ declare module 'hatch' {
     askPending(key?: string): Promise<string[]>;
     /** Android settings the rules on the phone need and Hatch does not have yet. */
     needs(): RuleNeed[];
+    /** True when the phone allows one of those settings now. */
+    has(need: RuleNeed): boolean;
     /** Shows the owner the Android switch or prompt for one need. */
     openSettings(need: RuleNeed): boolean;
     /** "every day at 21:00" for a trigger. */

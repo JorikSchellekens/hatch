@@ -781,7 +781,7 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   `wifi` (connect or disconnect, any network or one name), `bluetooth` (a device connects or
   disconnects), `charging` (starts or stops), `battery` (falls below a level), `screen` (on,
   off, unlock), `headphones` (plugged in or out, wired or Bluetooth), `appOpened` (an app
-  opened from Hatch), `notification` (from one app, optional words; `match`, a regular
+  opened: from anywhere with usage access, else only from Hatch), `notification` (from one app, optional words; `match`, a regular
   expression whose first group is a number compared with `number`: "2 min away" with
   `{"match": "(\\d+)\\s*min", "number": {"op": "<=", "value": 2}}`; posted and updated
   notifications both count, ongoing ones too, and one notification fires once while it is
@@ -798,10 +798,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   this**, which switches the rule off), `write` (a record, as the rule's app), `open` (a
   notification that opens a mini-app or another Android app: Android does not let a
   background app start a screen), `speak` (text to speech, optional media volume, put back
-  after), `play` (a song, artist or playlist by name, or a `spotify:` URI, in the owner's
-  music app at an optional media volume: through that app's media session from the
-  notification listener (`playFromSearch`/`playFromUri`, no Spotify SDK); with no session,
-  the play-from-search intent while Hatch is on screen, else a notification to tap),
+  after), `play` (a song, artist or playlist by name, or a link, in the owner's music app at
+  an optional media volume; see "play is ok only when it played" below),
   `dnd`, `ringer`, `volume`,
   `torch`, `timer` and `alarm` (the clock app's intents: started directly while Hatch is on
   screen, otherwise a notification to tap), `emit` (an event of the rule's app), `claude` (a
@@ -862,8 +860,12 @@ while some enabled rule or live subscription needs them:
   rule needs it. Charging, battery, screen, unlock and headphones: receivers and an audio
   device callback in the app process (Android sends these only to running apps; as the
   home app Hatch's process normally runs), plus the charging WorkManager backstop.
-- Notifications: the listener Hatch has for dots. App opened: Hatch's own launches (home,
-  drawer, search); Hatch does not poll usage stats. Data: the DataStore append hook,
+- Notifications: the listener Hatch has for dots. App opened: with usage access
+  (`PACKAGE_USAGE_STATS`, the owner switches it on), `UsageStatsManager.queryEvents` read
+  every 2 s while the screen is on and some rule or live trigger wants an Android app's
+  open (stopped when the screen is off; a new app in front, `ACTIVITY_RESUMED`, is an open;
+  CPU and battery cost needs measuring on the S22); without it, only Hatch's own launches
+  (home, drawer, search), which also always feed opens of Hatch apps. Data: the DataStore append hook,
   debounced 2 s. Events: `emit`.
 - A fire runs as an expedited WorkManager job. States and every step except `action` run in
   Kotlin, so most rules never start React. `action` steps start the shared React instance
@@ -885,6 +887,39 @@ update at 2 minutes or less, and again only for the next ride (a new notificatio
 (the last 300): which rule, what started it, whether the states held, each step's result,
 how late and how long, whether React had to start. Apps with the manage permission read it
 (`hatch.automations.log()`); every app reads its own rules' lines.
+
+**play is ok only when it played (2026-12-08).** Measured on the S22 (build 227): the
+play-from-search intent opened Spotify's search screen and played nothing, and the step said
+ok. Now: (1) the player's media session when Hatch can see it (notification access):
+`playFromSearch`/`playFromUri`, the Assistant's path; (2) its media browser service;
+(3) the link as `ACTION_VIEW` (a `spotify:track:` link played within 8 s, measured;
+`https://open.spotify.com/...` links become `spotify:` links) or the play-from-search screen,
+then, with notification access, the app's new session is asked to play from search and
+checked. The step is `ok` only when the session is seen PLAYING or BUFFERING; otherwise
+`{ok: false, route: "opened", why}` with why `needs notification access` (a search without
+access), `cannot confirm` (a link without access) or `not playing`, and the Automations app
+says "Opened Spotify. Couldn't start the song without notification access". Claude uses
+`uri` only for an id the person gave or that is verifiably known; never an invented one.
+
+**Missing access is never silent (2026-12-08).** Two kinds of "allowed": Hatch's own grants
+per app (below) and Android settings only the owner can switch on (notification access,
+usage access, background location, location, exact alarms, Do Not Disturb access, calendar,
+nearby devices, posting notifications). `RuleAccess.kt` knows which settings each rule needs
+(mirror: `core.mjs accessOf`) and writes what the phone allows to
+`files/hatch/rules/access.json` at every rules sync and when Hatch comes to the front.
+- hatchd adds a note to every turn's prompt naming the settings this phone has not given
+  (`rules.accessNote`), so Claude says "it starts working once you allow X" instead of
+  promising.
+- After a turn, hatchd compares every app's rules with the turn's start (`rules.turnNeeds`)
+  and sends what the new or changed rules still need on Done (`allow`: settings first, then
+  Hatch grants). The bar drops what the phone allows by now and shows the first: one plain
+  line ("Works from anywhere once you allow usage access") and **Allow**, which opens the
+  Android switch or Hatch's own ask (`askPending` as home). The owner decides.
+- The Automations app shows a rule's missing settings with Allow, and refreshes when Hatch
+  comes back from Settings.
+- Cards that read another app's notifications, usage, location or the calendar use the
+  kit's `NeedsAccess`: the card when allowed, else one calm row "Allow notification access
+  to show WhatsApp messages here" with Allow, never nothing.
 
 **Permissions (fixed core).** Each kind of trigger, state and step maps to a capability,
 asked once per app in the data-grant style (Always / Allow once / No), checked natively at

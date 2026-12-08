@@ -205,7 +205,11 @@ object Rules {
   internal fun isLocalApp(ctx: Context, app: String): Boolean =
     HatchPaths.isValidId(app) && File(HatchPaths.appDir(app), "app.json").isFile && !isReceived(ctx, app)
 
-  /** Mirror of core.mjs capsOf: what a rule needs allowed. */
+  /**
+   * Mirror of core.mjs capsOf: Hatch's own grants a rule needs. The Android
+   * settings it needs (notification access, usage access for appOpened from
+   * anywhere, location...) are RuleAccess.of; both show in list() and on Done.
+   */
   fun capsOf(r: JSONObject, received: Boolean): List<String> {
     val caps = sortedSetOf<String>()
     if (received) caps.add(Grants.AUTO)
@@ -266,6 +270,7 @@ object Rules {
     } catch (e: Exception) {
       Log.w(TAG, "arming failed", e)
     }
+    RuleAccess.write(ctx)
     Log.i(TAG, "synced ${list.size} rules, ${Subs.count()} live: ${types.joinToString()}")
     changeListeners.forEach { runCatching { it() } }
   }

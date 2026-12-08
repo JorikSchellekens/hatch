@@ -195,7 +195,8 @@ rules you did not make, and only change the ones you were asked to.
   `place {place, on "arrive"|"leave"}` (a place the person saved in Automations),
   `wifi {on "connect"|"disconnect", ssid?}`, `bluetooth {on, device?}`, `charging {on: true|false}`,
   `battery {below}`, `screen {on "on"|"off"|"unlock"}`, `headphones {on "connect"|"disconnect"}`,
-  `appOpened {package}` (an Android app) or `{app}` (a Hatch app id),
+  `appOpened {package}` (an Android app: opened from anywhere with usage access, else only
+  from Hatch's home) or `{app}` (a Hatch app id),
   `notification {package, label?, contains?, match?, number?, every?}` (another app's notifications),
   `calendar {on "start"|"end", before? minutes, contains?}`, `data {collection}` (a record was added),
   `event {name, app?}` (an app emitted it), `manual {}` (only Run now).
@@ -213,6 +214,12 @@ rules you did not make, and only change the ones you were asked to.
   `claude {prompt}` (Claude changes an app in the background, at most 3 a day; only when asked for).
 - Text in steps may use `{result}` (the last action's answer), and the event's values:
   `{title}` `{text}` `{n}` (notification), `{level}`, `{ssid}`, `{device}`, `{place}`, `{event}`.
+- **play**: `query` asks the music app to search and play. It starts and is checked only
+  with notification access (Hatch talks to the player's media session); without it the
+  music app opens on its search and the run log says it could not start the song. `uri`
+  plays a known item directly: use it only for an id the person gave you or that is
+  verifiably known, such as a Spotify link they pasted (`https://open.spotify.com/track/<id>`
+  is turned into `spotify:track:<id>`; albums and playlists the same). Never invent an id.
 - Another app's notification with a number in it ("Your driver is 2 min away"):
   `"match": "(\\d+)\\s*min"` pulls the number out, `"number": {"op": "<=", "value": 2}`
   compares it. Updates of one notification fire once, until it is gone.
@@ -246,6 +253,17 @@ Claude.
 
 When the person asks **inside this app** for something to happen on its own, write
 the rule in rules.json (and the action it needs). Say what you set up in one line.
+
+**What the phone allows.** Some rules need an Android setting only the person can
+switch on: notification access (notification triggers, play), usage access (appOpened
+on an Android app opened outside Hatch's home), location all the time (places), the
+calendar, Do Not Disturb access. Hatch tells you in a note which of these this phone
+has not given; when there is no note, it has them. After writing a rule that needs one
+the phone has not given, never promise it unconditionally: say in your answer that it
+starts working once they allow it ("It starts working once you allow notification
+access"). The Done card under the bar shows that line with an Allow button; the person
+decides. Rules on places, other apps' notifications or app opens also ask once for
+Hatch's own OK, from the same button.
 
 ## Only build from what is there
 
@@ -711,6 +729,21 @@ const now = await hatch.notifications.list('com.whatsapp');
 // hatch.notifications.hasAccess() false: Hatch needs notification access (home screen settings, Notification dots)
 ```
 
+A card or screen that shows another app's notifications (a WhatsApp card on home),
+usage, location or the calendar must never render nothing when the phone has not
+given that access. Wrap it in `NeedsAccess` from the kit: it shows the card when
+allowed, otherwise one calm row ("Allow notification access to show WhatsApp
+messages here") with Allow, and the row goes by itself once it is on.
+
+```tsx
+import { NeedsAccess } from '@hatch/kit';
+<NeedsAccess kind="notificationAccess" what="WhatsApp messages">
+  <WhatsAppCard />
+</NeedsAccess>
+// kinds: notificationAccess, usageAccess, location, backgroundLocation, calendar, ...
+// useAccess(kind) gives {allowed, allow} for your own layout.
+```
+
 Find a package name with `hatch.launcher.apps.list()` (`package`, `label`).
 
 Apps sent by other people run locked: Hatch asks the person before they use
@@ -1076,6 +1109,9 @@ screen button for that app (see "Changing other apps").
   `NotificationDot`) and
   `hatch.launcher` (apps, widgets, notification counts, wallpaper colours,
   `on('homePressed')`, `on('homeBack')`, `on('query')`).
+- A home card that shows another app's messages, usage or the calendar goes in
+  `NeedsAccess` (see "Phone data"): without the access it shows its calm Allow
+  row, never an empty space.
 - **The drawer is home's own code**, not the kit's: `drawer.tsx` (the list,
   letter headers, scrubber, grab handle), `drawerPull.ts` (when a drag down on
   the list starts closing it: at its top, after `PULL_SLOP` dp; never after a

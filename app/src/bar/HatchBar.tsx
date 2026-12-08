@@ -57,6 +57,8 @@ import { takeSnap } from './snaps';
 import Birth from './Birth';
 import StatusChip from './StatusChip';
 import { awayLine } from './awayLine';
+import { allowNow, nextAllow, type AllowItem } from './allow';
+import { requireOptionalNativeModule } from 'expo';
 import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { opensChat } from './conversations';
@@ -100,6 +102,9 @@ async function openNamed(text: string): Promise<boolean> {
 }
 
 const B = tokens.bar;
+/** Android settings and rule grants (HatchRulesModule): the Done card's Allow. */
+const rulesNative = requireOptionalNativeModule<{ has(kind: string): boolean; openSettings(kind: string): boolean; askPending(app: string, key: string | null): Promise<string> }>('HatchRules');
+const phoneHas = (kind: string) => (rulesNative ? rulesNative.has(kind) : true);
 const R = tokens.wave.resting;
 const DN = tokens.wave.done;
 /** Done lines that must be read (a rule's answer, or one on two lines) hold 80 ms a character, up to 7 s. */
@@ -419,6 +424,8 @@ export default function HatchBar({
     return () => offs.forEach((o) => o());
   }, [appId, openTyping, openSheet, width, height, insets.bottom]);
 
+  // A rule this turn wrote needs something the phone has not allowed: the Done card says so, with Allow.
+  const allowFor = React.useMemo(() => (turn?.phase === 'done' && !turn.stopped ? nextAllow(turn.allow, phoneHas) : null), [turn?.requestId, turn?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   // Done: settle (280 ms), sweep + check + haptic, hold, collapse with Undo (INTERACTION 4.9).
   React.useEffect(() => {
     if (!turn) return;
@@ -449,7 +456,7 @@ export default function HatchBar({
         if (turn.commit || turn.undoable) setUndoFor({ turn, until: Date.now() + B.undoChipFor });
         else closeIfRemoved(turn);
         engine.dismiss(turn.requestId);
-      }, DN.settle + DN.sweep + readHold(turn));
+      }, DN.settle + DN.sweep + readHold(allowFor ? { ...turn, doneText: allowFor.line, rule: true } : turn));
       return () => {
         clearTimeout(a);
         clearTimeout(b);
@@ -507,7 +514,7 @@ export default function HatchBar({
     | { kind: 'note'; text: string; onPress?: () => void; needs?: boolean }
     | { kind: 'flash'; text: string }
     | { kind: 'working'; status: string; requestId: string; turn: engine.Turn }
-    | { kind: 'done'; text: string; check: boolean; reverse: boolean }
+    | { kind: 'done'; text: string; check: boolean; reverse: boolean; allow?: AllowItem | null }
     | { kind: 'needs'; text: string; onPress?: () => void; limit?: boolean }
     | { kind: 'error'; text: string }
     | { kind: 'choosing'; question: string; options: { pick: string; label: string }[]; turn: engine.Turn };
@@ -522,7 +529,7 @@ export default function HatchBar({
   else if (turn?.phase === 'done') {
     const show = finish?.id === turn.requestId && finish.stage === 'show';
     // During the settle the last status stays; then the done line rolls in.
-    view = show ? { kind: 'done', text: doneText(turn), check: true, reverse: turn.reverse } : { kind: 'working', status: turn.status || S.statusStart, requestId: turn.requestId, turn };
+    view = show ? { kind: 'done', text: allowFor ? allowFor.line : doneText(turn), check: true, reverse: turn.reverse, allow: allowFor } : { kind: 'working', status: turn.status || S.statusStart, requestId: turn.requestId, turn };
   } else if (turn?.phase === 'choosing' && turn.choose) view = { kind: 'choosing', question: turn.choose.question, options: turn.choose.options, turn };
   else if (turn?.phase === 'needs' && turn.needs) {
     const needs = turn.needs;
@@ -1151,6 +1158,15 @@ export default function HatchBar({
       <View style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg, gap: t.space.sm }]}>
         {lead}
         {twoLine ? <StatusRoll line={line.length > 2 * B.statusMaxChars ? line.slice(0, 2 * B.statusMaxChars - 1) + '…' : line} color={ink} lines={2} /> : <StatusRoll line={clip(line)} color={ink} />}
+        {view.allow ? (
+          <Chip
+            label={S.barAllow}
+            onPress={() => {
+              h.tap();
+              if (view.allow) allowNow(rulesNative, view.allow);
+            }}
+          />
+        ) : null}
       </View>
     );
   } else {

@@ -366,6 +366,20 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.done.removed` | Removed {name} (Claude removed an app when asked; several: "Removed Gym and Notes"; Undo brings it back) |
 | `bar.done.couldntRemove` | Couldn't remove {name} (home, an app from someone else, or an app another change is working on) |
 | `bar.done.broughtBack` | {name} is back (after "Bring back {name}") |
+| `bar.allow` | Allow (on the Done card when a rule this turn wrote needs something the phone has not allowed; opens the Android switch or Hatch's own ask) |
+| `bar.allow.notifications` | It can tell you once you allow notifications |
+| `bar.allow.notificationAccess` | Works once Hatch can read notifications |
+| `bar.allow.usageAccess` | Works from anywhere once you allow usage access |
+| `bar.allow.backgroundLocation` | Works once location is allowed all the time |
+| `bar.allow.location` | Works once you allow location |
+| `bar.allow.exactAlarm` | Runs on the minute once you allow alarms |
+| `bar.allow.dndAccess` | Works once you allow Do Not Disturb access |
+| `bar.allow.calendar` | Works once you allow the calendar |
+| `bar.allow.bluetooth` | Works once you allow nearby devices |
+| `bar.allow.grant` | Starts once you allow it |
+| `bar.allow.apps` | Starts once you allow it to see which apps you open |
+| `bar.allow.place` | Starts once you allow it to use your places |
+| `bar.allow.notificationsFrom` | Starts once you allow it to read {app} notifications |
 | `bar.undo` | Undo |
 | `bar.undone` | Undone. {name} is back how it was. |
 | `bar.stopped` | Stopped. |
@@ -1124,6 +1138,9 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `automations.setup.open` | Open |
 | `automations.manageNo` | Allow Automations to see your automations to use it. |
 | `automations.tryAgain` | Try again |
-| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names |
+| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names |
 | `automations.run.*` | Didn't run: not {state} / Didn't run: waiting for your OK / Skipped: it just ran / Skipped: ran too often this hour / Missed: the phone was off / Turned off from the notification / {what it did} (run by hand) |
+| `automations.run.play.*` | Opened {app}. Couldn't start the song without notification access / Opened {app}. Can't tell if it played without notification access / Opened {app}, but it didn't start playing (a play step is only "played music" when Hatch saw it play) |
+| `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices) |
+| `kit.needsAccess.allow` | Allow |
 | `toast.copied` | Copied |

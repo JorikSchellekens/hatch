@@ -2,7 +2,7 @@
 // they belong to. Switch one off, run it now, see what it did and why. A normal
 // app on the public API (hatch.automations): change it like any other.
 import React from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import * as Location from 'expo-location';
 import hatch from 'hatch';
 import type { RuleInfo, RuleNeed, RuleRun } from 'hatch';
@@ -38,6 +38,7 @@ const T = {
 const NEED: Record<RuleNeed, string> = {
   notifications: 'Let Hatch show notifications', // automations.need.notifications
   notificationAccess: 'Let Hatch read notifications, for rules on other apps and music', // automations.need.notificationAccess
+  usageAccess: 'Allow usage access, so opening an app anywhere counts', // automations.need.usageAccess
   backgroundLocation: 'Allow location all the time, for places', // automations.need.backgroundLocation
   location: 'Allow location, for Wi-Fi names and sunrise', // automations.need.location
   exactAlarm: 'Allow alarms, so timed ones run on the minute', // automations.need.exactAlarm
@@ -96,6 +97,13 @@ function runLine(r: RuleRun): string {
   }
   if (r.error) return 'That didn\'t work';
   const failed = (r.steps ?? []).find((s) => !s.ok);
+  // The music app opened, but Hatch did not see it play: say exactly that (automations.run.play.*).
+  if (failed?.type === 'play' && failed.route === 'opened') {
+    const app = failed.label || 'the music app';
+    if (failed.why === 'needs notification access') return `Opened ${app}. Couldn't start the song without notification access`;
+    if (failed.why === 'cannot confirm') return `Opened ${app}. Can't tell if it played without notification access`;
+    return `Opened ${app}, but it didn't start playing`;
+  }
   if (failed) return `${STEP[failed.type] ?? failed.type}: ${failed.error ?? 'failed'}`.replace(/^./, (c) => c.toUpperCase());
   const did = (r.steps ?? []).map((s) => STEP[s.type] ?? s.type);
   const why = r.why === 'manual' ? ' (run by hand)' : '';
@@ -108,14 +116,14 @@ function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; 
   const [on, setOn] = React.useState(rule.on);
   React.useEffect(() => setOn(rule.on), [rule.on]);
   const last = runs[runs.length - 1];
-  const status = rule.missing.length ? T.needsAllow : last ? `${at(last.t)}: ${runLine(last)}` : rule.next ? T.next(at(rule.next)) : T.never;
+  const status = rule.missing.length ? T.needsAllow : rule.access?.length ? NEED[rule.access[0]] ?? T.needsAllow : last ? `${at(last.t)}: ${runLine(last)}` : rule.next ? T.next(at(rule.next)) : T.never;
   return (
     <Card onPress={() => setOpen((o) => !o)} style={{ marginBottom: t.space.sm, borderRadius: t.radius.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
         <View style={{ flex: 1 }}>
           <Text variant="label">{rule.name}</Text>
           <Text color="onSurfaceVariant">{rule.whenText}</Text>
-          <Text variant="small" color={rule.missing.length || (last && last.ok === false) ? 'error' : 'onSurfaceVariant'} style={{ marginTop: t.space.xs }}>
+          <Text variant="small" color={rule.missing.length || rule.access?.length || (last && last.ok === false) ? 'error' : 'onSurfaceVariant'} style={{ marginTop: t.space.xs }}>
             {status}
           </Text>
         </View>
@@ -132,6 +140,8 @@ function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             {rule.missing.length ? (
               <Button title={T.allow} icon="lock-open" variant="filled" onPress={() => hatch.automations.askPending(rule.key).then(onChanged, () => {})} />
+            ) : rule.access?.length ? (
+              <Button title={T.allow} icon="lock-open" variant="filled" onPress={() => hatch.automations.openSettings(rule.access[0])} />
             ) : null}
             <Button title={T.runNow} icon="play" variant="tonal" onPress={() => hatch.automations.runNow(rule.key).catch(() => {})} />
             {rule.source === 'runtime' ? <Chip label={T.fromCode} icon="code-tags" /> : null}
@@ -209,6 +219,13 @@ export default function Automations() {
       setNeeds(hatch.automations.needs());
     } catch {}
   }, [rules]);
+  // Back from Android's settings: what is allowed may have changed.
+  const reloadRef = React.useRef(reload);
+  reloadRef.current = reload;
+  React.useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && reloadRef.current());
+    return () => sub.remove();
+  }, []);
 
   const byApp = new Map<string, RuleInfo[]>();
   for (const r of rules) byApp.set(r.appName, [...(byApp.get(r.appName) ?? []), r]);

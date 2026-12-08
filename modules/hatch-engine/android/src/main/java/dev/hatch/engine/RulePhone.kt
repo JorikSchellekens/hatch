@@ -141,25 +141,33 @@ object RulePhone {
   }
 
   /**
-   * Plays a song, artist or playlist by name ("query"), or a URI, in the
-   * owner's music app, without that app's SDK:
-   *  1. its media session, if it has one (needs notification access, which
-   *     Hatch has for dots): playFromSearch / playFromUri;
-   *  2. its media browser service (starts the app's player when it is not
-   *     running; some apps only let their own partners in);
-   *  3. the standard "play from search" screen intent: directly when Hatch is
-   *     in front, else a notification to tap.
+   * Plays a song, artist or playlist by name ("query"), or a link ("uri"), in
+   * the owner's music app, without that app's SDK. It reports ok only when it
+   * saw the player's session PLAYING (or BUFFERING); anything else is
+   * {ok: false, route, why} so the run log never says music played when it
+   * did not (S22 2026-12-08: Spotify's play-from-search screen opened its
+   * search page and played nothing, and the step said ok).
+   *  1. The app's media session, if Hatch can see it (needs notification
+   *     access): playFromSearch / playFromUri, the path the Assistant uses.
+   *  2. Its media browser service (starts the player when it is not running;
+   *     Spotify lets only its partners in).
+   *  3. A screen intent: the link as ACTION_VIEW (a Spotify track, album or
+   *     playlist link plays, measured on the S22), else "play from search".
+   *     Started directly when Hatch is in front, else a notification to tap.
+   *     Then, with notification access: wait for the app's session, ask it
+   *     to play from search if it only opened, and check it plays.
    * "volume" raises media volume first and leaves it there (the song outlasts the step).
    */
   suspend fun play(ctx: Context, r: JSONObject, s: JSONObject, vars: Map<String, String>): JSONObject {
     val query = Rules.fill(s.optString("query"), vars)
-    val uri = s.optString("uri")
+    val uri = musicUri(s.optString("uri"))
     val pkg = s.optString("package").ifEmpty { lastPlayer() ?: "" }
     if (s.has("volume")) setVolume(ctx, AudioManager.STREAM_MUSIC, s.optInt("volume"))
     val extras = Bundle()
     fun go(c: MediaController) {
       if (uri.isNotEmpty()) c.transportControls.playFromUri(Uri.parse(uri), extras) else c.transportControls.playFromSearch(query, extras)
     }
+    val canSee = HatchNotificationListener.hasAccess(ctx)
     // 1. A session the app already has.
     val session = sessions(ctx).firstOrNull { pkg.isEmpty() || it.packageName == pkg }
     if (session != null) {
@@ -174,7 +182,7 @@ object RulePhone {
         if (playing(c)) return ok("browser").put("player", pkg)
       }
     }
-    // 3. The play-from-search intent (or the URI as a link).
+    // 3. The link, or the play-from-search screen.
     val intent = if (uri.isNotEmpty()) Intent(Intent.ACTION_VIEW, Uri.parse(uri)) else
       Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query).putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
     if (pkg.isNotEmpty()) intent.setPackage(pkg)
@@ -183,7 +191,55 @@ object RulePhone {
       intent.setPackage(null)
       if (intent.resolveActivity(ctx.packageManager) == null) return fail("no music app")
     }
-    return startOrTap(ctx, r, intent, "Tap to play ${query.ifEmpty { "it" }}") // notify.auto.play
+    val player = pkg.ifEmpty { intent.resolveActivity(ctx.packageManager)?.packageName ?: "" }
+    val label = appLabel(ctx, player)
+    val started = startOrTap(ctx, r, intent, "Tap to play ${query.ifEmpty { "it" }}") // notify.auto.play
+    // Waiting for a tap: nothing has played yet, and the notification says what to do.
+    if (started.optString("route") == "tap") return started.put("player", player).put("label", label)
+    if (!canSee) {
+      // Hatch cannot see the player's session: it opened the app and cannot tell more.
+      // A search screen usually only searches (Spotify did on the S22); a link usually plays.
+      return JSONObject().put("ok", false).put("route", "opened").put("player", player).put("label", label)
+        .put("why", if (uri.isNotEmpty()) "cannot confirm" else "needs notification access")
+        .put("error", if (uri.isNotEmpty()) "cannot confirm it played" else "needs notification access")
+    }
+    // The app is up now: its session appears, and it can play from search if it only opened.
+    val c = withTimeoutOrNull(OPEN_WAIT_MS) {
+      var found: MediaController? = null
+      while (found == null) {
+        found = sessions(ctx).firstOrNull { player.isEmpty() || it.packageName == player }
+        if (found == null) delay(300)
+      }
+      found
+    }
+    if (c != null) {
+      // Asked even when it already plays: a search screen leaves the song from before playing.
+      // (PLAYING says music plays, not which song; the session's metadata is not compared.)
+      go(c)
+      if (playing(c)) return ok("opened+session").put("player", c.packageName).put("label", label)
+    }
+    return JSONObject().put("ok", false).put("route", "opened").put("player", player).put("label", label)
+      .put("why", "not playing").put("error", "did not start playing")
+  }
+
+  /** How long the player gets to come up after its screen started (Spotify played a link within 8 s on the S22). */
+  private const val OPEN_WAIT_MS = 10_000L
+
+  /**
+   * A web link to the music app's own link: https://open.spotify.com/track/<id>
+   * (also album, playlist, artist, episode, show; "intl-xx/" and "?si=" dropped)
+   * becomes spotify:track:<id>. Anything else is kept as given.
+   */
+  fun musicUri(raw: String): String {
+    val u = raw.trim()
+    val m = Regex("^https?://open\\.spotify\\.com/(?:intl-[a-zA-Z-]+/)?(track|album|playlist|artist|episode|show)/([A-Za-z0-9]+)").find(u)
+    return if (m != null) "spotify:${m.groupValues[1]}:${m.groupValues[2]}" else u
+  }
+
+  private fun appLabel(ctx: Context, pkg: String): String = try {
+    if (pkg.isEmpty()) "" else ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+  } catch (_: Exception) {
+    pkg
   }
 
   private fun lastPlayer(): String? = HatchNotificationListener.media?.get("package") as? String
