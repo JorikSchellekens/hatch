@@ -59,6 +59,11 @@ export type Turn = {
   rule?: boolean;
   /** What the rules this turn wrote still need allowed (hatchd rules.turnNeeds): the Done card shows the first with Allow. */
   allow?: AllowItem[];
+  /** Why it failed (hatchd error.why): "checks" (put back; say it another way) or "reach". */
+  why?: 'checks' | 'reach' | null;
+  /** A reply typed in a conversation (askChat), and that conversation's Claude session: Try again lands there too. */
+  reply?: boolean;
+  sid?: string | null;
   t: number;
 };
 
@@ -95,6 +100,10 @@ export type ChatItem =
       commit: string | null;
       status: 'running' | 'done' | 'error' | 'stopped';
       error?: string;
+      /** Why it failed (hatchd readTurns): checks kept failing, usage limit, sign-in, or Claude out of reach. */
+      why?: 'checks' | 'limit' | 'login' | 'reach';
+      /** Stopped by a restart of the engine, not by Stop. */
+      interrupted?: boolean;
     }
   | { kind: 'restore'; t: number; commit: string | null; to: string }
   | { kind: 'newConversation'; t: number };
@@ -466,7 +475,7 @@ function handle(m: any) {
           HatchRuntime.closeApp(m.appId);
         } catch {}
       }
-      return id && updateTurn(id, { phase: 'error', fixing: false, error: m.message || 'That didn’t work.' });
+      return id && updateTurn(id, { phase: 'error', fixing: false, error: m.message || 'That didn’t work.', why: m.why === 'checks' || m.why === 'reach' ? m.why : null });
     case 'needs':
       if (m.kind === 'login') set({ loggedIn: false });
       return id && updateTurn(id, { phase: 'needs', needs: { kind: m.kind, resetsAt: m.detail?.resetsAt ?? null } });
@@ -706,7 +715,7 @@ export function askFor(appId: string, text: string, from: string | null): string
  */
 export function askChat(appId: string, text: string, from: string | null, sid?: string | null): string {
   const requestId = newRequestId();
-  addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat' });
+  addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat', reply: true, sid: sid ?? null });
   // sid: a reply in an earlier conversation continues that conversation's Claude session.
   send({ type: 'prompt', appId, text, requestId, style: 'chat', ...(sid ? { sid } : null) });
   return requestId;
@@ -717,6 +726,17 @@ export function ask(text: string, from: string | null, pick?: 'new' | 'home', re
   addTurn(localTurn(requestId, text, from));
   send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined });
   return requestId;
+}
+
+/**
+ * The same request again (Try again after a failure, or after signing in): a reply in a
+ * conversation goes back to that conversation, a request from the bar goes as it was asked.
+ * The failed turn leaves the bar.
+ */
+export function retryTurn(turn: Turn): string {
+  dismiss(turn.requestId);
+  if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null);
+  return ask(turn.text, turn.from);
 }
 
 /** The crash screen's "Fix it": one turn in the app's session with the error. */

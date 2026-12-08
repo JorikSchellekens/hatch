@@ -491,6 +491,10 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `bar.error.fixing` | Fixing it… |
 | `bar.error.gaveUp` | That change didn't work, so your app is as it was. Try saying it another way. |
 | `bar.error.couldntHear` | Couldn't reach Claude. Try again in a moment. |
+| `bar.error.tryAgain` | Try again (a chip on a failed request: sends the same words; after "gaveUp" it puts them back in the field to say it another way) |
+| `bar.error.a11yEdit` | Puts your words back to change them (hint on the failed line: a tap opens typing with the words) |
+
+Never lose what was said: the words of a request that failed, hit the usage limit or needed sign-in come back, selected, the next time the bar is tapped (for 30 minutes, or 30 minutes after the limit lifts). A request that needed sign-in goes by itself once sign-in finishes.
 
 
 ### Builder interaction (design/interaction/INTERACTION.md section 7)

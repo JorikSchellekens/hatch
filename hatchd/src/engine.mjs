@@ -476,9 +476,10 @@ export class Engine {
         this.#putThemeBack(turn);
         const removed = await this.#discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
-        apps.appendChat(appId, { role: 'error', text: check.error, requestId });
+        // why: what the sheet says about it (checks failed: say it another way), and the bar's Try again.
+        apps.appendChat(appId, { role: 'error', text: check.error, requestId, why: 'checks' });
         turn.result = { error: check.error };
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, detail: check.error, removed, auto: turn.auto || undefined, ...(createdGone.length ? { closeApps: createdGone } : {}) });
+        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, why: 'checks', detail: check.error, removed, auto: turn.auto || undefined, ...(createdGone.length ? { closeApps: createdGone } : {}) });
         return;
       }
 
@@ -627,9 +628,9 @@ export class Engine {
       await this.#revertExtras(turn).catch(() => {});
       this.#putThemeBack(turn);
       turn.result = { error: String(e?.message || e), needs: e?.needs };
-      apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId });
+      apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId, why: e?.needs === 'login' || e?.needs === 'limit' ? e.needs : 'reach' });
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
-      this.emit({ type: 'error', requestId, appId, message: S.couldntReach, detail: String(e?.message || e) });
+      this.emit({ type: 'error', requestId, appId, message: S.couldntReach, why: 'reach', detail: String(e?.message || e) });
     }
   }
 

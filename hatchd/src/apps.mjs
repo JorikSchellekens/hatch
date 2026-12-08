@@ -159,7 +159,9 @@ export function readChat(id, limit = 500) {
  * The conversation sheet's view of chat.jsonl (SPEC 4.2): one entry per turn
  * with its steps collapsed into plain lines, plus "went back" and "new
  * conversation" markers. Oldest first.
- *   {kind:"turn", requestId, t, prompt, steps:[string], answer, commit, status:"running"|"done"|"error"|"stopped", error?}
+ *   {kind:"turn", requestId, t, prompt, steps:[string], answer, commit, status:"running"|"done"|"error"|"stopped", error?, why?, interrupted?}
+ *   why (errors): "checks" (its checks kept failing, so it was put back), "limit", "login" or "reach"
+ *   (older lines carry none: "reach"); interrupted: hatchd stopped mid-turn (a restart), not Stop.
  *   {kind:"restore", t, commit, to}
  *   {kind:"newConversation", t}
  */
@@ -185,8 +187,8 @@ export function readTurns(id, limit = 2000) {
     if (!turn) continue;
     if (e.role === 'step') turn.rawSteps.push(e.kind ? { kind: e.kind, part: e.part, count: e.count } : { kind: 'text', text: e.text });
     else if (e.role === 'assistant') Object.assign(turn, { answer: e.text || '', commit: e.commit ?? null, status: 'done' });
-    else if (e.role === 'error') Object.assign(turn, { status: 'error', error: e.text });
-    else if (e.role === 'stopped') turn.status = 'stopped';
+    else if (e.role === 'error') Object.assign(turn, { status: 'error', error: e.text, why: e.why || 'reach' });
+    else if (e.role === 'stopped') Object.assign(turn, { status: 'stopped', ...(e.interrupted ? { interrupted: true } : null) });
   }
   for (const turn of byId.values()) {
     turn.steps = collapseSteps(turn.rawSteps);

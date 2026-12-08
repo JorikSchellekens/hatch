@@ -153,6 +153,8 @@ export const S = {
   needsEngineDown: "The Hatch engine isn't answering. Tap to restart it.", // bar.needs.engineDown
   errorShort: "That didn't work.", // bar.error.short
   errorCouldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
+  barTryAgain: 'Try again', // bar.error.tryAgain
+  barErrorEditA11y: 'Puts your words back to change them', // bar.error.a11yEdit
 
   // Working away: an app being changed, ready, or needing you, shown above the pill (COPY.md "Working away")
   awayMaking: (name: string) => `Making ${name}…`, // bar.status.newApp

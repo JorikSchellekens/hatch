@@ -63,6 +63,7 @@ import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { opensChat } from './conversations';
 import { FieldTrail, useDictation } from './Dictate';
+import { AFTER_LOGIN_MS, keepWords, prefillFrom, retryKind, type Kept } from './keptWords';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -117,6 +118,8 @@ function readHold(tn: { appId: string | null; doneText: string | null; rule?: bo
   return Math.max(DN.hold, Math.min(READ_HOLD_MAX, text.length * READ_MS_PER_CHAR));
 }
 const M = tokens.motion;
+/** A failed request with Try again stays this long (long enough to reach for the button); its words are kept after. */
+const ERROR_RETRY_MS = 6000;
 /** A chat turn's conversation window reaches this far back from when the sheet opens for it. */
 const FOLLOW_BACK_MS = 30_000;
 /** ui.json bar.align to the dock's alignItems. */
@@ -331,7 +334,15 @@ export default function HatchBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Never lose what was said (keptWords.ts): the words of a request that failed, hit the limit or
+  // needed sign-in come back in the field at the next tap; one that needed sign-in goes by itself after it.
+  const kept = React.useRef<Kept | null>(null);
+  const afterLogin = React.useRef<engine.Turn | null>(null);
+  const [prefilled, setPrefilled] = React.useState(false);
+  const textRef = React.useRef(text);
+  textRef.current = text;
   const send = (q: string, target?: engine.PointTarget | null) => {
+    kept.current = null;
     setHeard(q);
     if (!st.connected) engine.connect();
     engine.ask(q, appId, undefined, undefined, target ?? null);
@@ -466,12 +477,14 @@ export default function HatchBar({
     if (turn.phase === 'error') {
       // Red only here: Hatch gave up or could not reach Claude (owner decision 2).
       h.error();
+      if (turn.from === appId) kept.current = keepWords(turn, Date.now());
       const long = (turn.error ?? '').length > 40;
-      const id = setTimeout(() => engine.dismiss(turn.requestId), long ? 4000 : B.errorTintFor);
+      const id = setTimeout(() => engine.dismiss(turn.requestId), retryKind(turn) ? ERROR_RETRY_MS : long ? 4000 : B.errorTintFor);
       return () => clearTimeout(id);
     }
     if (turn.phase === 'needs') {
       h.needsYou();
+      if (turn.from === appId) kept.current = keepWords(turn, Date.now());
       setLimitIdle(false);
       if (turn.needs?.kind === 'limit') {
         const id = setTimeout(() => setLimitIdle(true), B.limitCollapseAfter);
@@ -517,7 +530,7 @@ export default function HatchBar({
     | { kind: 'working'; status: string; requestId: string; turn: engine.Turn }
     | { kind: 'done'; text: string; check: boolean; reverse: boolean; allow?: AllowItem | null }
     | { kind: 'needs'; text: string; onPress?: () => void; limit?: boolean }
-    | { kind: 'error'; text: string }
+    | { kind: 'error'; text: string; turn: engine.Turn; retry: 'again' | 'reword' | null }
     | { kind: 'choosing'; question: string; options: { pick: string; label: string }[]; turn: engine.Turn };
   let view: View_;
   const doneText = (tn: engine.Turn) =>
@@ -540,7 +553,7 @@ export default function HatchBar({
       const time = timeOf(needs.resetsAt);
       view = { kind: 'needs', text: time ? S.needsLimit(time) : S.needsLimitNoTime, onPress: () => setLimitDialog(true), limit: true };
     }
-  } else if (turn?.phase === 'error') view = { kind: 'error', text: turn.error || S.errorShort };
+  } else if (turn?.phase === 'error') view = { kind: 'error', text: turn.error || S.errorShort, turn, retry: turn.from === appId ? retryKind(turn) : null };
   else if (flash) view = { kind: 'flash', text: flash };
   else if (typing) view = { kind: 'typing' };
   else if (st.loggedIn === false) view = { kind: 'needs', text: st.login.stage === 'url' || st.login.stage === 'starting' ? S.signingIn : S.needsSignIn, onPress: () => signIn(null) };
@@ -555,9 +568,47 @@ export default function HatchBar({
   const limitTurn = turn?.phase === 'needs' && turn.needs?.kind === 'limit' ? turn : null;
 
   function signIn(tn: engine.Turn | null) {
-    if (tn) engine.dismiss(tn.requestId);
+    if (tn) {
+      // The request goes by itself once sign-in finishes.
+      if (tn.kind === 'ask' && tn.from === appId) afterLogin.current = tn;
+      engine.dismiss(tn.requestId);
+    }
     engine.startLogin();
   }
+  React.useEffect(() => {
+    const tn = afterLogin.current;
+    if (st.loggedIn !== true || !tn) return;
+    afterLogin.current = null;
+    if (Date.now() - tn.t > AFTER_LOGIN_MS) return;
+    kept.current = null;
+    setHeard(tn.text);
+    engine.retryTurn(tn);
+  }, [st.loggedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Try again on a failed request: the same words again, or back in the field to say it another way. */
+  const retry = (tn: engine.Turn, how: 'again' | 'reword') => {
+    h.tap();
+    kept.current = null;
+    if (how === 'again') {
+      setHeard(tn.text);
+      engine.retryTurn(tn);
+      return;
+    }
+    engine.dismiss(tn.requestId);
+    setText(tn.text);
+    setPrefilled(true);
+    openTyping();
+  };
+  /** A tap on the idle bar opens typing; kept words come back in it, selected, so typing replaces them. */
+  const openTypingKept = () => {
+    const words = prefillFrom(kept.current, Date.now(), textRef.current);
+    kept.current = null;
+    if (words) {
+      setText(words);
+      setPrefilled(true);
+    }
+    openTyping();
+  };
 
   // Open the sign-in page in a Custom Tab as soon as hatchd has the URL.
   React.useEffect(() => {
@@ -748,7 +799,9 @@ export default function HatchBar({
   const dict = useDictation({ text, setText: setTyped, onSend: submit, onNote: setFieldNote });
   // The field closed (keyboard down, back): the mic never stays on without the field showing it.
   React.useEffect(() => {
-    if (!typing) dict.cancel();
+    if (typing) return;
+    dict.cancel();
+    setPrefilled(false);
   }, [typing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keyboardUp = kb > 0;
@@ -930,7 +983,7 @@ export default function HatchBar({
       // The finger lifted before listening began: typing, however late this runs (never the mic).
       if (pressEnded(talkRef.current !== null || holdEnd.current.active) === 'type') {
         if (pressOnWorking.current) openSheet(appId === null ? 'recent' : 'chat');
-        else openTyping();
+        else openTypingKept();
       }
       else finishHold('release');
       return;
@@ -1097,6 +1150,8 @@ export default function HatchBar({
           returnKeyType="send"
           onSubmitEditing={dict.send}
           autoFocus
+          // Kept words come back selected: typing replaces them, send sends them.
+          selectTextOnFocus={prefilled}
           blurOnSubmit
         />
         <FieldTrail d={dict} canSend={!!dict.value.trim()} sendLabel={S.barA11ySend} />
@@ -1185,6 +1240,23 @@ export default function HatchBar({
             }}
           />
         ) : null}
+      </View>
+    );
+  } else if (view.kind === 'error') {
+    // Tap the words to change them; Try again sends them as they were.
+    const tn = view.turn;
+    const canRetry = view.retry;
+    content = (
+      <View style={[styles.row, styles.fill, { paddingLeft: t.space.lg, paddingRight: canRetry ? t.space.sm : t.space.lg, gap: t.space.sm }]}>
+        <Pressable
+          style={[styles.fill, { alignSelf: 'stretch' }]}
+          onPress={canRetry ? () => retry(tn, 'reword') : undefined}
+          accessibilityRole={canRetry ? 'button' : undefined}
+          accessibilityHint={canRetry ? S.barErrorEditA11y : undefined}
+        >
+          <StatusRoll line={line} color={ink} align={canRetry ? 'left' : 'center'} lines={twoLine ? 2 : 1} />
+        </Pressable>
+        {canRetry ? <Chip label={S.barTryAgain} onPress={() => retry(tn, canRetry)} /> : null}
       </View>
     );
   } else {
