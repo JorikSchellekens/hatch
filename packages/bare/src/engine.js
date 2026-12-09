@@ -1005,7 +1005,13 @@ export class Engine {
     this.pairing.resume?.();
   }
 
-  async close() {
+  /** Closes once; later calls wait for the same close (tests and the app may call it twice). */
+  close() {
+    this._closed ??= this._close();
+    return this._closed;
+  }
+
+  async _close() {
     this.closing = true;
     await this.pairing.close().catch(() => {});
     await this.swarm.destroy();
