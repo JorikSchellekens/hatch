@@ -28,6 +28,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   /** Host only. `bar: 'typing'` opens the app with its Hatch bar ready for typing ("Change it"); `open` is an open target as JSON (SPEC 6.6). */
   openAppWith(id: string, opts: { name?: string | null; color?: string | null; bar?: 'typing' | null; open?: string | null } | null): void;
   closeApp(id: string): void;
+  /** The app's first screen is committed: its window may draw (MiniAppActivity holds the first draw). Optional: older shells lack it. */
+  contentReady?(id: string): void;
   /** The app's window is resumed (really in front). Host only. Optional: older shells lack it. */
   isInFront?(id: string): boolean;
   watchBundle(id: string): void;

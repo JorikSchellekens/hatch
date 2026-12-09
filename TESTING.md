@@ -8,6 +8,33 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Opening an app without jank (APK after perf/open-jank)
+
+Before (build 240, S23 Ultra at 120 Hz, open Budget from the drawer, 3 rounds): 53-62 frames,
+5-9 janky (9-15%), p99 65-73 ms, all "slow UI thread"; "Displayed" 176-190 ms after the tap.
+What changed: the app's window no longer draws the empty surface and the half-built app while
+the system grows it out of the icon. It shows the starting window (the app's surface colour)
+until the first screen is committed, then draws once (capped at 1 s). The Recents name and icon
+are made off the main thread.
+
+Measure, with the phone on USB (3 rounds, Budget closed from Recents between rounds):
+1. `adb shell dumpsys gfxinfo dev.hatch reset`
+2. On home, open the drawer, tap the letter B in the side scroller, tap Budget. Wait 2 s.
+3. `adb shell dumpsys gfxinfo dev.hatch` and note: Total frames rendered, Janky frames,
+   99th percentile, and the slow UI thread count.
+4. `adb logcat -d -s HatchOpen ActivityTaskManager | grep -E "HatchOpen|Displayed dev.hatch"`:
+   the hold per open ("Budget held N ms (content)") and Displayed. Displayed will be later than
+   before (it now marks the first frame with the app in it); the time until the app's content
+   is on screen should be the same or shorter. If a line says "(cap)", the 1 s cap fired: say so.
+Look:
+- [ ] 1. The open still grows out of the icon. During it you see a plain surface colour, then
+      the app and its bar appear together. No Hatch egg or other icon in the middle.
+- [ ] 2. Back from the app, the bar, swipe-up sheet and "Change it" (bar opens for typing)
+      work as before. Recents shows the app's own name (and icon where One UI draws one).
+- [ ] 3. Opening an app that is already open (from Recents or home) is instant, as before.
+
+---
+
 ## UX pass: talking to Hatch (APK after the ux-pass branch lands; design/UX_PASS.md)
 
 Voice everywhere:

@@ -187,6 +187,14 @@ class HatchRuntimeModule : Module() {
       Unit
     }
 
+    // MiniAppHost's first screen is committed: the window may draw now
+    // (MiniAppActivity holds its first draw so the open shows no half-built frames).
+    Function("contentReady") { id: String ->
+      requireOwn(id)
+      android.os.Handler(android.os.Looper.getMainLooper()).post { MiniAppActivity.running[id]?.get()?.contentReady() }
+      Unit
+    }
+
     // The app's window is resumed now (in front of the owner). A window started
     // behind another app (a first look opened while the owner was elsewhere) is not.
     Function("isInFront") { id: String ->

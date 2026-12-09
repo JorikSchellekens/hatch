@@ -314,6 +314,17 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
     [appId, realId, tryBuild, received, selfTest, tracker]
   );
 
+  // The first screen (the app, a crash or Getting fixed) is committed, so its
+  // views are queued for the UI thread: let the window draw (MiniAppActivity
+  // holds the first draw so an open never shows a half-built app). Once.
+  const ready = state.kind !== 'loading';
+  React.useEffect(() => {
+    if (!ready || selfTest) return;
+    try {
+      HatchRuntime.contentReady?.(realId);
+    } catch {}
+  }, [ready, realId, selfTest]);
+
   React.useEffect(() => {
     if (received) return;
     engine.appOpened(appId);

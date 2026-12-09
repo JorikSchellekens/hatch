@@ -7,11 +7,18 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.ViewTreeObserver
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 
 /**
  * One mini-app on screen. Every MiniAppActivity attaches a new surface
@@ -46,12 +53,56 @@ class MiniAppActivity : ReactActivity() {
     // RN restores nothing useful from saved state; a fresh surface is simpler and safer.
     super.onCreate(null)
     running[appId] = WeakReference(this)
+    holdFirstDraw()
+    // The Recents name until applyTaskDescription has read app.json (off the main thread).
+    title = intent?.getStringExtra(EXTRA_NAME) ?: appId
     applyTaskDescription()
     // Background mode (SPEC 8): keep this app running with the screen off.
     if (BackgroundService.wantsBackground(appId)) BackgroundService.add(this, appId, title?.toString() ?: appId)
   }
 
+  // ---- open without jank -------------------------------------------------
+  //
+  // Opening an app, the system grows its window out of the icon (clip reveal,
+  // HatchLauncherModule) while Fabric builds the app's views on this thread.
+  // Drawing each step of that (an empty surface with the bar, then the app a
+  // few frames later) put 5-9 late frames into every open on the S23. Instead
+  // the window keeps its starting window (the app's surface colour, drawn by
+  // the system) until MiniAppHost says the first screen is committed
+  // (contentReady), then draws once, the same way androidx SplashScreen's
+  // setKeepOnScreenCondition holds a window. HOLD_CAP_MS bounds the wait when
+  // JS is slow (a cold received-app instance) or never answers; when the cap
+  // releases, the open behaves as before (empty surface first). Each hold
+  // logs "HatchOpen <id> held <ms> ms (content|cap)" for measuring on the phone.
+
+  private var drawHeld = false
+  private var heldAt = 0L
+  private val main = Handler(Looper.getMainLooper())
+  private val releaseOnCap = Runnable { releaseFirstDraw("cap") }
+  private val holdDraw = ViewTreeObserver.OnPreDrawListener { !drawHeld }
+
+  private fun holdFirstDraw() {
+    drawHeld = true
+    heldAt = SystemClock.uptimeMillis()
+    window.decorView.viewTreeObserver.addOnPreDrawListener(holdDraw)
+    main.postDelayed(releaseOnCap, HOLD_CAP_MS)
+  }
+
+  /** MiniAppHost's first screen (the app, a crash or Getting fixed) is committed. Main thread. */
+  fun contentReady() = releaseFirstDraw("content")
+
+  private fun releaseFirstDraw(why: String) {
+    if (!drawHeld) return
+    drawHeld = false
+    main.removeCallbacks(releaseOnCap)
+    val decor: View = window.decorView
+    decor.viewTreeObserver.let { if (it.isAlive) it.removeOnPreDrawListener(holdDraw) }
+    decor.invalidate()
+    Log.i(OPEN_TAG, "$appId held ${SystemClock.uptimeMillis() - heldAt} ms ($why)")
+  }
+
   override fun onDestroy() {
+    main.removeCallbacks(releaseOnCap)
     if (running[appId]?.get() === this) running.remove(appId)
     super.onDestroy()
     if (isFinishing) {
@@ -102,21 +153,37 @@ class MiniAppActivity : ReactActivity() {
    * mini-app card shows Hatch's icon there. No API in one package changes
    * that; see PROGRESS.md "Recents icon on One UI".
    */
+  /**
+   * Reading app.json, glyph.json and icon.svg (shared storage) and drawing the
+   * icon happen on [describer], not the main thread: on the main thread they ran
+   * inside every open's performCreate and performResume. The result is applied
+   * on the main thread if this activity is still alive and nothing newer came.
+   */
   private fun applyTaskDescription() {
-    val spec = AppIcon.spec(appId, intent?.getStringExtra(EXTRA_NAME), intent?.getStringExtra(EXTRA_COLOR))
-    val key = "${spec.stamp}|${AppIcon.isDark(this)}"
-    if (key == appliedKey) return
-    appliedKey = key
-    title = spec.name
+    val name = intent?.getStringExtra(EXTRA_NAME)
+    val color = intent?.getStringExtra(EXTRA_COLOR)
+    val dark = AppIcon.isDark(this)
     val size = (resources.displayMetrics.density * 48).toInt().coerceAtLeast(96)
-    val icon = AppIcon.render(this, spec, size)
-    val primary = AppIcon.colors(spec, AppIcon.isDark(this)).first
-    val desc = if (android.os.Build.VERSION.SDK_INT >= 37) builderWithIcon(spec.name, icon, primary) else null
-    @Suppress("DEPRECATION")
-    setTaskDescription(desc ?: ActivityManager.TaskDescription(spec.name, icon, primary))
+    describer.execute {
+      val spec = AppIcon.spec(appId, name, color)
+      val key = "${spec.stamp}|$dark"
+      // Same picture as last time (every onResume asks): nothing to draw or send.
+      if (key == describedKey) return@execute
+      describedKey = key
+      val icon = AppIcon.render(applicationContext, spec, size, dark)
+      val primary = AppIcon.colors(spec, dark).first
+      val desc = if (android.os.Build.VERSION.SDK_INT >= 37) builderWithIcon(spec.name, icon, primary) else null
+      main.post {
+        if (isDestroyed) return@post
+        title = spec.name
+        @Suppress("DEPRECATION")
+        setTaskDescription(desc ?: ActivityManager.TaskDescription(spec.name, icon, primary))
+      }
+    }
   }
 
-  private var appliedKey: String? = null
+  /** Only read and written on [describer]. Results reach the main thread in order, so the newest wins. */
+  private var describedKey: String? = null
 
   /** API 37+: Builder.setIcon(Icon), by reflection so the module compiles against older SDKs. */
   private fun builderWithIcon(label: String, icon: Bitmap, primary: Int): ActivityManager.TaskDescription? = try {
@@ -132,6 +199,11 @@ class MiniAppActivity : ReactActivity() {
   companion object {
     /** Apps whose window is in front now (resumed). A window left in the background is not. */
     val inFront: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private const val OPEN_TAG = "HatchOpen"
+    /** Upper bound on holding the first draw. A safety cap, not a measured target. */
+    private const val HOLD_CAP_MS = 1000L
+    /** One background thread for Recents names and icons (app.json, glyph, bitmap). */
+    private val describer = Executors.newSingleThreadExecutor { r -> Thread(r, "HatchTaskDesc").apply { isDaemon = true } }
     const val EXTRA_NAME = "dev.hatch.extra.NAME"
     const val EXTRA_COLOR = "dev.hatch.extra.COLOR"
     /** "typing": open the app's Hatch bar for typing ("Change it" from the home menu). */

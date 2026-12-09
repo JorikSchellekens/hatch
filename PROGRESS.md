@@ -1977,3 +1977,6 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - `HatchImport`: home/vaping.puffs 25 and home/vaping.cravings 1 came over; the top-up added 0 because every old line was written by home (the home buttons). So the re-homing rule cannot tell a home button's records from home's own.
 - Wean Off was changed by Hatch (e42d50a) to copy them from home's records once; that needs the owner's data answer (asked).
 - Last night's after-update reply claimed "it keeps your logged puffs" without having seen them: fix replies must not promise data they did not check.
+
+## Open jank (2026-12-09, branch perf/open-jank, not measured on the phone yet)
+- Opening Budget had 5-9 janky frames (perfetto: empty first frame 54.9 ms, ~6 premount frames of 10-12 ms, one 39.6 ms mount+draw frame, all while the system clip reveal ran). MiniAppActivity now holds its first draw (OnPreDrawListener, like androidx SplashScreen) until MiniAppHost calls `HatchRuntime.contentReady` after its first screen commits, capped at 1 s, and logs `HatchOpen <id> held <ms> ms (content|cap)`. The Recents task description (app.json, glyph, icon bitmap) is built on a background thread instead of in onCreate and every onResume. Device numbers: TESTING.md "Opening an app without jank".
