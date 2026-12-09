@@ -22,7 +22,7 @@ Voice everywhere:
       words are in (they are part of the sent request).
 - [ ] 5. Swipe up in an app with a conversation: the reply box has the same mic. Steps 1 to 4
       work there too; a held mic sends a reply into this conversation.
-- [ ] 6. Tap the mic in the typing field, then press Back to close the keyboard: the mic stops
+- [x] 6. Tap the mic in the typing field, then press Back to close the keyboard: the mic stops
       (no listening with nothing on screen saying so).
 - [ ] 7. Mic permission off (Settings > Apps > Hatch > Permissions): tap the mic. The system asks;
       deny: the placeholder (bar) or the line under the reply box says "Allow the microphone in
@@ -45,22 +45,24 @@ The conversation sheet:
 - [ ] 14. A turn that failed (step 9) shows a calm line in the sheet ("Couldn't reach Claude, so
       nothing happened.") and Try again on the newest one; Try again sends it into the same
       conversation. Details shows the raw reason in small type.
-- [ ] 15. The header shows the app's name and three icons: Conversations, Changes (clock), New
+- [x] 15. The header shows the app's name and three icons: Conversations, Changes (clock), New
       conversation. A long app name is no longer cut short by text buttons.
-- [ ] 16. New conversation starts at once (no dialog) and the line under the reply box says
+- [x] 16. New conversation starts at once (no dialog) and the line under the reply box says
       "New conversation. The last one is in Conversations." Open Conversations: the last one
       is there and a reply in it carries on. The New conversation icon is not shown while a
       change runs or while the conversation is still empty.
-- [ ] 17. Conversations list in an app: last, a quiet "Forget everything about <name>". It asks
+- [x] 17. Conversations list in an app: last, a quiet "Forget everything about <name>". It asks
       first; Forget empties the list, the app and its saved things stay.
-- [ ] 18. Tap a turn's small picture on the rail: Changes opens, scrolled to that change (before
+- [x] 18. Tap a turn's small picture on the rail: Changes opens, scrolled to that change (before
       and after). The app is NOT put back. Go back to here still goes back.
-- [ ] 19. Long-press a reply or your own message in the sheet: the text can be selected and copied.
-- [ ] 20. Home, swipe up: at the end of Conversations, "Older conversations" shows ones older
+- [x] 19. Long-press a reply or your own message in the sheet: the text can be selected and copied.
+- [x] 20. Home, swipe up: at the end of Conversations, "Older conversations" shows ones older
       than a week too.
-- [ ] 21. An empty conversation's reply box reads "What should change?" (app) or "Make an app,
+- [x] 21. An empty conversation's reply box reads "What should change?" (app) or "Make an app,
       or find one" (home), not "Reply".
-- [ ] 22. The tour's rescue page says "Swipe up on the bar to see every change and conversation."
+- [x] 22. The tour's rescue page says "Swipe up on the bar to see every change and conversation."
+
+Build 238 on the S23 Ultra, checked over adb (2026-12-09): 6, 15 to 21 pass on the device (17: the dialog asks first; cancelled, nothing forgotten). 22 is checked in app/src/onboarding/strings.ts, not on the device. 1 to 5, 7 to 14 need a voice or a failure set up, still to do. Seen: after a long-press, tapping elsewhere in the sheet does not clear the selection (only a tap on the same text does), and the copy menu covers the turn picture.
 
 ## Automations tell the truth (APK after fix/automations-truth, hatchd 0.8.6)
 
