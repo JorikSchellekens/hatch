@@ -85,6 +85,7 @@ object Engine {
    * and sdk/miniapp-CLAUDE.md to /sdcard/Hatch/apps/CLAUDE.md. Runs on every
    * start, so an updated APK always brings the matching engine and rules.
    */
+  @Synchronized
   fun installFiles(context: Context): Int {
     var n = 0
     val am = context.assets

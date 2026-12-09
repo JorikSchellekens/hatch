@@ -8,6 +8,17 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Home and drawer responsiveness
+
+Pixel 7 build 241 baseline, personalized Home, two warm opens, a four-character search and two closes.
+Perfetto recorded 7 app-deadline misses across 98 Home frames. The slowest frame was 71.5 ms.
+
+1. On the same device and refresh rate, repeat the drawer sequence three times per build with Perfetto's FrameTimeline, CPU scheduling and app view tracing. Compare the Home layer's app-deadline misses, slowest frame and longest Fabric mount slice.
+2. Repeat immediately after a fresh process start. Record the `home first full frame` log, watch for icons arriving after the first drawer swipe and check when the search keyboard appears.
+3. Scroll quickly, use the letter scrubber, type a search and press Enter. On a personalized Home that focuses search while swiping, check that it still does so.
+
+---
+
 ## Opening an app without jank (APK after perf/open-jank)
 
 Before (build 240, S23 Ultra at 120 Hz, open Budget from the drawer, 3 rounds): 53-62 frames,

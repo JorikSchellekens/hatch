@@ -10,8 +10,11 @@ import android.provider.Settings
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.lang.ref.WeakReference
@@ -23,6 +26,9 @@ class HatchRuntimeModule : Module() {
   private val watchers = HashMap<String, BundleWatcher>()
   private var themeWatcher: android.os.FileObserver? = null
   private var uiWatcher: android.os.FileObserver? = null
+
+  private fun appIconUri(id: String, size: Int): String? =
+    if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
 
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
@@ -275,8 +281,9 @@ class HatchRuntimeModule : Module() {
     // The engine can run anything (Claude with all tools): never for received apps (SPEC 13 "never the shell").
     Function("engineToken") { hatchOnly(); Engine.token(context) }
     // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
-    Function("appIcon") { id: String, size: Int ->
-      if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
+    Function("appIcon") { id: String, size: Int -> appIconUri(id, size) }
+    AsyncFunction("appIconAsync") Coroutine { id: String, size: Int ->
+      withContext(iconDispatcher) { appIconUri(id, size) }
     }
     // Self-test (SPEC 4.4): off-screen run of a local app, see SelfTest.kt.
     AsyncFunction("selfTest") { appId: String, opts: Map<String, Any?>, promise: Promise ->
@@ -293,7 +300,10 @@ class HatchRuntimeModule : Module() {
     Function("selfTestReady") { testId: String, json: String -> hatchOnly(); SelfTest.onReady(testId, json) }
     Function("selfTestEvent") { testId: String, json: String -> hatchOnly(); SelfTest.onEvent(testId, json) }
     Function("termuxStatus") { hatchOnly(); Engine.termuxStatus(context) }
-    AsyncFunction("installEngineFiles") { hatchOnly(); Engine.installFiles(context) }
+    AsyncFunction("installEngineFiles") Coroutine {
+      hatchOnly()
+      withContext(Dispatchers.IO) { Engine.installFiles(context) }
+    }
     AsyncFunction("requestRunCommandPermission") { promise: Promise ->
       hatchOnly()
       Permissions.askForPermissionsWithPermissionsManager(appContext.permissions, promise, Engine.RUN_COMMAND_PERMISSION)
@@ -373,6 +383,8 @@ class HatchRuntimeModule : Module() {
   fun emitReload(id: String) = sendEvent("onReloadRequest", mapOf("appId" to id))
 
   companion object {
+    // Icon batches must not hold up bundle reads or other native calls.
+    private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     var instance: WeakReference<HatchRuntimeModule>? = null
     /** Every trusted (non-received) instance: the shared one and home's. */
     private val trusted = ArrayList<WeakReference<HatchRuntimeModule>>()

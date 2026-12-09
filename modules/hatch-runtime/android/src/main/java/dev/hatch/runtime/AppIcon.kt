@@ -242,14 +242,21 @@ object AppIcon {
     return out
   }
 
+  private val pngWrites = Any()
+
   /** PNG of the icon in the cache, for the grid (keyed by everything that changes it). */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
     val key = "${spec.stamp}|$size|$dark".hashCode().toUInt().toString(16)
     val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
     val f = File(dir, "$id-$key.png")
-    if (!f.exists()) {
-      dir.listFiles { x -> x.name.startsWith("$id-") }?.forEach { it.delete() }
+    if (f.isFile) return f
+    // Synchronous callers and the launcher worker can request the same icon at once.
+    synchronized(pngWrites) {
+      if (f.isFile) return f
+      dir.listFiles { x ->
+        x.name.startsWith("$id-") && x.extension == "png" && '-' !in x.nameWithoutExtension.removePrefix("$id-")
+      }?.forEach { it.delete() }
       val tmp = File(dir, "$id-$key.tmp")
       tmp.outputStream().use { render(ctx, spec, size, dark).compress(Bitmap.CompressFormat.PNG, 100, it) }
       tmp.renameTo(f)

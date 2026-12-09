@@ -212,6 +212,7 @@ export default function Home() {
 
   const [query, setQuery] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [drawerPrepared, setDrawerPrepared] = React.useState(false);
   // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
   // read it on the UI thread.
   const drawerP = useSharedValue(0);
@@ -254,7 +255,10 @@ export default function Home() {
   const toRef = (i: Resolved): IconRef =>
     i.type === 'app' ? { type: 'app', key: i.key } : i.type === 'mini' ? { type: 'mini', id: i.id } : { type: 'shortcut', package: i.package, shortcutId: i.shortcutId, user: i.user ?? 0, label: i.label };
 
-  const look: IconLook = layout ? { size: layout.grid.iconSize, shape: layout.grid.shape, themed: layout.grid.themedIcons, pack: layout.grid.iconPack } : {};
+  const iconGrid = layout?.grid;
+  const look = React.useMemo<IconLook>(() => iconGrid ? {
+    size: iconGrid.iconSize, shape: iconGrid.shape, themed: iconGrid.themedIcons, pack: iconGrid.iconPack,
+  } : {}, [iconGrid]);
   const dotOf = (i: Resolved) => {
     const k = dotKey(i);
     return k ? counts[k] ?? 0 : 0;
@@ -289,6 +293,7 @@ export default function Home() {
 
   const animateDrawer = React.useCallback(
     (open: boolean, velocity = 0) => {
+      if (open) setDrawerPrepared(true);
       setDrawerOpen(open);
       if (!open) openedByQuery.current = false;
       springDrawer(open, velocity);
@@ -473,6 +478,19 @@ export default function Home() {
   // "home first full frame N ms" is for timing with adb (N = ms since the
   // Hatch process started; "since home mounted" when the build lacks it).
   const [shown, setShown] = React.useState(false);
+  // Let Home paint before filling the drawer's list and requesting its icons.
+  // Opening the drawer fills it immediately if the owner gets there first.
+  React.useEffect(() => {
+    if (!shown || drawerPrepared) return;
+    let idle: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      idle = requestIdleCallback(() => React.startTransition(() => setDrawerPrepared(true)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
+  }, [shown, drawerPrepared]);
   const mountedAt = React.useRef(Date.now()).current;
   const firstFrameLogged = React.useRef(false);
   React.useEffect(() => {
@@ -862,6 +880,7 @@ export default function Home() {
         style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }, drawerStyle]}
       >
         <HomeDrawer
+          prepared={drawerPrepared}
           items={drawerItems}
           query={query}
           columns={layout.grid.columns}

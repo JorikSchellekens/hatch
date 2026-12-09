@@ -30,6 +30,10 @@ const SCRUBBER_MIN_LETTERS = 6;
 const HANDLE_H = 28;
 /** Width of the letter scrubber's touch strip on the right edge (dp). */
 const SCRUBBER_W = 24;
+/** Keep one screen of rows on either side so keyboard resizes lay out fewer views. */
+const WINDOW_SCREENS = 3;
+
+const compareLabels = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
 
 /** Sort key and letter header (locale-aware). */
 function letterOf(label: string): string {
@@ -53,6 +57,8 @@ function chunk<T>(list: T[], n: number): T[][] {
 }
 
 export type HomeDrawerProps<T extends LauncherItem> = {
+  /** Fill the list after Home's first frame, or as soon as the drawer opens. */
+  prepared: boolean;
   items: T[];
   /** Filter text (typed into the Hatch bar). */
   query: string;
@@ -77,15 +83,17 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
   const { items, query, columns, renderItem, handlers, footer, emptyText, bottomInset, progress, height, onHandleDrag, onPullEnd } = props;
   const t = useTheme();
 
+  const prepared = props.prepared;
+  const sorted = React.useMemo(() => prepared ? [...items].sort((a, b) => compareLabels(a.label, b.label)) : [], [items, prepared]);
   const filtered = React.useMemo(() => {
-    const list = items.filter((i) => matchesQuery(i.label, query));
-    list.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
-    if (query.trim()) {
-      const q = query.trim().toLocaleLowerCase();
-      list.sort((a, b) => rank(a.label, q) - rank(b.label, q));
+    const q = query.trim().toLocaleLowerCase();
+    if (!q) return sorted;
+    const ranked: T[][] = [[], [], [], []];
+    for (const item of sorted) {
+      if (matchesQuery(item.label, q)) ranked[rank(item.label, q)].push(item);
     }
-    return list;
-  }, [items, query]);
+    return ranked.flat();
+  }, [sorted, query]);
 
   const sections = React.useMemo(() => {
     if (query.trim()) return [{ title: '', data: chunk(filtered, columns) }];
@@ -218,6 +226,7 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
             stickySectionHeadersEnabled={false}
             keyboardShouldPersistTaps="handled"
             overScrollMode="never"
+            windowSize={WINDOW_SCREENS}
             scrollEventThrottle={16}
             onScroll={onScrollUI}
             renderScrollComponent={(p) => (
