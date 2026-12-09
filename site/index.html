@@ -4,20 +4,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hatch: say it, it's an app</title>
-<meta name="description" content="Hatch is a home screen for Android that makes the little apps you ask for. Change anything by asking. Undo anything.">
+<title>Hatch: your phone, your way</title>
+<meta name="description" content="The most modern user experience in the world. Hatch is an Android phone that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hatch">
-<meta property="og:title" content="Hatch: say it, it's an app">
-<meta property="og:description" content="A home screen for Android that makes the little apps you ask for.">
+<meta property="og:title" content="Hatch: your phone, your way">
+<meta property="og:description" content="The most modern user experience in the world: a phone that rebuilds itself when you ask.">
 <meta property="og:url" content="https://hatch.mempoolsurfer.com/">
 <meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
 <meta property="og:image:alt" content="Hatch: say it, it's an app.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Hatch: say it, it's an app">
-<meta name="twitter:description" content="A home screen for Android that makes the little apps you ask for.">
+<meta name="twitter:title" content="Hatch: your phone, your way">
+<meta name="twitter:description" content="The most modern user experience in the world: a phone that rebuilds itself when you ask.">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta name="theme-color" content="#a0f2de">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -167,18 +167,42 @@
     .kinds ul + h3 { margin-top: 0.8rem; }
   }
   @media (min-width: 861px) and (max-width: 1180px) { .ex, .rl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .hero .kick { display: inline-block; font-weight: 650; font-size: clamp(0.95rem, 1.2vw, 1.1rem); letter-spacing: 0.01em; padding: 0.4rem 0.85rem; border-radius: 999px; background: rgba(0, 56, 47, 0.1); margin-bottom: 1.4rem; }
+
+  .manifesto { background: var(--night); color: #dee4e0; padding: clamp(5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem); }
+  .manifesto h2 { font-size: clamp(3rem, 7.4vw, 7rem); max-width: 11em; }
+  .manifesto h2 em { font-style: normal; color: var(--mint); }
+  .manifesto .line { color: #bec9c5; max-width: 30em; font-size: clamp(1.2rem, 1.8vw, 1.5rem); }
+  .vs { list-style: none; padding: 0; margin: 3.2rem 0 0; display: grid; gap: 0.6rem; max-width: 52rem; }
+  .vs li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: baseline; padding: 1rem 0; border-top: 1px solid #2f3735; font-size: clamp(1.05rem, 1.5vw, 1.3rem); }
+  .vs .then { color: #8a9692; text-decoration: line-through; text-decoration-color: rgba(138, 150, 146, 0.6); }
+  .vs .now { color: var(--mint); font-weight: 650; }
+  .vs .head { border-top: 0; padding-bottom: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
+  .vs .head span { color: #8a9692; text-decoration: none; font-weight: 600; }
+
+  .anything { background: var(--paper); color: var(--ink); padding: clamp(5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem); }
+  .anything h2 { font-size: clamp(3rem, 7vw, 6.4rem); }
+  .asks { list-style: none; padding: 0; margin: 3rem 0 0; display: flex; flex-wrap: wrap; gap: 0.7rem; max-width: 70rem; }
+  .asks li { font-size: clamp(1.05rem, 1.6vw, 1.4rem); font-weight: 560; padding: 0.7rem 1.15rem 0.75rem; border-radius: 999px; background: rgba(5, 107, 91, 0.1); }
+  .asks li small { display: block; font-size: 0.72em; font-weight: 600; opacity: 0.6; letter-spacing: 0.02em; }
+  .asks li.loud { font-size: clamp(1.3rem, 2.2vw, 1.9rem); background: var(--deep); color: var(--mint); }
+  .anything .closer { margin-top: 3rem; font-size: clamp(1.6rem, 3vw, 2.6rem); font-weight: 750; letter-spacing: -0.02em; max-width: 20em; line-height: 1.1; }
+  @media (max-width: 760px) { .vs li { grid-template-columns: 1fr; gap: 0.2rem; } .vs .head { display: none; } .hero .kick { margin-top: 1rem; } }
+  @media (max-width: 520px) { .navr a[href="#anything"] { display: none; } }
 </style>
 </head>
 <body>
 <nav class="nav">
   <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <span class="navr"><a class="small" href="#made">Ideas</a> <a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
+  <span class="navr"><a class="small" href="#anything">Anything</a> <a class="small" href="#made">Apps</a> <a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
 </nav>
 
 <header class="hero">
   <div class="words">
-    <h1><span>Say it.</span><span>It's an app.</span></h1>
-    <p class="line">A home screen for Android that makes the apps you ask for, and rebuilds itself when you ask.</p>
+    <span class="kick">The most modern user experience in the world</span>
+    <h1><span>Your phone.</span><span>Your way.</span></h1>
+    <p class="line">Hatch is an Android phone that rebuilds itself when you ask. The drawer, the home screen, every app, every rule. Say what you want and watch it change.</p>
     <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
   </div>
   <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a budget kept from their bank's notifications, and Budget appears on the home screen."></div>
@@ -186,24 +210,41 @@
 </header>
 
 <main>
-  <section class="made paper" id="made">
-    <h2>Stop paying for little apps.</h2>
-    <p class="line">Things people pay for every month, or put up with ads for. Each one is a sentence, and the data stays on your phone.</p>
-    <ul class="ex">
-      <li><span class="who"><i style="background:#1f4d1a"></i>Budget</span><q>Keep a budget from my bank&rsquo;s notifications.</q><p>Every &ldquo;you spent&rdquo; notification becomes a line. It shows what is left this month.</p><span class="why">Instead of a budgeting subscription</span></li>
-      <li><span class="who"><i style="background:#3e3a6e"></i>Habits</span><q>A habit tracker: read, run, no phone after 11. Streaks on my home screen.</q><p>Tick one off from the bar. The streaks sit on your home screen.</p><span class="why">Instead of a yearly habit app</span></li>
-      <li><span class="who"><i style="background:#5c2b00"></i>Gym</span><q>Log my workouts. &ldquo;Same again&rdquo; repeats my last set.</q><p>A gym log you use from the bar between sets, with your history and a chart.</p><span class="why">Instead of a workout log subscription</span></li>
-      <li><span class="who"><i style="background:#6b2a3a"></i>Cycle</span><q>Track my cycle. Nothing leaves this phone.</q><p>Your cycle and notes, kept on your phone. No account, no company holding it.</p><span class="why">Private by design</span></li>
-      <li><span class="who"><i style="background:#004d61"></i>Pills</span><q>Remind me at 8 with a Taken button, and tell me when I&rsquo;m running low.</q><p>Answer from the notification. It counts what is left.</p><span class="why">Without the ads</span></li>
-      <li><span class="who"><i style="background:#5c4300"></i>Spanish</span><q>Flashcards for my trip to Spain. Ten a day; the ones I miss come back.</q><p>Claude writes the deck for you, and adds more when you ask.</p><span class="why">Instead of a language app</span></li>
-    </ul>
-    <ul class="also">
-      <li>Made on the first Hatch phone:</li><li>Wean Off (vaping)</li><li>Deep Focus</li><li>Gym</li><li>Trip Split</li><li>Group Chat</li><li>Wi-Fi Map</li>
+  <section class="manifesto">
+    <h2>Every other phone is finished. <em>Yours never is.</em></h2>
+    <p class="line">A billion people get the same phone: the same drawer, the same home screen, the same settings. If you want something different, you file feedback and wait for next year. Hatch is the first phone that changes the moment you ask. That is why we call it the most modern user experience in the world.</p>
+    <ul class="vs">
+      <li class="head"><span>Every other phone</span><span>Hatch</span></li>
+      <li><span class="then">Someone else decides how it works</span><span class="now">You decide</span></li>
+      <li><span class="then">A setting, if you are lucky</span><span class="now">Anything you can say</span></li>
+      <li><span class="then">Wait for next year&rsquo;s update</span><span class="now">Usually under a minute</span></li>
+      <li><span class="then">The same for everyone</span><span class="now">Made for one person: you</span></li>
+      <li><span class="then">Learn how your phone works</span><span class="now">Tell your phone how to work</span></li>
     </ul>
   </section>
 
+  <section class="anything" id="anything">
+    <h2>Whatever you want. Really.</h2>
+    <p class="line">Not a settings menu. Not a feature request. Just a&nbsp;sentence.</p>
+    <ul class="asks">
+      <li class="loud">&ldquo;Put a news feed under my app drawer&rdquo;</li>
+      <li>&ldquo;Different apps first on weekends&rdquo;</li>
+      <li>&ldquo;Make the drawer icons smaller and show every app at once&rdquo;<small>Asked on the first Hatch phone</small></li>
+      <li>&ldquo;Text only. My eight apps, big words&rdquo;</li>
+      <li>&ldquo;Make every app look like an old terminal&rdquo;</li>
+      <li class="loud">&ldquo;When Uber says 2 minutes, play my song. Loud.&rdquo;</li>
+      <li>&ldquo;A budget from my bank&rsquo;s notifications&rdquo;</li>
+      <li>&ldquo;Log a set of squats&rdquo;</li>
+      <li>&ldquo;Silence my phone when a meeting starts&rdquo;</li>
+      <li>&ldquo;Make an app called Fodelo. Make it surprising.&rdquo;<small>Asked on the first Hatch phone</small></li>
+      <li>&ldquo;Work apps from 9 to 5, music and maps after&rdquo;</li>
+      <li class="loud">&ldquo;Add a chart of this week&rdquo;</li>
+    </ul>
+    <p class="closer">Your drawer, your home screen, your apps, your rules. It is your phone. Do whatever you want with it.</p>
+  </section>
+
   <section class="rebuild" id="rebuild">
-    <h2>Rebuild Hatch itself.</h2>
+    <h2>Start with the home screen.</h2>
     <p class="line">Your home screen is an app like any other. Ask for a different one. Undo puts the old one back.</p>
     <span class="said">&ldquo;Put my life on my home screen: sleep, steps, money left this month, days to Lisbon.&rdquo;</span>
     <div class="ba">
@@ -230,7 +271,7 @@
     <div class="phone-wrap" data-scene="words" role="img" aria-label="The home screen turns into a plain list of eight app names in big words."></div>
   </section>
 
-  <section class="beat skyb">
+  <section class="beat mintb">
     <div class="words">
       <h2>Don't like it? Say&nbsp;so.</h2>
       <p class="line">It changes while you watch.</p>
@@ -239,7 +280,23 @@
     <div class="phone-wrap" data-scene="change" role="img" aria-label="Budget gets a chart of this week's spending after someone asks for it."></div>
   </section>
 
-  <section class="beat paper">
+  <section class="made paper" id="made">
+    <h2>And every app you used to pay for.</h2>
+    <p class="line">The little apps people pay for every month, or put up with ads for. On Hatch each one is a sentence, and the data stays on your phone.</p>
+    <ul class="ex">
+      <li><span class="who"><i style="background:#1f4d1a"></i>Budget</span><q>Keep a budget from my bank&rsquo;s notifications.</q><p>Every &ldquo;you spent&rdquo; notification becomes a line. It shows what is left this month.</p><span class="why">Instead of a budgeting subscription</span></li>
+      <li><span class="who"><i style="background:#3e3a6e"></i>Habits</span><q>A habit tracker: read, run, no phone after 11. Streaks on my home screen.</q><p>Tick one off from the bar. The streaks sit on your home screen.</p><span class="why">Instead of a yearly habit app</span></li>
+      <li><span class="who"><i style="background:#5c2b00"></i>Gym</span><q>Log my workouts. &ldquo;Same again&rdquo; repeats my last set.</q><p>A gym log you use from the bar between sets, with your history and a chart.</p><span class="why">Instead of a workout log subscription</span></li>
+      <li><span class="who"><i style="background:#6b2a3a"></i>Cycle</span><q>Track my cycle. Nothing leaves this phone.</q><p>Your cycle and notes, kept on your phone. No account, no company holding it.</p><span class="why">Private by design</span></li>
+      <li><span class="who"><i style="background:#004d61"></i>Pills</span><q>Remind me at 8 with a Taken button, and tell me when I&rsquo;m running low.</q><p>Answer from the notification. It counts what is left.</p><span class="why">Without the ads</span></li>
+      <li><span class="who"><i style="background:#5c4300"></i>Spanish</span><q>Flashcards for my trip to Spain. Ten a day; the ones I miss come back.</q><p>Claude writes the deck for you, and adds more when you ask.</p><span class="why">Instead of a language app</span></li>
+    </ul>
+    <ul class="also">
+      <li>Made on the first Hatch phone:</li><li>Wean Off (vaping)</li><li>Deep Focus</li><li>Gym</li><li>Trip Split</li><li>Group Chat</li><li>Wi-Fi Map</li>
+    </ul>
+  </section>
+
+  <section class="beat skyb">
     <div class="words">
       <h2>Use it without opening&nbsp;it.</h2>
       <p class="line">Apps can do things straight from the bar, from any screen. Between sets, with chalk on your hands.</p>
