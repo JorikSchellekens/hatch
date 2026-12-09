@@ -8,6 +8,18 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Phone-wide performance
+
+Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.
+
+1. Trace a cold Home start, a warm return from an Android app and the drawer sequence below. Record tap-to-content and dropped frames. Compare returning to the same spot in the Android app.
+2. Open a local mini-app cold and again from Recents. Repeat with a received app before and after the spare warms. `adb logcat -d -s HatchOpen HatchInstances` shows first draw and spare lifecycle. When leaving Hatch, confirm that a memory trim releases only the unused spare. Reopen the received app and check permissions and retained data.
+3. With a regular Android app in front for 30 s, capture Perfetto CPU scheduling and process memory. Include `dev.hatch`, `dev.hatch:engine` and their Bare/Bun children. Pair that with `adb shell dumpsys meminfo dev.hatch` and system available memory. Repeat after opening and closing several mini-apps to check for accumulating memory.
+4. Run a Hatch turn, leave it for an Android app, and return. The turn completes and the bar animation resumes when visible. Repeat with a rule that runs a background action. The idle background capture should not include either workload.
+5. Compare equal screen-off intervals on battery with the same network and background settings. Record device charge, thermal status, Hatch wake locks and CPU/network deltas from `adb shell dumpsys batterystats dev.hatch`. Measure idle, scheduled rules, and any explicitly enabled nearby background app separately.
+
+---
+
 ## Home and drawer responsiveness
 
 Pixel 7 build 241 baseline, personalized Home, two warm opens, a four-character search and two closes.

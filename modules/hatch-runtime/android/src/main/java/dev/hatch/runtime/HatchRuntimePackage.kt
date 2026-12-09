@@ -17,8 +17,8 @@ import java.lang.ref.WeakReference
  */
 class HatchRuntimePackage : Package {
   // Process start: track the screen on top (native dialogs), start the groups
-  // engine on screen when this phone shares or follows apps by link, and warm a
-  // spare instance for received apps if there are any (SPEC 6.4, 6.5).
+  // engine on screen when this phone shares or follows apps by link, and manage
+  // the spare instance for received apps (SPEC 6.4, 6.5).
   override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
@@ -27,7 +27,7 @@ class HatchRuntimePackage : Package {
         if (Application.getProcessName().endsWith(":engine")) return
         Foreground.init(application)
         SharedApps.startSeeding(application)
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Instances.warmSpare(application) }, 5_000)
+        Instances.watchSpare(application)
       }
     })
 
