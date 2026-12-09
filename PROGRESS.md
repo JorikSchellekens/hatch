@@ -1966,3 +1966,14 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   plans. `claude auth login --console` is API billing. Source:
   https://code.claude.com/docs/en/authentication. Local CLI 2.1.337 has --session-id, --resume and
   --input-format stream-json.
+
+## Smoothness on build 240, S23 Ultra at 120 Hz (2026-12-09, adb gfxinfo, 3 rounds each)
+- Cold first round after install (drawer + sheet together): 1736 frames, 4.8% missed the deadline, p50 12 ms, p95 22 ms, p99 34 ms, 73 slow bitmap uploads (icons uploading the first time).
+- Warm drawer (open, scroll down and up, close): 965 frames, 2.1% janky, p50 11 ms, p95 13 ms, p99 16 ms, GPU p99 5 ms.
+- Warm conversation sheet (open, scroll, close): 1402 frames, 1.1% janky, p50 12 ms, p95 15 ms, p99 19 ms, GPU p99 8 ms.
+- Next: the cold first open (icon bitmaps) is where jank is; prewarm the drawer icons after start.
+
+## Build 240 import on the phone (2026-12-09)
+- `HatchImport`: home/vaping.puffs 25 and home/vaping.cravings 1 came over; the top-up added 0 because every old line was written by home (the home buttons). So the re-homing rule cannot tell a home button's records from home's own.
+- Wean Off was changed by Hatch (e42d50a) to copy them from home's records once; that needs the owner's data answer (asked).
+- Last night's after-update reply claimed "it keeps your logged puffs" without having seen them: fix replies must not promise data they did not check.
