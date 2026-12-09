@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object GroupsEngine {
   private const val TAG = "HatchGroups"
+  private const val IMPORT_TAG = "HatchImport"
   private const val LINGER_MS = 2 * 60 * 1000L
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
   /** Calls that wait on other phones: up to 3 minutes. */
@@ -71,6 +72,16 @@ object GroupsEngine {
         if (ev.optString("type") == "ready") {
           backoffMs = 1000L
           ready.complete(Unit)
+        }
+        // The one-time import's outcome (packages/bare/src/legacy.js importLines):
+        // app ids, collection names and counts only. `adb logcat -d -s HatchImport`.
+        if (ev.optString("type") == "import") {
+          val lines = ev.optJSONArray("lines") ?: JSONArray()
+          for (i in 0 until lines.length()) {
+            val line = lines.optString(i)
+            Log.i(IMPORT_TAG, line)
+            AppLog.append("groups", line)
+          }
         }
         val copy = synchronized(listeners) { listeners.toList() }
         copy.forEach { runCatching { it(ev) } }

@@ -113,6 +113,11 @@ Phone A and phone B.
       A new message from the other phone (once it has this APK too) arrives.
 - [ ] Say so if anything is missing: the old files are still on the phone and nothing was
       deleted, so it can be imported again by a fix.
+- [ ] Re-homing top-up (phone that already ran the v1 import, e.g. the owner's): install the
+      fix/import-rehome build, open Hatch, then `adb logcat -d -s HatchImport`. Expect a line
+      `import top-up: marker v2, ...` and `re-homed home/vaping.puffs -> break-my-vaping/vaping.puffs:
+      N added of N` (and vaping.cravings if it was home-owned too). Wean Off shows its old puffs.
+      A second start logs only `import done before: marker v2, ...`.
 
 **Two-device personal sync**
 - [ ] A: Home settings shows **Your devices** with this phone. Tap **Add a device**: a code

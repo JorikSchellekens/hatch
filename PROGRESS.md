@@ -1,6 +1,14 @@
 # Hatch progress
 
 ## Status
+- 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
+  Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
+  (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now
+  re-homes a hatch.data collection owned by `home` (or nobody) to the app that wrote most of its
+  versions; marker v2; a v1 marker gets a top-up of only the re-homed collections; every run
+  skips ids already there. The outcome is logged under `HatchImport` (GroupsEngine.kt, names and
+  counts only). Tests: legacy.test.js 6 (3 new). Kotlin: CI compile only. Phone check: TESTING.md
+  "The import".
 - 2026-12-08: UX pass on talking to Hatch (branch ux-pass, hatchd 0.8.11; audit and plan in
   design/UX_PASS.md). Voice everywhere: a mic in the bar's typing field and the sheet's reply box
   (app/src/bar/Dictate.tsx, rules in dictateRules.ts: tap = words into the field, hold = talk

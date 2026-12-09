@@ -782,7 +782,15 @@ On the first engine start after the update (`--legacy files/hatch`), what apps s
 old APIs becomes records in each app's personal namespace; `groups/imported.json` marks it done
 and keeps the report. The old files stay where they were (a later release can remove them).
 - `data/<name>.jsonl` (hatch.data): collection `<name>` in the owner app's namespace, same ids
-  and `at`; the newest line wins, deletes stay deleted.
+  and `at`; the newest line wins, deletes stay deleted. Re-homing: when the owner line names a
+  widget host (`home`) or nobody, the collection goes to the app that wrote most of its version
+  lines (each has `app`); with no such app it stays with the owner (no owner: skipped).
+- Every run puts a record only when its id is not there yet. The marker has `v: 2`; a phone with
+  a v1 marker (imported before re-homing) gets a top-up on its next start: only the re-homed
+  hatch.data collections (never store/shared), merged into the report (`rehomed`); the v1 copy
+  under `home` stays but is no longer reported as imported.
+- The outcome (app ids, collection names, counts; never values) goes to logcat under the tag
+  `HatchImport` on every engine start (`adb logcat -d -s HatchImport`).
 - `store/<app>.json` (useStore, hatch.store): collection `store`, id = key, `{key, value}`.
 - `shared/<app>.log` (Yjs): `useShared` keys in `shared` (`{key, value}`), `useSharedList` items
   (and `useShared` arrays too big for one record) in `lists` (id `<key>-<index>`,

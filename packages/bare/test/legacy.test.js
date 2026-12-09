@@ -249,3 +249,131 @@ test('old groups keep their keys and members: records, files, and new writes syn
   assert.equal((await a.totals({ ...S, c: 'expenses' })).count, 3);
   assert.equal((await b.totals({ ...S, c: 'expenses' })).count, 3);
 });
+
+// Re-homing: DataStore.kt gave a collection to the app that appended first, and
+// a home widget often did. Such a collection goes to the app that wrote most of it.
+const HOME_PUFFS = [
+  { meta: { owner: 'home', created: 1_700_000_000_000 } },
+  { id: 'p1', at: 1_700_000_000_000, app: 'home', v: { strength: 2 } },
+  { id: 'p2', at: 1_700_000_100_000, app: 'break-my-vaping', v: { strength: 5 } },
+  { id: 'p3', at: 1_700_000_200_000, app: 'break-my-vaping', v: { strength: 7 } },
+  { id: 'p1', at: 1_700_000_000_000, app: 'break-my-vaping', v: { strength: 3 } },
+];
+const jsonl = (lines) => lines.map((x) => JSON.stringify(x)).join('\n') + '\n';
+
+test('readLegacy: a collection owned by home (or nobody) goes to the app that wrote most of it', async () => {
+  const root = tmpRoot();
+  try {
+    fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
+    // home with only home versions: stays with home
+    fs.writeFileSync(path.join(root, 'data', 'home.notes.jsonl'), jsonl([{ meta: { owner: 'home' } }, { id: 'n1', at: 1, app: 'home', v: { t: 'a' } }]));
+    // no owner line: the writing app; no owner and no app: skipped as before
+    fs.writeFileSync(path.join(root, 'data', 'water.glasses.jsonl'), jsonl([{ id: 'g1', at: 1, app: 'water', v: { ml: 250 } }, { id: 'g2', at: 2, app: 'home', v: { ml: 200 } }]));
+    fs.writeFileSync(path.join(root, 'data', 'orphan.jsonl'), jsonl([{ id: 'o1', at: 1, v: { x: 1 } }]));
+    const { ops, skipped, collections } = await readLegacy(root);
+    const where = (c) => [...new Set(ops.filter((o) => o.c === c).map((o) => o.ns))];
+    assert.deepEqual(where('vaping.puffs'), ['break-my-vaping']);
+    assert.deepEqual(ops.filter((o) => o.c === 'vaping.puffs').map((o) => [o.id, o.at, o.v.strength]), [['p2', 1_700_000_100_000, 5], ['p3', 1_700_000_200_000, 7], ['p1', 1_700_000_000_000, 3]]);
+    assert.deepEqual(where('home.notes'), ['home']);
+    assert.deepEqual(where('water.glasses'), ['water']);
+    assert.deepEqual(skipped, [{ app: null, what: 'hatch.data orphan', why: 'no owner app' }]);
+    assert.deepEqual(collections.filter((x) => x.from !== undefined).map((x) => [x.from, x.ns, x.c]), [['home', 'break-my-vaping', 'vaping.puffs'], [null, 'water', 'water.glasses']]);
+    // the top-up reads only what re-homing moves
+    const top = await readLegacy(root, { only: 'rehomed' });
+    assert.deepEqual([...new Set(top.ops.map((o) => o.ns + '/' + o.c))], ['break-my-vaping/vaping.puffs', 'water/water.glasses']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a phone imported before re-homing (v1 marker) gets a top-up of the re-homed collections only, once', async (t) => {
+  const root = tmpRoot();
+  fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
+  fs.writeFileSync(path.join(root, 'data', 'home.notes.jsonl'), jsonl([{ meta: { owner: 'home' } }, { id: 'n1', at: 1, app: 'home', v: { t: 'a' } }]));
+  fs.writeFileSync(path.join(root, 'store', 'break-my-vaping.json'), JSON.stringify({ lastTab: 'week', goal: 10 }));
+  const testnet = await createTestnet(3);
+  const engines = [];
+  t.after(async () => {
+    for (const e of engines) await e.close().catch(() => {});
+    await testnet.destroy();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const dir = path.join(root, 'groups');
+  const events = [];
+  const open = async (legacyRoot) => {
+    const e = new Engine({ dir, legacyRoot, swarm: { bootstrap: testnet.bootstrap }, onEvent: (ev) => events.push(ev) });
+    engines.push(e);
+    await e.ready();
+    return e;
+  };
+  const ns = 'break-my-vaping';
+
+  // The state the v1 import left, and what the person did since the update.
+  let a = await open(null);
+  for (const [id, at, strength] of [['p1', 1_700_000_000_000, 3], ['p2', 1_700_000_100_000, 5], ['p3', 1_700_000_200_000, 7]]) await a.put({ ...P('home'), c: 'vaping.puffs', id, v: { strength }, at });
+  await a.put({ ...P('home'), c: 'home.notes', id: 'n1', v: { t: 'a' }, at: 1 });
+  await a.put({ ...P(ns), c: 'store', id: 'lastTab', v: { key: 'lastTab', value: 'month' } }); // changed since; `goal` deleted since
+  await a.put({ ...P(ns), c: 'vaping.puffs', id: 'p2', v: { strength: 9, note: 'edited' }, at: 1_700_000_100_000 }); // same id, changed after the update
+  const v1 = {
+    v: 1, at: 1_765_000_000_000, records: 6,
+    collections: [{ ns: 'home', c: 'vaping.puffs', old: 'hatch.data', count: 3 }, { ns: 'home', c: 'home.notes', old: 'hatch.data', count: 1 }, { ns, c: 'store', old: 'useStore', count: 2 }],
+    skipped: [{ app: 'pomodoro', what: 'useStore', why: 'the file does not parse' }], groups: [],
+  };
+  fs.writeFileSync(path.join(dir, 'imported.json'), JSON.stringify(v1));
+  await a.close();
+
+  a = await open(root);
+  const puffs = await a.records({ ...P(ns), c: 'vaping.puffs', order: 'oldest', limit: 50 });
+  assert.deepEqual(puffs.items.map((r) => [r.id, r.at, r.strength, r.note]), [
+    ['p1', 1_700_000_000_000, 3, undefined],
+    ['p2', 1_700_000_100_000, 9, 'edited'],
+    ['p3', 1_700_000_200_000, 7, undefined],
+  ]);
+  // store/ and shared/ untouched; the home copy is still there
+  const store = await a.records({ ...P(ns), c: 'store', order: 'id', limit: 50 });
+  assert.deepEqual(store.items.map((r) => [r.id, r.value]), [['lastTab', 'month']]);
+  assert.equal((await a.totals({ ...P('home'), c: 'vaping.puffs' })).count, 3);
+  // the marker: v2, v1's report with the re-homed collection in place of the home copy
+  const report = a.importReport();
+  assert.equal(report.v, 2);
+  assert.equal(report.at, v1.at);
+  assert.equal(report.records, 6 + 2);
+  assert.deepEqual(report.collections.map((x) => [x.ns, x.c, x.old, x.count]), [['home', 'home.notes', 'hatch.data', 1], [ns, 'store', 'useStore', 2], [ns, 'vaping.puffs', 'hatch.data', 2]]);
+  assert.deepEqual(report.rehomed, [{ from: 'home', ns, c: 'vaping.puffs', count: 2, found: 3 }]);
+  assert.deepEqual(report.skipped, v1.skipped);
+  assert.deepEqual(Object.fromEntries((await a.catalog({ ns })).map((x) => [x.c, x.old])), { store: 'useStore', 'vaping.puffs': 'hatch.data' });
+  assert.equal((await a.catalog({ ns: 'home' })).find((x) => x.c === 'vaping.puffs').old, undefined);
+  // the outcome as log lines: names and counts, no values
+  const ev = events.find((x) => x.type === 'import' && x.mode === 'topup');
+  assert.ok(ev.lines.includes('re-homed home/vaping.puffs -> break-my-vaping/vaping.puffs: 2 added of 3'), ev.lines.join('\n'));
+  assert.ok(!JSON.stringify(ev).includes('edited'));
+
+  // A second start: nothing more
+  await a.del({ ...P(ns), c: 'vaping.puffs', id: 'p3' });
+  await a.close();
+  events.length = 0;
+  a = await open(root);
+  assert.equal(await a.get({ ...P(ns), c: 'vaping.puffs', id: 'p3' }), null);
+  assert.deepEqual(a.importReport(), report);
+  assert.deepEqual(events.filter((x) => x.type === 'import').map((x) => x.mode), ['done']);
+});
+
+test('fresh install: a home-owned collection lands with its app; one only home wrote stays with home', async (t) => {
+  const root = tmpRoot();
+  fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
+  fs.writeFileSync(path.join(root, 'data', 'home.notes.jsonl'), jsonl([{ meta: { owner: 'home' } }, { id: 'n1', at: 1, app: 'home', v: { t: 'a' } }]));
+  const testnet = await createTestnet(3);
+  const e = new Engine({ dir: path.join(root, 'groups'), legacyRoot: root, swarm: { bootstrap: testnet.bootstrap } });
+  t.after(async () => {
+    await e.close().catch(() => {});
+    await testnet.destroy();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await e.ready();
+  assert.equal((await e.totals({ ...P('break-my-vaping'), c: 'vaping.puffs' })).count, 3);
+  assert.equal((await e.totals({ ...P('home'), c: 'vaping.puffs' })).count, 0);
+  assert.equal((await e.get({ ...P('home'), c: 'home.notes', id: 'n1' })).t, 'a');
+  const r = e.importReport();
+  assert.equal(r.v, 2);
+  assert.deepEqual(r.rehomed, [{ from: 'home', ns: 'break-my-vaping', c: 'vaping.puffs', count: 3, found: 3 }]);
+});

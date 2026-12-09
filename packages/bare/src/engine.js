@@ -20,7 +20,7 @@ import path from 'path';
 import { Scope, NS_RE, C_RE, ID_RE, MAX_VALUE } from './scope.js';
 import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
-import { legacyGroups, importLegacy, readImported } from './legacy.js';
+import { legacyGroups, importLegacy, readImported, importLines, MARK_V } from './legacy.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
@@ -146,8 +146,14 @@ export class Engine {
     const personal = this._personalEntry();
     if (!personal) await this._newPersonal();
     else if (personal.rec.removed) await this._newPersonal(personal);
+    // No marker: the full import. A v1 marker: the top-up (re-homed hatch.data
+    // collections only). A failed run marks nothing, so the next start tries again.
     if (!imported && this.legacyRoot) this.imported = await importLegacy(this, this.legacyRoot);
-    else this.imported = imported;
+    else if (imported && !(imported.v >= MARK_V) && this.legacyRoot) this.imported = (await importLegacy(this, this.legacyRoot, imported)) ?? imported;
+    else {
+      this.imported = imported;
+      if (imported) this.onEvent({ type: 'import', mode: 'done', lines: importLines(imported, 'done before') });
+    }
     this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
     await this.shares.ready();
     return { device: this.device };
