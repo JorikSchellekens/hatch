@@ -42,6 +42,8 @@ const PERMISSIONS = [
   'android.permission.HIGH_SAMPLING_RATE_SENSORS',
   'android.permission.READ_CONTACTS',
   'android.permission.READ_CALENDAR',
+  // Media rules (a new screenshot or photo): asked only when such a rule is on (RuleAccess "photos").
+  'android.permission.READ_MEDIA_IMAGES',
   // Services, storage, packages
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
@@ -57,6 +59,8 @@ const PERMISSIONS = [
   'com.termux.permission.RUN_COMMAND',
 ];
 const LEGACY_BT = ['android.permission.BLUETOOTH', 'android.permission.BLUETOOTH_ADMIN'];
+/** Before Android 13 the photos permission is the storage read one. */
+const LEGACY_STORAGE = ['android.permission.READ_EXTERNAL_STORAGE'];
 
 function withManifest(config) {
   return withAndroidManifest(config, (cfg) => {
@@ -70,6 +74,11 @@ function withManifest(config) {
     for (const name of LEGACY_BT) {
       const p = byName.get(name) || { $: { 'android:name': name } };
       p.$['android:maxSdkVersion'] = '30';
+      if (!byName.has(name)) perms.push(p);
+    }
+    for (const name of LEGACY_STORAGE) {
+      const p = byName.get(name) || { $: { 'android:name': name } };
+      p.$['android:maxSdkVersion'] = '32';
       if (!byName.has(name)) perms.push(p);
     }
     // BLUETOOTH_SCAN must NOT carry neverForLocation (SPEC section 9): Hatch apps may derive location.

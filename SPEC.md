@@ -883,7 +883,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   `{"match": "(\\d+)\\s*min", "number": {"op": "<=", "value": 2}}`; posted and updated
   notifications both count, ongoing ones too, and one notification fires once while it is
   showing unless `every`), `calendar` (an event
-  starts or ends, optionally minutes before), `data` (a record added to a collection),
+  starts or ends, optionally minutes before), `media` (a new screenshot or camera photo:
+  `{path}` is a private copy Claude can read, `{uri}` the picture), `data` (a record added to a collection),
   `event` (an app emitted it), `manual` (only when run by hand).
 - **States (`if`, all must hold):** `time` (between two times, across midnight), `day`,
   `place` (at or away), `wifi`, `bluetooth`, `charging`, `battery` (compared with a level),

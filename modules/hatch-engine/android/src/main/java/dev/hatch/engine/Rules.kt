@@ -443,6 +443,8 @@ object Rules {
         res.put("type", s.optString("type"))
         if (!res.optBoolean("ok", true)) ok = false
         done.put(res)
+        // A claude answer said there is nothing for this rule (a screenshot that is not a ticket): the rest is skipped.
+        if (res.optBoolean("stop")) break
       }
       rec.put("steps", done).put("ok", ok)
     } catch (e: Exception) {

@@ -9,7 +9,7 @@
 //   if:   states, all    [{ type: "charging", on: true }, ...]
 //   do:   steps          [{ type: "notify", body: "..." }, ...]
 
-export const TRIGGERS = ['time', 'once', 'interval', 'sun', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'headphones', 'appOpened', 'notification', 'calendar', 'data', 'event', 'manual'];
+export const TRIGGERS = ['time', 'once', 'interval', 'sun', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'headphones', 'appOpened', 'notification', 'calendar', 'media', 'data', 'event', 'manual'];
 export const STATES = ['time', 'day', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'dnd', 'headphones', 'data'];
 export const STEPS = ['action', 'notify', 'write', 'open', 'speak', 'play', 'dnd', 'ringer', 'volume', 'torch', 'timer', 'alarm', 'emit', 'claude'];
 
@@ -186,6 +186,12 @@ function cleanTrigger(t, ctx, errors) {
       if (before == null) return errors.push('calendar "before" is minutes from 0 to 120'), null;
       const contains = str(t.contains, 60);
       return { type, on, ...(before ? { before } : {}), ...(contains ? { contains } : {}) };
+    }
+    case 'media': {
+      // A new screenshot or camera photo on the phone. {path}: a private copy Claude can read; {uri}: the picture.
+      const kind = t.kind ?? 'screenshot';
+      if (!MEDIA_KINDS.includes(kind)) return errors.push('media "kind" must be "screenshot" or "photo"'), null;
+      return { type, kind };
     }
     case 'data': {
       const where = dataOf(t, ctx, errors, 'data');
@@ -533,7 +539,7 @@ export function musicUri(raw) {
 // ---- Android settings (mirror: RuleAccess.kt of) ------------------------------------
 
 /** Android settings only the owner can switch on, in the order they are listed. */
-export const ACCESS_KINDS = ['notifications', 'notificationAccess', 'usageAccess', 'backgroundLocation', 'location', 'exactAlarm', 'dndAccess', 'calendar', 'bluetooth'];
+export const ACCESS_KINDS = ['notifications', 'notificationAccess', 'usageAccess', 'backgroundLocation', 'location', 'exactAlarm', 'dndAccess', 'calendar', 'bluetooth', 'photos'];
 const TIMED = ['time', 'once', 'interval', 'sun', 'calendar'];
 
 /**
@@ -550,6 +556,7 @@ export function accessOf(rule) {
   if (t.type === 'wifi' || t.type === 'sun') out.add('location');
   if (t.type === 'calendar') out.add('calendar');
   if (t.type === 'bluetooth') out.add('bluetooth');
+  if (t.type === 'media') out.add('photos');
   if (TIMED.includes(t.type)) out.add('exactAlarm');
   for (const c of rule?.if ?? []) {
     if (c.type === 'place') out.add('backgroundLocation');
@@ -605,8 +612,11 @@ export function whenLine(t, { today = null } = {}) {
       const off = t.offset ? `${Math.abs(t.offset)} min ${t.offset < 0 ? 'before' : 'after'} ` : 'at ';
       return `${t.days ? `${daysLine(t.days)}, ` : ''}${off}${t.event}`;
     }
-    case 'place':
-      return t.on === 'leave' ? `when you leave ${t.place}` : `when you get to ${t.place}`;
+    case 'place': {
+      const where = t.kind ? `a ${t.kind === 'atm' ? 'cash machine' : t.kind === 'post' ? 'post office' : t.kind}` : t.place;
+      if (t.kind) return t.on === 'leave' ? `when you leave ${where}` : `when you're near ${where}`;
+      return t.on === 'leave' ? `when you leave ${where}` : `when you get to ${where}`;
+    }
     case 'wifi':
       return t.on === 'disconnect' ? `when you leave ${t.ssid ?? 'Wi-Fi'}` : `when you join ${t.ssid ?? 'Wi-Fi'}`;
     case 'bluetooth':
@@ -625,6 +635,8 @@ export function whenLine(t, { today = null } = {}) {
       return t.number ? `when ${pkgName(t)} says ${t.number.op} ${t.number.value}` : t.contains ? `when ${pkgName(t)} says "${t.contains}"` : `when ${pkgName(t)} notifies you`;
     case 'calendar':
       return t.before ? `${t.before} min before events` : t.on === 'end' ? 'when events end' : 'when events start';
+    case 'media':
+      return t.kind === 'photo' ? 'when you take a photo' : 'when you take a screenshot';
     case 'data':
       return `when you add to ${t.app ? `${t.app} ` : ''}${t.collection}`;
     case 'event':

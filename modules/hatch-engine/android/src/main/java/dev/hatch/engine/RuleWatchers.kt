@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioDeviceCallback
@@ -30,6 +31,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -45,6 +47,7 @@ import dev.hatch.launcher.Launcher
 import dev.hatch.runtime.GroupsEngine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.Instant
 
 /**
@@ -66,6 +69,10 @@ import java.time.Instant
  *    launcher, recents, a notification); without it, Launcher.launchObservers
  *    (apps opened from Hatch's home only). Hatch apps always come from there.
  *  - data: the data engine's change events (personal records); event: Rules.emit.
+ *  - media: a ContentObserver on MediaStore images (needs the photos
+ *    permission). Each new screenshot or camera photo is copied to
+ *    rules/media (private; the last MEDIA_KEEP, at most a day) so a claude
+ *    step can read it ({path}); {uri} is the picture itself.
  */
 object RuleWatchers {
   private const val TAG = Rules.TAG

@@ -38,6 +38,12 @@ const oldFile = () => path.join(priv(), 'automations.json');
 export const MANAGER = 'automations';
 /** Background Claude tasks a day, across all rules (owner 2026-12-07: "a small daily cap"). */
 export const CLAUDE_PER_DAY = 3;
+/**
+ * Claude steps that only read and answer ("answer": no app changes), a day.
+ * A policy cap, not a measurement: a screenshot rule may run often, and each
+ * answer costs the owner's usage.
+ */
+export const ASK_PER_DAY = 20;
 
 export const rulesPath = (appId) => path.join(apps.appDir(appId), 'rules.json');
 
@@ -624,14 +630,17 @@ export function withoutRequests(answer) {
 // ---- background Claude: the daily cap -----------------------------------------------
 
 /** Takes one of today's background Claude tasks. {ok, used, left}. */
-export function claudeTake({ app, rule, now = new Date() } = {}) {
+export function claudeTake({ app, rule, ask = false, now = new Date() } = {}) {
   const day = today(now);
   const j = readJson(claudeFile(), {});
-  const runs = Array.isArray(j.runs) ? j.runs.filter((r) => r.day === day) : [];
-  if (runs.length >= CLAUDE_PER_DAY) return { ok: false, used: runs.length, left: 0 };
-  runs.push({ day, t: now.getTime(), app, rule });
-  writeJson(claudeFile(), { runs });
-  return { ok: true, used: runs.length, left: CLAUDE_PER_DAY - runs.length };
+  const all = Array.isArray(j.runs) ? j.runs.filter((r) => r.day === day) : [];
+  // Changes and answers have their own caps.
+  const mine = all.filter((r) => !!r.ask === ask);
+  const cap = ask ? ASK_PER_DAY : CLAUDE_PER_DAY;
+  if (mine.length >= cap) return { ok: false, used: mine.length, left: 0 };
+  all.push({ day, t: now.getTime(), app, rule, ...(ask ? { ask: true } : {}) });
+  writeJson(claudeFile(), { runs: all });
+  return { ok: true, used: mine.length + 1, left: cap - mine.length - 1 };
 }
 
 // ---- migration of the 2026-12-06 automations -----------------------------------------

@@ -195,7 +195,7 @@ declare module 'hatch' {
   };
   export type PhoneState = { charging: boolean; battery: number | null; wifi: string | null; bluetooth: string[]; headphones: boolean; screen: boolean; dnd: boolean; places?: string[]; time: string };
   /** Android settings rules may need. Hatch never turns them on itself: openSettings shows the owner the switch. */
-  export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
+  export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos';
   export type HatchAutomations = {
     /** Replaces this app's rules from code (rules.json ones stay). Throws with the problems if one is invalid. */
     set(rules: Rule[]): Promise<void>;

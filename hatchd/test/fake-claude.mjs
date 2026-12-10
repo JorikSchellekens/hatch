@@ -38,6 +38,8 @@
 //   RM_RF[id]     deletes ../id with Bash instead of asking Hatch (hatchd must put it back)
 //   WITH_RULES    also writes rules.json with a valid rule that runs addGlass (SPEC 6.9)
 //   BAD_RULES     writes rules.json with a rule at "25:00"; the fix round writes a valid one
+// A rule's background question ("background question from the automation", --json-schema) answers
+// "fake <name>" for each value, or {skip: true} with SKIP_ME.
 // Rule prompts ("You manage Hatch rules") answer by the owner's words, see below. A rule's
 // background Claude task ("background task from the automation") changes index.tsx and ends
 // with a SUMMARY line.
@@ -62,7 +64,17 @@ if (args[0] === 'auth' && args[1] === 'status') {
 if (args.includes('--json-schema')) {
   const prompt = args[args.length - 1];
   let structured;
-  if (/You manage Hatch rules/.test(prompt)) {
+  if (/background question from the automation/.test(prompt)) {
+    // A rule's claude step with "answer" (ruleAsk.mjs): SKIP_ME skips, else each value is "fake <name>",
+    // and "notes" counts the notification lines it was given.
+    const schema = JSON.parse(args[args.indexOf('--json-schema') + 1]);
+    if (/SKIP_ME/.test(prompt)) structured = { skip: true };
+    else {
+      structured = { skip: false };
+      for (const k of Object.keys(schema.properties)) if (k !== 'skip') structured[k] = `fake ${k}`;
+      if ('notes' in schema.properties) structured.notes = String((/notifications from the last 24 hours[^\n]*\n([\s\S]*)$/.exec(prompt)?.[1] || '').split('\n').filter((l) => /^\d\d:\d\d /.test(l)).length);
+    }
+  } else if (/You manage Hatch rules/.test(prompt)) {
     // Rules (SPEC 6.9): answers keyed on the owner's words.
     const said = /The owner said[^:]*:\n\n"([\s\S]*?)"\n\nNow:/.exec(prompt)?.[1] || '';
     const items = JSON.parse(/Their rules \(JSON\):\n(.*)\n/.exec(prompt)?.[1] || '[]');

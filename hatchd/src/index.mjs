@@ -78,8 +78,9 @@
 //                                         rule; id is the rule's key "<app>/<id>". The switch is native now:
 //                                         hatch.automations.setEnabled; automationSet answers an error)
 //   {type:"rulesSync"} -> {type:"rulesSync", changed} (compile every app's rules.json again)
-//   {type:"ruleTask", requestId, appId, prompt, rule} -> {type:"ruleTaskDone", requestId, commit?, line?, skipped?, error?}
-//                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 a day)
+//   {type:"ruleTask", requestId, appId, prompt, rule, answer?, notifications?} -> {type:"ruleTaskDone", requestId, commit?, line?, answer?, skip?, skipped?, error?}
+//                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 changes a day;
+//                                         with "answer" it only reads and answers those values, ruleAsk.mjs, at most 20 a day)
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
 //   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
 //                                         clears its ready or needs line, appStatus.mjs)
