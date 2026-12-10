@@ -77,6 +77,20 @@ Compare with research/premium/icons-2026-12-10/sheet-dark.png.
       touches the circle's edge.
 - [ ] Say "make a new icon for Budget": only icon.svg (maybe color) changes and the drawer shows
       a custom mark, not a wallet.
+## Drawer opens with search ready (APK after apps/drawer-search, shipped home)
+Use a home that is the shipped one: a fresh install, or Rescue, Reset home screen (Undo brings
+yours back afterwards).
+1. [ ] Swipe up to open the drawer: the field at the top ("Search apps or ask Hatch") has the
+       cursor and the keyboard is up. The whole A-Z list is still there under it.
+2. [ ] Type the first few letters of an app: the list filters with each letter, the drawer stays
+       open, and the Ask/Make row shows under the results. Enter opens the best match.
+3. [ ] Type words that name no app, then Enter: the drawer closes and Hatch takes them, as Enter
+       in the Hatch bar does.
+4. [ ] Open the drawer, drag the list: the keyboard goes away and the whole drawer shows.
+5. [ ] Open the drawer, press Back: the keyboard closes first; Back again closes the drawer.
+       Open it again: the field is empty and focused.
+6. [ ] With the drawer closed, tap the Hatch bar and type an app name: the drawer opens with the
+       results, the top field is hidden, and typing on does not close the bar or the drawer.
 
 ## Opening an app without jank (APK after perf/open-jank)
 

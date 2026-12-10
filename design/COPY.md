@@ -801,6 +801,8 @@ chat and History is `fixing.request`.
 | `drawer.noMatch` | No apps called "{query}" |
 | `drawer.make` | Make: {query} |
 | `drawer.ask` | Ask: {query} (a question or an automation: "what automations do I have", "remind me at 9"; sent without forcing a new app) |
+| `drawer.search` | Search apps or ask Hatch |
+| `drawer.search.clear` | Clear search |
 | `home.a11y.madeBadge` | Made with Hatch |
 
 ---

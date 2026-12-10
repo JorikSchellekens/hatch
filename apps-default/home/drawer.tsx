@@ -11,12 +11,16 @@
 // (drawerPull.ts decides when the drawer starts following; drawerMotion.ts
 // how far it moves and where it settles). Back and Home close it too
 // (index.tsx).
+//
+// Search: the field at the top acts like the Hatch bar (SearchField below).
+// Opening the drawer focuses it with the keyboard up, so you can type an app
+// name at once; dragging the list puts the keyboard away.
 import React from 'react';
-import { SectionList, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, SectionList, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, GestureStateManager, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
-import { ItemCell, Text, matchesQuery, useHaptics, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
+import { Icon, ItemCell, Text, matchesQuery, useHaptics, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
 import { dragProgress } from './drawerMotion';
 import { PULL_NEVER, PULL_START, justClosed, listOffset, pullAnchor, pullVerdict } from './drawerPull';
 import { estimatedOffset, scrubTouch, sectionFor } from './letterScrub';
@@ -71,10 +75,16 @@ export type HomeDrawerProps<T extends LauncherItem> = {
   onHandleDrag: (phase: 'move' | 'end', dy: number, vy: number) => void;
   /** A pull on the list at its top ended: `dist` dp down from where it started, `vy` dp/s. */
   onPullEnd: (dist: number, vy: number) => void;
+  /**
+   * The search field at the top. `open` focuses it with the keyboard up;
+   * false puts its own keyboard away (never the Hatch bar's). Leave it out to
+   * hide the field (index.tsx does while the person types in the Hatch bar).
+   */
+  search?: SearchFieldProps;
 };
 
 export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
-  const { items, query, columns, renderItem, handlers, footer, emptyText, bottomInset, progress, height, onHandleDrag, onPullEnd } = props;
+  const { items, query, columns, renderItem, handlers, footer, emptyText, bottomInset, progress, height, onHandleDrag, onPullEnd, search } = props;
   const t = useTheme();
 
   const filtered = React.useMemo(() => {
@@ -209,6 +219,7 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
       <View style={{ height: HANDLE_H, alignItems: 'center', justifyContent: 'center' }} {...handle}>
         <View style={{ width: 32, height: 4, borderRadius: 2, backgroundColor: t.colors.onSurfaceVariant, opacity: 0.4 }} />
       </View>
+      {search ? <SearchField {...search} /> : null}
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
           <AnimatedSectionList
@@ -217,6 +228,8 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
             keyExtractor={(row, i) => row.map((r) => r.key).join(',') || String(i)}
             stickySectionHeadersEnabled={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            onScrollBeginDrag={() => Keyboard.dismiss()}
             overScrollMode="never"
             scrollEventThrottle={16}
             onScroll={onScrollUI}
@@ -257,6 +270,78 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
       </GestureDetector>
       {!query.trim() && letters.length > SCRUBBER_MIN_LETTERS ? (
         <Scrubber letters={letters} onLetter={onLetter} bottomInset={bottomInset} />
+      ) : null}
+    </View>
+  );
+}
+
+type SearchFieldProps = {
+  open: boolean;
+  value: string;
+  onChange: (text: string) => void;
+  onSubmit: () => void;
+  placeholder: string;
+  clearLabel: string;
+};
+
+/**
+ * The drawer's search field. It works like the Hatch bar: apps filter as you
+ * type, and Enter opens the best match or else sends the words to Hatch
+ * (index.tsx). `open` focuses it; closing puts away only its own keyboard, so
+ * typing in the Hatch bar is never interrupted.
+ */
+function SearchField({ open, value, onChange, onSubmit, placeholder, clearLabel }: SearchFieldProps) {
+  const t = useTheme();
+  const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
+  React.useEffect(() => {
+    if (open) {
+      const id = setTimeout(() => input.current?.focus(), 60);
+      return () => clearTimeout(id);
+    }
+    if (input.current?.isFocused()) {
+      input.current.blur();
+      Keyboard.dismiss();
+    }
+    return undefined;
+  }, [open]);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginHorizontal: t.space.lg,
+        marginBottom: t.space.sm,
+        paddingLeft: t.space.lg,
+        paddingRight: t.space.xs,
+        minHeight: 48,
+        borderRadius: 999,
+        backgroundColor: t.colors.surfaceContainerHigh,
+      }}
+    >
+      <Icon name="magnify" size={22} color="onSurfaceVariant" />
+      <TextInput
+        ref={input}
+        value={value}
+        onChangeText={onChange}
+        onSubmitEditing={onSubmit}
+        placeholder={placeholder}
+        placeholderTextColor={t.colors.onSurfaceVariant}
+        returnKeyType="go"
+        autoCorrect={false}
+        autoCapitalize="none"
+        selectionColor={t.colors.primary}
+        style={{ flex: 1, color: t.colors.onSurface, fontSize: 16, paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}
+      />
+      {value ? (
+        <Pressable
+          onPress={() => onChange('')}
+          accessibilityRole="button"
+          accessibilityLabel={clearLabel}
+          hitSlop={8}
+          style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Icon name="close" size={20} color="onSurfaceVariant" />
+        </Pressable>
       ) : null}
     </View>
   );

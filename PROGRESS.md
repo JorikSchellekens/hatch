@@ -42,6 +42,13 @@
   checks any icon.svg without a current glyph.json after the built-in update at start, and the
   icon.svg of other apps a turn touched. Sheet: research/premium/icons-2026-12-10/. Kotlin: CI
   compile only; the look on the S23 needs the owner's eye (TESTING.md "Icons, recipe 2").
+- 2026-12-10: Drawer search lifted from the owner's phone into the shipped home (branch
+  apps/drawer-search; phone commits dc2cda4, b39cb87, 3620578 from 2026-12-09, general behaviour
+  only). Opening the drawer focuses a search field at its top with the keyboard up; it works like
+  the Hatch bar (live filter, Ask/Make row, Enter opens the best app or asks Hatch); dragging the
+  list hides the keyboard; the field steps aside while typing in the bar. No kit or runtime
+  change (the bar cannot be focused from home). Copy keys drawer.search, drawer.search.clear.
+  Phone check: TESTING.md "Drawer opens with search ready".
 - 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
   Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
   (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now
