@@ -8,6 +8,23 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Mini-app icons stay drawn (APK after the "Icons never go blank" commit, fix/icons-vanish)
+
+Before this, any request for a mini-app icon at another size (the bar's Recent list, an app
+like Shelf calling launcher.miniApps.icon) deleted the file the grid and drawer showed, so
+icons went blank (only the "made with Hatch" dot left).
+
+1. [ ] Open the drawer and home: every mini-app icon is drawn.
+2. [ ] Open Shelf (or any app that lists every app's icon), let it load, go home.
+       Expect: every icon on home and in the drawer still drawn, also after a few minutes.
+3. [ ] Tap the bar, open the sheet's Recent list, close it. Open three mini-apps from the
+       drawer one after another, going home each time. Expect: no icon goes blank.
+4. [ ] In the drawer, search "esp" (Espresso) and a few other names: each result has its icon.
+5. [ ] Force-stop Hatch (Settings, Apps, Hatch, Force stop) and press Home. Expect: icons drawn
+       in the first frame, none blank.
+6. [ ] If any icon is blank: note which, what you did just before, and run
+       `adb shell run-as dev.hatch ls -R cache/app-icons | head -50`.
+
 ## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
 
 Kotlin compiled on the Mac (gradle compileDebugKotlin); none of this has run on a phone yet.

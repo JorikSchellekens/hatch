@@ -299,19 +299,25 @@ object AppIcon {
     return out
   }
 
-  /** PNG of the icon in the cache, for the grid (keyed by everything that changes it). */
+  @Volatile private var legacySwept = false
+
+  /**
+   * PNG of the icon in the cache, for the grid, the drawer, the bar and any
+   * app that asks (launcher.miniApps.icon). See IconFiles: other sizes are
+   * never deleted, so a URI handed out stays valid until the icon changes.
+   */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
-    val key = "${spec.stamp}|$size|$dark".hashCode().toUInt().toString(16)
-    val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
-    val f = File(dir, "$id-$key.png")
-    if (!f.exists()) {
-      dir.listFiles { x -> x.name.startsWith("$id-") }?.forEach { it.delete() }
-      val tmp = File(dir, "$id-$key.tmp")
-      tmp.outputStream().use { render(ctx, spec, size, dark).compress(Bitmap.CompressFormat.PNG, 100, it) }
-      tmp.renameTo(f)
+    val root = File(ctx.cacheDir, "app-icons")
+    if (!legacySwept) {
+      legacySwept = true
+      IconFiles.sweepLegacy(root)
     }
-    return f
+    return IconFiles.get(root, id, spec.stamp, size, dark) { out ->
+      val bmp = render(ctx, spec, size, dark)
+      bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+      bmp.recycle()
+    }
   }
 
   /** The Material Icons font and the glyph for `name` ("event", "monitor_heart"), for native dialogs. */
