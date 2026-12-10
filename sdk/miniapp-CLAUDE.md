@@ -192,13 +192,13 @@ rules you did not make, and only change the ones you were asked to.
   Optional: `"on": false`, `"cooldown"` (minutes between runs; default 1 for events).
 - **when** (one): `time {at "HH:MM", days? [1=Mon..7=Sun]}`, `once {at "YYYY-MM-DDTHH:MM"}`,
   `interval {minutes >= 15}`, `sun {event "sunrise"|"sunset", offset? minutes}`,
-  `place {place, on "arrive"|"leave"}` (a place the person saved in Automations),
+  `place {place, on "arrive"|"leave"}` (a place the person saved in Automations) or `place {kind: "pharmacy", on}` (near any pharmacy; also supermarket, cafe, station, gym, park, atm and more),
   `wifi {on "connect"|"disconnect", ssid?}`, `bluetooth {on, device?}`, `charging {on: true|false}`,
   `battery {below}`, `screen {on "on"|"off"|"unlock"}`, `headphones {on "connect"|"disconnect"}`,
   `appOpened {package}` (an Android app: opened from anywhere with usage access, else only
   from Hatch's home) or `{app}` (a Hatch app id),
   `notification {package, label?, contains?, match?, number?, every?}` (another app's notifications),
-  `calendar {on "start"|"end", before? minutes, contains?}`, `data {collection, app?}` (a record was added to this app's collection, or `app`'s),
+  `calendar {on "start"|"end", before? minutes, contains?}`, `media {kind "screenshot"|"photo"}` (a new picture: `{path}`, `{uri}`), `data {collection, app?}` (a record was added to this app's collection, or `app`'s),
   `event {name, app?}` (an app emitted it), `manual {}` (only Run now).
 - **if** (all must hold, optional): `time {from, to}`, `day {days}`, `place {place, at}`,
   `wifi {ssid?, on}`, `bluetooth {device?, on}`, `charging {on}`, `battery {op, value}`,

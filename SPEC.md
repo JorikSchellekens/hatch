@@ -874,7 +874,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
 ```
 
 - **Events (`when`):** `time` (at, days), `once` (date and time), `interval` (15 minutes or
-  more), `sun` (sunrise or sunset, offset, days), `place` (arrive or leave a saved place),
+  more), `sun` (sunrise or sunset, offset, days), `place` (arrive or leave a saved place, or
+  a kind of place with `kind`: pharmacy, supermarket, gym, station, cafe..., see "Kinds of places"),
   `wifi` (connect or disconnect, any network or one name), `bluetooth` (a device connects or
   disconnects), `charging` (starts or stops), `battery` (falls below a level), `screen` (on,
   off, unlock), `headphones` (plugged in or out, wired or Bluetooth), `appOpened` (an app

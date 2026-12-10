@@ -87,7 +87,7 @@ object Grants {
   /** Never granted to a received app. */
   val NEVER = setOf(SHELL, AUTO_CLAUDE, AUTO_MANAGE)
   /** Personal data: asked per app, for the owner's own apps too. */
-  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_APPS, AUTO_CLAUDE, AUTO_MANAGE)
+  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_NEARBY, AUTO_APPS, AUTO_MEDIA, AUTO_CLAUDE, AUTO_MANAGE, NOTIFICATION_LOG)
 
   fun isPersonal(capability: String): Boolean =
     capability in PERSONAL ||

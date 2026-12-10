@@ -477,6 +477,8 @@ as the person named it.
 | `auto.when.appOpened` | when you open {app} |
 | `auto.when.notificationSays` | when {app} says "{words}" / when {app} says <= {number} |
 | `auto.when.calendar` | when events start / when events end / {count} min before events |
+| `auto.when.media` | when you take a screenshot / when you take a photo |
+| `auto.when.placeKind` | when you're near a pharmacy / when you leave a pharmacy (atm: a cash machine, post: a post office) |
 | `auto.when.event` | on {app} {event} |
 | `auto.when.manual` | when you run it |
 
@@ -1188,9 +1190,9 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `automations.setup.open` | Open |
 | `automations.manageNo` | Allow Automations to see your automations to use it. |
 | `automations.tryAgain` | Try again |
-| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names |
+| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names / Allow photos, for rules on new screenshots |
 | `automations.run.*` | Didn't run: not {state} / Didn't run: waiting for your OK / Skipped: it just ran / Skipped: ran too often this hour / Missed: the phone was off / Turned off from the notification / {what it did} (run by hand) |
 | `automations.run.play.*` | Opened {app}. Couldn't start the song without notification access / Opened {app}. Can't tell if it played without notification access / Opened {app}, but it didn't start playing (a play step is only "played music" when Hatch saw it play) |
-| `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices) |
+| `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices, photos) |
 | `kit.needsAccess.allow` | Allow |
 | `toast.copied` | Copied |

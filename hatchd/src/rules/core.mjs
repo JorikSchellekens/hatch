@@ -122,10 +122,15 @@ function cleanTrigger(t, ctx, errors) {
       return { type, event, ...(offset ? { offset } : {}), ...(d ? { days: d } : {}) };
     }
     case 'place': {
-      const place = str(t.place, 30);
       const on = onOff(t.on ?? 'arrive', 'arrive', 'leave');
-      if (!place || !PLACE_RE.test(place)) return errors.push('place needs "place": the name of a saved place, like "gym"'), null;
       if (!on) return errors.push('place "on" must be "arrive" or "leave"'), null;
+      // A kind of place near the phone ("pharmacy"): any one of them, {place} is its name.
+      if (t.kind != null) {
+        if (!PLACE_KINDS.includes(t.kind)) return errors.push(`place "kind" must be one of ${PLACE_KINDS.join(', ')}`), null;
+        return { type, kind: t.kind, on };
+      }
+      const place = str(t.place, 30);
+      if (!place || !PLACE_RE.test(place)) return errors.push('place needs "place": the name of a saved place, like "gym", or "kind", like "pharmacy"'), null;
       return { type, place: place.toLowerCase(), on };
     }
     case 'wifi': {
