@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bundleApp } from '../bundler/bundle.mjs';
 import { smokeCheck } from '../src/smoke.mjs';
 
@@ -406,7 +407,7 @@ test('an app that is not installed (deleted by the owner) is not brought back', 
 
 test('the shipped Home bundle passes the same smoke check used after updating', async () => {
   const fixture = path.join(root, 'shipped-home-test');
-  fs.cpSync(new URL('../../apps-default/home/', import.meta.url), fixture, {
+  fs.cpSync(fileURLToPath(new URL('../../apps-default/home/', import.meta.url)), fixture, {
     recursive: true,
     filter: (source) => path.basename(source) !== 'dist',
   });
