@@ -52,6 +52,8 @@ export const S = {
   noticeLimit: 'Claude needs a break. Ask again a bit later.', // notify.needs.limit
   // After a Hatch update (COPY.md "Getting fixed", SPEC 3.3)
   updateFixText: 'Fix after the Hatch update', // fixing.request (the request shown in the chat and History)
+  updateMerge: 'Bring in the Hatch update', // fixing.merge.request (a built-in app's update merged with the owner's changes, in the chat)
+  updateMerged: 'Brought in the Hatch update and kept your changes.', // fixing.merge.done (when Claude said nothing)
   updateFixing: 'Fixing it after the update…', // fixing.status.start
   updateChecking: 'Checking it after the update…', // fixing.status.checking
 };

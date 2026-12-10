@@ -681,6 +681,87 @@ async function fakeRun() {
   await restartRun(id);
   await conversationsRun(id);
   await afterUpdateRun(id, water);
+  await updateMergeRun();
+}
+
+// 24. A Hatch update to a built-in app the owner changed (defaults.mjs mergeOne,
+// engine.mjs resolveUpdate), as on the owner's phone 2026-12-10: both sides added
+// the same function in different places, so the merge has it twice outside the
+// conflict markers and does not build. The checks' real error (file, line, the
+// symbol) reaches the fix turn, the log, the stamp and Changes, never an empty
+// "could not be built:"; with a fix turn that works the update lands, and the
+// chat shows the update as one turn with what Claude said.
+async function updateMergeRun() {
+  const apps = path.join(root, 'apps');
+  const id = 'builtin';
+  const dir = path.join(apps, id);
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const app = JSON.stringify({ id, name: 'Built in', entry: 'index.tsx', origin: 'local' }, null, 2) + '\n';
+  const kit = "import { Screen, Text } from '@hatch/kit';\n";
+  const footer = 'export function Footer() {\n  return <Text>footer</Text>;\n}\n';
+  const base = `${kit}\nexport default function App() {\n  const title = 'Apps';\n  return <Screen><Text>{title}</Text></Screen>;\n}\n\n${footer}`;
+  // The owner: their own title, and their own Search at the end.
+  const ours = `${kit}\nexport default function App() {\n  const title = 'My apps';\n  return <Screen><Text>{title}</Text><Search /></Screen>;\n}\n\n${footer}\nfunction Search() {\n  return <Text>owner search</Text>;\n}\n`;
+  // The update: a Search of its own, near the top.
+  const theirs = `${kit}\nfunction Search() {\n  return <Text>search</Text>;\n}\n\nexport default function App() {\n  const title = 'All apps';\n  return <Screen><Text>{title}</Text><Search /></Screen>;\n}\n\n${footer}`;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'app.json'), app);
+  fs.writeFileSync(path.join(dir, 'index.tsx'), base);
+  g('add', '--', `${id}/`);
+  g('commit', '-q', '-m', 'Built in as shipped');
+  fs.writeFileSync(path.join(dir, 'index.tsx'), ours);
+  g('add', '--', `${id}/`);
+  g('commit', '-q', '-m', 'owner: my title and my search');
+  const head0 = g('rev-parse', 'HEAD');
+  const shipped = path.join(root, '.shipped', id);
+  fs.mkdirSync(path.join(shipped, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(shipped, 'app.json'), app);
+  fs.writeFileSync(path.join(shipped, 'index.tsx'), theirs);
+  fs.writeFileSync(path.join(shipped, 'dist', 'app.js'), '// shipped bundle\n');
+  const v = appVersion(shipped, null, null);
+  v.known['index.tsx'].push(execFileSync('git', ['hash-object', '--stdin'], { input: base }).toString().trim());
+  const versions = path.join(root, '.shipped', 'versions.json');
+  const before = fs.existsSync(versions) ? JSON.parse(fs.readFileSync(versions, 'utf8')) : {};
+  fs.writeFileSync(versions, JSON.stringify({ ...before, [id]: v }));
+  const prompts = () => (fs.existsSync(env.FAKE_PROMPTS) ? fs.readFileSync(env.FAKE_PROMPTS, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []).filter((p) => p.cwd === id);
+  const stamp = () => JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'default.json'), 'utf8'));
+  const declared = /index\.tsx:\d+:\d+: The symbol "Search" has already been declared/;
+
+  // A fix turn that cannot fix it: the update waits, with the real reason everywhere.
+  fs.mkdirSync(path.join(dir, '.hatch'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.hatch', 'fake-unfixable'), '');
+  send({ type: 'retryDefault', appId: id });
+  const r1 = await wait((m) => m.type === 'defaultRetried' && m.appId === id, 60000);
+  const p1 = prompts();
+  ok(r1.result === 'kept' && p1.length === 2, `merge that does not build: kept after the conflict turn and one fix turn (${r1.result}, ${p1.length} turns)`);
+  ok(/are marked/.test(p1[0]?.text ?? '') && /twice/.test(p1[0]?.text ?? ''), 'the conflict turn is told the merge can hold the same thing twice');
+  ok(/does not pass the checks/.test(p1[1]?.text ?? '') && declared.test(p1[1]?.text ?? ''), 'the fix turn gets the real build error (file, line, symbol)');
+  ok(fs.readFileSync(path.join(dir, 'index.tsx'), 'utf8') === ours && g('rev-parse', 'HEAD') === head0, 'the owner\'s version stays, nothing committed');
+  ok(stamp().waiting === v.version && declared.test(stamp().reason ?? ''), `the stamp says why: ${stamp().reason}`);
+  const log1 = fs.readFileSync(path.join(root, 'logs', `${id}.log`), 'utf8');
+  ok(/waits: checks: The app could not be built: index\.tsx:\d+:\d+: The symbol "Search" has already been declared/.test(log1), 'the log line names the error after "could not be built:"');
+  ok(/I could not find what breaks the build/.test(log1), 'the log has what Claude said');
+  send({ type: 'history', appId: id });
+  const h1 = await wait((m) => m.type === 'history' && m.appId === id);
+  ok(h1.waiting?.version === v.version && declared.test(h1.waiting?.reason ?? ''), `Changes gets the reason: ${h1.waiting?.reason}`);
+  send({ type: 'chat', appId: id });
+  const c1 = await wait((m) => m.type === 'chat' && m.appId === id);
+  const t1 = c1.turns.at(-1);
+  ok(t1?.prompt === 'Bring in the Hatch update' && t1.status === 'error' && declared.test(t1.error ?? ''), `the chat shows the update turn and why it failed (${t1?.status})`);
+
+  // Try again with a fix turn that works: the update lands, the chat has Claude's lines.
+  fs.rmSync(path.join(dir, '.hatch', 'fake-unfixable'));
+  send({ type: 'retryDefault', appId: id });
+  const r2 = await wait((m) => m.type === 'defaultRetried' && m.appId === id && m !== r1, 60000);
+  const now = fs.readFileSync(path.join(dir, 'index.tsx'), 'utf8');
+  ok(r2.result === 'updated' && (now.match(/function Search\(/g) || []).length === 1 && now.includes("'All apps'"), `fixed in the fix turn and updated (${r2.result})`);
+  ok(stamp().version === v.version && !stamp().waiting, 'stamped, not waiting');
+  ok(g('log', '-1', '--format=%B').includes('Hatch-Merged: resolved'), 'one change, Hatch-Merged: resolved');
+  send({ type: 'chat', appId: id });
+  const c2 = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.length > c1.turns.length);
+  const t2 = c2.turns.at(-1);
+  ok(t2?.status === 'done' && /Kept your search/.test(t2.answer) && /Removed the second Search/.test(t2.answer), `the chat has what Claude did: ${JSON.stringify(t2?.answer)}`);
+  fs.writeFileSync(versions, JSON.stringify(before));
 }
 
 // 23. Getting fixed (owner 2026-12-07, SPEC 3.3): the first start of a new APK

@@ -450,6 +450,11 @@ export default function Sheet({
         {appId && waiting ? (
           <View style={[styles.waiting, { backgroundColor: t.colors.surfaceContainer, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.md }]}>
             <Text color="onSurfaceVariant">{S.historyUpdateWaiting}</Text>
+            {waiting.reason ? (
+              <Text variant="small" color="onSurfaceVariant" style={{ marginTop: t.space.xs }} selectable numberOfLines={6}>
+                {S.historyUpdateWhy(waiting.reason)}
+              </Text>
+            ) : null}
             <Button
               title={trying ? S.historyUpdateTrying : S.historyUpdateTry}
               variant="text"

@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.15';
+export const HATCHD_VERSION = '0.8.16';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -820,7 +820,8 @@ export async function history(appId: string): Promise<HistoryItem[] | null> {
 }
 
 /** A Hatch update that could not be merged with the owner's changes yet (hatchd defaults.mjs). */
-export type WaitingUpdate = { version: string; conflicts: string[] };
+/** `reason`: what stopped the last try (the check's own words). */
+export type WaitingUpdate = { version: string; conflicts: string[]; reason?: string };
 
 /** Changes plus the update waiting for Try again, if any. */
 export async function historyFull(appId: string): Promise<{ items: HistoryItem[]; waiting: WaitingUpdate | null } | null> {
