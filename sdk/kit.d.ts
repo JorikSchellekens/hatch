@@ -392,16 +392,18 @@ declare module '@hatch/kit' {
     /** What the person asked for. */
     text: string;
     t: number;
+    /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
+    unasked?: boolean;
   };
   export type AppStatusLook = { working: 'ring' | 'none'; ready: 'dot' | 'ring' | 'none'; bar: boolean; notify: boolean };
   export const APP_STATUS_LOOK: AppStatusLook;
   /** Host only (the Hatch bar keeps it up to date). */
   export function setAppStatus(items: AppStatusItem[], look?: AppStatusLook): void;
-  /** One app's state (working, ready until opened, needs you), or null. */
+  /** One app's state (working, ready until opened or 12 hours, needs you until opened), or null. */
   export function useAppStatus(id: string | null | undefined): AppStatusItem | null;
   export function useAppStatuses(): { items: AppStatusItem[]; look: AppStatusLook };
   export function getAppStatus(id: string): AppStatusItem | null;
-  /** The most pressing app (needs you, ready, working; newest first) and how many others. */
+  /** The most pressing app (needs you, ready, working; newest first; unasked work skipped) and how many others. */
   export function statusSummary(
     items: AppStatusItem[],
     skip?: (e: AppStatusItem) => boolean

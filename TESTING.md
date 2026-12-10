@@ -8,6 +8,46 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## The line above the bar: never stuck (APK after ux/ready-pill, hatchd 0.8.12)
+
+What changed (design/READY_PILL_AUDIT.md): the "X is ready  Open" line now sits inside the idle
+pill instead of above it, shows for 10 s and then shrinks to a dot, can be swiped away, clears
+when the app is opened any way or after 12 hours, and the automatic after-update fixes no longer
+make one at all.
+
+Look:
+- [ ] 1. Leftovers gone. After installing, the old "Nearby Chat is ready" line is gone within
+  12 hours of when it finished (it finished yesterday, so it should be gone at once). Nothing
+  covers the dock.
+- [ ] 2. Ready, one app. In app A ask for a small change to app B ("make Tip Splitter's button
+  green", from home or another app), go home before it finishes. While it works: the pill grows
+  to full width with "Changing Tip Splitter…" and a breathing dot for about 10 s, then shrinks
+  back to "Ask Hatch" with a small breathing dot at its right end. When it finishes: the pill
+  grows again with "Tip Splitter is ready" and Open, for about 10 s, then a small dot. The dock
+  and the bottom grid row are never covered.
+- [ ] 3. Open works. Repeat 2 and tap Open while the line shows: Tip Splitter opens; back home,
+  no line and no dot.
+- [ ] 4. Opened another way. Repeat 2, but open Tip Splitter from the drawer instead. Back home:
+  no line, no dot, no dot on its icon, and the notification (if one came) is gone.
+- [ ] 5. Swipe away. Repeat 2 and slide the pill sideways (or down) while the line or the dot
+  shows: it goes, with a light tap. Open the drawer: no dot on Tip Splitter's icon either. A
+  short slide, or a slide up (the conversation sheet), does not dismiss it.
+- [ ] 6. The pill still works while the line shows: a tap on the words opens typing, a hold
+  talks, swipe up opens the conversation. Only Open opens the app.
+- [ ] 7. Several. Ask for changes to two apps from a third, go home, wait for both: one line,
+  "Movies and Nearby Chat are ready" (newest first). Open opens the first one named.
+- [ ] 8. Failure stays until seen. Ask for something that fails in another app (or turn off
+  Wi-Fi mid-change): an amber "X: that change didn't work" line in the pill that does not shrink
+  by itself. A sideways slide puts it away; opening X also clears it.
+- [ ] 9. After an update, quiet. Install the next APK. While the after-update pass runs, an app
+  it fixes may show the working ring on its icon, but the pill shows no "changes working" line,
+  and when it is done there is no "is ready" line and no notification. The fix is in the app's
+  Changes list.
+- [ ] 10. Not seen yet. Ask for a change in another app, then lock the phone before it
+  finishes. Unlock later and go home: the "is ready" line shows for about 10 s then (not used
+  up while the screen was off).
+- [ ] 11. TalkBack (optional): on the line, the actions menu has Dismiss.
+
 ## Opening an app without jank (APK after perf/open-jank)
 
 Before (build 240, S23 Ultra at 120 Hz, open Budget from the drawer, 3 rounds): 53-62 frames,

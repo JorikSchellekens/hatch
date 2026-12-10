@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.11';
+export const HATCHD_VERSION = '0.8.12';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -211,6 +211,15 @@ let wanted = false;
 const openApps = new Map<string, number>();
 /** What this window shows now (an app id, or "home"), told to hatchd for the ready and needs lines. */
 const visibleNow = new Set<string>();
+const visibleListeners = new Set<() => void>();
+
+/** Called when what this window shows changes (the bar announces news only while its window is in front). */
+export function onVisibleChange(l: () => void): () => void {
+  visibleListeners.add(l);
+  return () => {
+    visibleListeners.delete(l);
+  };
+}
 
 /** Runs an app's action in this React instance (runtime/actionHost.ts registers it). */
 export type ActionRunner = (
@@ -952,8 +961,18 @@ export function appVisible(appId: string, visible: boolean) {
   if (visible === visibleNow.has(appId)) return;
   if (visible) visibleNow.add(appId);
   else visibleNow.delete(appId);
+  const live = !!ws && ws.readyState === 1 && state.connected;
   // Not queued while disconnected: hello sends what is on screen then.
-  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'visible', appId, visible }));
+  if (live) ws!.send(JSON.stringify({ type: 'visible', appId, visible }));
+  if (visible && appId !== 'home') {
+    // Opened by any route (icon, drawer, notification, Recents): its ready or needs line goes
+    // here at once, and hatchd hears it even if the app is closed again before it reconnects.
+    if (state.appStatus.some((e) => e.appId === appId && e.state !== 'working')) {
+      set({ appStatus: state.appStatus.filter((e) => e.appId !== appId || e.state === 'working') });
+      if (!live) send({ type: 'seen', appId });
+    }
+  }
+  visibleListeners.forEach((l) => l());
 }
 
 /** The owner dismissed an app's ready or needs line (a new app that never worked has no icon to open). */

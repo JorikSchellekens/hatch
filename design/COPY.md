@@ -398,9 +398,12 @@ Fallback lines, used when there is no paraphrase or for each step:
 
 ### Working away (an app changed while you are somewhere else)
 
-A small line 8 dp above the idle pill, on home and in other apps (DESIGN 7,
-"Working away"). It names the most pressing app: needs you, then ready, then
-working. Tap opens that app. `{name}` is the app's name as the person named it.
+One line inside the idle pill, on home and in other apps (DESIGN 7, "Working
+away"; design/READY_PILL_AUDIT.md). It talks about the most pressing group:
+needs you, then ready, then working, and names the newest app in it. Several in
+the group collapse into one line. Work nobody asked for (the after-update fix)
+never shows here. "Open" opens the app named first. `{name}` is the app's name
+as the person named it.
 
 | Key | String |
 |---|---|
@@ -408,15 +411,18 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `bar.away.changing` | Changing {name}… |
 | `bar.away.many` | {count} changes working… |
 | `bar.away.ready` | {name} is ready |
+| `bar.away.readyTwo` | {name} and {name2} are ready |
+| `bar.away.readyMany` | {name} and {count} more are ready |
+| `bar.away.needsMany` | {name} and {count} more need you |
 | `bar.away.failed` | {name}: that change didn't work |
 | `bar.away.removed` | {name} didn't work out (a new app that never worked, so it has no icon) |
 | `bar.away.interrupted` | {name} stopped halfway |
 | `bar.away.signin` | Sign in to finish {name} |
 | `bar.away.limit` | {name} is waiting for Claude |
-| `bar.away.more` | +{count} (other apps with news, after the line) |
 | `bar.away.open` | Open |
 | `bar.away.tryAgain` | Try again (puts the words back in the bar) |
 | `bar.away.a11yOpen` | {line}. Open it |
+| `bar.away.dismiss` | Dismiss (accessibility action; a sideways or downward swipe on the pill does the same) |
 
 ### Actions (an app's action run from the bar, SPEC 6.8)
 

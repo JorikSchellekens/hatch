@@ -379,16 +379,28 @@ Top to bottom:
     changing or making, whichever screen asked (`status.working`: `ring` or `none`).
   - *Ready:* the ring closes (as above), then a 10 dp `primary` dot with a 2 dp
     `surface` ring fades in at the icon's top left (after `long`, over
-    `medium`) and stays until the app is opened once (`status.ready`: `dot`,
+    `medium`) and stays until the app is opened once, or 12 hours (`status.ready`: `dot`,
     `ring` for a 2 dp ring 5 dp outside the icon, or `none`).
   - *Needs you:* the same mark in `attention` (amber). Never red.
-  - *The bar's line:* a 32 dp chip, radius `full`, `surfaceContainerHigh`,
-    8 dp above the idle pill: an 8 dp lead dot (`primary` breathing over 2.4 s
-    while working, `primary` ready, `attention` needs you), the line in `label`
-    (COPY "Working away"), "+n" in `onSurfaceVariant`, and "Open" in `primary`.
-    Fades in and out over `short`. Tap opens the app. In apps it shows while
-    the pill is awake; news wakes the pill, and while resting a 6 dp dot sits
-    at the resting line's right end for ready or needs you (`status.bar`).
+  - *The bar's line* (design/READY_PILL_AUDIT.md): inside the idle pill, never
+    above it, so it covers no icon in the grid or dock. The pill grows to full
+    width on `spatial`; in it, the wave mark, an 8 dp lead dot (`primary`
+    breathing over 2.4 s while working, `primary` ready, `attention` needs
+    you), the line in `label` (COPY "Working away"), and "Open" (or "Try
+    again") at the right end, styled and hit-tested like Undo. The line fades in
+    and out over `short`. It names the most pressing group (needs you, then
+    ready, then working); several in a group are one line. Ready and working
+    lines show for `bar.awayAnnounce` (10 s) from the first moment their window
+    is in front, once per piece of news, then the pill shrinks back and an 8 dp
+    dot stays at its right end. A needs-you line stays until the app is opened
+    or the line is put away. A slide sideways or down on the pill past
+    `cancelDragDistance` puts any line or dot away (ready and needs you are
+    cleared; working settles to its dot). Undo in the pill wins over the line.
+    Work nobody asked for (the after-update fix) is never in the line: its
+    icon's ring shows while it runs and nothing is left when it ends. A ready
+    entry clears when the app is opened by any route, or after 12 hours.
+    In apps, while resting a 6 dp dot sits at the resting line's right end for
+    ready or needs you (`status.bar`).
   - *Outside Hatch:* one quiet notification per app ("Tip Splitter is ready",
     low importance: no sound, no pop-up), only when no Hatch screen is in front;
     opening the app removes it (`status.notify`). "In front" means a resumed window: a mini-app window

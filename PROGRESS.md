@@ -1,6 +1,17 @@
 # Hatch progress
 
 ## Status
+- 2026-12-10: The line above the bar, never stuck (branch ux/ready-pill, hatchd 0.8.12; audit
+  in design/READY_PILL_AUDIT.md). Build 241 kept "Nearby Chat is ready  Open" over the dock a
+  day after the after-update pass fixed it. Causes: the after-update fix turn made ready lines
+  and notifications like an asked change; ready only cleared by opening that app; no dismiss;
+  the chip sat 24 dp past the bar reserve, over the dock. Now: after-update work is quiet (ring
+  only, nothing after); ready clears on open by any route, a swipe, or 12 hours (hatchd
+  READY_FOR_MS); the line lives inside the idle pill (10 s, `bar.awayAnnounce`, then a dot;
+  needs you stays until seen or swiped); several are one line ("Movies and Nearby Chat are
+  ready"); "+N" is gone; StatusChip.tsx replaced by AwayDot.tsx. Tests: awayLine.test.ts,
+  appStatus.test.mjs (4 new), kit appStatus.test.ts, client.test.ts. Phone checks: TESTING.md
+  "The line above the bar".
 - 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
   Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
   (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now

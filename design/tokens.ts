@@ -93,6 +93,10 @@ export const tokens = {
     safeHint: 1500,          // silent hold on home: "Keep holding for home options"
     heard: { gap: 12, dur: 1300 }, // the heard capsule above the pill (INTERACTION 4.5)
     chipsGap: 8,             // example chips sit this far above the pill
+    // Working away (READY_PILL_AUDIT.md): a ready or working line shows inside the
+    // idle pill this long, then settles into a dot. Same as undoChipFor: the time
+    // the bar already gives a person to act on news.
+    awayAnnounce: 10000,
     stoppedFor: 1400,        // "Stopped. Your app is as it was."
     didntCatchFor: 1600,
     pointHintAfter: 1200,    // silent this long while holding in an app: "Talk, or drag up onto something"
