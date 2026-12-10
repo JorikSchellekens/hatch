@@ -428,21 +428,30 @@ Used when `app.json` has no image `icon`. The look is a default the owner can
 change: `home/ui.json` `icons` (SPEC 3.4).
 
 - Shape: the system's adaptive icon shape.
-- **House tile** (`icons.style` `"tile"`, the default since 2026-12-06,
-  owner: "premium by default"):
-  - Background: a vertical gradient of the app's `color`, tone 62 + 12 g at the
-    top to 62 - 12 g at the bottom (light; 48 +- 12 g dark), chroma up to 60,
-    where g is `icons.gradient` (default 0.6). A white highlight fades from
-    22 % x d at the top to nothing at 55 % of the height, d = `icons.depth`
-    (default 0.5).
-  - Glyph: near-white (the same hue at tone 99, chroma 8), with a soft shadow
-    (tone 22, 35 % x d, blur 3 %, 1.6 % down).
-  - The glyph is, in order: the app's own drawing (`icon.svg`, 24 x 24 filled
-    shapes, drawn at 52 % of the icon) once hatchd has checked it at icon size
-    (`hatchd/src/glyph.mjs`: covers 6 to 60 % of its box, inside 0.5..23.5,
-    at least half its ink in pixels that stay at least half covered at 24 px);
-    else the Material Symbols glyph named by `app.json` `icon` at 50 %; else
-    the first letter of the name.
+- **House tile** (`icons.style` `"tile"`, the default; recipe 2, 2026-12-10,
+  owner: the old tile was "still just a bit shit"). Same in light and dark mode,
+  like any other app's icon (dark: 4 tones lower). g = `icons.gradient`
+  (default 0.6), d = `icons.depth` (default 0.5).
+  - Background: a diagonal gradient from (0.2, 0) to (0.8, 1) of the icon, tone
+    58 + 20 g at the top left to 58 - 20 g at the bottom right, chroma 36..66,
+    the top stop's hue turned 22 degrees towards yellow and the bottom's 14
+    degrees away (via cyan for blues), so every hue gets a lit and a deep side.
+    A radial white light at (0.3, 0), radius 0.95, 30 % x d; a radial shade of
+    the hue at tone 16 from (0.5, 1.2), radius 0.75, 30 % x d.
+  - Mark: white fading to the hue at tone 92 (chroma 16) from 25 % to 75 % of
+    the height; shadow = the mark's alpha blurred 4.5 %, 2.5 % down, hue tone
+    16 at 55 % x d.
+  - Optical size: the app's own mark is scaled so the square root of its bounds'
+    area is 44 % of the icon, no side over 56 %, and centred by its bounds, so a
+    small or off-centre `icon.svg` lands like its neighbours.
+  - The mark is, in order: the app's own drawing (`icon.svg`, 24 x 24 filled
+    shapes) once hatchd has checked it at icon size (`hatchd/src/glyph.mjs`:
+    covers 6 to 60 % of its box, inside 0.5..23.5, at least half its ink in
+    pixels that stay at least half covered at 24 px); else the Material Symbols
+    glyph named by `app.json` `icon` at 50 %; else the first letter.
+  - hatchd checks every app's `icon.svg` that has no current `glyph.json` after
+    the built-in app update at start (built-in apps ship `icon.svg` only).
+  - Evidence: `research/premium/icons-2026-12-10/` (sheet.mjs draws the same calls).
 - **Flat** (`icons.style` `"flat"`, the earlier look): background tone 90
   (light) / 30 (dark), glyph in the same hue at tone 30 / 90, no gradient or shadow.
 - Themed icons on: background `primaryContainer`, foreground

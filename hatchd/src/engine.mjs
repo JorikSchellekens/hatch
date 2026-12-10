@@ -598,6 +598,12 @@ export class Engine {
       const onlyTheme = !commit && themeCommit;
       // Rules this turn wrote that need a setting or a grant the phone lacks: the Done card asks (never silent).
       const allow = turn.auto ? [] : rules.turnNeeds(turn.rulesBefore);
+      // Another app's icon.svg changed in this turn ("make a new icon for X" said on home): its glyph too.
+      for (const x of extras) {
+        try {
+          refreshGlyph(apps.appDir(x), config.root);
+        } catch {}
+      }
       if (allow.length) rules.sync();
       this.emit({
         type: 'done',

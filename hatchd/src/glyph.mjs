@@ -345,12 +345,31 @@ function fromLab(l, a, b) {
   if (rgb.some((v) => v < -1e-4 || v > 1 + 1e-4)) return null;
   return rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255));
 }
-export function tone(hex, t, maxChroma = 48) {
+const rgbOf = (hex) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
-  const rgb = m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [0x1f, 0x9e, 0x89];
-  let [, a, b] = toLab(rgb);
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [0x1f, 0x9e, 0x89];
+};
+
+/** CIELAB hue angle of a colour, degrees 0..360 (red about 40, yellow 100, green 140, blue 300). */
+export function hueOf(hex) {
+  const [, a, b] = toLab(rgbOf(hex));
+  return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * The colour at CIELAB lightness `t`: chroma capped at `maxChroma`, raised to
+ * `minChroma` (colours that already have some, not greys), hue turned by `turn`
+ * degrees, then pulled in until it fits sRGB. The same as AppIcon.kt tone().
+ */
+export function tone(hex, t, maxChroma = 48, minChroma = 0, turn = 0) {
+  let [, a, b] = toLab(rgbOf(hex));
   const ch = Math.hypot(a, b);
   if (ch > maxChroma) { a *= maxChroma / ch; b *= maxChroma / ch; }
+  else if (ch > 8 && ch < minChroma) { a *= minChroma / ch; b *= minChroma / ch; }
+  if (turn) {
+    const r = (turn * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    [a, b] = [a * c - b * s, a * s + b * c];
+  }
   for (let k = 0; k < 40; k++) {
     const out = fromLab(t, a, b);
     if (out) return out;
@@ -360,43 +379,103 @@ export function tone(hex, t, maxChroma = 48) {
 }
 
 /**
- * The house tile (light mode), the same recipe as AppIcon.kt: a vertical
- * gradient of the app colour (tone 62 +- 12 x gradient, chroma up to 60), a
- * soft highlight on the top half (depth), the glyph near-white with a soft
- * shadow under it (depth), all in a squircle.
+ * The house tile (DESIGN 8, 2026-12-10), the same numbers as AppIcon.kt:
+ * a diagonal two-tone gradient from the app colour, lighter and turned towards
+ * yellow at the top left, deeper and turned away at the bottom right (tone
+ * mid +- 18 x gradient, chroma 34..64), so every hue gets a lit side and a
+ * shaded side. The mark is white fading to a pale tint of the hue at the
+ * bottom, with a soft shadow in a deep shade of the hue. The tile looks the
+ * same in light and dark mode, like any other app's icon (dark is 4 tones lower).
  */
-export function tileColors(hex, st) {
+export const TILE = { mid: 58, darkMid: 54, spread: 20, minChroma: 36, maxChroma: 66, turnFrom: 22, turnTo: -14 };
+export function tileColors(hex, st, dark = false) {
   const g = st.gradient;
-  return { top: tone(hex, 62 + 12 * g, 60), bottom: tone(hex, 62 - 12 * g, 60), glyph: tone(hex, 99, 8), shadow: tone(hex, 25, 40) };
+  const mid = dark ? TILE.darkMid : TILE.mid;
+  const h = hueOf(hex);
+  const dir = h > 100 && h < 330 ? -1 : 1; // the short way round to yellow, via cyan for blues
+  return {
+    from: tone(hex, mid + TILE.spread * g, TILE.maxChroma, TILE.minChroma, TILE.turnFrom * dir),
+    to: tone(hex, mid - TILE.spread * g, TILE.maxChroma, TILE.minChroma, TILE.turnTo * dir),
+    glyphTop: [255, 255, 255],
+    glyphBottom: tone(hex, 92, 16),
+    shadow: tone(hex, 16, 40),
+  };
 }
 
-/** RGBA pixels of the icon at `size`, for the preview. */
+/**
+ * Optical size (DESIGN 8): the mark is scaled so the square root of its
+ * bounding box's area is `area` of the icon, but no side is longer than `max`,
+ * and centred by its bounds. Any icon.svg, drawn small, large or off-centre,
+ * lands at the same size as its neighbours. Bounds are the control points' box,
+ * the same as Android's Path.computeBounds. Returns {k, cx, cy}: icon widths per
+ * glyph unit and the centre in glyph units.
+ */
+export const FIT = { area: 0.44, max: 0.56 };
+export function glyphFit(shapes) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const sh of shapes) for (const s of sh.segs) for (let i = 0; i < s.pts.length; i += 2) {
+    x0 = Math.min(x0, s.pts[i]); x1 = Math.max(x1, s.pts[i]);
+    y0 = Math.min(y0, s.pts[i + 1]); y1 = Math.max(y1, s.pts[i + 1]);
+  }
+  if (!Number.isFinite(x0)) return { k: 0.52 / 24, cx: 12, cy: 12 };
+  const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  return { k: Math.min(FIT.area / Math.sqrt(w * h), FIT.max / Math.max(w, h)), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+
+/** Box blur (3 passes, about a Gaussian of radius r) of an n x n coverage map. */
+function blur(src, n, r) {
+  let a = Float32Array.from(src), b = new Float32Array(n * n);
+  const k = Math.max(1, Math.round(r / 1.7));
+  for (let pass = 0; pass < 3; pass++) {
+    for (const horiz of [true, false]) {
+      for (let i = 0; i < n; i++) {
+        let acc = 0;
+        const at = (j) => (horiz ? a[i * n + j] : a[j * n + i]);
+        for (let j = -k; j <= k; j++) acc += j >= 0 && j < n ? at(j) : 0;
+        for (let j = 0; j < n; j++) {
+          b[horiz ? i * n + j : j * n + i] = acc / (2 * k + 1);
+          const out = j - k, inn = j + k + 1;
+          if (out >= 0) acc -= at(out);
+          if (inn < n) acc += at(inn);
+        }
+      }
+      [a, b] = [b, a];
+    }
+  }
+  return a;
+}
+
+/** RGBA pixels of the icon at `size` (light mode, squircle), for the preview: the same recipe as AppIcon.kt. */
 export function renderTile(shapes, hex, st, size = 192) {
   const k = tileColors(hex, st);
+  const d = st.depth;
+  const fit = glyphFit(shapes);
+  // The glyph in icon space (24 units = the icon), fitted and centred.
+  const s24 = fit.k * 24;
+  const placed = shapes.map((sh) => ({ ...sh, segs: sh.segs.map((g) => ({ type: g.type, pts: g.pts.map((v, i) => 12 + (v - (i % 2 ? fit.cy : fit.cx)) * s24) })) }));
+  const glyph = rasterize(placed, size);
+  const shadow = d > 0 ? blur(glyph, size, size * 0.045) : null;
+  const dy = Math.round(size * 0.025);
   const px = new Uint8Array(size * size * 4);
-  const gsize = Math.round(size * 0.52);
-  const off = Math.round((size - gsize) / 2);
-  const glyph = rasterize(shapes, gsize);
-  const shadow = st.depth > 0 ? rasterize(shapes, gsize) : null;
-  const dy = Math.max(1, Math.round(size * 0.016));
+  const mix = (c, to, t) => c.map((v, i) => v + (to[i] - v) * t);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    // Squircle mask (superellipse, n = 4), antialiased by distance.
     const u = (2 * (x + 0.5)) / size - 1, v = (2 * (y + 0.5)) / size - 1;
-    const r = (u ** 4 + v ** 4) ** 0.25;
-    const a = Math.max(0, Math.min(1, (1 - r) * size * 0.5));
+    const a = Math.max(0, Math.min(1, (1 - (u ** 4 + v ** 4) ** 0.25) * size * 0.5));
     if (!a) continue;
-    const t = y / size;
-    let c = k.top.map((tv, i) => tv + (k.bottom[i] - tv) * t);
-    if (st.depth > 0 && t < 0.55) c = c.map((cv) => cv + (255 - cv) * 0.22 * st.depth * (1 - t / 0.55));
-    const gx = x - off, gy = y - off;
-    if (shadow && gx >= 0 && gx < gsize && gy - dy >= 0 && gy - dy < gsize) {
-      const s = shadow[(gy - dy) * gsize + gx] * 0.35 * st.depth;
-      c = c.map((cv, i) => cv + (k.shadow[i] - cv) * s);
+    const fx = (x + 0.5) / size, fy = (y + 0.5) / size;
+    // Diagonal gradient from (0.2, 0) to (0.8, 1).
+    const t = Math.max(0, Math.min(1, ((fx - 0.2) * 0.6 + fy * 1) / (0.36 + 1)));
+    let c = mix(k.from, k.to, t);
+    if (d > 0) {
+      const l = Math.max(0, 1 - Math.hypot(fx - 0.3, fy) / 0.95);
+      c = mix(c, [255, 255, 255], 0.3 * d * l);
+      const sh = Math.max(0, 1 - Math.hypot(fx - 0.5, fy - 1.2) / 0.75);
+      c = mix(c, k.shadow, 0.3 * d * sh);
+      const sy = y - dy;
+      if (sy >= 0) c = mix(c, k.shadow, shadow[sy * size + x] * 0.55 * d);
     }
-    if (gx >= 0 && gx < gsize && gy >= 0 && gy < gsize) {
-      const s = glyph[gy * gsize + gx];
-      c = c.map((cv, i) => cv + (k.glyph[i] - cv) * s);
-    }
+    const g = glyph[y * size + x];
+    if (g) c = mix(c, mix(k.glyphTop, k.glyphBottom, Math.max(0, Math.min(1, (fy - 0.25) / 0.5))), g);
     const o = (y * size + x) * 4;
     px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = Math.round(a * 255);
   }
@@ -457,4 +536,30 @@ export function refreshGlyph(appDir, root) {
     fs.writeFileSync(out, JSON.stringify(stored));
   } catch {}
   return result;
+}
+
+/**
+ * Every app whose icon.svg has no up-to-date .hatch/glyph.json gets one (built-in
+ * apps arrive from the APK without .hatch/, and an icon.svg can change outside a
+ * turn of its own). Cheap when nothing changed: one sha1 per icon.svg. Returns the
+ * ids it refreshed.
+ */
+export function refreshStaleGlyphs(appsDir, root) {
+  const done = [];
+  let names = [];
+  try { names = fs.readdirSync(appsDir); } catch {}
+  for (const id of names) {
+    const dir = path.join(appsDir, id);
+    const svg = path.join(dir, 'icon.svg');
+    if (!fs.existsSync(svg)) continue;
+    try {
+      const src = crypto.createHash('sha1').update(fs.readFileSync(svg, 'utf8')).digest('hex');
+      let cur = null;
+      try { cur = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'glyph.json'), 'utf8')).src; } catch {}
+      if (cur === src) continue;
+      refreshGlyph(dir, root);
+      done.push(id);
+    } catch {}
+  }
+  return done;
 }

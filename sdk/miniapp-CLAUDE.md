@@ -863,35 +863,28 @@ you pictures of it. Fix what fails; do not explain it.
 
 ### The logo: `icon.svg`
 
-The home screen icon is the app's logo: a tile in the app's `color` (a soft
-gradient, drawn by Hatch) with your mark on it. Design it the way a modern app
-logo is designed today (think Linear, Things, Arc, Headspace, Duolingo's
-simplicity), not a 2000s desktop icon or clip-art pictogram.
+Hatch draws the tile (a two-tone gradient of `color`, lit at the top) and your
+mark on it in white with a soft shadow, sized and centred for you. You draw only
+the mark, for this app: it must look like a well-made indie app icon, not a
+system symbol.
 
-- **A mark, not an illustration.** One distinctive, memorable shape built from
-  bold geometry: circles, arcs, rounded rectangles, crisp cuts and negative space.
-  Abstract or lightly suggestive beats literal: a drop cut from a circle, two
-  overlapping rounded shapes, a bold arc, a stylised initial-like form made of
-  geometry. Never a busy scene, a stack of objects, a pencil-on-paper, a
-  gear-plus-something, outlined pictograms or tiny details.
-- **Confident and balanced.** Large, simple forms with generous radii and even
-  optical weight; centred on the tile with breathing room. Use negative space
-  (a cut-out or gap) to add the one clever idea. At most 3 to 4 shapes.
-- **Depth through tint, not detail.** `opacity="0.5"` on one shape gives a second,
-  lighter tint: use it for an overlap or a secondary layer, the way modern logos
-  layer translucent forms. Never on top of a solid part.
-- Rules Hatch's renderer needs: `viewBox="0 0 24 24"`, only filled `<path>`,
-  `<circle>`, `<ellipse>` and `<rect>`. No strokes, gradients, text, transforms
-  or colours (Hatch colours it). Keep it inside 2..22, fill about 20 to 40 % of
-  the box, nothing thinner than 2 units: it must read at 24 px.
-- Hatch checks it at icon size after your turn and tells you what to fix. Until
-  it passes, the icon shows the Material Symbol in `app.json` `icon`, so still
-  pick a fitting one. Hatch writes a preview to `.hatch/icon.png`: read it and
-  ask yourself whether it would look at home next to the best apps on a modern
-  phone. If it looks like clip-art, simplify it.
-- `color`: a confident, saturated, contemporary hue that fits the subject
-  (greens for plants, warm reds and oranges for workouts, blues for water and
-  sleep). Avoid grey and very dark or very light colours: the tile is drawn from it.
+- **One idea, drawn for this app.** Not the category symbol (wallet, timer,
+  leaf, dumbbell, cart, chat bubble, receipt): if it could be any app's icon,
+  try again. Budget: a pie with one slice pulled out. Pomodoro: a tomato whose
+  body is a timer sector. Cutting down a habit: a waning moon.
+- **2 to 4 bold shapes:** circles, arcs, rounded rects, one cut-out
+  (`fill-rule="evenodd"`) or one `opacity="0.45"` shape behind the others for
+  depth. No outlines, nothing thinner than 2 units, no small details, no text.
+- **Renderer rules:** `viewBox="0 0 24 24"`; only filled `<path>`, `<circle>`,
+  `<ellipse>`, `<rect>`; no strokes, gradients, transforms or colours; inside
+  2..22; fills 20 to 40 % of the box.
+- Hatch checks it after your turn and says what to fix; until it passes the icon
+  shows the Material Symbol in `app.json` `icon`, so pick a fitting one. Read
+  `.hatch/icon.png` (Hatch's render): would it sit well next to Spotify and
+  Monzo? If it reads as a stock icon, redraw it.
+- `color`: a saturated mid-tone hue for the subject (not grey, near-black or
+  pastel). Hatch builds the gradient from it.
+- Asked for a new icon: redraw `icon.svg` (and `color` if asked); change nothing else.
 
 ## Memory
 

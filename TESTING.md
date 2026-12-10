@@ -63,6 +63,20 @@ Rules to compare against: sdk/miniapp-CLAUDE.md "Design: premium by default" (Av
   anything broken or cramped?
 - [ ] Drag a slider in an old app inside a scrolling screen: it follows the finger, the page does not scroll.
 - [ ] Trip Split (built in): open a trip. The amount you are owed or owe is the big number, bars per person, add row at the bottom.
+## Icons, recipe 2 (APK after design/premium-icons)
+
+Compare with research/premium/icons-2026-12-10/sheet-dark.png.
+- [ ] Drawer: Budget, Pomodoro, Wean Off, Plants have the new tile (lit top left, deeper bottom
+      right, white mark with a soft shadow), not the old flat look. If still old: the icon cache
+      did not refresh (AppIcon RECIPE).
+- [ ] Automations, Trip Split, Chores, Shopping List, Group Chat show their new marks (two nodes,
+      split disc, sparkles, bag with a check, two bubbles), not the Material symbol, after the
+      first start of this APK.
+- [ ] Same icons in Recents (open Budget, swipe to Recents) and in the long-press menu.
+- [ ] Light and dark wallpaper, light and dark mode: the marks read at drawer size; nothing
+      touches the circle's edge.
+- [ ] Say "make a new icon for Budget": only icon.svg (maybe color) changes and the drawer shows
+      a custom mark, not a wallet.
 
 ## Opening an app without jank (APK after perf/open-jank)
 

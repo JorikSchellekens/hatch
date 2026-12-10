@@ -32,6 +32,16 @@
   Pictures: research/premium/after-2026-12-10/. Phone check: TESTING.md "Premium apps".
   Option not enabled: a second look-over pass (one more Claude turn, up to HATCH_REVIEW_MAX_MS
   150 s) for every change, not just new apps: HATCH_REVIEW=all already does it.
+- 2026-12-10: Icons, recipe 2 (branch design/premium-icons; owner: "still just a bit shit").
+  Renderer (AppIcon.kt, glyph.mjs preview, same numbers, DESIGN 8): diagonal two-tone gradient
+  with a hue turn, radial light and shade, mark tinted white-to-pale with a blurred alpha shadow,
+  one optical size for every icon.svg (bounds-fitted, centred); same tile in light and dark.
+  Cache key carries RECIPE=2 so phones redraw. Prompt: "The logo" in miniapp-CLAUDE.md rewritten
+  shorter (custom mark per app, never the category symbol; "new icon" = redraw icon.svg only).
+  Shipped marks: automations, trip-split, chores, shopping-list, group-chat icon.svg; hatchd now
+  checks any icon.svg without a current glyph.json after the built-in update at start, and the
+  icon.svg of other apps a turn touched. Sheet: research/premium/icons-2026-12-10/. Kotlin: CI
+  compile only; the look on the S23 needs the owner's eye (TESTING.md "Icons, recipe 2").
 - 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
   Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
   (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now

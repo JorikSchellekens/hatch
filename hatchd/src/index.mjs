@@ -104,6 +104,7 @@ import { runCheckAppCli } from './checks.mjs';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
+import { refreshStaleGlyphs } from './glyph.mjs';
 import { authStatus } from './claude.mjs';
 import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
@@ -499,6 +500,9 @@ function updateDefaults() {
       finish: (args) => engine.resolveUpdate(args),
     })
     .then((results) => {
+      // Built-in apps come without .hatch/glyph.json: check their icon.svg once (DESIGN 8).
+      const icons = refreshStaleGlyphs(config.apps, config.root);
+      if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });
       for (const r of updated) broadcast({ type: 'restored', appId: r.appId, commit: r.commit, to: null, removed: false, update: true });

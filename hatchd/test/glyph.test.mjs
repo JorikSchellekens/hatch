@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { measure, parseGlyph, parsePathData, refreshGlyph, toD, iconStyle } from '../src/glyph.mjs';
+import { measure, parseGlyph, parsePathData, refreshGlyph, refreshStaleGlyphs, toD, iconStyle, glyphFit, tileColors, hueOf, ICON_STYLE, FIT } from '../src/glyph.mjs';
 
 const drop = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-3.6 0-6.5-2.9-6.5-6.5 0-4.2 6.5-11.5 6.5-11.5s6.5 7.3 6.5 11.5c0 3.6-2.9 6.5-6.5 6.5z"/></svg>';
 
@@ -69,4 +69,45 @@ test('icon style comes from home/ui.json icons, clamped, tile by default', () =>
   fs.mkdirSync(path.join(root, 'apps', 'home'), { recursive: true });
   fs.writeFileSync(path.join(root, 'apps', 'home', 'ui.json'), JSON.stringify({ icons: { style: 'flat', gradient: 4, glyphs: false } }));
   expect(iconStyle(root)).toEqual({ style: 'flat', gradient: 1, depth: 0.5, glyphs: false });
+});
+
+test('optical size: a small off-centre glyph and a large centred one land at the same size, centred', () => {
+  const small = glyphFit(parseGlyph('<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/></svg>'));
+  const big = glyphFit(parseGlyph('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>'));
+  expect(small.k * 6).toBeCloseTo(FIT.area, 5);
+  expect(big.k * 18).toBeCloseTo(FIT.area, 5);
+  expect([small.cx, small.cy]).toEqual([6, 6]);
+  // A long thin mark is held to the longest side.
+  const bar = glyphFit(parseGlyph('<svg viewBox="0 0 24 24"><rect x="2" y="10" width="20" height="4"/></svg>'));
+  expect(bar.k * 20).toBeCloseTo(FIT.max, 5);
+});
+
+test('house tile: two tones, lighter at the top left, hue turned, mark tint pale, dark mode a little lower', () => {
+  const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  for (const hex of ['#2E9E62', '#D9433B', '#3A7CA5', '#7A5AF8']) {
+    const k = tileColors(hex, ICON_STYLE);
+    expect(lum(k.from)).toBeGreaterThan(lum(k.to) + 30);
+    expect(Math.abs(hueOf('#' + k.from.map((v) => v.toString(16).padStart(2, '0')).join('')) - hueOf('#' + k.to.map((v) => v.toString(16).padStart(2, '0')).join('')))).toBeGreaterThan(10);
+    expect(lum(k.glyphBottom)).toBeGreaterThan(200);
+    expect(lum(tileColors(hex, ICON_STYLE, true).from)).toBeLessThan(lum(k.from));
+  }
+});
+
+test('refreshStaleGlyphs checks built-in apps that arrived without glyph.json, once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-glyph-'));
+  const appsDir = path.join(root, 'apps');
+  for (const id of ['chores', 'plain']) fs.mkdirSync(path.join(appsDir, id), { recursive: true });
+  fs.writeFileSync(path.join(appsDir, 'chores', 'icon.svg'), drop);
+  expect(refreshStaleGlyphs(appsDir, root)).toEqual(['chores']);
+  expect(JSON.parse(fs.readFileSync(path.join(appsDir, 'chores', '.hatch', 'glyph.json'), 'utf8')).ok).toBe(true);
+  expect(refreshStaleGlyphs(appsDir, root)).toEqual([]);
+  fs.writeFileSync(path.join(appsDir, 'chores', 'icon.svg'), drop.replace('6.5 6.5', '6 6'));
+  expect(refreshStaleGlyphs(appsDir, root)).toEqual(['chores']);
+});
+
+test('the shipped icon.svg files pass the checks', () => {
+  const repo = path.resolve(import.meta.dir, '../..');
+  for (const f of ['apps-default/automations', 'examples/trip-split', 'examples/chores', 'examples/shopping-list', 'examples/group-chat']) {
+    expect([f, measure(parseGlyph(fs.readFileSync(path.join(repo, f, 'icon.svg'), 'utf8'))).problems]).toEqual([f, []]);
+  }
 });
