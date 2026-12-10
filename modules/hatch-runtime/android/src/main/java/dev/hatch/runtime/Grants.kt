@@ -63,14 +63,20 @@ object Grants {
   const val PHOTOS = "photos" // the system photo picker
   /** "notifications:<package>": notifications posted by one other app. */
   const val NOTIFICATIONS_PREFIX = "notifications:"
+  /** Rules whose Claude step reads the last day's notifications from every app (NotificationLog). Personal. */
+  const val NOTIFICATION_LOG = "notificationLog"
   /** Rules (SPEC 6.9): an app from someone else runs things in the background. */
   const val AUTO = "auto"
   /** Rules that change the phone (Do Not Disturb, ringer, volume, torch, music). Received apps only. */
   const val AUTO_PHONE = "auto:phone"
   /** Rules on arriving at or leaving a saved place. Personal: asked per app. */
   const val AUTO_PLACE = "auto:place"
+  /** Rules on being near a kind of place (a pharmacy), looked up on OpenStreetMap. Personal: asked per app. */
+  const val AUTO_NEARBY = "auto:nearby"
   /** Rules on opening another app. Personal: asked per app. */
   const val AUTO_APPS = "auto:apps"
+  /** Rules on a new screenshot or camera photo (the picture is passed on). Personal: asked per app. */
+  const val AUTO_MEDIA = "auto:media"
   /** Rules that start Claude in the background (at most 3 a day). Personal; never for received apps. */
   const val AUTO_CLAUDE = "auto:claude"
   /** Seeing and switching every app's rules (the Automations app). Personal; never for received apps. */
@@ -81,7 +87,7 @@ object Grants {
   /** Never granted to a received app. */
   val NEVER = setOf(SHELL, AUTO_CLAUDE, AUTO_MANAGE)
   /** Personal data: asked per app, for the owner's own apps too. */
-  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_APPS, AUTO_CLAUDE, AUTO_MANAGE)
+  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_NEARBY, AUTO_APPS, AUTO_MEDIA, AUTO_CLAUDE, AUTO_MANAGE, NOTIFICATION_LOG)
 
   fun isPersonal(capability: String): Boolean =
     capability in PERSONAL ||

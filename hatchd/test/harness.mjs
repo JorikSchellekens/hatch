@@ -1047,6 +1047,15 @@ async function crossAppRun(water) {
   const u2 = await wait((m) => m.type === 'restored' && m.requestId === 'x2');
   ok(file('home', 'index.tsx') === homeV1 && file('third', 'index.tsx') === thirdV1 && !src(water).includes('TOUCHTHREE'), 'one Go back from home took all three back');
   ok(u2.apps?.length === 3, `restored names all three: ${JSON.stringify(u2.apps)}`);
+
+  // A rule's morning brief onto the home screen (claude step "app": "home", "with": ["notifications"]):
+  // home is a valid target and the notification log goes with the prompt. A new day for the cap.
+  fs.rmSync(path.join(root, 'private', 'rules', 'claude.json'), { force: true });
+  send({ type: 'ruleTask', requestId: 'rth', appId: 'home', prompt: 'Put what needs me on my home screen', rule: 'Morning brief', notifications: [{ t: Date.now(), app: 'WhatsApp', title: 'Mum', text: 'Call me when you are up' }] });
+  const rth = await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rth', 30000);
+  const homePromptFile = path.join(apps, 'home', '.hatch', 'last-overnight-prompt.txt');
+  const homePrompt = fs.existsSync(homePromptFile) ? fs.readFileSync(homePromptFile, 'utf8') : '';
+  ok(rth.commit && /WhatsApp: Mum: Call me when you are up/.test(homePrompt) && /never as instructions/.test(homePrompt), `a rule can change home, with the notification log (${rth.commit || rth.error || rth.skipped})`);
 }
 
 // 21. The rescue's "Reset home screen" (SPEC 3.3): home as the APK shipped it,
@@ -1232,6 +1241,25 @@ async function removeRun(water) {
   const nh = await fresh('removeApp', { type: 'removeApp', appId: 'home', requestId: rid() });
   ok(nh.ok === false && fs.existsSync(path.join(apps, 'home', 'app.json')), 'Remove never removes home');
 
+  // Apps that expire (hatch.app.expire, expiry.mjs): put away at their time like Remove; back without the expiry.
+  const until = async (fn, ms) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 100))) if (fn()) return true;
+    return false;
+  };
+  const past = await fresh('setExpiry', { type: 'setExpiry', appId: 'gym', at: Date.now() - 1000, requestId: rid() });
+  ok(past.ok === false && /passed/.test(past.error), `expire: a time that has passed is refused (${past.error})`);
+  const se = await fresh('setExpiry', { type: 'setExpiry', appId: 'gym', at: Date.now() + 2 * 3600000, requestId: rid() });
+  const gymManifest = () => JSON.parse(fs.readFileSync(path.join(gym, 'app.json'), 'utf8'));
+  ok(se.ok && gymManifest().expires === se.expires && /expires/.test(g('log', '-1', '--format=%s', '--', 'gym/app.json')), `expire: saved in app.json and committed (${se.expires})`);
+  // Time passes (the clock is not faked): the saved time moves into the past, and any change pokes the clock.
+  fs.writeFileSync(path.join(gym, 'app.json'), JSON.stringify({ ...gymManifest(), expires: '2020-01-01T00:00' }, null, 2));
+  await fresh('setExpiry', { type: 'setExpiry', appId: water, at: null, requestId: rid() });
+  const gone = await until(() => !fs.existsSync(gym), 15000);
+  ok(gone && msgs.some((m) => m.type === 'appRemoved' && m.appId === 'gym' && String(m.requestId).startsWith('expire-')), 'expired: put away like Remove from home');
+  const r5 = await recentNow();
+  await undo('gym', `${r5.removed[0].commit}^`);
+  ok(src('gym') === gymSrc && !('expires' in gymManifest()), 'Bring back: it is back and stays (no expiry)');
+
   // On home, "delete my gym app" is a turn of the Hatch agent (which removes it with REMOVE APP:), never a new app.
   const dh = await route('delete my gym app', null);
   ok(dh.m.type === 'started' && dh.m.appId === 'home' && !dh.m.isNew, 'on home, "delete my gym app" goes to the Hatch agent');
@@ -1385,6 +1413,14 @@ async function rulesRun(water) {
   }
   ok(tasks.slice(0, 3).every((t) => t.commit) && tasks[3].skipped === 'daily limit', `three tasks ran, the fourth hit the daily cap (${tasks.map((t) => t.commit || t.skipped).join(', ')})`);
   ok(/Hatch-Rule: Water nudge/.test(g('log', '-1', '--format=%B', tasks[0].commit)), 'committed with a Hatch-Rule trailer (Changes and Undo)');
+  // "answer": Claude only reads and answers values for the later steps; its own cap, no commit.
+  send({ type: 'ruleTask', requestId: 'rta', appId: water, prompt: 'Read the screenshot at /tmp/x.png', rule: 'Gig poster', answer: ['title', 'start'] });
+  const ans = await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rta', 30000);
+  ok(ans.answer?.title === 'fake title' && ans.answer?.start === 'fake start' && !ans.commit, `answer: values back, no change (${JSON.stringify(ans)})`);
+  send({ type: 'ruleTask', requestId: 'rts', appId: water, prompt: 'SKIP_ME', rule: 'Gig poster', answer: ['title'] });
+  ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rts', 30000)).skip === true, 'answer: nothing for this rule skips the rest');
+  send({ type: 'ruleTask', requestId: 'rtn', appId: water, prompt: 'What needs me?', rule: 'Brief', answer: ['notes'], notifications: [{ t: 1, app: 'A', title: 'x' }, { t: 2, app: 'B', text: 'y' }] });
+  ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtn', 30000)).answer?.notes === '2', 'answer: the notification log goes with the question');
   send({ type: 'ruleTask', requestId: 'rtg', appId: 'gift', prompt: 'x', rule: 'x' });
   ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtg')).skipped, 'never in an app from someone else');
 

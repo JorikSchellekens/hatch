@@ -25,6 +25,7 @@ import {
   launchItem,
   matchesQuery,
   searchSuggestion,
+  useHatchBarAside,
   useHatchBarInset,
   bootCache,
   iconsPending,
@@ -77,6 +78,8 @@ const T = {
   noMatch: (q: string) => `No apps called "${q}"`, // drawer.noMatch
   make: (q: string) => `Make: ${q}`, // drawer.make
   ask: (q: string) => `Ask: ${q}`, // drawer.ask
+  search: 'Search apps or ask Hatch', // drawer.search
+  clearSearch: 'Clear search', // drawer.search.clear
   folder: 'Folder', // home.folder.default
   noRoom: 'No room here. Try another page.', // home.widgets.noRoom
   hidden: (n: string) => `${n} is hidden. Find it in Settings, Hidden apps.`, // home.hidden
@@ -214,9 +217,17 @@ export default function Home() {
   const { layout, setLayout } = useLayout(apps, minis);
   const grid = React.useRef<AppGridHandle>(null);
 
-  const [query, setQuery] = React.useState('');
+  // Two places to type: the Hatch bar (barQuery) and the drawer's own field at
+  // the top (typed), which opens focused. One search at a time: the drawer
+  // filters by whichever is in use.
+  const [barQuery, setQuery] = React.useState('');
+  const [typed, setTyped] = React.useState('');
+  const query = typed || barQuery;
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [drawerPrepared, setDrawerPrepared] = React.useState(false);
+  // One search on screen: while the drawer is open its field is the search, so
+  // the Hatch bar's idle pill fades away (typing in the bar still shows the bar).
+  useHatchBarAside(drawerOpen);
   // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
   // read it on the UI thread.
   const drawerP = useSharedValue(0);
@@ -299,7 +310,10 @@ export default function Home() {
     (open: boolean, velocity = 0) => {
       if (open) setDrawerPrepared(true);
       setDrawerOpen(open);
-      if (!open) openedByQuery.current = false;
+      if (!open) {
+        openedByQuery.current = false;
+        setTyped('');
+      }
       springDrawer(open, velocity);
     },
     [springDrawer]
@@ -895,6 +909,33 @@ export default function Home() {
           height={height}
           onHandleDrag={onHandleDrag}
           onPullEnd={onPullEnd}
+          // The field at the top works like the Hatch bar. It focuses when the drawer opens, but not
+          // when typing in the Hatch bar opened it, and it steps aside while the person types there.
+          search={
+            barQuery.trim() && !typed
+              ? undefined
+              : {
+                  open: drawerOpen && !openedByQuery.current,
+                  value: typed,
+                  onChange: setTyped,
+                  placeholder: T.search,
+                  clearLabel: T.clearSearch,
+                  onSubmit: () => {
+                    const text = typed.trim();
+                    const q = text.toLocaleLowerCase();
+                    if (!q) return;
+                    const pick =
+                      results.find((i) => i.label.toLocaleLowerCase() === q) ??
+                      results.find((i) => i.label.toLocaleLowerCase().startsWith(q)) ??
+                      results[0];
+                    // An app by that name opens; otherwise the words go to Hatch, as Enter in the bar does.
+                    if (pick) launchItem(pick, null);
+                    else if (isAsk(text)) L.ask(text);
+                    else L.make(text);
+                    animateDrawer(false);
+                  },
+                }
+          }
           emptyText={query.trim() && results.length === 0 ? T.noMatch(query.trim()) : undefined}
           footer={
             query.trim() ? (

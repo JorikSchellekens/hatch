@@ -168,15 +168,18 @@ export const S = {
   awayChanging: (name: string) => `Changing ${name}…`, // bar.away.changing
   awayMany: (n: number) => `${n} changes working…`, // bar.away.many
   awayReady: (name: string) => `${name} is ready`, // bar.away.ready
+  awayReadyTwo: (a: string, b: string) => `${a} and ${b} are ready`, // bar.away.readyTwo
+  awayReadyMany: (name: string, n: number) => `${name} and ${n} more are ready`, // bar.away.readyMany
+  awayNeedsMany: (name: string, n: number) => `${name} and ${n} more need you`, // bar.away.needsMany
   awayFailed: (name: string) => `${name}: that change didn't work`, // bar.away.failed
   awayRemoved: (name: string) => `${name} didn't work out`, // bar.away.removed
   awayInterrupted: (name: string) => `${name} stopped halfway`, // bar.away.interrupted
   awaySignIn: (name: string) => `Sign in to finish ${name}`, // bar.away.signin
   awayLimit: (name: string) => `${name} is waiting for Claude`, // bar.away.limit
-  awayMore: (n: number) => `+${n}`, // bar.away.more
   awayOpen: 'Open', // bar.away.open
   awayTryAgain: 'Try again', // bar.away.tryAgain
   awayA11yOpen: (line: string) => `${line}. Open it`, // bar.away.a11yOpen
+  awayDismiss: 'Dismiss', // bar.away.dismiss (accessibility action; a swipe does the same)
 
   // Engine setup and sign-in (COPY.md section 1, screens 2 to 4)
   engineTitle: 'First, the Hatch engine', // onboarding.engine.title

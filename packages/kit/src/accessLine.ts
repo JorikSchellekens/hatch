@@ -2,7 +2,7 @@
 // phone. kit.needsAccess.* in design/COPY.md.
 
 /** Android settings a card or rule can need (the same names as hatch.automations.needs()). */
-export type AccessKind = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth';
+export type AccessKind = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos';
 
 const SETTING: Record<AccessKind, string> = {
   notifications: 'notifications', // kit.needsAccess.notifications
@@ -14,6 +14,7 @@ const SETTING: Record<AccessKind, string> = {
   dndAccess: 'Do Not Disturb access', // kit.needsAccess.dndAccess
   calendar: 'the calendar', // kit.needsAccess.calendar
   bluetooth: 'nearby devices', // kit.needsAccess.bluetooth
+  photos: 'photos', // kit.needsAccess.photos
 };
 
 /** "Allow notification access to show WhatsApp messages here" (`what` optional: "to show this here"). */

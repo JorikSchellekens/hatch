@@ -379,16 +379,28 @@ Top to bottom:
     changing or making, whichever screen asked (`status.working`: `ring` or `none`).
   - *Ready:* the ring closes (as above), then a 10 dp `primary` dot with a 2 dp
     `surface` ring fades in at the icon's top left (after `long`, over
-    `medium`) and stays until the app is opened once (`status.ready`: `dot`,
+    `medium`) and stays until the app is opened once, or 12 hours (`status.ready`: `dot`,
     `ring` for a 2 dp ring 5 dp outside the icon, or `none`).
   - *Needs you:* the same mark in `attention` (amber). Never red.
-  - *The bar's line:* a 32 dp chip, radius `full`, `surfaceContainerHigh`,
-    8 dp above the idle pill: an 8 dp lead dot (`primary` breathing over 2.4 s
-    while working, `primary` ready, `attention` needs you), the line in `label`
-    (COPY "Working away"), "+n" in `onSurfaceVariant`, and "Open" in `primary`.
-    Fades in and out over `short`. Tap opens the app. In apps it shows while
-    the pill is awake; news wakes the pill, and while resting a 6 dp dot sits
-    at the resting line's right end for ready or needs you (`status.bar`).
+  - *The bar's line* (design/READY_PILL_AUDIT.md): inside the idle pill, never
+    above it, so it covers no icon in the grid or dock. The pill grows to full
+    width on `spatial`; in it, the wave mark, an 8 dp lead dot (`primary`
+    breathing over 2.4 s while working, `primary` ready, `attention` needs
+    you), the line in `label` (COPY "Working away"), and "Open" (or "Try
+    again") at the right end, styled and hit-tested like Undo. The line fades in
+    and out over `short`. It names the most pressing group (needs you, then
+    ready, then working); several in a group are one line. Ready and working
+    lines show for `bar.awayAnnounce` (10 s) from the first moment their window
+    is in front, once per piece of news, then the pill shrinks back and an 8 dp
+    dot stays at its right end. A needs-you line stays until the app is opened
+    or the line is put away. A slide sideways or down on the pill past
+    `cancelDragDistance` puts any line or dot away (ready and needs you are
+    cleared; working settles to its dot). Undo in the pill wins over the line.
+    Work nobody asked for (the after-update fix) is never in the line: its
+    icon's ring shows while it runs and nothing is left when it ends. A ready
+    entry clears when the app is opened by any route, or after 12 hours.
+    In apps, while resting a 6 dp dot sits at the resting line's right end for
+    ready or needs you (`status.bar`).
   - *Outside Hatch:* one quiet notification per app ("Tip Splitter is ready",
     low importance: no sound, no pop-up), only when no Hatch screen is in front;
     opening the app removes it (`status.notify`). "In front" means a resumed window: a mini-app window
@@ -416,21 +428,30 @@ Used when `app.json` has no image `icon`. The look is a default the owner can
 change: `home/ui.json` `icons` (SPEC 3.4).
 
 - Shape: the system's adaptive icon shape.
-- **House tile** (`icons.style` `"tile"`, the default since 2026-12-06,
-  owner: "premium by default"):
-  - Background: a vertical gradient of the app's `color`, tone 62 + 12 g at the
-    top to 62 - 12 g at the bottom (light; 48 +- 12 g dark), chroma up to 60,
-    where g is `icons.gradient` (default 0.6). A white highlight fades from
-    22 % x d at the top to nothing at 55 % of the height, d = `icons.depth`
-    (default 0.5).
-  - Glyph: near-white (the same hue at tone 99, chroma 8), with a soft shadow
-    (tone 22, 35 % x d, blur 3 %, 1.6 % down).
-  - The glyph is, in order: the app's own drawing (`icon.svg`, 24 x 24 filled
-    shapes, drawn at 52 % of the icon) once hatchd has checked it at icon size
-    (`hatchd/src/glyph.mjs`: covers 6 to 60 % of its box, inside 0.5..23.5,
-    at least half its ink in pixels that stay at least half covered at 24 px);
-    else the Material Symbols glyph named by `app.json` `icon` at 50 %; else
-    the first letter of the name.
+- **House tile** (`icons.style` `"tile"`, the default; recipe 2, 2026-12-10,
+  owner: the old tile was "still just a bit shit"). Same in light and dark mode,
+  like any other app's icon (dark: 4 tones lower). g = `icons.gradient`
+  (default 0.6), d = `icons.depth` (default 0.5).
+  - Background: a diagonal gradient from (0.2, 0) to (0.8, 1) of the icon, tone
+    58 + 20 g at the top left to 58 - 20 g at the bottom right, chroma 36..66,
+    the top stop's hue turned 22 degrees towards yellow and the bottom's 14
+    degrees away (via cyan for blues), so every hue gets a lit and a deep side.
+    A radial white light at (0.3, 0), radius 0.95, 30 % x d; a radial shade of
+    the hue at tone 16 from (0.5, 1.2), radius 0.75, 30 % x d.
+  - Mark: white fading to the hue at tone 92 (chroma 16) from 25 % to 75 % of
+    the height; shadow = the mark's alpha blurred 4.5 %, 2.5 % down, hue tone
+    16 at 55 % x d.
+  - Optical size: the app's own mark is scaled so the square root of its bounds'
+    area is 44 % of the icon, no side over 56 %, and centred by its bounds, so a
+    small or off-centre `icon.svg` lands like its neighbours.
+  - The mark is, in order: the app's own drawing (`icon.svg`, 24 x 24 filled
+    shapes) once hatchd has checked it at icon size (`hatchd/src/glyph.mjs`:
+    covers 6 to 60 % of its box, inside 0.5..23.5, at least half its ink in
+    pixels that stay at least half covered at 24 px); else the Material Symbols
+    glyph named by `app.json` `icon` at 50 %; else the first letter.
+  - hatchd checks every app's `icon.svg` that has no current `glyph.json` after
+    the built-in app update at start (built-in apps ship `icon.svg` only).
+  - Evidence: `research/premium/icons-2026-12-10/` (sheet.mjs draws the same calls).
 - **Flat** (`icons.style` `"flat"`, the earlier look): background tone 90
   (light) / 30 (dark), glyph in the same hue at tone 30 / 90, no gradient or shadow.
 - Themed icons on: background `primaryContainer`, foreground

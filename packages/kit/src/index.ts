@@ -23,6 +23,7 @@ export {
   NumberField,
   Text,
   useHatchBarInset,
+  useHatchBarAside,
   HatchBarProvider,
 } from './components';
 export {
@@ -45,7 +46,7 @@ export {
   playHaptic,
 } from './extra';
 export type { HapticName } from './extra';
-export { Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear } from './premium';
+export { Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear, Press } from './premium';
 export type { Tone } from './premium';
 export { Wave } from './wave';
 export { WaveMark } from './waveMark';

@@ -45,6 +45,7 @@ const NEED: Record<RuleNeed, string> = {
   dndAccess: 'Allow Do Not Disturb access', // automations.need.dndAccess
   calendar: 'Allow calendar, for event rules', // automations.need.calendar
   bluetooth: 'Allow nearby devices, for Bluetooth names', // automations.need.bluetooth
+  photos: 'Allow photos, for rules on new screenshots', // automations.need.photos
 };
 
 const p2 = (n: number) => String(n).padStart(2, '0');

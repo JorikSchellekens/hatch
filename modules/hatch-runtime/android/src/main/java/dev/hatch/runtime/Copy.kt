@@ -100,6 +100,9 @@ object Copy {
     capability == Grants.AUTO_PHONE -> "your sound, Do Not Disturb and torch" // ask.thing.autoPhone
     capability == Grants.AUTO_PLACE -> "when you arrive or leave places" // ask.thing.autoPlace
     capability == Grants.AUTO_APPS -> "which apps you open" // ask.thing.autoApps
+    capability == Grants.AUTO_MEDIA -> "your new screenshots and photos" // ask.thing.autoMedia
+    capability == Grants.AUTO_NEARBY -> "when you're near a kind of place" // ask.thing.autoNearby
+    capability == Grants.NOTIFICATION_LOG -> "your notifications from the last day" // ask.thing.notificationLog
     capability == Grants.AUTO_CLAUDE -> "Claude, in the background" // ask.thing.autoClaude
     capability == Grants.AUTO_MANAGE -> "all your automations" // ask.thing.autoManage
     else -> capability
@@ -117,6 +120,9 @@ object Copy {
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "Notifications from ${source(ctx, capability)}" to "What they say, as they arrive."
     capability == Grants.AUTO_PLACE -> "Places" to "When you arrive or leave a place you saved." // ask.row.autoPlace
     capability == Grants.AUTO_APPS -> "Apps you open" to "When you open an app from home." // ask.row.autoApps
+    capability == Grants.AUTO_NEARBY -> "Places near you" to "When you're near a kind of place, like a pharmacy. Hatch looks up your rough area on OpenStreetMap." // ask.row.autoNearby
+    capability == Grants.AUTO_MEDIA -> "New screenshots and photos" to "Each new one, as you take it. Older pictures stay private." // ask.row.autoMedia
+    capability == Grants.NOTIFICATION_LOG -> "Your notifications" to "What every app told you in the last day, read by Claude when this runs. Kept on this phone." // ask.row.notificationLog
     capability == Grants.AUTO_CLAUDE -> "Claude in the background" to "Change your apps on its own, up to 3 times a day. You can undo it." // ask.row.autoClaude
     capability == Grants.AUTO_MANAGE -> "Your automations" to "See every app's automations, turn them on or off, and run them." // ask.row.autoManage
     else -> null
@@ -132,6 +138,9 @@ object Copy {
     capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications"
     capability == Grants.AUTO_PLACE -> "location_on"
     capability == Grants.AUTO_APPS -> "apps"
+    capability == Grants.AUTO_MEDIA -> "screenshot"
+    capability == Grants.AUTO_NEARBY -> "near_me"
+    capability == Grants.NOTIFICATION_LOG -> "notifications_active"
     capability == Grants.AUTO_CLAUDE -> "auto_awesome"
     capability == Grants.AUTO_MANAGE -> "bolt"
     else -> "lock"

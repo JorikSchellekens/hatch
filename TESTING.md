@@ -42,6 +42,155 @@ Perfetto recorded 7 app-deadline misses across 98 Home frames. The slowest frame
 
 ---
 
+## Mini-app icons stay drawn (APK after the "Icons never go blank" commit, fix/icons-vanish)
+
+Before this, any request for a mini-app icon at another size (the bar's Recent list, an app
+like Shelf calling launcher.miniApps.icon) deleted the file the grid and drawer showed, so
+icons went blank (only the "made with Hatch" dot left).
+
+1. [ ] Open the drawer and home: every mini-app icon is drawn.
+2. [ ] Open Shelf (or any app that lists every app's icon), let it load, go home.
+       Expect: every icon on home and in the drawer still drawn, also after a few minutes.
+3. [ ] Tap the bar, open the sheet's Recent list, close it. Open three mini-apps from the
+       drawer one after another, going home each time. Expect: no icon goes blank.
+4. [ ] In the drawer, search "esp" (Espresso) and a few other names: each result has its icon.
+5. [ ] Force-stop Hatch (Settings, Apps, Hatch, Force stop) and press Home. Expect: icons drawn
+       in the first frame, none blank.
+6. [ ] If any icon is blank: note which, what you did just before, and run
+       `adb shell run-as dev.hatch ls -R cache/app-icons | head -50`.
+
+## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
+
+Kotlin compiled on the Mac (gradle compileDebugKotlin); none of this has run on a phone yet.
+Notification access, location all the time and Claude sign-in are needed.
+
+Screenshot to calendar (media trigger + claude "answer"):
+- [ ] 1. In the bar: "Whenever I screenshot a gig poster or train ticket, add it to my
+  calendar". Claude should write a rule `media {kind: screenshot}` -> `claude` with
+  `answer` (title, start, end...) -> an `action` of a calendar app (it may make one).
+  The Done card asks for photos (Android) and "New screenshots and photos" (Hatch).
+- [ ] 2. Screenshot a gig poster from the web. Within a minute an event is in the
+  calendar app. Automations' recent runs show the rule ok. Say how long it took.
+- [ ] 3. Screenshot something that is not an event (the home screen): the run log shows
+  the claude step ok with skip, no event, no notification.
+- [ ] 4. `adb shell run-as dev.hatch ls files/hatch/rules/media`: at most 10 pictures.
+- [ ] 5. Android 14: choose "Select photos" instead of "Allow all": Automations should
+  still say photos is needed (selected photos do not see new screenshots).
+
+Morning brief from notifications (claude "with": ["notifications"], target home):
+- [ ] 6. "At 7:30, scan my overnight notifications and put anything that actually needs me
+  on my home screen." The rule's claude step has `"app": "home"` and `"with":
+  ["notifications"]`; the ask says "Your notifications".
+- [ ] 7. Get a few notifications, then Run now in Automations. Home shows a short brief;
+  Changes on home has it with Undo. `adb shell run-as dev.hatch cat
+  files/hatch/notifications.jsonl | wc -l` is above 0; turn the rule off, wait for a sync
+  (open Automations): the file is gone.
+- [ ] 8. A mini-app with `hatch.notifications.history('com.whatsapp')`: first call asks
+  (as list does) and returns few; after more WhatsApp messages it returns them, newest first.
+
+Near a pharmacy (place `kind`):
+- [ ] 9. "When I'm near a pharmacy and my Pills app says I have fewer than 5 left, buzz me."
+  The rule is `place {kind: pharmacy}` with a `data` state on the Pills app; the ask is
+  "Places near you". `adb logcat -s HatchRules | grep nearby` shows "N places of pharmacy".
+- [ ] 10. Walk or drive past a pharmacy (within 120 m). Say if it buzzed, and how late.
+- [ ] 11. Travel more than 2.5 km: logcat shows a new lookup only when the grid cell changed.
+
+Apps that expire:
+- [ ] 12. "Make a live map for Saturday's pub crawl that self-destructs on Sunday." app.json
+  gets `"expires"`. To test now: "make it expire in 2 minutes". Within a minute after that
+  time it leaves the drawer and home, and a quiet note "<name> is put away" shows.
+- [ ] 13. Home's Recently removed: Bring back. It is back with its data and does not go
+  away again.
+## The line above the bar: never stuck (APK after ux/ready-pill, hatchd 0.8.12)
+
+What changed (design/READY_PILL_AUDIT.md): the "X is ready  Open" line now sits inside the idle
+pill instead of above it, shows for 10 s and then shrinks to a dot, can be swiped away, clears
+when the app is opened any way or after 12 hours, and the automatic after-update fixes no longer
+make one at all.
+
+Look:
+- [ ] 1. Leftovers gone. After installing, the old "Nearby Chat is ready" line is gone within
+  12 hours of when it finished (it finished yesterday, so it should be gone at once). Nothing
+  covers the dock.
+- [ ] 2. Ready, one app. In app A ask for a small change to app B ("make Tip Splitter's button
+  green", from home or another app), go home before it finishes. While it works: the pill grows
+  to full width with "Changing Tip Splitter…" and a breathing dot for about 10 s, then shrinks
+  back to "Ask Hatch" with a small breathing dot at its right end. When it finishes: the pill
+  grows again with "Tip Splitter is ready" and Open, for about 10 s, then a small dot. The dock
+  and the bottom grid row are never covered.
+- [ ] 3. Open works. Repeat 2 and tap Open while the line shows: Tip Splitter opens; back home,
+  no line and no dot.
+- [ ] 4. Opened another way. Repeat 2, but open Tip Splitter from the drawer instead. Back home:
+  no line, no dot, no dot on its icon, and the notification (if one came) is gone.
+- [ ] 5. Swipe away. Repeat 2 and slide the pill sideways (or down) while the line or the dot
+  shows: it goes, with a light tap. Open the drawer: no dot on Tip Splitter's icon either. A
+  short slide, or a slide up (the conversation sheet), does not dismiss it.
+- [ ] 6. The pill still works while the line shows: a tap on the words opens typing, a hold
+  talks, swipe up opens the conversation. Only Open opens the app.
+- [ ] 7. Several. Ask for changes to two apps from a third, go home, wait for both: one line,
+  "Movies and Nearby Chat are ready" (newest first). Open opens the first one named.
+- [ ] 8. Failure stays until seen. Ask for something that fails in another app (or turn off
+  Wi-Fi mid-change): an amber "X: that change didn't work" line in the pill that does not shrink
+  by itself. A sideways slide puts it away; opening X also clears it.
+- [ ] 9. After an update, quiet. Install the next APK. While the after-update pass runs, an app
+  it fixes may show the working ring on its icon, but the pill shows no "changes working" line,
+  and when it is done there is no "is ready" line and no notification. The fix is in the app's
+  Changes list.
+- [ ] 10. Not seen yet. Ask for a change in another app, then lock the phone before it
+  finishes. Unlock later and go home: the "is ready" line shows for about 10 s then (not used
+  up while the screen was off).
+- [ ] 11. TalkBack (optional): on the line, the actions menu has Dismiss.
+- [ ] 12. Clean swap (APK after fix/polish-1210). Watch the line shrink back after 10 s, and appear: the line's words fade out first, then "Ask Hatch" fades in (and the reverse); the two texts are never both readable on top of each other, even for a moment.
+## One search in the drawer (APK after fix/drawer-one-bar)
+- [ ] 1. Swipe up on home: the drawer opens with its field focused and the "Ask Hatch" pill fades away (nothing floats above the keyboard). Drag the list so the keyboard goes: still no pill at the bottom. Close the drawer: the pill fades back. Tap the bar on home and type an app name: the bar stays and the drawer filters as before. Inside any app the bar is unchanged.
+- [ ] 2. Right after an APK update restarts home, two quick swipe-ups starting on an icon (`adb shell input swipe 540 1500 540 400 250`, then `540 1750 540 600 300`): each opens the drawer and never opens the icon the swipe started on.
+## Premium apps (APK after design/premium-apps, hatchd 0.8.12)
+
+Rules to compare against: sdk/miniapp-CLAUDE.md "Design: premium by default" (Avoid list and checklist).
+
+- [ ] Ask the bar for a new app, e.g. "a pomodoro timer" or "a budget for this month". When it opens:
+  can you name its one signature thing (a drawn dial, a filling shape, bars) in five seconds?
+- [ ] Its biggest text is the answer (time left, money left), much bigger than anything else.
+- [ ] It is in its own colour (the icon's hue), not the wallpaper teal.
+- [ ] None of: a tinted card on top of grey cards, a row of segmented buttons as the main control,
+  an empty state that is an icon in a circle, a thin grey slider, a column of text buttons.
+- [ ] Tapping its main control sinks a little and buzzes; values move rather than jump.
+- [ ] Older apps (Wean Off, Budget, Pomodoro, Plants, Tip Splitter) still open. Their segmented
+  buttons are now a pill track with a sliding thumb, sliders thicker, empty states a ghost row:
+  anything broken or cramped?
+- [ ] Drag a slider in an old app inside a scrolling screen: it follows the finger, the page does not scroll.
+- [ ] Trip Split (built in): open a trip. The amount you are owed or owe is the big number, bars per person, add row at the bottom.
+## Icons, recipe 2 (APK after design/premium-icons)
+
+Compare with research/premium/icons-2026-12-10/sheet-dark.png.
+- [ ] Drawer: Budget, Pomodoro, Wean Off, Plants have the new tile (lit top left, deeper bottom
+      right, white mark with a soft shadow), not the old flat look. If still old: the icon cache
+      did not refresh (AppIcon RECIPE).
+- [ ] Automations, Trip Split, Chores, Shopping List, Group Chat show their new marks (two nodes,
+      split disc, sparkles, bag with a check, two bubbles), not the Material symbol, after the
+      first start of this APK.
+- [ ] Same icons in Recents (open Budget, swipe to Recents) and in the long-press menu.
+- [ ] Light and dark wallpaper, light and dark mode: the marks read at drawer size; nothing
+      touches the circle's edge.
+- [ ] Say "make a new icon for Budget": only icon.svg (maybe color) changes and the drawer shows
+      a custom mark, not a wallet.
+## Drawer opens with search ready (APK after apps/drawer-search, shipped home)
+Use a home that is the shipped one: a fresh install, or Rescue, Reset home screen (Undo brings
+yours back afterwards).
+1. [ ] Swipe up to open the drawer: the field at the top ("Search apps or ask Hatch") has the
+       cursor and the keyboard is up. The whole A-Z list is still there under it.
+2. [ ] Type the first few letters of an app: the list filters with each letter, the drawer stays
+       open, and the Ask/Make row shows under the results. Enter opens the best match.
+3. [ ] Type words that name no app, then Enter: the drawer closes and Hatch takes them, as Enter
+       in the Hatch bar does.
+4. [ ] Open the drawer, drag the list: the keyboard goes away and the whole drawer shows.
+5. [ ] Open the drawer, press Back: the keyboard closes first; Back again closes the drawer.
+       Open it again: the field is empty and focused.
+6. [ ] With the drawer closed, tap the Hatch bar and type an app name: the drawer opens with the
+       results, the top field is hidden, and typing on does not close the bar or the drawer.
+
+---
+
 ## Opening an app without jank (APK after perf/open-jank)
 
 Before (build 240, S23 Ultra at 120 Hz, open Budget from the drawer, 3 rounds): 53-62 frames,

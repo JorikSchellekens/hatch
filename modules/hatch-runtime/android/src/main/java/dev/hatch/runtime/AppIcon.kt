@@ -3,11 +3,16 @@ package dev.hatch.runtime
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -16,8 +21,14 @@ import android.graphics.drawable.ColorDrawable
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import kotlin.math.atan2
 import kotlin.math.cbrt
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The generated mini-app icon (design/DESIGN.md 8, SPEC 6.1), shared by
@@ -32,14 +43,17 @@ import kotlin.math.pow
  * Tone is CIELAB L*, the same lightness axis as HCT tone; chroma is capped at
  * 48 like the kit's toneOf.
  *
- * House tile (DESIGN 8, owner 2026-12-06 "premium by default"): with
- * home/ui.json `icons.style` "tile" (the default) the background is a vertical
- * gradient of the app colour (tone 62 +- 12 x gradient, chroma up to 60) with a
- * soft highlight on its top half, and the glyph is near-white with a soft shadow
- * (both scaled by `icons.depth`). The glyph is the app's own drawing when
- * hatchd checked its icon.svg (.hatch/glyph.json, hatchd/src/glyph.mjs, same
- * recipe for the preview), else the Material Symbol, else the letter.
- * `icons.style` "flat" is the earlier look above.
+ * House tile (DESIGN 8, 2026-12-10): with home/ui.json `icons.style` "tile"
+ * (the default) the background is a diagonal two-tone gradient from the app
+ * colour (lighter and turned towards yellow at the top left, deeper at the
+ * bottom right), a soft radial light at the top and a shade at the bottom; the
+ * mark is white fading to a pale tint with a blurred shadow in a deep shade of
+ * the hue (light, shade and shadow scaled by `icons.depth`). The mark is the
+ * app's own drawing when hatchd checked its icon.svg (.hatch/glyph.json,
+ * hatchd/src/glyph.mjs: same numbers for the preview), fitted to one optical
+ * size and centred by its bounds; else the Material Symbol; else the letter.
+ * The tile is the same in light and dark mode (dark is 4 tones lower), like
+ * any other app's icon. `icons.style` "flat" is the earlier look above.
  */
 object AppIcon {
   data class GlyphPath(val path: Path, val opacity: Float)
@@ -48,8 +62,11 @@ object AppIcon {
   }
   data class Spec(val name: String, val icon: String?, val color: String?, val glyph: List<GlyphPath>? = null, val glyphSrc: String? = null, val style: Style = DEFAULT_STYLE) {
     /** Everything that changes the picture, for caches. */
-    val stamp get() = "$name|$icon|$color|${glyphSrc ?: ""}|${style.key}"
+    val stamp get() = "r$RECIPE|$name|$icon|$color|${glyphSrc ?: ""}|${style.key}"
   }
+
+  /** Bump when the tile's picture changes, so cached PNGs are drawn again. */
+  const val RECIPE = 2
 
   val DEFAULT_STYLE = Style(tile = true, gradient = 0.6f, depth = 0.5f, glyphs = true)
   private var styleCache: Pair<Long, Style>? = null
@@ -163,36 +180,63 @@ object AppIcon {
     return if (dark) Pair(tone(base, 30.0), tone(base, 90.0)) else Pair(tone(base, 90.0), tone(base, 30.0))
   }
 
-  /** The house tile's colours: gradient top, bottom, glyph, glyph shadow (same numbers as hatchd/src/glyph.mjs). */
+  /**
+   * The house tile's colours: gradient from (top left), to (bottom right), mark
+   * top, mark bottom, shadow. The same numbers as hatchd/src/glyph.mjs tileColors.
+   */
   fun tileColors(spec: Spec, dark: Boolean): IntArray {
     val base = MiniAppActivity.parseColor(spec.color)
-    val mid = if (dark) 48.0 else 62.0
-    val g = 12.0 * spec.style.gradient
-    return intArrayOf(tone(base, mid + g, 60.0), tone(base, mid - g, 60.0), tone(base, 99.0, 8.0), tone(base, 22.0, 40.0))
+    val mid = if (dark) 54.0 else 58.0
+    val g = 20.0 * spec.style.gradient
+    val h = hueOf(base)
+    val dir = if (h > 100 && h < 330) -1.0 else 1.0 // the short way round to yellow, via cyan for blues
+    return intArrayOf(
+      tone(base, mid + g, 66.0, 36.0, 22.0 * dir),
+      tone(base, mid - g, 66.0, 36.0, -14.0 * dir),
+      Color.WHITE,
+      tone(base, 92.0, 16.0),
+      tone(base, 16.0, 40.0),
+    )
   }
 
   fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap =
     if (spec.style.tile) renderTile(ctx, spec, size, dark) else renderFlat(ctx, spec, size, dark)
 
   private fun renderTile(ctx: Context, spec: Spec, size: Int, dark: Boolean): Bitmap {
-    val (top, bottom, glyphColor, shadowColor) = tileColors(spec, dark).let { listOf(it[0], it[1], it[2], it[3]) }
+    val k = tileColors(spec, dark)
     val depth = spec.style.depth
     val layer = (size * 108f / 72f).toInt()
     val inset = (layer - size) / 2f
-    // Background layer: the gradient across the visible 72 units, then the highlight.
+    val full = layer.toFloat()
+    fun alpha(c: Int, a: Float) = Color.argb((a.coerceIn(0f, 1f) * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+    // Background layer: the diagonal gradient across the visible 72 units, the light, the shade.
     val bgBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
     val bc = Canvas(bgBmp)
-    bc.drawRect(0f, 0f, layer.toFloat(), layer.toFloat(), Paint().apply { shader = LinearGradient(0f, inset, 0f, inset + size, top, bottom, Shader.TileMode.CLAMP) })
+    bc.drawRect(0f, 0f, full, full, Paint().apply { shader = LinearGradient(inset + size * 0.2f, inset, inset + size * 0.8f, inset + size, k[0], k[1], Shader.TileMode.CLAMP) })
     if (depth > 0f) {
-      val hi = Color.argb((0.22f * depth * 255).toInt(), 255, 255, 255)
-      bc.drawRect(0f, 0f, layer.toFloat(), inset + size * 0.55f, Paint().apply { shader = LinearGradient(0f, inset, 0f, inset + size * 0.55f, hi, Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+      bc.drawRect(0f, 0f, full, full, Paint().apply { shader = RadialGradient(inset + size * 0.3f, inset, size * 0.95f, alpha(Color.WHITE, 0.3f * depth), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+      bc.drawRect(0f, 0f, full, full, Paint().apply { shader = RadialGradient(inset + size * 0.5f, inset + size * 1.2f, size * 0.75f, alpha(k[4], 0.3f * depth), alpha(k[4], 0f), Shader.TileMode.CLAMP) })
     }
-    // Foreground layer: the glyph, with a soft shadow under it.
+    // The mark in white, then tinted top to bottom (SRC_IN keeps its shapes and opacities).
+    val glBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
+    val gc = Canvas(glBmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
+    drawGlyph(ctx, gc, p, spec, size, layer, glyphScale = 0.52f, fit = true)
+    gc.drawRect(0f, 0f, full, full, Paint().apply {
+      shader = LinearGradient(0f, inset + size * 0.25f, 0f, inset + size * 0.75f, k[2], k[3], Shader.TileMode.CLAMP)
+      xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+    })
+    // Foreground layer: the mark's blurred alpha as its shadow, 2.5 % down, then the mark.
     val fgBmp = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
     val c = Canvas(fgBmp)
-    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = glyphColor; textAlign = Paint.Align.CENTER }
-    if (depth > 0f) p.setShadowLayer(size * 0.03f, 0f, size * 0.016f, Color.argb((0.35f * depth * 255).toInt(), Color.red(shadowColor), Color.green(shadowColor), Color.blue(shadowColor)))
-    drawGlyph(ctx, c, p, spec, size, layer, glyphScale = 0.52f)
+    if (depth > 0f) {
+      val off = IntArray(2)
+      val shadow = glBmp.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(max(1f, size * 0.045f), BlurMaskFilter.Blur.NORMAL) }, off)
+      c.drawBitmap(shadow, off[0].toFloat(), off[1] + size * 0.025f, Paint().apply { color = alpha(k[4], 0.55f * depth) })
+      shadow.recycle()
+    }
+    c.drawBitmap(glBmp, 0f, 0f, null)
+    glBmp.recycle()
     val adaptive = AdaptiveIconDrawable(BitmapDrawable(ctx.resources, bgBmp), BitmapDrawable(ctx.resources, fgBmp))
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     adaptive.setBounds(0, 0, size, size)
@@ -201,13 +245,26 @@ object AppIcon {
   }
 
   /** The glyph centred in a `layer`-sized canvas: own drawing, Material Symbol, or letter. */
-  private fun drawGlyph(ctx: Context, c: Canvas, p: Paint, spec: Spec, size: Int, layer: Int, glyphScale: Float) {
+  private fun drawGlyph(ctx: Context, c: Canvas, p: Paint, spec: Spec, size: Int, layer: Int, glyphScale: Float, fit: Boolean = false) {
     val own = spec.glyph
     if (own != null) {
-      val box = size * glyphScale
       c.save()
-      c.translate((layer - box) / 2f, (layer - box) / 2f)
-      c.scale(box / 24f, box / 24f)
+      if (fit) {
+        // Optical size (DESIGN 8, glyph.mjs glyphFit): sqrt of the bounds' area is 44 % of
+        // the icon, no side longer than 56 %, centred by the bounds.
+        val u = RectF()
+        val b = RectF()
+        own.forEachIndexed { i, g -> g.path.computeBounds(b, true); if (i == 0) u.set(b) else u.union(b) }
+        val w = max(1f, u.width())
+        val h = max(1f, u.height())
+        val s = size * min(0.44f / sqrt(w * h), 0.56f / max(w, h))
+        c.translate(layer / 2f - u.centerX() * s, layer / 2f - u.centerY() * s)
+        c.scale(s, s)
+      } else {
+        val box = size * glyphScale
+        c.translate((layer - box) / 2f, (layer - box) / 2f)
+        c.scale(box / 24f, box / 24f)
+      }
       p.style = Paint.Style.FILL
       val alpha = p.alpha
       for (g in own) {
@@ -250,33 +307,25 @@ object AppIcon {
     return out
   }
 
-  private val pngWrites = Any()
+  @Volatile private var legacySwept = false
 
-  /** PNG of the icon in the cache, for the grid (keyed by everything that changes it). */
+  /**
+   * PNG of the icon in the cache, for the grid, the drawer, the bar and any
+   * app that asks (launcher.miniApps.icon). See IconFiles: other sizes are
+   * never deleted, so a URI handed out stays valid until the icon changes.
+   */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
-    val key = "${spec.stamp}|$size|$dark".hashCode().toUInt().toString(16)
-    val cache = File(ctx.cacheDir, "app-icons")
-    // The launcher and conversation sheet can use different sizes for the same app.
-    val dir = File(cache, "$id/$size-$dark")
-    val f = File(dir, "$key.png")
-    if (f.isFile) return f
-    val previous = File(cache, "$id-$key.png")
-    if (previous.isFile) return previous
-    // Synchronous callers and the launcher worker can request the same icon at once.
-    synchronized(pngWrites) {
-      if (f.isFile) return f
-      dir.mkdirs()
-      val tmp = File(dir, "$key.tmp")
-      try {
-        tmp.outputStream().use { check(render(ctx, spec, size, dark).compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        check(tmp.renameTo(f))
-      } finally {
-        tmp.delete()
-      }
-      dir.listFiles { it != f && it.extension == "png" }?.forEach { it.delete() }
+    val root = File(ctx.cacheDir, "app-icons")
+    if (!legacySwept) {
+      legacySwept = true
+      IconFiles.sweepLegacy(root)
     }
-    return f
+    return IconFiles.get(root, id, spec.stamp, size, dark) { out ->
+      val bmp = render(ctx, spec, size, dark)
+      bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+      bmp.recycle()
+    }
   }
 
   /** The Material Icons font and the glyph for `name` ("event", "monitor_heart"), for native dialogs. */
@@ -303,14 +352,33 @@ object AppIcon {
 
   // ---- tone (CIELAB L*) -----------------------------------------------------
 
-  fun tone(argb: Int, tone: Double, maxChroma: Double = 48.0): Int {
+  /** CIELAB hue angle, degrees 0..360 (red about 40, yellow 100, green 140, blue 300). */
+  fun hueOf(argb: Int): Double {
+    val lab = toLab(argb)
+    return (Math.toDegrees(atan2(lab[2], lab[1])) + 360.0) % 360.0
+  }
+
+  /**
+   * The colour at lightness `tone`: chroma capped at `maxChroma`, raised to
+   * `minChroma` (only colours that have some), hue turned by `turn` degrees.
+   */
+  fun tone(argb: Int, tone: Double, maxChroma: Double = 48.0, minChroma: Double = 0.0, turn: Double = 0.0): Int {
     val lab = toLab(argb)
     var a = lab[1]
     var b = lab[2]
-    val chroma = kotlin.math.sqrt(a * a + b * b)
+    val chroma = sqrt(a * a + b * b)
     if (chroma > maxChroma) {
       a *= maxChroma / chroma
       b *= maxChroma / chroma
+    } else if (chroma > 8 && chroma < minChroma) {
+      a *= minChroma / chroma
+      b *= minChroma / chroma
+    }
+    if (turn != 0.0) {
+      val r = Math.toRadians(turn)
+      val na = a * cos(r) - b * sin(r)
+      b = a * sin(r) + b * cos(r)
+      a = na
     }
     // Shrink chroma until the colour fits in sRGB.
     repeat(40) {

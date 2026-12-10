@@ -78,8 +78,9 @@
 //                                         rule; id is the rule's key "<app>/<id>". The switch is native now:
 //                                         hatch.automations.setEnabled; automationSet answers an error)
 //   {type:"rulesSync"} -> {type:"rulesSync", changed} (compile every app's rules.json again)
-//   {type:"ruleTask", requestId, appId, prompt, rule} -> {type:"ruleTaskDone", requestId, commit?, line?, skipped?, error?}
-//                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 a day)
+//   {type:"ruleTask", requestId, appId, prompt, rule, answer?, notifications?} -> {type:"ruleTaskDone", requestId, commit?, line?, answer?, skip?, skipped?, error?}
+//                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 changes a day;
+//                                         with "answer" it only reads and answers those values, ruleAsk.mjs, at most 20 a day)
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
 //   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
 //                                         clears its ready or needs line, appStatus.mjs)
@@ -104,6 +105,7 @@ import { runCheckAppCli } from './checks.mjs';
 import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
+import { refreshStaleGlyphs } from './glyph.mjs';
 import { authStatus } from './claude.mjs';
 import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
@@ -121,6 +123,8 @@ import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
 import { AppStatus } from './appStatus.mjs';
 import { AfterUpdate } from './afterUpdate.mjs';
+import { ExpiryClock, checkSet } from './expiry.mjs';
+import { S } from './strings.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -157,10 +161,16 @@ actions.attachRunner({
   send: (ws, msg) => send(ws, msg),
 });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+/** Apps that expire (set below). */
+let expiry = null;
 const broadcast = (msg) => {
   for (const ws of clients) send(ws, msg);
   // Rules live in the apps (SPEC 6.9): anything that changed the apps folder compiles them again.
-  if ((msg.type === 'done' && msg.commit) || msg.type === 'restored' || msg.type === 'defaultsUpdated') rules.scheduleSync();
+  if ((msg.type === 'done' && msg.commit) || msg.type === 'restored' || msg.type === 'defaultsUpdated') {
+    rules.scheduleSync();
+    // An app.json "expires" may have come or gone.
+    expiry?.poke();
+  }
 };
 
 // Apps being worked on, ready, or needing the owner, for when they moved away (appStatus.mjs).
@@ -189,6 +199,28 @@ const engine = new Engine((msg) => {
   afterUpdate.observe(msg);
 });
 const state = { loggedIn: null, authMethod: null, login: null };
+
+// Apps that expire (expiry.mjs): put away like Remove from home, without their "expires" so
+// Bring back keeps them, and one quiet note (AppNotices.kt) from the engine.
+expiry = new ExpiryClock({
+  list: () => apps.listApps().map((a) => ({ appId: a.appId, manifest: apps.readManifest(a.appId) })),
+  putAway: async (appId) => {
+    const m = apps.readManifest(appId);
+    if (!m) return;
+    const { expires: _gone, ...rest } = m;
+    fs.writeFileSync(path.join(apps.appDir(appId), 'app.json'), JSON.stringify(rest, null, 2) + '\n');
+    const r = await engine.removeApp({ appId, requestId: `expire-${appId}` });
+    if (!r.ok) {
+      // Not removed (a turn is changing it): it keeps its expiry and is tried again later.
+      fs.writeFileSync(path.join(apps.appDir(appId), 'app.json'), JSON.stringify(m, null, 2) + '\n');
+      throw new Error('could not remove');
+    }
+    rules.scheduleSync();
+    log(`expired: ${appId} put away${r.commit ? `, commit ${r.commit}` : ''}`);
+    console.log(`@@hatch:notice ${JSON.stringify({ op: 'post', appId, state: 'expired', title: S.expiredTitle(m.name || appId), body: S.expiredBody })}`);
+  },
+  log: (...a) => log(...a),
+});
 // Getting fixed (SPEC 3.3): apps a Hatch update broke get a fix turn (afterUpdate.mjs).
 const afterUpdate = new AfterUpdate({
   engine,
@@ -347,6 +379,27 @@ async function handle(ws, msg) {
       rules.scheduleSync(); // its rules leave with it (SPEC 6.9)
       return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ...r });
     }
+    case 'setExpiry': {
+      // hatch.app.expire(at): the app's own lifetime, in its app.json, committed.
+      const appId = String(msg.appId || '');
+      const m = apps.ID_RE.test(appId) && !apps.RESERVED.has(appId) ? apps.readManifest(appId) : null;
+      if (!m) return send(ws, { type: 'setExpiry', requestId: msg.requestId, ok: false, error: 'no such app' });
+      const v = checkSet(msg.at);
+      if (v.error) return send(ws, { type: 'setExpiry', requestId: msg.requestId, ok: false, error: v.error });
+      const r = await engine
+        .queued(appId, async () => {
+          const now = apps.readManifest(appId) || m;
+          const next = { ...now };
+          if (v.expires) next.expires = v.expires;
+          else delete next.expires;
+          fs.writeFileSync(path.join(apps.appDir(appId), 'app.json'), JSON.stringify(next, null, 2) + '\n');
+          return git.commitPaths([`${appId}/app.json`], v.expires ? `${next.name || appId} expires ${v.expires.replace('T', ' ')}` : `${next.name || appId} stays`);
+        })
+        .then(() => ({ ok: true }))
+        .catch((e) => ({ ok: false, error: String(e?.message || e) }));
+      expiry.poke();
+      return send(ws, { type: 'setExpiry', requestId: msg.requestId, ...r, expires: v.expires });
+    }
     case 'theme':
       return send(ws, { type: 'theme', theme: theme.readTheme() });
     case 'fix':
@@ -452,7 +505,15 @@ async function handle(ws, msg) {
       return send(ws, { type: 'rulesSync', changed: (rules.compile() && (rules.sync(), true)) || false });
     case 'ruleTask': {
       const r = await engine
-        .ruleTask({ appId: String(msg.appId || ''), prompt: String(msg.prompt || '').slice(0, 500), rule: String(msg.rule || '').slice(0, 60), requestId: msg.requestId || crypto.randomUUID() })
+        .ruleTask({
+          appId: String(msg.appId || ''),
+          prompt: String(msg.prompt || '').slice(0, 500),
+          rule: String(msg.rule || '').slice(0, 60),
+          requestId: msg.requestId || crypto.randomUUID(),
+          answer: Array.isArray(msg.answer) ? msg.answer.map(String).slice(0, 6) : null,
+          // A claude step "with": ["notifications"]: the last day's log, from Android (NotificationLog.kt).
+          notifications: Array.isArray(msg.notifications) ? msg.notifications.slice(-500) : null,
+        })
         .catch((e) => ({ error: String(e?.message || e) }));
       log('rule task', msg.appId, JSON.stringify(r));
       return send(ws, { type: 'ruleTaskDone', requestId: msg.requestId, ...r });
@@ -499,6 +560,9 @@ function updateDefaults() {
       finish: (args) => engine.resolveUpdate(args),
     })
     .then((results) => {
+      // Built-in apps come without .hatch/glyph.json: check their icon.svg once (DESIGN 8).
+      const icons = refreshStaleGlyphs(config.apps, config.root);
+      if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });
       for (const r of updated) broadcast({ type: 'restored', appId: r.appId, commit: r.commit, to: null, removed: false, update: true });
@@ -623,6 +687,7 @@ async function main() {
     .then((n) => n != null && log(`moved ${n} automations into the Automations app`))
     .catch((e) => log('automations migration failed', e?.message || e));
   rules.sync();
+  expiry.poke();
   const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
   wss.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {

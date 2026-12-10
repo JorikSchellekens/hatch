@@ -34,3 +34,9 @@ test('the store finds an app by id and forgets it when it clears', () => {
   setAppStatus([]);
   expect(getAppStatus('a')).toBeNull();
 });
+
+test('work nobody asked for is never the line', () => {
+  const items = [item('a', 'ready', 1), item('b', 'working', 2, { unasked: true })];
+  expect(statusSummary(items)).toEqual({ top: items[0], others: 0, working: 0 });
+  expect(statusSummary([items[1]])).toBeNull();
+});

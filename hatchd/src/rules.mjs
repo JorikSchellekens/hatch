@@ -38,6 +38,12 @@ const oldFile = () => path.join(priv(), 'automations.json');
 export const MANAGER = 'automations';
 /** Background Claude tasks a day, across all rules (owner 2026-12-07: "a small daily cap"). */
 export const CLAUDE_PER_DAY = 3;
+/**
+ * Claude steps that only read and answer ("answer": no app changes), a day.
+ * A policy cap, not a measurement: a screenshot rule may run often, and each
+ * answer costs the owner's usage.
+ */
+export const ASK_PER_DAY = 20;
 
 export const rulesPath = (appId) => path.join(apps.appDir(appId), 'rules.json');
 
@@ -61,6 +67,8 @@ function writeJson(f, value, pretty = false) {
 
 export function isLocalApp(appId) {
   if (!apps.ID_RE.test(String(appId))) return false;
+  // Home is always the owner's own (a morning brief written onto it), app.json or not.
+  if (appId === 'home') return apps.isApp('home');
   const m = apps.readManifest(appId);
   return !!m && m.origin !== 'received';
 }
@@ -229,7 +237,7 @@ export function lacking(kinds, access = phoneAccess()) {
 }
 
 /** Hatch's personal grants: asked per app, for the owner's own apps too (mirror: Grants.kt PERSONAL). */
-const PERSONAL = new Set(['health', 'calendar', 'calendarWrite', 'contacts', 'photos', 'auto:place', 'auto:apps', 'auto:claude', 'auto:manage']);
+const PERSONAL = new Set(['health', 'calendar', 'calendarWrite', 'contacts', 'photos', 'auto:place', 'auto:nearby', 'auto:apps', 'auto:claude', 'auto:manage', 'auto:media', 'notificationLog']);
 const isPersonal = (cap) => PERSONAL.has(cap) || (cap.startsWith('notifications:') && cap.length > 14);
 
 /**
@@ -264,9 +272,13 @@ export const ALLOW_LINES = {
   dndAccess: 'Works once you allow Do Not Disturb access', // bar.allow.dndAccess
   calendar: 'Works once you allow the calendar', // bar.allow.calendar
   bluetooth: 'Works once you allow nearby devices', // bar.allow.bluetooth
+  photos: 'Works once you allow photos', // bar.allow.photos
   grant: 'Starts once you allow it', // bar.allow.grant
   apps: 'Starts once you allow it to see which apps you open', // bar.allow.apps
   place: 'Starts once you allow it to use your places', // bar.allow.place
+  media: 'Starts once you allow it to see new screenshots and photos', // bar.allow.media
+  nearby: 'Starts once you allow it to look up places near you', // bar.allow.nearby
+  notificationLog: 'Starts once you allow it to read your notifications', // bar.allow.notificationLog
   notificationsFrom: (label) => `Starts once you allow it to read ${label} notifications`, // bar.allow.notificationsFrom
 };
 
@@ -281,6 +293,9 @@ export function packageLabel(pkg) {
 function grantLine(cap) {
   if (cap === 'auto:apps') return ALLOW_LINES.apps;
   if (cap === 'auto:place') return ALLOW_LINES.place;
+  if (cap === 'auto:media') return ALLOW_LINES.media;
+  if (cap === 'auto:nearby') return ALLOW_LINES.nearby;
+  if (cap === 'notificationLog') return ALLOW_LINES.notificationLog;
   if (cap.startsWith('notifications:')) return ALLOW_LINES.notificationsFrom(packageLabel(cap.slice(14)));
   return ALLOW_LINES.grant;
 }
@@ -416,15 +431,16 @@ function localNow(now = new Date()) {
 
 const KINDS =
   `Events ("when", exactly one): time {at "HH:MM", days [1=Mon..7=Sun]}, once {at "YYYY-MM-DDTHH:MM"}, interval {minutes >= 15}, sun {event sunrise|sunset, offset minutes}, ` +
-  `place {place: a saved place name, on arrive|leave}, wifi {on connect|disconnect, ssid?}, bluetooth {on connect|disconnect, device?}, charging {on true|false}, battery {below %}, ` +
+  `place {place: a saved place name, on arrive|leave} or {kind: ${core.PLACE_KINDS.join('|')}, on} (near any one), wifi {on connect|disconnect, ssid?}, bluetooth {on connect|disconnect, device?}, charging {on true|false}, battery {below %}, ` +
   `screen {on on|off|unlock}, headphones {on connect|disconnect}, appOpened {package (Android) or app (Hatch app id)}, ` +
   `notification {package (Android package, e.g. com.ubercab for Uber, com.whatsapp), label (its name), contains? (words), match? (a regular expression over title and text whose first group is a number), number? {op, value} (compares that number)}, ` +
-  `calendar {on start|end, before minutes?}, data {collection, app?} (a record was added; app defaults to the rule's own app), event {name, app?} (an app emitted it), manual {} (only when run by hand).\n` +
+  `calendar {on start|end, before minutes?}, media {kind screenshot|photo} (a new picture; {path} {uri}), data {collection, app?} (a record was added; app defaults to the rule's own app), event {name, app?} (an app emitted it), manual {} (only when run by hand).\n` +
   `States ("if", all must hold, optional): time {from, to}, day {days}, place {place, at bool}, wifi {ssid?, on bool}, bluetooth {device?, on bool}, charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on}, ` +
   `data {collection, app?, since hour|today|24h|week|7d, where?, measure count|sum:<field>, op, value} (e.g. "fewer than 6 glasses today" is {type:"data", app:"water", collection:"glasses", since:"today", measure:"count", op:"<", value:6}).\n` +
   `Steps ("do", 1 to 8): action {action, app?, params?} (an app's action from the list; app defaults to the rule's own app), notify {body, title?, buttons? [{label, action, app?}], open? (app id)}, ` +
   `write {collection, fields} (a record in the rule's own app), open {app | package}, speak {text, volume? %}, play {query (song, artist or playlist name) | uri, package? (com.spotify.music for Spotify), volume? %}, dnd {mode off|priority|alarms|silence}, ` +
-  `ringer {mode normal|vibrate|silent}, volume {stream media|ring|alarm|notification, percent}, torch {on}, timer {minutes, label?}, alarm {at, label?}, emit {name, data?}, claude {prompt} (Claude changes an app in the background; only when they ask for that). ` +
+  `ringer {mode normal|vibrate|silent}, volume {stream media|ring|alarm|notification, percent}, torch {on}, timer {minutes, label?}, alarm {at, label?}, emit {name, data?}, claude {prompt, app?, answer?, with?} (Claude changes an app in the background; only when they ask for that; ` +
+  `answer ["title","start"] makes it only read and answer values the later steps use as {title} {start}; with ["notifications"] gives it the last day's notifications). ` +
   `Text may use {result} (the last action's answer) and the event's values: {title} {text} {n} (notification; n is the number "match" found), {level}, {ssid}, {device}, {place}, {event}.\n` +
   `Every type field is "type", e.g. {"type": "time", "at": "21:00"}. "Tell me X" means: run the action that gets X, then notify with body "{result}". "Nudge me" or "remind me" means a notify step. ` +
   `"Ongoing" notifications that update (a ride's ETA) fire once per notification; "when the uber is 2 minutes away" is {type:"notification", package:"com.ubercab", label:"Uber", match:"(\\\\d+)\\\\s*min", number:{op:"<=", value:2}}.`;
@@ -624,14 +640,17 @@ export function withoutRequests(answer) {
 // ---- background Claude: the daily cap -----------------------------------------------
 
 /** Takes one of today's background Claude tasks. {ok, used, left}. */
-export function claudeTake({ app, rule, now = new Date() } = {}) {
+export function claudeTake({ app, rule, ask = false, now = new Date() } = {}) {
   const day = today(now);
   const j = readJson(claudeFile(), {});
-  const runs = Array.isArray(j.runs) ? j.runs.filter((r) => r.day === day) : [];
-  if (runs.length >= CLAUDE_PER_DAY) return { ok: false, used: runs.length, left: 0 };
-  runs.push({ day, t: now.getTime(), app, rule });
-  writeJson(claudeFile(), { runs });
-  return { ok: true, used: runs.length, left: CLAUDE_PER_DAY - runs.length };
+  const all = Array.isArray(j.runs) ? j.runs.filter((r) => r.day === day) : [];
+  // Changes and answers have their own caps.
+  const mine = all.filter((r) => !!r.ask === ask);
+  const cap = ask ? ASK_PER_DAY : CLAUDE_PER_DAY;
+  if (mine.length >= cap) return { ok: false, used: mine.length, left: 0 };
+  all.push({ day, t: now.getTime(), app, rule, ...(ask ? { ask: true } : {}) });
+  writeJson(claudeFile(), { runs: all });
+  return { ok: true, used: mine.length + 1, left: cap - mine.length - 1 };
 }
 
 // ---- migration of the 2026-12-06 automations -----------------------------------------

@@ -5,10 +5,19 @@
 // One entry per app at most:
 //   working  a turn runs for it (a new app: being made)
 //   ready    the turn finished while the app was not on screen; clears when
-//            the app is opened once
+//            the app is opened once (any route: icon, drawer, notification,
+//            Recents), when the owner swipes its line away, or READY_FOR_MS
+//            after it finished
 //   needs    the turn failed, stopped halfway (hatchd restarted), or waits
-//            for sign-in or Claude's limit; clears when the app is opened
+//            for sign-in or Claude's limit; clears when the app is opened or
+//            the line is swiped away (no time limit: a failure waits to be seen)
 // An app on screen when its turn ends gets no entry: the bar there showed it.
+//
+// Unasked work (the after-update fix turn, SPEC 3.3; started.afterUpdate) is
+// quiet (design/READY_PILL_AUDIT.md): while it runs the entry is "working" with
+// unasked: true (the icon's ring shows it, the bar's line does not), and when it
+// ends the entry goes: no ready, no needs, no notification. The change is in the
+// app's Changes list; a fix that failed is the Getting fixed screen's to show.
 //
 // Windows report what is on screen with {type:"visible", appId, visible}
 // ("home" for the home screen). "Hatch is on screen" = any window shows
@@ -25,6 +34,16 @@ export const NOT_APPS = new Set(['home', 'theme']);
 
 const MAX = 40;
 
+/**
+ * How long a ready entry (and so the bar's line, the icon's dot and the
+ * notification) lasts when the app is not opened: 12 hours. A design choice,
+ * not a measurement: long enough that a change asked for in the evening still
+ * greets the owner in the morning, short enough that it never becomes
+ * yesterday's news on the home screen (build 241: "Nearby Chat is ready" a day
+ * later). The change itself stays in the app's Changes list.
+ */
+export const READY_FOR_MS = Number(process.env.HATCH_READY_FOR_MS || 12 * 60 * 60 * 1000);
+
 export class AppStatus {
   /**
    * @param {object} o
@@ -34,9 +53,16 @@ export class AppStatus {
    * @param {(notice: object) => void} [o.onNotice] {op:"post", appId, state, title, body} | {op:"cancel", appId} | {op:"working", text}
    * @param {() => boolean} [o.notify] home/ui.json status.notify (default on)
    * @param {(appId: string) => boolean} [o.exists] the app is still on the phone
+   * @param {number} [o.readyFor] how long a ready entry lasts (READY_FOR_MS)
+   * @param {{set: Function, clear: Function}|null} [o.timers] for the expiry timer (null: none; tests call expire())
    */
-  constructor({ file = null, now = Date.now, onChange = () => {}, onNotice = () => {}, notify = () => true, exists = () => true } = {}) {
+  constructor({ file = null, now = Date.now, onChange = () => {}, onNotice = () => {}, notify = () => true, exists = () => true, readyFor = READY_FOR_MS, timers = { set: setTimeout, clear: clearTimeout } } = {}) {
     this.file = file;
+    this.readyFor = readyFor;
+    this.timers = timers;
+    this.timer = null;
+    /** requestIds of unasked turns (after-update fixes): quiet, see the top of this file */
+    this.unasked = new Set();
     this.now = now;
     this.onChange = onChange;
     this.onNotice = onNotice;
@@ -71,11 +97,18 @@ export class AppStatus {
         continue;
       }
       if (e.state === 'working') {
+        // An unasked turn cut off by the restart is the after-update pass's to retry, not the owner's.
+        if (e.unasked) {
+          changed = true;
+          continue;
+        }
         this.items.set(e.appId, { ...e, state: 'needs', why: 'interrupted', t: this.now() });
         changed = true;
-      } else this.items.set(e.appId, e);
+      } else if (this.#expired(e)) changed = true;
+      else this.items.set(e.appId, e);
     }
     if (changed) this.#save();
+    this.#arm();
     return this;
   }
 
@@ -91,9 +124,31 @@ export class AppStatus {
 
   // ---- reading ------------------------------------------------------------
 
-  /** Oldest first. Apps deleted since drop out (a removed new app that failed stays until dismissed). */
+  /** Oldest first. Apps deleted since drop out (a removed new app that failed stays until dismissed), and so do stale ready entries. */
   list() {
-    return [...this.items.values()].filter((e) => e.removed || this.exists(e.appId)).sort((a, b) => a.t - b.t);
+    return [...this.items.values()].filter((e) => (e.removed || this.exists(e.appId)) && !this.#expired(e)).sort((a, b) => a.t - b.t);
+  }
+
+  /** Drops ready entries older than readyFor (and their notifications). The timer calls it; tests call it. */
+  expire() {
+    for (const e of [...this.items.values()]) if (this.#expired(e)) this.#drop(e.appId);
+    this.#arm();
+  }
+
+  #expired(e) {
+    return e.state === 'ready' && this.now() - e.t >= this.readyFor;
+  }
+
+  /** One timer, for the oldest ready entry. */
+  #arm() {
+    if (!this.timers) return;
+    if (this.timer) this.timers.clear(this.timer);
+    this.timer = null;
+    const ready = [...this.items.values()].filter((e) => e.state === 'ready');
+    if (!ready.length) return;
+    const due = Math.min(...ready.map((e) => e.t)) + this.readyFor - this.now();
+    this.timer = this.timers.set(() => this.expire(), Math.max(1000, due));
+    this.timer?.unref?.();
   }
 
   get(appId) {
@@ -121,7 +176,8 @@ export class AppStatus {
       case 'started': {
         if (!id || !m.appId || NOT_APPS.has(m.appId) || m.quick) return;
         this.reqs.set(id, m.appId);
-        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: !!m.isNew, why: null, removed: false, text: clip(m.text), requestId: id });
+        if (m.afterUpdate) this.unasked.add(id);
+        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: !!m.isNew, why: null, removed: false, text: clip(m.text), requestId: id, unasked: !!m.afterUpdate });
         return;
       }
       case 'touching': {
@@ -131,7 +187,7 @@ export class AppStatus {
         if (!set) this.also.set(id, (set = new Set()));
         if (set.has(m.appId)) return;
         set.add(m.appId);
-        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: false, why: null, removed: false, text: clip(m.text), requestId: id });
+        this.#put(m.appId, { state: 'working', name: m.name || m.appId, isNew: false, why: null, removed: false, text: clip(m.text), requestId: id, unasked: this.unasked.has(id) });
         return;
       }
       case 'appCreated': {
@@ -150,8 +206,8 @@ export class AppStatus {
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
         const name = m.name || e.name;
-        // Stopped, answered without changing anything, removed, or watched to the end: nothing to come back for.
-        if (m.stopped || (!m.commit && !e.isNew) || gone.has(appId) || this.onScreen(appId)) return this.#drop(appId);
+        // Stopped, answered without changing anything, removed, watched to the end, or nobody asked: nothing to come back for.
+        if (e.unasked || m.stopped || (!m.commit && !e.isNew) || gone.has(appId) || this.onScreen(appId)) return this.#drop(appId);
         this.#put(appId, { ...e, name, state: 'ready', why: null });
         return;
       }
@@ -161,7 +217,7 @@ export class AppStatus {
         if (!appId) return;
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
-        if (this.onScreen(appId) && !m.removed) return this.#drop(appId);
+        if (e.unasked || (this.onScreen(appId) && !m.removed)) return this.#drop(appId);
         this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed });
         return;
       }
@@ -178,7 +234,7 @@ export class AppStatus {
         if (!appId) return;
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
-        if (this.onScreen(appId)) return this.#drop(appId);
+        if (e.unasked || this.onScreen(appId)) return this.#drop(appId);
         this.#put(appId, { ...e, state: 'needs', why: m.kind === 'login' ? 'signin' : 'limit' });
         return;
       }
@@ -222,13 +278,14 @@ export class AppStatus {
     for (const appId of set) {
       const e = this.items.get(appId);
       if (!e || e.requestId !== requestId) continue;
-      if (!keep.has(appId) || this.onScreen(appId)) this.#drop(appId);
+      if (e.unasked || !keep.has(appId) || this.onScreen(appId)) this.#drop(appId);
       else this.#put(appId, { ...e, state: 'ready', why: null });
     }
   }
 
   #take(requestId) {
     if (!requestId) return null;
+    this.unasked.delete(requestId);
     const appId = this.reqs.get(requestId) ?? null;
     this.reqs.delete(requestId);
     return appId;
@@ -241,6 +298,7 @@ export class AppStatus {
     this.items.set(appId, next);
     while (this.items.size > MAX) this.items.delete(this.items.keys().next().value);
     this.#changed();
+    if (next.state === 'ready' || prev?.state === 'ready') this.#arm();
     if (next.state === 'working') {
       if (prev && prev.state !== 'working') this.onNotice({ op: 'cancel', appId });
     } else if (!prev || prev.state !== next.state || prev.why !== next.why) {

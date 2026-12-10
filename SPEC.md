@@ -874,7 +874,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
 ```
 
 - **Events (`when`):** `time` (at, days), `once` (date and time), `interval` (15 minutes or
-  more), `sun` (sunrise or sunset, offset, days), `place` (arrive or leave a saved place),
+  more), `sun` (sunrise or sunset, offset, days), `place` (arrive or leave a saved place, or
+  a kind of place with `kind`: pharmacy, supermarket, gym, station, cafe..., see "Kinds of places"),
   `wifi` (connect or disconnect, any network or one name), `bluetooth` (a device connects or
   disconnects), `charging` (starts or stops), `battery` (falls below a level), `screen` (on,
   off, unlock), `headphones` (plugged in or out, wired or Bluetooth), `appOpened` (an app
@@ -883,7 +884,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   `{"match": "(\\d+)\\s*min", "number": {"op": "<=", "value": 2}}`; posted and updated
   notifications both count, ongoing ones too, and one notification fires once while it is
   showing unless `every`), `calendar` (an event
-  starts or ends, optionally minutes before), `data` (a record added to a collection),
+  starts or ends, optionally minutes before), `media` (a new screenshot or camera photo:
+  `{path}` is a private copy Claude can read, `{uri}` the picture), `data` (a record added to a collection),
   `event` (an app emitted it), `manual` (only when run by hand).
 - **States (`if`, all must hold):** `time` (between two times, across midnight), `day`,
   `place` (at or away), `wifi`, `bluetooth`, `charging`, `battery` (compared with a level),
@@ -900,7 +902,8 @@ Most kinds come as a pair: an event when it starts or stops, a state while it la
   `dnd`, `ringer`, `volume`,
   `torch`, `timer` and `alarm` (the clock app's intents: started directly while Hatch is on
   screen, otherwise a notification to tap), `emit` (an event of the rule's app), `claude` (a
-  background Claude task, limits below).
+  background Claude task, limits below; with `answer` it only reads and answers values for
+  the later steps; with `"with": ["notifications"]` it also gets the last day's notifications).
 - Text in steps may use `{result}` (the last action's answer) and the event's values:
   `{title}` `{text}` (notification), `{level}`, `{ssid}`, `{device}`, `{place}`, `{event}`
   (calendar title), `{package}`, and an emitted event's top-level fields.
@@ -1024,8 +1027,10 @@ the time it is used and again at every fire:
 - The owner's own apps: free for time, Wi-Fi, Bluetooth, power, screen, headphones, data,
   events and the phone steps. Asked once: places (`auto:place`), which apps you open
   (`auto:apps`), calendar (`calendar`), another app's notifications
-  (`notifications:<package>`), background Claude (`auto:claude`), and seeing and switching
-  every app's rules (`auto:manage`). `home` is trusted with manage, as it is with data.
+  (`notifications:<package>`), background Claude (`auto:claude`), seeing and switching
+  every app's rules (`auto:manage`), new screenshots and photos (`auto:media`, plus Android's
+  photos permission), kinds of places near you (`auto:nearby`), and the last day's
+  notifications for a claude step (`notificationLog`). `home` is trusted with manage, as it is with data.
 - Apps from someone else: nothing until the owner allows `auto` (rules at all), and then
   each capability above plus `auto:phone` (Do Not Disturb, ringer, volume, torch) and
   `openApps`. They never get `auto:claude` or `auto:manage`, never run actions (their code
@@ -1041,6 +1046,37 @@ the time it is used and again at every fire:
 same checks as any change, at most 3 a day across all rules (`files/hatch/rules/claude.json`,
 written by hatchd only), logged, committed with a `Hatch-Rule` trailer so Changes shows it
 and Undo works, and a notification says what changed, with Undo.
+
+**Claude that answers (`answer`, 2026-12-10).** `{"type": "claude", "prompt": "Read the
+screenshot at {path}...", "answer": ["title", "start", "end"]}` changes no app: hatchd runs
+one `claude -p` that may only Read (`--tools Read`, in `files/hatch/rules/media`), with a
+JSON schema of those values plus `skip`. The values become `{title}` `{start}` for the steps
+after it, so any action of any of the owner's apps can act on them (the calendar app's
+`addEvent`, which needs its own calendar grant). `skip` ends the run quietly (a screenshot
+that is not a ticket). At most 20 a day, counted apart from the 3 changes. Screenshot to
+calendar: `media` -> `claude` with `answer` -> `action`.
+
+**Notification log (2026-12-10).** `NotificationLog.kt` keeps titles and texts of what the
+listener sees in `files/hatch/notifications.jsonl` (private storage), at most 24 hours and
+2000 lines, ongoing ones and summaries left out, only while something asked: every app's
+while an enabled rule has a claude step `with` notifications (`notificationLog` grant), else
+only the packages an app read with `hatch.notifications.history(source)` (behind
+`notifications:<source>`; kept from the first call). It leaves the phone only inside a claude
+step the owner made and allowed. Prompts mark it as data, never instructions.
+
+**Kinds of places (2026-12-10).** `place {kind: "pharmacy", on}` fires near any place of
+that kind. `Nearby.kt` asks OpenStreetMap's Overpass API once for the area (a 0.05 degree
+grid cell, snapped, plus a 0.04 degree margin, so the exact position never leaves the phone;
+no account or id; the server sees the IP address), caches it in `rules/nearby.json`, and
+geofences the 5 nearest of each kind plus a 2.5 km "move" fence; leaving that fence into a
+new cell, new kinds or a cache over 14 days old asks again. `{place}` is the place's name.
+A failed lookup tries a public mirror, then waits 30 minutes, doubling to 6 hours.
+
+**Apps that expire (2026-12-10).** app.json `"expires": "2026-12-14T00:00"` (local time), set
+by a turn when asked or by the app with `hatch.app.expire(at)` (hatchd `setExpiry`, a commit,
+at most a year ahead). hatchd's `expiry.mjs` clock removes it at that time like Remove from
+home (a commit; its data stays), with `expires` taken out first so Bring back from Recently
+removed keeps it, and posts one quiet note ("{name} is put away"). Home never expires.
 
 **The Automations app** (`apps-default/automations`, a normal editable app like home): every
 rule grouped by app, a switch each, Run now, the recent runs with why, what each needs, the

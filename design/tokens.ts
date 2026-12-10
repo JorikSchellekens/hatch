@@ -26,6 +26,8 @@ export const tokens = {
 
   // fontFamily undefined = system default font, so the phone's own font choice wins.
   type: {
+    // The one big number or word an app is about (a count, an amount, time left). Light and tight.
+    hero:     { fontSize: 64, lineHeight: 72, fontWeight: '300', letterSpacing: -1.5 },
     display:  { fontSize: 36, lineHeight: 44, fontWeight: '400', letterSpacing: 0 },
     headline: { fontSize: 28, lineHeight: 36, fontWeight: '400', letterSpacing: 0 },
     title:    { fontSize: 22, lineHeight: 28, fontWeight: '400', letterSpacing: 0 },
@@ -93,6 +95,10 @@ export const tokens = {
     safeHint: 1500,          // silent hold on home: "Keep holding for home options"
     heard: { gap: 12, dur: 1300 }, // the heard capsule above the pill (INTERACTION 4.5)
     chipsGap: 8,             // example chips sit this far above the pill
+    // Working away (READY_PILL_AUDIT.md): a ready or working line shows inside the
+    // idle pill this long, then settles into a dot. Same as undoChipFor: the time
+    // the bar already gives a person to act on news.
+    awayAnnounce: 10000,
     stoppedFor: 1400,        // "Stopped. Your app is as it was."
     didntCatchFor: 1600,
     pointHintAfter: 1200,    // silent this long while holding in an app: "Talk, or drag up onto something"

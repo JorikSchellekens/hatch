@@ -53,6 +53,7 @@ import { useHaptics } from './extra';
 import { velocityTracker } from './velocity';
 import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
+import { iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 import { useAppStatus, useAppStatuses } from './appStatus';
 
@@ -189,6 +190,8 @@ function getIconEntry(key: string): IconEntry {
 
 /** Icon images that have been drawn once this run (Fresco has them in memory). */
 const loadedUris = new Set<string>();
+/** Icons whose image failed to load ask native again (a few times per key). */
+const retries = iconRetry();
 /** Icons on screen still waiting for their URI or their image. */
 const pendingIcons = new Set<object>();
 const settledWaiters = new Set<() => void>();
@@ -244,14 +247,27 @@ export function useIconUri(item: LauncherItem, look: IconLook = {}): string | nu
   return useIconState(item, look).uri;
 }
 
-/** The icon URI, and whether the lookup has finished (false while native is still making it). */
-function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | null; fetched: boolean } {
+/**
+ * The icon URI, whether the lookup has finished (false while native is still
+ * making it), and `retry(uri)` for an image that failed to load: forgets that
+ * URI and asks native again, which makes the file again if it is gone.
+ */
+function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | null; fetched: boolean; retry: (bad: string) => void } {
   const t = useTheme();
   const size = look.size ?? tokens.home.iconSize;
   const shape = look.shape ?? 'system';
   const pack = look.pack ?? null;
   const themed = look.themed ? `themed:${t.colors.primaryContainer}:${t.colors.onPrimaryContainer}` : 'plain';
   const key = itemIconKey(item, { size, shape, themed: !!look.themed, pack }, themed);
+  const retry = React.useCallback(
+    (bad: string) => {
+      if (iconEntries.get(key)?.uri !== bad || !retries.take(key)) return;
+      // A fresh entry: the lookup effect below runs again for it.
+      iconEntries.set(key, {});
+      iconListeners.get(key)?.forEach((listener) => listener());
+    },
+    [key]
+  );
   const subscribe = React.useCallback((listener: () => void) => {
     hookIconEvents();
     const listeners = iconListeners.get(key) ?? new Set<() => void>();
@@ -301,7 +317,7 @@ function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | 
     } else done(null);
   }, [key, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { uri: entry.uri ?? null, fetched: entry.uri !== undefined };
+  return { uri: entry.uri ?? null, fetched: entry.uri !== undefined, retry };
 }
 
 /** Launches an item the standard way, growing it out of `rect`. */
@@ -531,7 +547,7 @@ const BORN_FRESH_MS = 2000;
 function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
   const t = useTheme();
   const size = look?.size ?? tokens.home.iconSize;
-  const { uri, fetched } = useIconState(item, look);
+  const { uri, fetched, retry } = useIconState(item, look);
 
   // First full frame: this icon is pending until its URI is known and its image is drawn.
   const [, imageDrawn] = React.useReducer((x: number) => x + 1, 0);
@@ -543,6 +559,12 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
     if (uri) loadedUris.add(uri);
     if (holdsFirstFrame) imageDrawn();
   }, [uri, holdsFirstFrame]);
+  // The file behind the URI is gone or unreadable: count it as drawn (for the
+  // first frame) and fetch it again rather than stay blank.
+  const onImageError = React.useCallback(() => {
+    onImage();
+    if (uri) retry(uri);
+  }, [uri, onImage, retry]);
   const ref = innerRef;
   const imageRef = React.useRef<ViewRef>(null);
   const showBadge = badge ?? item.type === 'mini';
@@ -598,7 +620,7 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   }, [miniId, measureRect]);
 
   let image: React.ReactNode;
-  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} onLoad={onImage} onError={onImage} />;
+  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} onLoad={onImage} onError={onImageError} />;
   else if (item.type === 'mini') {
     // Until the generated icon arrives: the same letter tile (DESIGN 8).
     const base = item.color ?? tokens.seed;
@@ -750,6 +772,12 @@ export function ItemCell<T>({
         setPressed(false);
         const x = e.nativeEvent.pageX;
         const y = e.nativeEvent.pageY;
+        // A release far from the press is never a tap, even when no move reached JS
+        // (S23 build 248: fast swipes right after home restarted opened the icon they started on).
+        if (!st.long && !st.moved && (Math.abs(x - st.x0) > SLOP || Math.abs(y - st.y0) > SLOP)) {
+          st.moved = true;
+          if (Math.abs(y - st.y0) > Math.abs(x - st.x0) && hRef.current.onSwipe) st.swipe = true;
+        }
         if (st.drag) {
           lift(false);
           h.tap(); // drop

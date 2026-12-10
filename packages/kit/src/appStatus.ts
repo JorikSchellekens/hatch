@@ -3,8 +3,12 @@
 // here, with the look from home/ui.json "status", so AppIcon and the home app's
 // own code can draw it. One store per JS instance.
 //   working  Claude is changing (or making) the app
-//   ready    done while the app was not on screen; until it is opened once
-//   needs    it did not work, stopped halfway, or waits for sign-in or Claude's limit
+//   ready    done while the app was not on screen; until it is opened once (any
+//            route), its line is swiped away, or 12 hours pass (hatchd READY_FOR_MS)
+//   needs    it did not work, stopped halfway, or waits for sign-in or Claude's limit;
+//            until opened or swiped away
+// Work nobody asked for (the after-update fix) is only ever "working", with
+// unasked: true; the icon ring may show it, the bar's line does not.
 import React from 'react';
 
 export type AppStatusState = 'working' | 'ready' | 'needs';
@@ -21,6 +25,8 @@ export type AppStatusItem = {
   /** What the owner asked for. */
   text: string;
   t: number;
+  /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
+  unasked?: boolean;
 };
 
 /** home/ui.json "status": how it looks. Hatch fills in defaults and checks every value. */
@@ -78,9 +84,10 @@ const RANK: Record<AppStatusState, number> = { needs: 0, ready: 1, working: 2 };
  * What one short line should talk about: the most pressing app (needs you,
  * then ready, then working; newest first), and how many others there are.
  * `skip`: apps not to mention (the one on screen, the one the bar shows).
+ * Unasked work is never mentioned.
  */
 export function statusSummary(items: AppStatusItem[], skip: (e: AppStatusItem) => boolean = () => false): { top: AppStatusItem; others: number; working: number } | null {
-  const list = items.filter((e) => !skip(e));
+  const list = items.filter((e) => !e.unasked && !skip(e));
   if (!list.length) return null;
   const sorted = [...list].sort((a, b) => RANK[a.state] - RANK[b.state] || b.t - a.t);
   return { top: sorted[0], others: list.length - 1, working: list.filter((e) => e.state === 'working').length };

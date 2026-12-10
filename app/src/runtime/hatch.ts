@@ -23,6 +23,7 @@ import { createPersonal } from './personal';
 import * as PersonalNative from '../../../modules/hatch-personal';
 import { testRunApi } from './testRun';
 import { createApps } from './appsApi';
+import { setExpiry } from '../engine/client';
 
 // Launcher APIs (SPEC 3.1): used by the home app, available to any app. One per runtime.
 let launcherApi: Launcher | null = null;
@@ -61,6 +62,8 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
         if (m.from !== appId) fn(m);
       }),
     ask: notYet('app.ask'),
+    /** Puts this app away at `at` (ms or Date), like Remove from home; null keeps it. Resolves the saved local time. */
+    expire: (at: number | Date | null) => setExpiry(appId, at == null ? null : at instanceof Date ? at.getTime() : at),
     /** What Hatch opened the app for (an invite, a notification tap, a share), or null. */
     openTarget: (): OpenTarget | null => openTargetOf(appId),
     /** Called for every later open (useOpenTarget in components). */

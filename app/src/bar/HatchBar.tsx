@@ -28,7 +28,7 @@
 import React from 'react';
 import { AppState, Keyboard, Linking, Platform, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
@@ -56,10 +56,11 @@ import { speakReply } from './tts';
 import { scheduleLimitBack } from './notify';
 import { takeSnap } from './snaps';
 import Birth from './Birth';
-import StatusChip from './StatusChip';
-import { awayLine } from './awayLine';
+import AwayDot from './AwayDot';
+import { awayLine, awayShow, isDismissFling } from './awayLine';
 import { allowNow, nextAllow, type AllowItem } from './allow';
 import { requireOptionalNativeModule } from 'expo';
+import { isBarAside, onBarAside } from '../../../packages/kit/src/barAside';
 import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { opensChat } from './conversations';
@@ -145,6 +146,8 @@ function useTurn(appId: string | null) {
 
 /** Times the point-at hint has shown (INTERACTION 4.4 step 7: first 3 times only). */
 let pointHintsShown = 0;
+/** Working away: which lines were announced and when (awayLine.ts awayShow), shared by every bar in this JS instance. */
+const ANNOUNCED = new Map<string, number>();
 
 // Gesture modes, shared with the UI thread.
 const G_NONE = 0;
@@ -197,12 +200,17 @@ export default function HatchBar({
   const { width, height } = useWindowDimensions();
   const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number; follow?: number } | null>(null);
   const [resting, setResting] = React.useState(false);
+  // The app (home's drawer search) asked the idle pill to step aside (kit useHatchBarAside).
+  const aside = React.useSyncExternalStore(onBarAside, () => isBarAside(appId ?? 'home'));
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
   useAppStatusSync();
   // Working away (owner request 2026-12-06): another app being changed, ready, or needing
   // you. Never the app on screen, never the turn this bar already shows.
   const away = ui.status.bar ? awayLine(st.appStatus as AppStatusItem[], (e) => e.appId === appId || (!!turn && e.appId === turn.appId)) : null;
+  // News is announced only while this bar's window is in front (home: "home").
+  const front = React.useSyncExternalStore(engine.onVisibleChange, () => engine.isVisible(appId ?? 'home'));
+  const [, setAwayTick] = React.useState(0);
   const [typing, setTyping] = React.useState<false | 'plain' | 'point'>(false);
   const [text, setText] = React.useState('');
   const [undoFor, setUndoFor] = React.useState<{ turn: engine.Turn; until: number } | null>(null);
@@ -586,6 +594,35 @@ export default function HatchBar({
   const viewKind = React.useRef(view.kind);
   viewKind.current = view.kind;
   const limitTurn = turn?.phase === 'needs' && turn.needs?.kind === 'limit' ? turn : null;
+  // Working away (READY_PILL_AUDIT.md): the line lives inside the idle pill, so it never
+  // covers the dock or the grid. Ready and working show for awayAnnounce, then a dot.
+  // Stepped aside: only the plain idle pill fades; Undo, the sheet and every other state still show.
+  const asideNow = aside && view.kind === 'idle' && !undoFor && !sheet;
+  const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden && !asideNow;
+  const aw = awayFree && !resting ? awayShow(away, ANNOUNCED, front, Date.now()) : { show: away ? ('dot' as const) : ('none' as const), until: null };
+  const lineOn = !!away && aw.show === 'line';
+  // The line just left: the idle label waits for it to fade out, so the two never overlap.
+  const lineWas = React.useRef(lineOn);
+  const lineLeft = lineWas.current && !lineOn;
+  React.useEffect(() => {
+    lineWas.current = lineOn;
+  }, [lineOn]);
+  React.useEffect(() => {
+    if (aw.until === null) return;
+    const id = setTimeout(() => setAwayTick((n) => n + 1), Math.max(0, aw.until - Date.now()) + 16);
+    return () => clearTimeout(id);
+  }, [aw.until]);
+  /** A sideways or downward swipe on the pill: ready and needs lines are dismissed (all apps the line names); a working line settles into its dot. */
+  const dismissAway = () => {
+    if (!away) return;
+    h.tap();
+    if (away.tone === 'working') {
+      ANNOUNCED.set(away.key, -Infinity);
+      setAwayTick((n) => n + 1);
+      return;
+    }
+    for (const id of away.appIds) engine.dismissStatus(id);
+  };
 
   function signIn(tn: engine.Turn | null) {
     if (tn) {
@@ -638,7 +675,8 @@ export default function HatchBar({
   }, [st.login.stage, st.login.url]);
 
   // Resting (DESIGN 5.2a): inside an app, after restAfter ms idle and untouched.
-  const canRest = appId !== null && !hidden && view.kind === 'idle' && !undoFor && !sheet && !limitTurn;
+  // An announced ready or working line keeps the pill awake until it settles; needs you lets it rest (the resting dot says it).
+  const canRest = appId !== null && !hidden && !asideNow && view.kind === 'idle' && !undoFor && !sheet && !limitTurn && !(lineOn && away?.tone !== 'needs');
   React.useEffect(() => {
     if (!canRest) {
       setResting(false);
@@ -670,8 +708,12 @@ export default function HatchBar({
   React.useEffect(() => {
     rest.value = withTiming(resting ? 1 : 0, { duration: R.morph, easing: Easing.bezier(...M.easing.emphasized) });
   }, [resting, rest]);
+  const asideV = useSharedValue(0);
+  React.useEffect(() => {
+    asideV.value = withTiming(asideNow ? 1 : 0, { duration: M.duration.short, easing: Easing.bezier(...M.easing.standard) });
+  }, [asideNow, asideV]);
   const pillRest = useAnimatedStyle(() => ({
-    opacity: 1 - rest.value,
+    opacity: (1 - rest.value) * (1 - asideV.value),
     transform: [{ scaleX: 1 - rest.value * (1 - R.width / B.idleWidthApp) }, { scaleY: 1 - rest.value * 0.9 }],
   }));
   const lineRest = useAnimatedStyle(() => ({ opacity: rest.value }));
@@ -756,7 +798,7 @@ export default function HatchBar({
   const voiceH = view.kind === 'listening' || view.kind === 'review' ? voicePillHeight(voiceWordsH, VL.layout, B.expandedHeight) : 0;
   // Size, place, words and fill of the idle pill come from home/ui.json (SPEC 3.4).
   const idleBase = Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
-  const idleWidth = idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
+  const idleWidth = lineOn ? Math.max(idleBase, width - 2 * B.sideMargin) : idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
   const idleH = Math.round(B.idleHeight * ui.bar.size);
   const fullWidth = width - 2 * B.sideMargin;
   const pillW = useSharedValue<number>(idleWidth);
@@ -1016,6 +1058,13 @@ export default function HatchBar({
   const jsSwipe = () => {
     openSheet();
   };
+  const jsDismissAway = () => dismissAway();
+  /** The idle pill has a working-away line or dot a swipe can put away (UI-thread copy). */
+  const awayOn = useSharedValue(false);
+  const awayCanGo = !!away && view.kind === 'idle' && aw.show !== 'none';
+  React.useEffect(() => {
+    awayOn.value = awayCanGo;
+  }, [awayCanGo, awayOn]);
 
   const cancelFlag = useSharedValue(false);
   const chargeFade = () => {
@@ -1025,14 +1074,17 @@ export default function HatchBar({
   // Enabled on the idle (or resting) bar and for the whole hold; the detector below never unmounts
   // mid-hold (it did once: the listening pill then ignored release and taps).
   // Working too (device 2026-12-07: a hold while a change ran did nothing): the hold queues the next request.
-  const panOn = view.kind === 'idle' || view.kind === 'working' || talk !== null;
+  // Stepped aside, the faded pill takes no touches (they reach the app under it).
+  const panOn = (view.kind === 'idle' && !asideNow) || view.kind === 'working' || talk !== null;
   const stopShown = view.kind === 'working' && !(view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action');
   const pan = usePanGesture({
     minDistance: 0,
     enabled: panOn,
     // The Undo chip at the pill's right end keeps its own press.
     // The Stop button on the Working bar keeps its own press too.
-    hitSlop: undoFor && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : stopShown ? { right: -(tokens.touch.min + 8) } : undefined,
+    // So does the working-away line's Open (or Try again).
+    hitSlop:
+      (undoFor || (lineOn && away?.actionLabel)) && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : stopShown ? { right: -(tokens.touch.min + 8) } : undefined,
     onBegin: (e) => {
       'worklet';
       if (holdOn.value) {
@@ -1057,6 +1109,11 @@ export default function HatchBar({
           gMode.value = G_SWIPE;
           chargeFade();
           scheduleOnRN(jsSwipe);
+        } else if (awayOn.value && isDismissFling(e.translationX, e.translationY, B.cancelDragDistance)) {
+          // Working away: slide the pill sideways or down to put the line away (never stuck).
+          gMode.value = G_SWIPE;
+          chargeFade();
+          scheduleOnRN(jsDismissAway);
         }
         return;
       }
@@ -1127,12 +1184,50 @@ export default function HatchBar({
 
   let content: React.ReactNode;
   if (view.kind === 'idle') {
-    content = (
-      <View style={[styles.row, styles.fill]}>
+    content = lineOn && away ? (
+      // Working away, inside the pill: mark, lead dot, the line, and Open at the right end (like Undo).
+      // It fades in after whatever it replaces has gone (a previous line fades out first), never over it.
+      <Animated.View key={away.key} entering={FadeIn.duration(M.duration.short).delay(M.duration.short)} exiting={FadeOut.duration(M.duration.short)} style={[styles.row, styles.fill]}>
+        <View style={[styles.row, styles.fill, { gap: t.space.sm, paddingLeft: t.space.md, paddingRight: away.actionLabel ? 0 : t.space.md }]}>
+          <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y}>
+            <WaveMark width={28} height={20} />
+          </View>
+          <AwayDot tone={away.tone} />
+          <Text
+            variant="label"
+            numberOfLines={1}
+            style={{ flexShrink: 1, color: t.colors.onSurface }}
+            accessibilityLabel={away.text}
+            accessibilityActions={[{ name: 'dismiss', label: S.awayDismiss }]}
+            onAccessibilityAction={(e) => e.nativeEvent.actionName === 'dismiss' && dismissAway()}
+          >
+            {away.text}
+          </Text>
+        </View>
+        {away.actionLabel ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={S.awayA11yOpen(away.text)}
+            onPress={openAway}
+            style={[styles.undo, { backgroundColor: t.colors.secondaryContainer }]}
+          >
+            <Text variant="label" style={{ color: t.colors.onSecondaryContainer }}>
+              {away.actionLabel}
+            </Text>
+          </Pressable>
+        ) : null}
+      </Animated.View>
+    ) : (
+      <Animated.View key="idle" entering={lineLeft ? FadeIn.duration(M.duration.short).delay(M.duration.short) : undefined} style={[styles.row, styles.fill]}>
         <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
           <WaveMark width={28} height={20} />
           {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
-          {limitTurn && limitIdle ? <View style={[styles.dot, { backgroundColor: t.colors.attention }]} /> : null}
+          {limitTurn && limitIdle ? (
+            <View style={[styles.dot, { backgroundColor: t.colors.attention }]} />
+          ) : away && aw.show === 'dot' && !undoFor ? (
+            // The line settled: a quiet dot says there is news (the icon has its own mark). A swipe puts it away.
+            <AwayDot tone={away.tone} accessibilityLabel={away.text} />
+          ) : null}
         </View>
         {undoFor ? (
           <Pressable
@@ -1152,7 +1247,7 @@ export default function HatchBar({
             <Animated.View style={[styles.drain, { backgroundColor: t.colors.onSecondaryContainer }, drainStyle]} />
           </Pressable>
         ) : null}
-      </View>
+      </Animated.View>
     );
   } else if (view.kind === 'typing') {
     content = (
@@ -1332,10 +1427,9 @@ export default function HatchBar({
             ))}
           </View>
         ) : null}
-        {away && view.kind === 'idle' && !resting && !sheet ? <StatusChip key={away.key} line={away} onPress={openAway} /> : null}
         {/* One detector for the idle pill, the resting line and the whole hold: it never unmounts mid-hold. */}
         <GestureDetector gesture={pan}>
-          <View collapsable={false} style={[styles.touch, resting ? restingZone : null]}>
+          <View collapsable={false} pointerEvents={asideNow ? 'none' : 'auto'} style={[styles.touch, resting ? restingZone : null]}>
             {showPill ? (
               <Animated.View
                 style={[

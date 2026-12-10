@@ -1,6 +1,70 @@
 # Hatch progress
 
 ## Status
+- 2026-12-10: What the site promises (branch feat/site-capabilities, hatchd 0.8.15). Four general
+  powers, each asked per app: (1) `media` trigger (new screenshot or camera photo, MediaStore
+  ContentObserver, Android photos permission + `auto:media`; `{path}` private copy, `{uri}`) and
+  claude `answer` (one Read-only `claude -p` with a JSON schema; values feed later steps; `skip`
+  ends the run; 20 a day apart from the 3 changes), so screenshot -> calendar is media -> claude
+  answer -> any app's action. (2) NotificationLog.kt (24 h, private, only while a rule `with`
+  notifications or an app's `hatch.notifications.history` asked; grant `notificationLog`); home
+  is always a valid claude target (rules.isLocalApp). (3) place `kind` (16 kinds, Nearby.kt:
+  Overpass for a snapped 0.05 degree cell + margin, 5 nearest per kind + a 2.5 km move fence;
+  overpass-api.de answered 502 "at capacity" once while measuring, so a mirror and a 30 min to
+  6 h backoff; grant `auto:nearby`). (4) app.json `expires` + `hatch.app.expire(at)`: hatchd's
+  ExpiryClock removes it like Remove from home (Bring back returns it without the expiry) and
+  posts a quiet note. Tests: rules, ruleAsk, expiry units; harness (answer, notifications into the
+  prompt, home target, setExpiry and expiry). Kotlin: local compileDebugKotlin only. Phone
+  checks: TESTING.md "What the site promises". Not verified: MediaStore timing, Overpass from the
+  phone, geofence latency, home's brief quality (all need the S23).
+- 2026-12-10: The line above the bar, never stuck (branch ux/ready-pill, hatchd 0.8.15; audit
+  in design/READY_PILL_AUDIT.md). Build 241 kept "Nearby Chat is ready  Open" over the dock a
+  day after the after-update pass fixed it. Causes: the after-update fix turn made ready lines
+  and notifications like an asked change; ready only cleared by opening that app; no dismiss;
+  the chip sat 24 dp past the bar reserve, over the dock. Now: after-update work is quiet (ring
+  only, nothing after); ready clears on open by any route, a swipe, or 12 hours (hatchd
+  READY_FOR_MS); the line lives inside the idle pill (10 s, `bar.awayAnnounce`, then a dot;
+  needs you stays until seen or swiped); several are one line ("Movies and Nearby Chat are
+  ready"); "+N" is gone; StatusChip.tsx replaced by AwayDot.tsx. Tests: awayLine.test.ts,
+  appStatus.test.mjs (4 new), kit appStatus.test.ts, client.test.ts. Phone checks: TESTING.md
+  "The line above the bar".
+- 2026-12-10: Premium apps, not Material sketches (branch design/premium-apps, hatchd 0.8.15; owner:
+  "all the apps look a bit Material UI, low effort"). sdk/miniapp-CLAUDE.md "Design" rewritten
+  shorter (68,344 -> 64,984 chars; the Design section 12,547 -> 8,528): each app gets one
+  signature interaction or drawing (Product block line 3), hero type, the app's own colour
+  (`ThemeProvider seed={COLOR}`), meaningful springs, `Press` + haptics, every state designed, an
+  Avoid list (Hero-on-cards stacks, segmented rows, icon-in-circle empty states, grey sliders,
+  button walls), a 6-question checklist. New-app note and look-over prompt point at the signature
+  and Avoid list (no extra round trips: the look-over already exists). Kit (APK-only): type
+  token `hero` (64/72, 300); SegmentedButtons = track + springing primary thumb (role tab);
+  Slider = own thick track + pill handle + haptic per step (no community slider); EmptyState =
+  ghost row with the icon on a tile, `art` prop, filled action; Hero = gradient glow instead of
+  circles, value in `hero`; StatCard = inline icon + light display value; Ring animates (spring)
+  on a tint track; BarChart bars are primary tints; Section labels quiet; new `Press`. Examples
+  rebuilt to the bar: examples/water (a glass that fills when tapped, day line, week of glasses)
+  and examples/trip-split (amount owed in hero type, balance bars either side of a line, add
+  row in the footer). Render harness: shims/hatch.js now runs records on an in-memory engine
+  (it imported removed modules); fixtures kit-gallery, water-day, trip-lisbon, trip-new.
+  Pictures: research/premium/after-2026-12-10/. Phone check: TESTING.md "Premium apps".
+  Option not enabled: a second look-over pass (one more Claude turn, up to HATCH_REVIEW_MAX_MS
+  150 s) for every change, not just new apps: HATCH_REVIEW=all already does it.
+- 2026-12-10: Icons, recipe 2 (branch design/premium-icons; owner: "still just a bit shit").
+  Renderer (AppIcon.kt, glyph.mjs preview, same numbers, DESIGN 8): diagonal two-tone gradient
+  with a hue turn, radial light and shade, mark tinted white-to-pale with a blurred alpha shadow,
+  one optical size for every icon.svg (bounds-fitted, centred); same tile in light and dark.
+  Cache key carries RECIPE=2 so phones redraw. Prompt: "The logo" in miniapp-CLAUDE.md rewritten
+  shorter (custom mark per app, never the category symbol; "new icon" = redraw icon.svg only).
+  Shipped marks: automations, trip-split, chores, shopping-list, group-chat icon.svg; hatchd now
+  checks any icon.svg without a current glyph.json after the built-in update at start, and the
+  icon.svg of other apps a turn touched. Sheet: research/premium/icons-2026-12-10/. Kotlin: CI
+  compile only; the look on the S23 needs the owner's eye (TESTING.md "Icons, recipe 2").
+- 2026-12-10: Drawer search lifted from the owner's phone into the shipped home (branch
+  apps/drawer-search; phone commits dc2cda4, b39cb87, 3620578 from 2026-12-09, general behaviour
+  only). Opening the drawer focuses a search field at its top with the keyboard up; it works like
+  the Hatch bar (live filter, Ask/Make row, Enter opens the best app or asks Hatch); dragging the
+  list hides the keyboard; the field steps aside while typing in the bar. No kit or runtime
+  change (the bar cannot be focused from home). Copy keys drawer.search, drawer.search.clear.
+  Phone check: TESTING.md "Drawer opens with search ready".
 - 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
   Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
   (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now
@@ -1129,6 +1193,9 @@
   "Overnight".
 
 ## Done
+### One search in the drawer (2026-12-10, fix/drawer-one-bar)
+- Kit `useHatchBarAside(on)`: while on, the Hatch bar's idle pill fades out (motion short) and takes no touches; typing, working, done, Undo and the sheet still show. Home calls it with `drawerOpen`, so the drawer's field is the only search on screen. A home that does not call it is unchanged.
+- ItemCell: a release more than SLOP from the press is never a tap (a fast swipe right after home restarted, build 248, opened the icon it started on). Why JS saw no move for those swipes is not known yet: needs a touch log on the S23.
 ### Logo: Crack ships everywhere (2026-12-06)
 - Owner picked direction 1, Crack (an egg whose crack is the Hatch wave, cap tipped open), from
   the 8 in design/logo/ (sheet in design/logo/png/). gen.py marks it CHOSEN and also writes
