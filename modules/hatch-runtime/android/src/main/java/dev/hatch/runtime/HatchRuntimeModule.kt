@@ -321,7 +321,7 @@ class HatchRuntimeModule : Module() {
     Function("selfTestReady") { testId: String, json: String -> hatchOnly(); SelfTest.onReady(testId, json) }
     Function("selfTestEvent") { testId: String, json: String -> hatchOnly(); SelfTest.onEvent(testId, json) }
     Function("termuxStatus") { hatchOnly(); Engine.termuxStatus(context) }
-    AsyncFunction("installEngineFiles") Coroutine {
+    AsyncFunction("installEngineFiles") Coroutine { ->
       hatchOnly()
       withContext(Dispatchers.IO) { Engine.installFiles(context) }
     }

@@ -135,7 +135,7 @@ object Share {
           val id = ReceivedApps.install(activity, pkg, from ?: "")
           Dialogs.toast(activity, Copy.receiveAdded(pkg.name))
           emitAppsChanged(id)
-          Foreground.application?.let { Instances.warmSpare(it) }
+          Instances.scheduleSpare()
           done(id)
         } catch (e: Exception) {
           Log.e(TAG, "install failed", e)

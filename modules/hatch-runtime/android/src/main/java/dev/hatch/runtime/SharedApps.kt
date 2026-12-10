@@ -228,7 +228,7 @@ object SharedApps {
     GroupsEngine.call(activity, "shareFollow", JSONArray().put(link).put(JSONObject().put("appId", id).put("version", version)), null)
     GroupsCatchUp.schedule(activity)
     Share.emitAppsChanged(id)
-    Foreground.application?.let { Instances.warmSpare(it) }
+    Instances.scheduleSpare()
     return id
   }
 

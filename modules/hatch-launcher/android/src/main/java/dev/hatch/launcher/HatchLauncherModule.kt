@@ -75,7 +75,7 @@ class HatchLauncherModule : Module() {
       }
     }
 
-    AsyncFunction("clearIconCache") Coroutine {
+    AsyncFunction("clearIconCache") Coroutine { ->
       withContext(iconDispatcher) { IconCache.clear(context) }
     }
 

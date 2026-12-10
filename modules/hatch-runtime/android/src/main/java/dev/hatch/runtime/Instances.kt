@@ -120,9 +120,11 @@ object Instances {
     })
   }
 
-  private fun scheduleSpare() {
-    main.removeCallbacks(warmSpareTask)
-    if (Foreground.inForeground) main.postDelayed(warmSpareTask, SPARE_WARM_DELAY_MS)
+  fun scheduleSpare() {
+    main.post {
+      main.removeCallbacks(warmSpareTask)
+      if (Foreground.inForeground) main.postDelayed(warmSpareTask, SPARE_WARM_DELAY_MS)
+    }
   }
 
   @Synchronized
