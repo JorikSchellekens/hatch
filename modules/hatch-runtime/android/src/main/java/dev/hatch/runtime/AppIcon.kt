@@ -128,10 +128,18 @@ object AppIcon {
   private var font: Typeface? = null
 
   fun spec(id: String, fallbackName: String? = null, fallbackColor: String? = null): Spec {
-    val f = File(HatchPaths.appDir(id), "app.json")
+    val manifest = try {
+      File(HatchPaths.appDir(id), "app.json").readText()
+    } catch (_: Exception) {
+      null
+    }
+    return specFromManifest(id, manifest, style(), fallbackName, fallbackColor)
+  }
+
+  fun specFromManifest(id: String, manifest: String?, st: Style, fallbackName: String? = null, fallbackColor: String? = null): Spec {
+    if (manifest == null) return Spec(fallbackName ?: id, null, fallbackColor, style = st)
     return try {
-      val j = JSONObject(f.readText())
-      val st = style()
+      val j = JSONObject(manifest)
       val g = if (st.glyphs) glyph(id) else null
       Spec(
         j.optString("name").ifBlank { fallbackName ?: id },
@@ -142,7 +150,7 @@ object AppIcon {
         st,
       )
     } catch (_: Exception) {
-      Spec(fallbackName ?: id, null, fallbackColor, style = style())
+      Spec(fallbackName ?: id, null, fallbackColor, style = st)
     }
   }
 
@@ -248,18 +256,25 @@ object AppIcon {
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
     val key = "${spec.stamp}|$size|$dark".hashCode().toUInt().toString(16)
-    val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
-    val f = File(dir, "$id-$key.png")
+    val cache = File(ctx.cacheDir, "app-icons")
+    // The launcher and conversation sheet can use different sizes for the same app.
+    val dir = File(cache, "$id/$size-$dark")
+    val f = File(dir, "$key.png")
     if (f.isFile) return f
+    val previous = File(cache, "$id-$key.png")
+    if (previous.isFile) return previous
     // Synchronous callers and the launcher worker can request the same icon at once.
     synchronized(pngWrites) {
       if (f.isFile) return f
-      dir.listFiles { x ->
-        x.name.startsWith("$id-") && x.extension == "png" && '-' !in x.nameWithoutExtension.removePrefix("$id-")
-      }?.forEach { it.delete() }
-      val tmp = File(dir, "$id-$key.tmp")
-      tmp.outputStream().use { render(ctx, spec, size, dark).compress(Bitmap.CompressFormat.PNG, 100, it) }
-      tmp.renameTo(f)
+      dir.mkdirs()
+      val tmp = File(dir, "$key.tmp")
+      try {
+        tmp.outputStream().use { check(render(ctx, spec, size, dark).compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        check(tmp.renameTo(f))
+      } finally {
+        tmp.delete()
+      }
+      dir.listFiles { it != f && it.extension == "png" }?.forEach { it.delete() }
     }
     return f
   }

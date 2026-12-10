@@ -94,12 +94,16 @@ function useMiniApps(): MiniApp[] | null {
   const [minis, setMinis] = React.useState<MiniApp[] | null>(() => bootCache.get<MiniApp[]>('home.minis'));
   React.useEffect(() => {
     let live = true;
+    let saved = JSON.stringify(bootCache.get<MiniApp[]>('home.minis'));
     const load = () =>
       L.miniApps.list().then(
         (m) => {
           if (!live) return;
+          const snapshot = JSON.stringify(m);
+          if (snapshot === saved) return;
+          saved = snapshot;
           bootCache.set('home.minis', m);
-          setMinis((prev) => (prev && JSON.stringify(prev) === JSON.stringify(m) ? prev : m));
+          setMinis(m);
         },
         () => live && setMinis((prev) => prev ?? [])
       );

@@ -15,7 +15,7 @@
 // Changes, New conversation); New conversation starts at once; Forget
 // everything is last in an app's Conversations; the reply box has a mic.
 import React from 'react';
-import { BackHandler, Image, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Image, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
@@ -35,6 +35,20 @@ import { FieldTrail, useDictation } from './Dictate';
 const CHAT_DAYS = 7;
 
 export type SheetMode = 'chat' | 'history' | 'recent';
+
+function RecentAppIcon({ app }: { app: engine.RecentItem }) {
+  const [uri, setUri] = React.useState<string | null>(null);
+  const size = PixelRatio.getPixelSizeForLayoutSize(40);
+  React.useEffect(() => {
+    let mounted = true;
+    HatchRuntime.appIconAsync(app.appId, size).then(
+      (next) => { if (mounted) setUri(next); },
+      () => { if (mounted) setUri(null); }
+    );
+    return () => { mounted = false; };
+  }, [app, size]);
+  return uri ? <Image source={{ uri }} style={styles.recentIcon} /> : <View style={styles.recentIcon} />;
+}
 
 function clock(ms: number) {
   try {
@@ -336,11 +350,6 @@ export default function Sheet({
         hasConvs || removed.length ? null : <Text color="onSurfaceVariant" style={styles.empty}>{S.sheetRecentEmpty}</Text>
       ) : (
         (recent ?? []).map((a) => {
-          const px = 40 * 3;
-          let uri: string | null = null;
-          try {
-            uri = HatchRuntime.appIcon(a.appId, px);
-          } catch {}
           return (
             <Pressable
               key={a.appId}
@@ -352,7 +361,7 @@ export default function Sheet({
               }}
               style={[styles.row, { paddingVertical: t.space.sm, gap: t.space.md }]}
             >
-              {uri ? <Image source={{ uri }} style={{ width: 40, height: 40 }} /> : <View style={{ width: 40, height: 40 }} />}
+              <RecentAppIcon app={a} />
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={1}>{a.name}</Text>
                 {a.time ? (
@@ -992,6 +1001,7 @@ const stepIn = () => {
 };
 
 const styles = StyleSheet.create({
+  recentIcon: { width: 40, height: 40 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 10 },
   fill: { flex: 1 },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0 },

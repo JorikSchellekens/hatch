@@ -1456,14 +1456,17 @@ export function useInstalledApps(): InstalledApp[] | null {
   React.useEffect(() => {
     if (!HatchLauncher) return;
     let live = true;
+    let saved = JSON.stringify(bootCache.get<InstalledApp[]>('apps'));
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = () =>
       HatchLauncher!.listApps().then(
         (a) => {
           if (!live) return;
+          const snapshot = JSON.stringify(a);
+          if (snapshot === saved) return;
+          saved = snapshot;
           bootCache.set('apps', a);
-          // Same list as the cached one: keep the old array, so nothing re-renders.
-          setApps((prev) => (prev && JSON.stringify(prev) === JSON.stringify(a) ? prev : a));
+          setApps(a);
         },
         () => live && setApps((prev) => prev ?? [])
       );

@@ -15,15 +15,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Process
+import android.os.Trace
 import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -60,11 +64,20 @@ class HatchLauncherModule : Module() {
     // ---- apps ---------------------------------------------------------
     AsyncFunction("listApps") { Launcher.listApps() }
 
-    AsyncFunction("icon") { pkg: String, opts: Map<String, Any?>? ->
-      IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+    AsyncFunction("icon") Coroutine { pkg: String, opts: Map<String, Any?>? ->
+      withContext(iconDispatcher) {
+        Trace.beginSection("Hatch/AndroidIcon")
+        try {
+          IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+        } finally {
+          Trace.endSection()
+        }
+      }
     }
 
-    AsyncFunction("clearIconCache") { IconCache.clear(context) }
+    AsyncFunction("clearIconCache") Coroutine {
+      withContext(iconDispatcher) { IconCache.clear(context) }
+    }
 
     Function("launch") { pkg: String, opts: Map<String, Any?>? ->
       val la = context.getSystemService(LauncherApps::class.java)
@@ -553,6 +566,7 @@ class HatchLauncherModule : Module() {
 
   companion object {
     private const val TAG = "HatchLauncher"
+    private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     const val REQ_HOME_ROLE = 0x4810
   }
 }

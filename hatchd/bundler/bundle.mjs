@@ -23,6 +23,30 @@ const externalSet = new Set(externals);
 const TARGET = 'es2020';
 const WORKLET_HINT = /['"]worklet['"]|useAnimated|useDerivedValue|useFrameCallback|useScrollViewOffset|runOnUI|scheduleOnUI|runOnJS|scheduleOnRN|withTiming|withSpring|withDecay|Gesture\.|useEvent|createWorkletRuntime/;
 
+// Keep the compiler warm through successive checks in a turn. The daemon can
+// otherwise keep the esbuild child alive indefinitely after the last edit.
+const COMPILER_IDLE_MS = 30_000;
+let activeBuilds = 0;
+let compilerIdle = null;
+
+async function build(options) {
+  clearTimeout(compilerIdle);
+  activeBuilds += 1;
+  try {
+    // Worklet transforms run inside build's onLoad callbacks and use the same service.
+    return await esbuild.build(options);
+  } finally {
+    activeBuilds -= 1;
+    if (activeBuilds === 0) {
+      compilerIdle = setTimeout(() => {
+        compilerIdle = null;
+        esbuild.stop().catch(() => {});
+      }, COMPILER_IDLE_MS);
+      compilerIdle.unref();
+    }
+  }
+}
+
 function isExternal(spec) {
   if (externalSet.has(spec)) return true;
   // Deep imports of an external package (e.g. "react-native-reanimated/src/...") are also host-owned.
@@ -88,7 +112,7 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
   // the entry itself). Absolute paths there work from any other working
   // folder, so build from the engine's home instead.
   const cwd = /^\/(sdcard|storage)\//.test(appDir) ? process.env.HOME || os.tmpdir() : appDir;
-  const result = await esbuild.build({
+  const result = await build({
     entryPoints: [entry],
     absWorkingDir: cwd,
     bundle: true,
@@ -162,7 +186,7 @@ const workerExternals = {
 };
 
 export async function buildWorker(appDir, workerFile, { cwd = appDir, minify = false } = {}) {
-  const result = await esbuild.build({
+  const result = await build({
     entryPoints: [path.join(appDir, workerFile)],
     absWorkingDir: cwd,
     bundle: true,
