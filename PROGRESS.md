@@ -1987,14 +1987,14 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - Pixel 7, build 241, personalized Home with search focused during the swipe. An 18 s Perfetto capture of two warm drawer openings, one four-character search and two closes showed 7 app-deadline misses in 98 Home frames. The worst frame took 71.5 ms against a 16.6 ms scheduled duration. Its UI thread spent 58.2 ms mounting Fabric views, including 28.9 ms processing 454 layout updates.
 - Home now draws before filling the drawer. The shell and search field stay mounted. The list keeps one viewport of rows on each side of the visible one. Search reuses the alphabetical sort and ranks each match once. Icon cells skip repeated renders and no-op springs during keyboard resize. In a Mac Node benchmark with 255 synthetic entries, median section-building time per query went from 0.460 ms to 0.046 ms, with matching result order across 42 cases.
 - Icon lookups share in-flight requests and notify the affected cells. Mini-app icon generation runs on a bounded native worker. Engine file installation runs on the IO dispatcher so Home can read its bundle while the files are copied.
-- The changes to the two editable Home files merge cleanly against the Pixel's shipped base and customized sources. The revised Android build and on-device comparison still need measuring. The currently installed build was used for tracing.
+- The changes to the two editable Home files merge cleanly against the Pixel's shipped base and customized sources. The repeat device comparison is recorded below.
 
 ## Phone-wide performance (2026-12-09)
 
 - Pixel 7 build 241, 30 s Perfetto trace while an unrelated test app stayed in front. The complete process tree used 705.02 ms of CPU: Bun 465.86 ms, esbuild 142.94 ms, Bare 71.20 ms, the app 21.34 ms and the Android engine service 3.68 ms. Android recorded child process names as full executable paths. Matching only bare names originally missed 680 ms of CPU.
 - Android reported 570 MiB proportional memory for Hatch's main process in a nearby snapshot, including 115 MiB attributed to graphics, and 12 MiB for the engine process. The phone had about 790 MiB available RAM and 8 MiB free swap at the time. Concurrent tests contribute to system-wide pressure. These are baseline observations.
 - React registers the screens and the automation task without evaluating their modules in every instance. The first use of each screen loads its module and error handler. The Hatch bar suspends its wave and usage-limit timer on the activity's own visibility signal. The isolated received-app spare warms after foreground activity and is trimmed on Android's UI-hidden memory callback. Home, local app state and running automations keep their existing lifecycle.
-- A signed APK and repeat measurements are pending. TESTING.md covers launch latency, interactions, pressure while switching apps, received-app isolation, sustained battery and automation.
+- TESTING.md covers launch latency, interactions, pressure while switching apps, received-app isolation, sustained battery and automation.
 
 ## Runtime and compiler follow-up (2026-12-10)
 
@@ -2008,3 +2008,27 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 
 - Virtual-display traces showed Home continuing to draw after the last swipe with a static sign-in prompt. The bar now runs its frame loop only for the wave, the completion sweep and usage-limit dots. Static prompts, errors and the typing field keep their existing presentation.
 - The Pixel's post-update check rejected Home on upstream and on the candidate. The on-device bundle worked. esbuild reads the default export from the module's own properties and the smoke mock only supplied it through the proxy. The mock now exposes an enumerable default export. The defaults tests bundle the real Home and verify it through the post-update smoke check.
+
+
+## Pixel 7 performance comparison (2026-12-10)
+
+The upstream and candidate were release builds installed in separate app sandboxes. They ran on the same virtual display while the phone's other tests continued. App frames are Perfetto FrameTimeline records. The personalized trial used a copy of the Pixel's editable Home and a clean merge for the candidate. Screenshots confirmed that the early keyboard and the same search matches appeared in both editions.
+
+| Scenario | Upstream | Candidate |
+| --- | ---: | ---: |
+| Personalized drawer and keyboard, median trace p95 | 22.88 ms | 12.39 ms |
+| Personalized drawer and keyboard, app-deadline misses | 121 / 1,650 | 32 / 1,741 |
+| Personalized drawer and keyboard, median Fabric mount time per trace | 614 ms | 260 ms |
+| Default drawer, median trace p95 | 15.08 ms | 12.07 ms |
+| Hot return to Home, median Android window time | 139 ms | 68 ms |
+| Automations first draw hold with a cold shared runtime | 220 ms | 188 ms |
+| Automations first draw hold with a warm shared runtime | 55 ms | 29 ms |
+
+- Each interaction scenario was run three times per build. The default Home's first full frame took 1,194 ms in the median cold baseline and 891 ms in the median cold candidate after priming. The candidate had two process-cold starts and one Android-classified warm start, which was excluded from the cold median.
+- The longest personalized frames took 82.39 ms upstream and 79.14 ms on the candidate. The candidate's longest still spent 48.17 ms mounting Fabric views, with one batch applying 92 layout updates. Mounting and layout remained the largest cost in that frame.
+- In two 15 s captures per side with a static sign-in prompt, the median full-process-tree CPU time fell from 13.46 s to 3.57 s when the bar frame loop stopped. The median count of Home frames fell from about 1,351 to 238 in the same mode. These captures used the virtual display encoder and a charging phone. A controlled battery and thermal comparison is pending.
+- On the candidate, an isolated received app opened and updated its counter. The spare warmed after the foreground delay. A UI-hidden memory trim released the spare and the open app resumed with the counter intact. The first open before the spare warms can require starting a new Hermes instance.
+- Process activity varied in background samples. A package mismatch caused one test-only updater download, so that capture was repeated. The repeated captures leave total background CPU improvement unverified.
+- The final native release build and full repository checks passed [fork CI](https://github.com/swapnilraj/hatch/actions/runs/48445318256). The compiler and update fixes ship in hatchd 0.8.12 so an older running daemon picks them up.
+- A separate native test app scrolled for 10 s in nine balanced trials, three per condition. Its median p95 was 5.12 ms with both benchmark Hatch packages stopped, 5.18 ms with upstream Hatch in the background, and 5.18 ms with the candidate in the background. All three conditions had zero missed deadlines. This isolates a second app's frame timing on the virtual display.
+- On the Pixel, test APK 208 upgraded APK 205. All six shipped apps passed the after-update check, including Home. The process tree showed esbuild start during the checks and stop after the idle period while hatchd and Bare stayed up. Automations and the received fixture both subsequently opened to content on the final APK.

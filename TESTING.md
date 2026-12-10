@@ -14,8 +14,11 @@ Use the same phone, refresh rate and resident apps for each build. Collect cold 
 
 With [Perfetto Trace Processor](https://perfetto.dev/docs/analysis/trace-processor) available, run
 `python3 scripts/perf/android.py run.pftrace --serial DEVICE --package PACKAGE --seconds 30 > run.json`.
-Repeat each scenario with a new trace path and take the median of at least three runs. Omit
+Repeat each interaction scenario with a new trace path and take the median of at least three runs. Omit
 `--serial` to reanalyze an existing trace. Check `data_loss` and report the whole process tree.
+Confirm that the injected gestures worked in the intended window. Use the same Home customization and keyboard
+configuration for both builds. Let post-install checks and downloads finish before measuring idle CPU.
+For a static prompt, also record a foreground trace with no touches to catch unnecessary frame callbacks.
 Add `--power` to capture hardware power rails on supported phones. These measure device-wide
 power, so use the same foreground workload, display brightness, charge and thermal conditions.
 
