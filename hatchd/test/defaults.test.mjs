@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { bundleApp } from '../bundler/bundle.mjs';
+import { smokeCheck } from '../src/smoke.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-defaults-unit-'));
 process.env.HATCH_ROOT = root;
@@ -399,4 +401,15 @@ test('an app that is not installed (deleted by the owner) is not brought back', 
   const out = await D.updateAll();
   expect(out.find((x) => x.appId === 'hello').result).toBe('skipped');
   expect(fs.existsSync(path.join(apps, 'hello'))).toBe(false);
+});
+
+
+test('the shipped Home bundle passes the same smoke check used after updating', async () => {
+  const fixture = path.join(root, 'shipped-home-test');
+  fs.cpSync(new URL('../../apps-default/home/', import.meta.url), fixture, {
+    recursive: true,
+    filter: (source) => path.basename(source) !== 'dist',
+  });
+  await bundleApp(fixture, { verify: smokeCheck });
+  expect(fs.existsSync(path.join(fixture, 'dist/app.js'))).toBe(true);
 });

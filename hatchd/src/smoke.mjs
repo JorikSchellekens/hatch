@@ -13,7 +13,7 @@ function stub(name) {
   const fn = function () {
     return stub(name);
   };
-  return new Proxy(fn, {
+  const proxy = new Proxy(fn, {
     get(_t, key) {
       if (key === Symbol.toPrimitive) return () => 0;
       if (key === Symbol.iterator) return function* () {};
@@ -22,12 +22,15 @@ function stub(name) {
       // top-level hatch.x use would fail the check.
       if (key === '__esModule') return name !== 'hatch';
       if (key === 'then') return undefined;
-      if (key === 'default') return stub(name);
+      if (key === 'default') return proxy;
       return stub(name);
     },
     apply: () => stub(name),
     construct: () => stub(name),
   });
+  // esbuild copies own exports when wrapping an ES module with a default import.
+  Object.defineProperty(fn, 'default', { value: proxy, enumerable: true });
+  return proxy;
 }
 
 /**
