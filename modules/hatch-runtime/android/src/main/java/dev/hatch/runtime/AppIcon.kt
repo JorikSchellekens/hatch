@@ -307,7 +307,7 @@ object AppIcon {
     return out
   }
 
-  @Volatile private var legacySwept = false
+  @Volatile private var swept = false
 
   /**
    * PNG of the icon in the cache, for the grid, the drawer, the bar and any
@@ -316,16 +316,39 @@ object AppIcon {
    */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
-    val root = File(ctx.cacheDir, "app-icons")
-    if (!legacySwept) {
-      legacySwept = true
-      IconFiles.sweepLegacy(root)
-    }
-    return IconFiles.get(root, id, spec.stamp, size, dark) { out ->
-      val bmp = render(ctx, spec, size, dark)
-      bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+    return IconFiles.get(iconRoot(ctx), id, spec.stamp, size, dark) { out -> writePng(ctx, spec, size, dark, out) }
+  }
+
+  /**
+   * As pngFile, but null instead of waiting while the icon worker
+   * (appIconAsync, the launcher) is drawing one of this app's icons. For the
+   * synchronous appIcon on the JS thread.
+   */
+  fun pngFileNow(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File? {
+    val spec = spec(id)
+    return IconFiles.getNow(iconRoot(ctx), id, spec.stamp, size, dark) { out -> writePng(ctx, spec, size, dark, out) }
+  }
+
+  private fun writePng(ctx: Context, spec: Spec, size: Int, dark: Boolean, out: java.io.OutputStream) {
+    val bmp = render(ctx, spec, size, dark)
+    try {
+      check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+    } finally {
       bmp.recycle()
     }
+  }
+
+  /** The cache folder; once per process, clears the old flat layout and deleted apps' folders. */
+  private fun iconRoot(ctx: Context): File {
+    val root = File(ctx.cacheDir, "app-icons")
+    if (!swept) {
+      swept = true
+      IconFiles.sweepLegacy(root)
+      // Only with a readable apps folder, so a missing mount never clears every icon.
+      val apps = HatchPaths.apps.list()?.toHashSet()
+      if (apps != null) IconFiles.sweepGone(root) { it in apps }
+    }
+    return root
   }
 
   /** The Material Icons font and the glyph for `name` ("event", "monitor_heart"), for native dialogs. */

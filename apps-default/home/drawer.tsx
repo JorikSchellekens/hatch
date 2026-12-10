@@ -308,7 +308,11 @@ function SearchField({ open, value, onChange, onSubmit, placeholder, clearLabel 
   const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
   React.useEffect(() => {
     if (open) {
-      const id = setTimeout(() => input.current?.focus(), 60);
+      // Already focused (a personalised home that focuses it early, during the
+      // swipe): leave it, so the keyboard is not asked for twice.
+      const id = setTimeout(() => {
+        if (!input.current?.isFocused()) input.current?.focus();
+      }, 60);
       return () => clearTimeout(id);
     }
     if (input.current?.isFocused()) {

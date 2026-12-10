@@ -31,6 +31,10 @@ class HatchRuntimeModule : Module() {
   private fun appIconUri(id: String, size: Int): String? =
     if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
 
+  /** For the synchronous appIcon (JS thread): never waits behind the icon worker, null then. */
+  private fun appIconUriNow(id: String, size: Int): String? =
+    if (!HatchPaths.isValidId(id)) null else AppIcon.pngFileNow(context, id, size)?.let { "file://" + it.absolutePath }
+
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
@@ -295,7 +299,7 @@ class HatchRuntimeModule : Module() {
     // The engine can run anything (Claude with all tools): never for received apps (SPEC 13 "never the shell").
     Function("engineToken") { hatchOnly(); Engine.token(context) }
     // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
-    Function("appIcon") { id: String, size: Int -> appIconUri(id, size) }
+    Function("appIcon") { id: String, size: Int -> appIconUriNow(id, size) }
     AsyncFunction("appIconAsync") Coroutine { id: String, size: Int ->
       withContext(iconDispatcher) {
         Trace.beginSection("Hatch/MiniAppIcon")
