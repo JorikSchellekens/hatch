@@ -1,7 +1,9 @@
 package dev.hatch.runtime
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -31,7 +33,7 @@ import expo.modules.core.interfaces.ReactNativeHostHandler
  * ReactContext its module belongs to, so a received app cannot pass itself off
  * as a local app: its JS never runs in the shared instance.
  *
- * One spare instance is kept warm once there is at least one received app, so
+ * While Hatch is visible, one spare instance is kept warm once there is a received app, so
  * opening a received app does not pay for a cold Hermes start. A spare is
  * already "received" (locked for everything) before it is assigned to an app.
  *
@@ -41,7 +43,9 @@ import expo.modules.core.interfaces.ReactNativeHostHandler
 @OptIn(UnstableReactNativeAPI::class)
 object Instances {
   private const val TAG = "HatchInstances"
+  private const val SPARE_WARM_DELAY_MS = 5_000L
   private val main = Handler(Looper.getMainLooper())
+  private val warmSpareTask = Runnable { Foreground.application?.let(::warmSpare) }
 
   /** appId -> its own host. */
   private val byApp = HashMap<String, ReactHost>()
@@ -88,8 +92,8 @@ object Instances {
     ids[host] = RECEIVED_PREFIX + appId
     byApp[appId] = host
     Log.i(TAG, "received app $appId runs in its own instance")
-    // Keep one spare ready for the next received app.
-    main.post { warmSpare(app) }
+    // Let the arriving app paint before preparing the next spare.
+    scheduleSpare()
     return host
   }
 
@@ -97,20 +101,60 @@ object Instances {
   @Synchronized
   fun release(appId: String) {
     val host = byApp.remove(appId) ?: return
+    retire(host, "received app closed")
+  }
+
+  /** Prepare a spare after returning to Hatch and release it when Android asks for UI memory back. */
+  fun watchSpare(application: Application) {
+    Foreground.onChange { visible ->
+      if (visible) scheduleSpare()
+      else main.removeCallbacks(warmSpareTask)
+    }
+    application.registerComponentCallbacks(object : ComponentCallbacks2 {
+      override fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !Foreground.inForeground) releaseSpare()
+      }
+
+      override fun onConfigurationChanged(newConfig: Configuration) {}
+      override fun onLowMemory() {}
+    })
+  }
+
+  fun scheduleSpare() {
+    main.post {
+      main.removeCallbacks(warmSpareTask)
+      if (Foreground.inForeground) main.postDelayed(warmSpareTask, SPARE_WARM_DELAY_MS)
+    }
+  }
+
+  @Synchronized
+  private fun releaseSpare() {
+    val host = spare ?: return
+    spare = null
+    retire(host, "unused spare trimmed while Hatch is hidden")
+    Log.i(TAG, "spare instance trimmed")
+  }
+
+  private fun retire(host: ReactHost, reason: String) {
     main.post {
       try {
-        host.destroy("received app closed", null)
+        host.destroy(reason, null) { destroyed ->
+          // Keep it locked through native teardown, including a host still starting.
+          if (destroyed) {
+            synchronized(this) { ids.remove(host) }
+            host.invalidate()
+          } else Log.w(TAG, "destroy did not finish: $reason")
+        }
       } catch (e: Throwable) {
         Log.w(TAG, "destroy failed", e)
       }
-      synchronized(this) { ids.remove(host) }
     }
   }
 
   /** Starts a spare instance if received apps exist and none is warm. */
   @Synchronized
-  fun warmSpare(app: Application) {
-    if (spare != null || !ReceivedApps.any(app)) return
+  private fun warmSpare(app: Application) {
+    if (!Foreground.inForeground || spare != null || !ReceivedApps.any(app)) return
     try {
       val host = create(app)
       spareSeq += 1

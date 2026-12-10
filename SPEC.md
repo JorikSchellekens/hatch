@@ -623,7 +623,7 @@ Decided: **local apps share one React Native instance; received apps and `home` 
   - Verify the cleanest way to do this on the chosen React Native version.
   - The fallback that always works: host JS reads the bundle text through a native call, then evaluates it with `new Function("require","module","exports", code)`, using a `require` that maps to the host's modules. Each app gets its own module scope this way. Hermes supports this.
 - **Reloading one app** re-evaluates only that app's bundle and remounts its surface; other apps keep running.
-- **Speed:** the shared instance stays warm, so opening a local app is just "evaluate bundle + render". The target is under 500 ms from tap to first render on the S23. Keep one spare pre-warmed instance ready for received apps.
+- **Speed:** the shared instance stays warm, so opening a local app is just "evaluate bundle + render". The target is under 500 ms from tap to first render on the S23. Prepare one spare for received apps while Hatch is visible. Release the unused spare when Android asks for memory back while Hatch is hidden.
 - **Memory:** measure the real cost per instance on the S23 during A1 and record it in `PROGRESS.md`.
 - **Logs:** `console.*` output and errors are tagged per app and go to `/sdcard/Hatch/logs/<id>.log` (the last 500 lines). Claude reads this during auto-fix.
 

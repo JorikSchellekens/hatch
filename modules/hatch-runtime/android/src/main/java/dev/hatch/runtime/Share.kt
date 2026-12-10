@@ -39,6 +39,32 @@ object Share {
 
   private fun appName(id: String) = ReceivedApps.nameOf(HatchPaths.appDir(id), id)
 
+  // ---- Hatch links opened from inside Hatch ----
+
+  /** Hatch's link host (AndroidManifest: the verified App Link for /a/ and /j/). */
+  const val LINK_HOST = "hatch.mempoolsurfer.com"
+
+  /**
+   * The activity that receives a Hatch link: ShareLinkActivity for an app
+   * (/a/), JoinActivity for a group invite (/j/), else null. Used when a
+   * mini-app opens a link, so the receive flow opens even where Android
+   * would hand the URL to the browser.
+   */
+  fun linkActivity(link: String): Class<out Activity>? {
+    val uri = try {
+      android.net.Uri.parse(link)
+    } catch (_: Exception) {
+      return null
+    }
+    if (uri.scheme != "https" || uri.host != LINK_HOST) return null
+    val path = uri.path ?: return null
+    return when {
+      path.startsWith("/a/") -> ShareLinkActivity::class.java
+      path.startsWith("/j/") -> JoinActivity::class.java
+      else -> null
+    }
+  }
+
   // ---- share as file ----
 
   fun shareFile(activity: Activity, appId: String) {
@@ -135,7 +161,7 @@ object Share {
           val id = ReceivedApps.install(activity, pkg, from ?: "")
           Dialogs.toast(activity, Copy.receiveAdded(pkg.name))
           emitAppsChanged(id)
-          Foreground.application?.let { Instances.warmSpare(it) }
+          Instances.scheduleSpare()
           done(id)
         } catch (e: Exception) {
           Log.e(TAG, "install failed", e)

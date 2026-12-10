@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * The generated-icon PNG cache (AppIcon.pngFile), plain java.io so it is unit
@@ -24,18 +25,35 @@ import java.util.concurrent.ConcurrentHashMap
  * The prefix `<id>-` also matched other apps whose id starts with it.
  */
 object IconFiles {
-  private val locks = ConcurrentHashMap<String, Any>()
+  private val locks = ConcurrentHashMap<String, ReentrantLock>()
 
   fun name(stamp: String, size: Int, dark: Boolean): String =
     "$size-${if (dark) "d" else "l"}-${stamp.hashCode().toUInt().toString(16)}.png"
 
-  /** The PNG for this app, size and mode, written by `write` when missing. */
-  fun get(root: File, id: String, stamp: String, size: Int, dark: Boolean, write: (OutputStream) -> Unit): File {
+  /** The PNG for this app, size and mode, written by `write` when missing (waits for another writer of this app). */
+  fun get(root: File, id: String, stamp: String, size: Int, dark: Boolean, write: (OutputStream) -> Unit): File =
+    make(root, id, stamp, size, dark, wait = true, write)!!
+
+  /**
+   * As `get`, but never waits: null while another thread is writing one of this
+   * app's icons. For the synchronous appIcon, which runs on the JS thread and
+   * must not stall behind the icon worker; its callers fall back to the letter tile.
+   */
+  fun getNow(root: File, id: String, stamp: String, size: Int, dark: Boolean, write: (OutputStream) -> Unit): File? =
+    make(root, id, stamp, size, dark, wait = false, write)
+
+  private fun ready(f: File) = f.isFile && f.length() > 0
+
+  private fun make(root: File, id: String, stamp: String, size: Int, dark: Boolean, wait: Boolean, write: (OutputStream) -> Unit): File? {
     val dir = File(root, id)
     val name = name(stamp, size, dark)
     val f = File(dir, name)
-    synchronized(locks.getOrPut(id) { Any() }) {
-      if (f.isFile && f.length() > 0) return f
+    // Made before: no lock (files only appear by rename, complete).
+    if (ready(f)) return f
+    val lock = locks.getOrPut(id) { ReentrantLock() }
+    if (wait) lock.lock() else if (!lock.tryLock()) return null
+    try {
+      if (ready(f)) return f
       dir.mkdirs()
       val tmp = File.createTempFile("$size-", ".tmp", dir)
       try {
@@ -46,6 +64,8 @@ object IconFiles {
         tmp.delete()
       }
       prune(dir, name, size, dark)
+    } finally {
+      lock.unlock()
     }
     return f
   }
@@ -64,5 +84,10 @@ object IconFiles {
   /** Files of the old flat layout (`<id>-<key>.png` directly in root). */
   fun sweepLegacy(root: File) {
     root.listFiles()?.forEach { if (it.isFile) it.delete() }
+  }
+
+  /** Folders of apps that are gone (`exists(id)` false). */
+  fun sweepGone(root: File, exists: (String) -> Boolean) {
+    root.listFiles()?.forEach { if (it.isDirectory && !exists(it.name)) it.deleteRecursively() }
   }
 }

@@ -10,7 +10,7 @@ import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
 import { smokeCheck } from './smoke.mjs';
-import { staticChecks } from './checks.mjs';
+import { failureLine, staticChecks } from './checks.mjs';
 import { checkHandles } from './handles.mjs';
 import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
 import { summarizeChange } from './summary.mjs';
@@ -986,28 +986,51 @@ export class Engine {
    * A Hatch update merged into a built-in app the owner changed
    * (defaults.mjs mergeOne): the files are already written, conflicts marked.
    * Runs inside that app's queue (defaults.updateAll uses queued), with a
-   * working slot. Conflicts get one Claude turn, bounded by
-   * MERGE_MAX_MS, to resolve them keeping the owner's intent; then the
-   * normal checks and a self-test render (no taps: home's icons would open
-   * apps). A clean merge whose checks fail gets that one turn to fix them.
-   * Never commits and never throws: resolves {ok, reason?}; the caller
+   * working slot. Conflicts get one Claude turn, bounded by MERGE_MAX_MS, to
+   * resolve them keeping the owner's intent; then the normal checks and a
+   * self-test render (no taps: home's icons would open apps). When the checks
+   * fail (after a clean merge or after the conflict turn) Claude gets one more
+   * turn with the real error to fix it. What Claude said and how it ended go
+   * to the app's log and its chat, as one "Hatch update" turn.
+   * Never commits and never throws: resolves {ok, reason?, said?}; the caller
    * commits, or puts the owner's version back.
    */
   async resolveUpdate({ appId, conflicts = [], merged = [], version = '' }) {
     const requestId = `update-${appId}-${Date.now()}`;
-    const turn = { requestId, appId, text: 'Hatch update', auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: 0, selfTestTag: 'update' };
+    const turn = { requestId, appId, text: S.updateMerge, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: 0, selfTestTag: 'update' };
+    const short = version.slice(0, 8);
+    const said = [];
+    // The chat shows the update as one turn: Hatch's request, then what Claude said, or why it waits.
+    let inChat = false;
+    const toChat = () => {
+      if (inChat) return;
+      inChat = true;
+      apps.appendChat(appId, { role: 'user', text: S.updateMerge, requestId, auto: true });
+    };
+    const ended = (r) => {
+      const words = said.filter(Boolean).join(' ');
+      if (r.ok) {
+        appLog(appId, `Hatch update ${short}: merged${conflicts.length ? `, resolved ${conflicts.join(', ')}` : ''}${turn.fixed ? ', fixed after the checks' : ''}, checks passed${words ? `. Claude: ${failureLine(words, 400)}` : ''}`);
+        if (inChat) apps.appendChat(appId, { role: 'assistant', text: words || S.updateMerged, requestId });
+      } else {
+        appLog(appId, `Hatch update ${short}: not merged: ${r.reason}${words ? `. Claude: ${failureLine(words, 400)}` : ''}`);
+        if (inChat) apps.appendChat(appId, { role: 'error', text: `${words ? `${words}\n\n` : ''}${r.reason}`, requestId, why: 'checks' });
+      }
+      return words ? { ...r, said: failureLine(words, 400) } : r;
+    };
     await this.#slot(requestId);
     let timer;
     try {
       const oneTurn = async (prompt) => {
         if (Date.now() < this.limitedUntil) throw new Error('usage limit');
+        toChat();
         const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('the merge took too long')), MERGE_MAX_MS);
+          timer = setTimeout(() => reject(new Error(`the merge took longer than ${Math.round(MERGE_MAX_MS / 1000)} s`)), MERGE_MAX_MS);
         });
         const run = this.#claudeTurn(turn, prompt);
         run.catch(() => {}); // after a timeout it rejects when its process is stopped
         try {
-          await Promise.race([run, timeout]);
+          said.push(String((await Promise.race([run, timeout])) ?? '').trim());
         } catch (e) {
           // Cut off mid-edit: stop that claude process; the caller puts the files back.
           this.pool.drop(appId);
@@ -1020,32 +1043,38 @@ export class Engine {
         }
       };
       const intro =
-        `Hatch has a new version of this built-in app's code (${version.slice(0, 8)}). The person changed this app before, ` +
+        `Hatch has a new version of this built-in app's code (${short}). The person changed this app before, ` +
         `and those changes must stay. Hatch merged its update into their version`;
+      // A three-way merge joins what both sides added in different places without a marker,
+      // so the same thing can now be there twice (2026-12-10: the owner's and Hatch's
+      // SearchField, both added to drawer.tsx, did not build).
+      const twice =
+        `Where both added the same thing in different places (a function, a component, a type, an import, a state ` +
+        `variable, a prop), the merged file now has it twice, outside the marked places: keep one, Hatch's version ` +
+        `with what the person's did added, and make every use fit it.`;
+      const reply = `Reply with one or two plain lines on what you kept of theirs and what you brought in from the update.`;
       if (conflicts.length) {
         await oneTurn(
           `${intro}, but in ${conflicts.join(', ')} both changed the same lines. Those places are marked:\n` +
             `<<<<<<< yours (the person's version)\n||||||| shipped before (what both started from)\n=======\n>>>>>>> Hatch update (the new version)\n\n` +
             `Resolve every marked place: keep what the person wanted (their intent, their look and behaviour), and bring in what Hatch's update fixes or adds around it. ` +
-            `Remove every marker line. Change nothing outside the marked places unless the merge needs it to build. Do not touch layout.json. ` +
-            `Reply with one short line for yourself, not for the person.`
+            `Remove every marker line. ${twice} Change nothing else unless the merge needs it to build. Do not touch layout.json. ${reply}`
         );
       }
       let check = await this.#checks(turn);
-      if (!check.ok && !check.soft && !conflicts.length) {
+      if (!check.ok && !check.soft) {
+        appLog(appId, `Hatch update ${short}: checks failed after the merge, one fix turn: ${failureLine(check.error)}`);
         turn.fixed = true;
         await oneTurn(
-          `${intro} (files: ${merged.join(', ') || 'none'}). The merged code does not pass the checks:\n\n${check.error}\n\n` +
-            `Fix it with the smallest change that keeps both the person's changes and Hatch's update. Do not touch layout.json. ` +
-            `Reply with one short line for yourself, not for the person.`
+          `${intro} (files: ${merged.join(', ') || 'none'}${conflicts.length ? `; the marked places are resolved` : ''}). The merged code does not pass the checks:\n\n${check.error}\n\n` +
+            `${twice} Fix it with the smallest change that keeps both the person's changes and Hatch's update. Do not touch layout.json. ${reply}`
         );
         check = await this.#checks(turn);
       }
-      if (!check.ok && !check.soft) return { ok: false, reason: `checks: ${String(check.error).split('\n')[0].slice(0, 200)}` };
-      appLog(appId, `Hatch update ${version.slice(0, 8)}: merged${conflicts.length ? `, resolved ${conflicts.join(', ')}` : ''}, checks passed`);
-      return { ok: true };
+      if (!check.ok && !check.soft) return ended({ ok: false, reason: `checks: ${failureLine(check.error)}` });
+      return ended({ ok: true });
     } catch (e) {
-      return { ok: false, reason: String(e?.message || e).slice(0, 200) };
+      return ended({ ok: false, reason: failureLine(e?.message || e) });
     } finally {
       clearTimeout(timer);
       this.#release();

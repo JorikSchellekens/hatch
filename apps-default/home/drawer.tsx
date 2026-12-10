@@ -22,7 +22,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, GestureStateManager, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { Icon, ItemCell, Text, matchesQuery, useHaptics, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
 import { dragProgress } from './drawerMotion';
-import { PULL_NEVER, PULL_START, justClosed, listOffset, pullAnchor, pullVerdict } from './drawerPull';
+import { PULL_NEVER, PULL_START, justClosed, listFilled, listOffset, pullAnchor, pullVerdict } from './drawerPull';
 import { estimatedOffset, scrubTouch, sectionFor } from './letterScrub';
 
 /** The list, with its scroll offset also read on the UI thread (useAnimatedScrollHandler). */
@@ -34,6 +34,10 @@ const SCRUBBER_MIN_LETTERS = 6;
 const HANDLE_H = 28;
 /** Width of the letter scrubber's touch strip on the right edge (dp). */
 const SCRUBBER_W = 24;
+/** Keep one screen of rows on either side so keyboard resizes lay out fewer views. */
+const WINDOW_SCREENS = 3;
+
+const compareLabels = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
 
 /** Sort key and letter header (locale-aware). */
 function letterOf(label: string): string {
@@ -57,6 +61,12 @@ function chunk<T>(list: T[], n: number): T[][] {
 }
 
 export type HomeDrawerProps<T extends LauncherItem> = {
+  /**
+   * Fill the list after Home's first frame, or as soon as the drawer opens.
+   * Optional: a customised home whose index.tsx predates it (updates merge per
+   * file) leaves it out, and then the list is always filled.
+   */
+  prepared?: boolean;
   items: T[];
   /** Filter text (typed into the Hatch bar). */
   query: string;
@@ -87,15 +97,17 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
   const { items, query, columns, renderItem, handlers, footer, emptyText, bottomInset, progress, height, onHandleDrag, onPullEnd, search } = props;
   const t = useTheme();
 
+  const prepared = listFilled(props.prepared);
+  const sorted = React.useMemo(() => prepared ? [...items].sort((a, b) => compareLabels(a.label, b.label)) : [], [items, prepared]);
   const filtered = React.useMemo(() => {
-    const list = items.filter((i) => matchesQuery(i.label, query));
-    list.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
-    if (query.trim()) {
-      const q = query.trim().toLocaleLowerCase();
-      list.sort((a, b) => rank(a.label, q) - rank(b.label, q));
+    const q = query.trim().toLocaleLowerCase();
+    if (!q) return sorted;
+    const ranked: T[][] = [[], [], [], []];
+    for (const item of sorted) {
+      if (matchesQuery(item.label, q)) ranked[rank(item.label, q)].push(item);
     }
-    return list;
-  }, [items, query]);
+    return ranked.flat();
+  }, [sorted, query]);
 
   const sections = React.useMemo(() => {
     if (query.trim()) return [{ title: '', data: chunk(filtered, columns) }];
@@ -231,6 +243,7 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
             overScrollMode="never"
+            windowSize={WINDOW_SCREENS}
             scrollEventThrottle={16}
             onScroll={onScrollUI}
             renderScrollComponent={(p) => (
@@ -295,7 +308,11 @@ function SearchField({ open, value, onChange, onSubmit, placeholder, clearLabel 
   const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
   React.useEffect(() => {
     if (open) {
-      const id = setTimeout(() => input.current?.focus(), 60);
+      // Already focused (a personalised home that focuses it early, during the
+      // swipe): leave it, so the keyboard is not asked for twice.
+      const id = setTimeout(() => {
+        if (!input.current?.isFocused()) input.current?.focus();
+      }, 60);
       return () => clearTimeout(id);
     }
     if (input.current?.isFocused()) {

@@ -99,12 +99,16 @@ function useMiniApps(): MiniApp[] | null {
   const [minis, setMinis] = React.useState<MiniApp[] | null>(() => bootCache.get<MiniApp[]>('home.minis'));
   React.useEffect(() => {
     let live = true;
+    let saved = JSON.stringify(bootCache.get<MiniApp[]>('home.minis'));
     const load = () =>
       L.miniApps.list().then(
         (m) => {
           if (!live) return;
+          const snapshot = JSON.stringify(m);
+          if (snapshot === saved) return;
+          saved = snapshot;
           bootCache.set('home.minis', m);
-          setMinis((prev) => (prev && JSON.stringify(prev) === JSON.stringify(m) ? prev : m));
+          setMinis(m);
         },
         () => live && setMinis((prev) => prev ?? [])
       );
@@ -222,6 +226,7 @@ export default function Home() {
   const [typed, setTyped] = React.useState('');
   const query = typed || barQuery;
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [drawerPrepared, setDrawerPrepared] = React.useState(false);
   // One search on screen: while the drawer is open its field is the search, so
   // the Hatch bar's idle pill fades away (typing in the bar still shows the bar).
   useHatchBarAside(drawerOpen);
@@ -268,7 +273,10 @@ export default function Home() {
   const toRef = (i: Resolved): IconRef =>
     i.type === 'app' ? { type: 'app', key: i.key } : i.type === 'mini' ? { type: 'mini', id: i.id } : { type: 'shortcut', package: i.package, shortcutId: i.shortcutId, user: i.user ?? 0, label: i.label };
 
-  const look: IconLook = layout ? { size: layout.grid.iconSize, shape: layout.grid.shape, themed: layout.grid.themedIcons, pack: layout.grid.iconPack } : {};
+  const iconGrid = layout?.grid;
+  const look = React.useMemo<IconLook>(() => iconGrid ? {
+    size: iconGrid.iconSize, shape: iconGrid.shape, themed: iconGrid.themedIcons, pack: iconGrid.iconPack,
+  } : {}, [iconGrid]);
   const dotOf = (i: Resolved) => {
     const k = dotKey(i);
     return k ? counts[k] ?? 0 : 0;
@@ -303,6 +311,7 @@ export default function Home() {
 
   const animateDrawer = React.useCallback(
     (open: boolean, velocity = 0) => {
+      if (open) setDrawerPrepared(true);
       setDrawerOpen(open);
       if (!open) {
         openedByQuery.current = false;
@@ -515,6 +524,19 @@ export default function Home() {
   // "home first full frame N ms" is for timing with adb (N = ms since the
   // Hatch process started; "since home mounted" when the build lacks it).
   const [shown, setShown] = React.useState(false);
+  // Let Home paint before filling the drawer's list and requesting its icons.
+  // Opening the drawer fills it immediately if the owner gets there first.
+  React.useEffect(() => {
+    if (!shown || drawerPrepared) return;
+    let idle: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      idle = requestIdleCallback(() => React.startTransition(() => setDrawerPrepared(true)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
+  }, [shown, drawerPrepared]);
   const mountedAt = React.useRef(Date.now()).current;
   const firstFrameLogged = React.useRef(false);
   React.useEffect(() => {
@@ -904,6 +926,7 @@ export default function Home() {
         style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }, drawerStyle]}
       >
         <HomeDrawer
+          prepared={drawerPrepared}
           items={drawerItems}
           query={query}
           columns={layout.grid.columns}

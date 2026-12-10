@@ -5,20 +5,22 @@
 // The same runner as the bar's actions (runtime/actions.ts): bundle evaluated
 // without mounting, apps from other people refused, a 5 s limit.
 import { AppRegistry } from 'react-native';
-import HatchEngine from '../../../modules/hatch-engine';
-import { actionRunner } from './actionHost';
 
 type TaskData = { callId: string; appId: string; action: string; params?: string; event?: string; rule?: string };
 
 export function registerAutomationTask() {
   AppRegistry.registerHeadlessTask('HatchAutomation', () => async (data: TaskData) => {
+    const HatchEngine = (require('../../../modules/hatch-engine') as typeof import('../../../modules/hatch-engine')).default;
     let answer: { ok: boolean; text?: string; error?: string; ms?: number };
     try {
+      const { installGlobalErrorHandler }: typeof import('./errors') = require('./errors');
+      installGlobalErrorHandler();
       const params = data.params ? (JSON.parse(data.params) as Record<string, unknown>) : {};
       let event: Record<string, string> = {};
       try {
         event = data.event ? (JSON.parse(data.event) as Record<string, string>) : {};
       } catch {}
+      const { actionRunner }: typeof import('./actionHost') = require('./actionHost');
       const r = await actionRunner().run(data.appId, data.action, params, { via: 'rule', rule: data.rule || undefined, event });
       answer = r.ok ? { ok: true, text: r.text, ms: r.ms } : { ok: false, error: r.error, ms: r.ms };
     } catch (e) {

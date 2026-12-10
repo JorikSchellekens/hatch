@@ -145,10 +145,18 @@ object AppIcon {
   private var font: Typeface? = null
 
   fun spec(id: String, fallbackName: String? = null, fallbackColor: String? = null): Spec {
-    val f = File(HatchPaths.appDir(id), "app.json")
+    val manifest = try {
+      File(HatchPaths.appDir(id), "app.json").readText()
+    } catch (_: Exception) {
+      null
+    }
+    return specFromManifest(id, manifest, style(), fallbackName, fallbackColor)
+  }
+
+  fun specFromManifest(id: String, manifest: String?, st: Style, fallbackName: String? = null, fallbackColor: String? = null): Spec {
+    if (manifest == null) return Spec(fallbackName ?: id, null, fallbackColor, style = st)
     return try {
-      val j = JSONObject(f.readText())
-      val st = style()
+      val j = JSONObject(manifest)
       val g = if (st.glyphs) glyph(id) else null
       Spec(
         j.optString("name").ifBlank { fallbackName ?: id },
@@ -159,7 +167,7 @@ object AppIcon {
         st,
       )
     } catch (_: Exception) {
-      Spec(fallbackName ?: id, null, fallbackColor, style = style())
+      Spec(fallbackName ?: id, null, fallbackColor, style = st)
     }
   }
 
@@ -299,7 +307,7 @@ object AppIcon {
     return out
   }
 
-  @Volatile private var legacySwept = false
+  @Volatile private var swept = false
 
   /**
    * PNG of the icon in the cache, for the grid, the drawer, the bar and any
@@ -308,16 +316,39 @@ object AppIcon {
    */
   fun pngFile(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File {
     val spec = spec(id)
-    val root = File(ctx.cacheDir, "app-icons")
-    if (!legacySwept) {
-      legacySwept = true
-      IconFiles.sweepLegacy(root)
-    }
-    return IconFiles.get(root, id, spec.stamp, size, dark) { out ->
-      val bmp = render(ctx, spec, size, dark)
-      bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+    return IconFiles.get(iconRoot(ctx), id, spec.stamp, size, dark) { out -> writePng(ctx, spec, size, dark, out) }
+  }
+
+  /**
+   * As pngFile, but null instead of waiting while the icon worker
+   * (appIconAsync, the launcher) is drawing one of this app's icons. For the
+   * synchronous appIcon on the JS thread.
+   */
+  fun pngFileNow(ctx: Context, id: String, size: Int, dark: Boolean = isDark(ctx)): File? {
+    val spec = spec(id)
+    return IconFiles.getNow(iconRoot(ctx), id, spec.stamp, size, dark) { out -> writePng(ctx, spec, size, dark, out) }
+  }
+
+  private fun writePng(ctx: Context, spec: Spec, size: Int, dark: Boolean, out: java.io.OutputStream) {
+    val bmp = render(ctx, spec, size, dark)
+    try {
+      check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+    } finally {
       bmp.recycle()
     }
+  }
+
+  /** The cache folder; once per process, clears the old flat layout and deleted apps' folders. */
+  private fun iconRoot(ctx: Context): File {
+    val root = File(ctx.cacheDir, "app-icons")
+    if (!swept) {
+      swept = true
+      IconFiles.sweepLegacy(root)
+      // Only with a readable apps folder, so a missing mount never clears every icon.
+      val apps = HatchPaths.apps.list()?.toHashSet()
+      if (apps != null) IconFiles.sweepGone(root) { it in apps }
+    }
+    return root
   }
 
   /** The Material Icons font and the glyph for `name` ("event", "monitor_heart"), for native dialogs. */

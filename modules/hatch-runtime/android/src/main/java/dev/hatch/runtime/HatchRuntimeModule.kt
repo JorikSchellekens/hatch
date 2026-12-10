@@ -6,12 +6,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Trace
 import android.provider.Settings
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.lang.ref.WeakReference
@@ -23,6 +27,13 @@ class HatchRuntimeModule : Module() {
   private val watchers = HashMap<String, BundleWatcher>()
   private var themeWatcher: android.os.FileObserver? = null
   private var uiWatcher: android.os.FileObserver? = null
+
+  private fun appIconUri(id: String, size: Int): String? =
+    if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
+
+  /** For the synchronous appIcon (JS thread): never waits behind the icon worker, null then. */
+  private fun appIconUriNow(id: String, size: Int): String? =
+    if (!HatchPaths.isValidId(id)) null else AppIcon.pngFileNow(context, id, size)?.let { "file://" + it.absolutePath }
 
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
@@ -140,18 +151,26 @@ class HatchRuntimeModule : Module() {
     }
 
     AsyncFunction("listApps") {
-      // A received app sees only itself.
-      val only = if (locked) (ownAppId() ?: "/") else null
-      val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) && (only == null || it.name == only) } ?: emptyList()
-      dirs.sortedBy { it.name }.map { dir ->
-        val manifest = File(dir, "app.json")
-        mapOf(
-          "id" to dir.name,
-          "manifest" to (if (manifest.isFile) manifest.readText() else null),
-          "hasBundle" to File(dir, "dist/app.js").isFile,
-          // Changes whenever the generated icon would (app.json, icon.svg, home/ui.json icons), so the grid reloads it.
-          "iconStamp" to AppIcon.spec(dir.name).stamp.hashCode().toUInt().toString(16)
-        )
+      Trace.beginSection("Hatch/MiniAppInventory")
+      try {
+        // A received app sees only itself.
+        val only = if (locked) (ownAppId() ?: "/") else null
+        val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) && (only == null || it.name == only) } ?: emptyList()
+        val iconStyle = AppIcon.style()
+        dirs.sortedBy { it.name }.map { dir ->
+          val id = dir.name
+          val manifestFile = File(dir, "app.json")
+          val manifest = if (manifestFile.isFile) manifestFile.readText() else null
+          mapOf(
+            "id" to id,
+            "manifest" to manifest,
+            "hasBundle" to File(dir, "dist/app.js").isFile,
+            // The same manifest snapshot drives both the label and the icon stamp.
+            "iconStamp" to AppIcon.specFromManifest(id, manifest, iconStyle).stamp.hashCode().toUInt().toString(16)
+          )
+        }
+      } finally {
+        Trace.endSection()
       }
     }
 
@@ -159,7 +178,12 @@ class HatchRuntimeModule : Module() {
       requireOwn(id)
       val f = HatchPaths.bundle(id)
       if (!f.isFile) throw CodedException("ERR_NO_BUNDLE", "No bundle at ${f.absolutePath}", null)
-      f.readText()
+      Trace.beginSection("Hatch/ReadBundle")
+      try {
+        f.readText()
+      } finally {
+        Trace.endSection()
+      }
     }
 
     Function("openApp") { id: String, name: String?, color: String? ->
@@ -275,8 +299,16 @@ class HatchRuntimeModule : Module() {
     // The engine can run anything (Claude with all tools): never for received apps (SPEC 13 "never the shell").
     Function("engineToken") { hatchOnly(); Engine.token(context) }
     // Generated app icon as a cached PNG file URI (the same icon Recents shows; for the grid).
-    Function("appIcon") { id: String, size: Int ->
-      if (!HatchPaths.isValidId(id)) null else "file://" + AppIcon.pngFile(context, id, size).absolutePath
+    Function("appIcon") { id: String, size: Int -> appIconUriNow(id, size) }
+    AsyncFunction("appIconAsync") Coroutine { id: String, size: Int ->
+      withContext(iconDispatcher) {
+        Trace.beginSection("Hatch/MiniAppIcon")
+        try {
+          appIconUri(id, size)
+        } finally {
+          Trace.endSection()
+        }
+      }
     }
     // Self-test (SPEC 4.4): off-screen run of a local app, see SelfTest.kt.
     AsyncFunction("selfTest") { appId: String, opts: Map<String, Any?>, promise: Promise ->
@@ -293,7 +325,10 @@ class HatchRuntimeModule : Module() {
     Function("selfTestReady") { testId: String, json: String -> hatchOnly(); SelfTest.onReady(testId, json) }
     Function("selfTestEvent") { testId: String, json: String -> hatchOnly(); SelfTest.onEvent(testId, json) }
     Function("termuxStatus") { hatchOnly(); Engine.termuxStatus(context) }
-    AsyncFunction("installEngineFiles") { hatchOnly(); Engine.installFiles(context) }
+    AsyncFunction("installEngineFiles") Coroutine { ->
+      hatchOnly()
+      withContext(Dispatchers.IO) { Engine.installFiles(context) }
+    }
     AsyncFunction("requestRunCommandPermission") { promise: Promise ->
       hatchOnly()
       Permissions.askForPermissionsWithPermissionsManager(appContext.permissions, promise, Engine.RUN_COMMAND_PERMISSION)
@@ -373,6 +408,8 @@ class HatchRuntimeModule : Module() {
   fun emitReload(id: String) = sendEvent("onReloadRequest", mapOf("appId" to id))
 
   companion object {
+    // Icon batches must not hold up bundle reads or other native calls.
+    private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     var instance: WeakReference<HatchRuntimeModule>? = null
     /** Every trusted (non-received) instance: the shared one and home's. */
     private val trusted = ArrayList<WeakReference<HatchRuntimeModule>>()

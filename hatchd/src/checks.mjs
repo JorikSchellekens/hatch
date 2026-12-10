@@ -57,3 +57,19 @@ export function staticChecks(appDir) {
     });
   });
 }
+
+/**
+ * A failed check as one line for logs, stamps and Changes: every non-empty
+ * line joined, so a heading such as "The app could not be built:" keeps the
+ * error after it (the first line alone was just the heading, 2026-12-10).
+ */
+export function failureLine(text, max = 300) {
+  const line = String(text ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ');
+  if (!line) return 'no details were given';
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
+}

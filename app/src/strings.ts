@@ -63,6 +63,7 @@ export const S = {
   historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
   historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
   historyUpdateWaiting: 'A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now.', // history.update.waiting
+  historyUpdateWhy: (reason: string) => `Last try: ${reason}`, // history.update.why
   historyUpdateTry: 'Try again', // history.update.try
   historyUpdateTrying: 'Trying…', // history.update.trying
 

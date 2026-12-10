@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Process
+import android.os.Trace
 import android.os.UserManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -24,9 +25,12 @@ import android.util.Log
 import android.view.View
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -149,13 +153,22 @@ class HatchLauncherModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("icon") { pkg: String, opts: Map<String, Any?>? ->
-      // An active copy shows the original's icon (CopyCatalog), while the original is installed.
-      val shown = ApkCopies.catalog(context)[pkg]?.takeIf { it.active && Launcher.isInstalled(it.original) }?.original ?: pkg
-      IconCache.appIcon(context, shown, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+    AsyncFunction("icon") Coroutine { pkg: String, opts: Map<String, Any?>? ->
+      withContext(iconDispatcher) {
+        Trace.beginSection("Hatch/AndroidIcon")
+        try {
+          // An active copy shows the original's icon (CopyCatalog), while the original is installed.
+          val shown = ApkCopies.catalog(context)[pkg]?.takeIf { it.active && Launcher.isInstalled(it.original) }?.original ?: pkg
+          IconCache.appIcon(context, shown, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+        } finally {
+          Trace.endSection()
+        }
+      }
     }
 
-    AsyncFunction("clearIconCache") { IconCache.clear(context) }
+    AsyncFunction("clearIconCache") Coroutine { ->
+      withContext(iconDispatcher) { IconCache.clear(context) }
+    }
 
     Function("launch") { pkg: String, opts: Map<String, Any?>? ->
       val la = context.getSystemService(LauncherApps::class.java)
@@ -646,6 +659,7 @@ class HatchLauncherModule : Module() {
     private const val TAG = "HatchLauncher"
     private const val APP_COPY_SPEECH = 0x4811
     private const val ACK_KEY = "acknowledged_at"
+    private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     const val REQ_HOME_ROLE = 0x4810
   }
 }

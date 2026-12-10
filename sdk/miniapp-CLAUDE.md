@@ -584,6 +584,9 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.device`: `info()`, `notify({title, body?, id?, open?})`, `keepAwake(on)`,
   `openUrl(url)`, `share(text)`, `startIntent({action?, data?, package?, extras?})`,
   `launchApp(packageName)`.
+- `hatch.share.link(appId)`: one of your apps' share link as a string (asks once). Put it in group data; on another phone `hatch.device.openUrl(link)` opens Hatch's own "Add it?". Never read the clipboard to find links.
+- An app's icon for other phones: `new File(hatch.launcher.miniApps.icon(id, 96)).base64()` (expo-file-system) as a `data:image/png;base64,` string in the record.
+- `expo-clipboard`: reading what was copied asks once per app; read only when the person taps Paste.
 - `hatch.data()`, `hatch.data(groupId)`: records (see "Saving data"): `add`,
   `put`, `update`, `del`, `get`, `page`, `totals`, `files`.
 - `hatch.groups`: this app's groups: `list()`, `create({name})`, `info(id)`,
@@ -801,7 +804,10 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
 - **Motion that means something.** Values move to new values with the spatial
   spring (`theme.motion.spring.spatial` with Reanimated `withSpring`): the
   water rises, the dial settles, a new row `Appear`s. Nothing over 500 ms, no
-  motion for decoration, respect `useReducedMotion()`.
+  motion for decoration, respect `useReducedMotion()`. The first screen opens
+  at rest (the window is growing out of the icon then): spring on changes, not
+  on mount. Move an Svg with an `Animated.View` transform around it rather than
+  animated Svg props: on Android each Svg frame is redrawn on the main thread.
 - **Tactile.** Every custom control is wrapped in `<Press>` (sinks on press,
   plays `tap`). `done` when a goal is reached or something finishes, `toggle` on
   choices, `undo` on take-backs. Not on scrolling or typing.

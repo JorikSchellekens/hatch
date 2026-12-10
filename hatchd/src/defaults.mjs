@@ -39,6 +39,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundleApp } from '../bundler/bundle.mjs';
+import { failureLine } from './checks.mjs';
 import { config } from './config.mjs';
 import * as git from './git.mjs';
 
@@ -193,7 +194,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   // This version could not be merged before: it waits for "Try again" in
   // Changes (retry) or the next APK. (An older stamp's `skipped` is not
   // honoured: those updates are merged now.)
-  if (stamp?.waiting === v.version && !retry) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [] };
+  if (stamp?.waiting === v.version && !retry) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
   // The staged copy must be whole (Kotlin writes versions.json last, but check).
   for (const [f, hash] of Object.entries(v.files || {})) {
     let got = null;
@@ -259,14 +260,15 @@ export function shippedVersion(id) {
 
 /**
  * The update that waits for "Try again" in Changes (index.mjs adds it to the
- * history message): {version, conflicts} while the shipped copy is still this
- * APK's, else null.
+ * history message): {version, conflicts, reason?} while the shipped copy is
+ * still this APK's, else null. `reason`: what stopped the last try.
  */
 export function waitingUpdate(id) {
   const stamp = readStamp(id);
   if (!stamp?.waiting) return null;
   const v = shippedVersion(id);
-  return v && v.version === stamp.waiting && fs.existsSync(path.join(config.apps, id)) ? { version: stamp.waiting, conflicts: stamp.conflicts || [] } : null;
+  if (!(v && v.version === stamp.waiting && fs.existsSync(path.join(config.apps, id)))) return null;
+  return { version: stamp.waiting, conflicts: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
 }
 
 /** "Try again" in Changes: the waiting update, once more. */
@@ -508,7 +510,7 @@ async function defaultFinish({ appId, conflicts }) {
     await bundleApp(path.join(config.apps, appId));
     return { ok: true };
   } catch (e) {
-    return { ok: false, reason: String(e?.message || e).slice(0, 300) };
+    return { ok: false, reason: `the app could not be built: ${failureLine(e?.message || e)}` };
   }
 }
 
@@ -534,12 +536,14 @@ async function mergeOne(id, v, { stamp, changed, log, commit, finish }) {
   const before = snapshot(appDir);
   const distDir = path.join(appDir, 'dist');
   const distBefore = new Map(listFiles(distDir).map((f) => [f, fs.readFileSync(path.join(distDir, f))]));
-  const keepWaiting = async (reason) => {
+  const keepWaiting = async (why) => {
+    // Always a specific reason: it goes to the log, the stamp and Changes.
+    const reason = failureLine(why, 400);
     restoreSnapshot(appDir, before);
     // The bundle the owner had, app.js last so a reload sees a whole bundle.
     for (const f of listFiles(distDir)) if (!distBefore.has(f)) fs.rmSync(path.join(distDir, f), { force: true });
     for (const [f, b] of [...distBefore].sort(([a], [b2]) => (a === 'app.js') - (b2 === 'app.js'))) writeAtomic(path.join(distDir, f), b);
-    writeStamp(id, { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed });
+    writeStamp(id, { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed, reason });
     log(id, `update ${v.version.slice(0, 8)} waits: ${reason}; your version stays, Changes offers to try again`);
     return { appId: id, result: 'kept', waiting: true, changed, conflicts: plan.conflicts, reason };
   };
@@ -549,9 +553,12 @@ async function mergeOne(id, v, { stamp, changed, log, commit, finish }) {
   try {
     done = await finish({ appId: id, conflicts: plan.conflicts, merged: plan.merged, version: v.version });
   } catch (e) {
-    done = { ok: false, reason: String(e?.message || e) };
+    done = { ok: false, reason: typeof e === 'string' ? e : e?.message || '' };
   }
-  if (!done?.ok) return keepWaiting(done?.reason || 'the checks did not pass');
+  if (!done?.ok) {
+    const why = String(done?.reason ?? '').trim();
+    return keepWaiting(!why ? 'the checks did not pass (no reason was given)' : /:$/.test(why) ? `${why} (no details were given)` : why);
+  }
   const left = snapshot(appDir);
   const marked = [...left].filter(([f, b]) => (CODE_RE.test(f) || plan.conflicts.includes(f)) && MARKER_RE.test(String(b)) && !MARKER_RE.test(String(before.get(f) ?? ''))).map(([f]) => f);
   if (marked.length) return keepWaiting(`conflict markers left in ${marked.join(', ')}`);

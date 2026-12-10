@@ -68,8 +68,8 @@ export function useWaveCtl(levelSrc?: SharedValue<number>) {
 }
 
 /**
- * The bar's frame loop. Runs only while `active` (an expanded pill, or the
- * voice glow), so an idle bar costs nothing per frame.
+ * The bar's frame loop. Active while a visible bar shows a wave, a sweep,
+ * or usage-limit dots.
  */
 export function useWaveLoop(c: WaveCtl, active: boolean) {
   const reduced = useReducedMotion();

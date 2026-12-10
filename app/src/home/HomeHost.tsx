@@ -260,12 +260,13 @@ export default function HomeHost() {
       }
     });
     if (HatchRuntime.hasAllFilesAccess()) {
-      HatchRuntime.installEngineFiles().catch(() => {});
+      const engineFiles = HatchRuntime.installEngineFiles().catch(() => {});
       HatchRuntime.installDefaults().then(
-        (installed) => {
+        async (installed) => {
           if (installed.includes(HOME)) load('reload');
           // Built-in apps already here follow this APK (hatchd/src/defaults.mjs); a new
           // home bundle reloads through the bundle watcher.
+          await engineFiles;
           engine.send({ type: 'updateDefaults' });
         },
         () => {}

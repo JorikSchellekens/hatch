@@ -2,9 +2,13 @@ package dev.hatch.runtime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class IconFilesTest {
   private val root = Files.createTempDirectory("app-icons").toFile()
@@ -56,5 +60,35 @@ class IconFilesTest {
     IconFiles.sweepLegacy(root)
     assertFalse(root.resolve("espresso-1a2b.png").exists())
     assertTrue(keep.isFile)
+  }
+
+  @Test
+  fun theSyncPathNeverWaitsBehindAWorkerRender() {
+    // The icon worker is drawing one of Espresso's icons; the JS thread's
+    // synchronous appIcon for Espresso gets null at once instead of waiting.
+    val drawing = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val worker = thread {
+      IconFiles.get(root, "espresso", "s1", 147, false) { drawing.countDown(); release.await(); it.write(byteArrayOf(1)) }
+    }
+    assertTrue(drawing.await(5, TimeUnit.SECONDS))
+    assertNull(IconFiles.getNow(root, "espresso", "s1", 120, false) { it.write(byteArrayOf(1)) })
+    // A file made before is still handed out while the worker draws.
+    val other = png("notes", "s1", 147)
+    assertEquals(other, IconFiles.getNow(root, "notes", "s1", 147, false) { renders++; it.write(byteArrayOf(1)) })
+    release.countDown()
+    worker.join()
+    val made = IconFiles.getNow(root, "espresso", "s1", 147, false) { renders++; it.write(byteArrayOf(1)) }
+    assertTrue(made!!.isFile)
+    assertEquals(1, renders)
+  }
+
+  @Test
+  fun foldersOfDeletedAppsAreSwept() {
+    val keep = png("budget", "s1", 147)
+    val gone = png("old-app", "s1", 147)
+    IconFiles.sweepGone(root) { it == "budget" }
+    assertTrue(keep.isFile)
+    assertFalse(gone.parentFile!!.exists())
   }
 }

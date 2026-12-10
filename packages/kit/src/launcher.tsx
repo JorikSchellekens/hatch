@@ -10,6 +10,7 @@ import React from 'react';
 import { relabelLegacyMake } from './searchSuggestion';
 import {
   Animated,
+  Dimensions,
   Image,
   Modal,
   PixelRatio,
@@ -56,7 +57,7 @@ import { iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 import { useAppStatus, useAppStatuses } from './appStatus';
 
-type Runtime = { appIcon(id: string, size: number): string | null };
+type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
 type ViewRef = React.ComponentRef<typeof View>;
 
@@ -103,23 +104,30 @@ const SLOP = 8;
 
 // ---- icons --------------------------------------------------------------
 
-type IconListener = () => void;
-const iconUris = new Map<string, string | null>();
-const iconListeners = new Set<IconListener>();
+type IconEntry = { uri?: string | null; saved?: boolean; checked?: boolean; loading?: boolean };
+const iconEntries = new Map<string, IconEntry>();
+const iconListeners = new Map<string, Set<() => void>>();
 let iconEventsHooked = false;
+
+function invalidateIcons(matches: (key: string) => boolean) {
+  for (const key of [...iconEntries.keys()]) {
+    if (!matches(key)) continue;
+    iconEntries.delete(key);
+    saveIcon(key, null);
+    iconListeners.get(key)?.forEach((listener) => listener());
+  }
+}
 
 function hookIconEvents() {
   if (iconEventsHooked || !HatchLauncher) return;
   iconEventsHooked = true;
   HatchLauncher.addListener('onAppsChanged', (e) => {
     // Updated or removed apps: drop their cached URIs so icons reload.
-    for (const k of [...iconUris.keys()]) if (e.packages.some((p) => k.startsWith(`app|${p}|`))) iconUris.delete(k);
-    iconListeners.forEach((l) => l());
+    invalidateIcons((key) => e.packages.some((p) => key.startsWith(`app|${p}|`)));
   });
   HatchLauncher.addListener('onColorsChanged', () => {
     // Themed icons follow the palette.
-    for (const k of [...iconUris.keys()]) if (k.includes('|themed:')) iconUris.delete(k);
-    iconListeners.forEach((l) => l());
+    invalidateIcons((key) => key.includes('|themed:'));
   });
 }
 
@@ -142,26 +150,42 @@ function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> 
 // screen if native gives a different file (an app update).
 
 const ICONS_KEY = 'icons';
-let iconsSeeded = false;
-/** Keys whose URI came from the saved cache and has not been checked this run. */
-const fromCache = new Set<string>();
-const fileChecked = new Set<string>();
+let savedIcons: Record<string, string> | undefined;
 
 function seedIcons() {
-  if (iconsSeeded) return;
-  iconsSeeded = true;
-  const saved = bootCache.get<Record<string, string>>(ICONS_KEY) ?? {};
-  for (const [k, uri] of Object.entries(saved)) {
-    if (iconUris.has(k) || typeof uri !== 'string') continue;
-    iconUris.set(k, uri);
-    fromCache.add(k);
+  if (!savedIcons) {
+    savedIcons = {};
+    for (const [key, uri] of Object.entries(bootCache.get<Record<string, string>>(ICONS_KEY) ?? {})) {
+      if (typeof uri !== 'string') continue;
+      savedIcons[key] = uri;
+      iconEntries.set(key, { uri, saved: true });
+    }
   }
+  return savedIcons;
 }
 
-function saveIcons() {
-  const out: Record<string, string> = {};
-  for (const [k, v] of iconUris) if (v && v.startsWith('file://')) out[k] = v;
-  bootCache.set(ICONS_KEY, out);
+function saveIcon(key: string, uri: string | null) {
+  const saved = seedIcons();
+  const fileUri = uri?.startsWith('file://') ? uri : undefined;
+  if (saved[key] === fileUri) return;
+  if (fileUri) saved[key] = fileUri;
+  else delete saved[key];
+  // bootCache serializes the updated index once for a burst of icon loads.
+  bootCache.set(ICONS_KEY, saved);
+}
+
+function getIconEntry(key: string): IconEntry {
+  seedIcons();
+  let entry = iconEntries.get(key);
+  if (entry?.saved && !entry.checked) {
+    entry.checked = true;
+    if (entry.uri && !fileStillThere(entry.uri)) entry = undefined;
+  }
+  if (!entry) {
+    entry = {};
+    iconEntries.set(key, entry);
+  }
+  return entry;
 }
 
 /** Icon images that have been drawn once this run (Fresco has them in memory). */
@@ -229,62 +253,53 @@ export function useIconUri(item: LauncherItem, look: IconLook = {}): string | nu
  * URI and asks native again, which makes the file again if it is gone.
  */
 function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | null; fetched: boolean; retry: (bad: string) => void } {
-  seedIcons();
   const t = useTheme();
   const size = look.size ?? tokens.home.iconSize;
   const shape = look.shape ?? 'system';
   const pack = look.pack ?? null;
   const themed = look.themed ? `themed:${t.colors.primaryContainer}:${t.colors.onPrimaryContainer}` : 'plain';
   const key = itemIconKey(item, { size, shape, themed: !!look.themed, pack }, themed);
-  const [, force] = React.useReducer((x: number) => x + 1, 0);
-  const [attempt, again] = React.useReducer((x: number) => x + 1, 0);
   const retry = React.useCallback(
     (bad: string) => {
-      if (!retries.take(key)) return;
-      if (iconUris.get(key) === bad) {
-        iconUris.delete(key);
-        fromCache.delete(key);
-      }
-      again();
+      if (iconEntries.get(key)?.uri !== bad || !retries.take(key)) return;
+      // A fresh entry: the lookup effect below runs again for it.
+      iconEntries.set(key, {});
+      iconListeners.get(key)?.forEach((listener) => listener());
     },
     [key]
   );
-  // A saved URI whose file was cleared (cache cleanup) counts as unknown.
-  if (fromCache.has(key) && !fileChecked.has(key)) {
-    fileChecked.add(key);
-    const u = iconUris.get(key);
-    if (u && !fileStillThere(u)) {
-      iconUris.delete(key);
-      fromCache.delete(key);
-    }
-  }
-
-  React.useEffect(() => {
+  const subscribe = React.useCallback((listener: () => void) => {
     hookIconEvents();
-    iconListeners.add(force);
+    const listeners = iconListeners.get(key) ?? new Set<() => void>();
+    listeners.add(listener);
+    iconListeners.set(key, listeners);
     return () => {
-      iconListeners.delete(force);
+      listeners.delete(listener);
+      if (listeners.size === 0) iconListeners.delete(key);
     };
-  }, []);
+  }, [key]);
+  const getSnapshot = React.useCallback(() => getIconEntry(key), [key]);
+  const entry = React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   React.useEffect(() => {
     // Known this run: nothing to do. Known from last run: check it quietly.
-    if (iconUris.has(key) && !fromCache.has(key)) return;
-    let live = true;
+    if ((!entry.saved && entry.uri !== undefined) || entry.loading || iconEntries.get(key) !== entry) return;
+    entry.loading = true;
     const done = (uri: string | null) => {
-      const before = iconUris.get(key);
-      const had = iconUris.has(key);
-      fromCache.delete(key);
-      iconUris.set(key, uri);
-      if (!had || uri !== before) {
-        saveIcons();
-        if (live) force();
-      }
+      // An app or palette change may have invalidated this request.
+      if (iconEntries.get(key) !== entry) return;
+      entry.saved = false;
+      entry.loading = false;
+      saveIcon(key, uri);
+      if (entry.uri === uri) return;
+      iconEntries.set(key, { uri });
+      iconListeners.get(key)?.forEach((listener) => listener());
     };
     if (item.type === 'mini') {
       // The same generated icon Recents shows (DESIGN 8).
       try {
-        done(runtime?.appIcon(item.id, Math.round(PixelRatio.getPixelSizeForLayoutSize(size))) ?? null);
+        if (runtime) runtime.appIconAsync(item.id, PixelRatio.getPixelSizeForLayoutSize(size)).then(done, () => done(null));
+        else done(null);
       } catch {
         done(null);
       }
@@ -300,12 +315,9 @@ function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | 
         themed: look.themed ? { background: t.colors.primaryContainer, foreground: t.colors.onPrimaryContainer } : null,
       }).then(done, () => done(null));
     } else done(null);
-    return () => {
-      live = false;
-    };
-  }, [key, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { uri: iconUris.get(key) ?? null, fetched: iconUris.has(key), retry };
+  return { uri: entry.uri ?? null, fetched: entry.uri !== undefined, retry };
 }
 
 /** Launches an item the standard way, growing it out of `rect`. */
@@ -401,7 +413,7 @@ export type AppIconProps = {
 };
 
 /** A 56 dp icon in the system shape with a one-line label, a dot and the mini-app badge. */
-export function AppIcon(props: AppIconProps) {
+export const AppIcon = React.memo(function AppIcon(props: AppIconProps) {
   const { onPress, onLongPress } = props;
   const ref = React.useRef<ViewRef>(null);
   const [down, setDown] = React.useState(false);
@@ -418,7 +430,7 @@ export function AppIcon(props: AppIconProps) {
       <IconBody {...props} pressed={down || props.pressed} innerRef={ref} />
     </Pressable>
   );
-}
+});
 
 /**
  * The "being made" ring (INTERACTION 4.8 step 3): about 29 dots of 2.5 dp
@@ -534,7 +546,6 @@ const BORN_FRESH_MS = 2000;
 
 function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
   const t = useTheme();
-  const { width: winW, height: winH } = useWindowDimensions();
   const size = look?.size ?? tokens.home.iconSize;
   const { uri, fetched, retry } = useIconState(item, look);
 
@@ -546,8 +557,8 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   React.useEffect(() => () => setIconPending(token, false), [token]);
   const onImage = React.useCallback(() => {
     if (uri) loadedUris.add(uri);
-    imageDrawn();
-  }, [uri]);
+    if (holdsFirstFrame) imageDrawn();
+  }, [uri, holdsFirstFrame]);
   // The file behind the URI is gone or unreadable: count it as drawn (for the
   // first frame) and fetch it again rather than stay blank.
   const onImageError = React.useCallback(() => {
@@ -565,9 +576,13 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
 
   // Press feedback (0.96) and drag lift (1.1) on the spatialFast spring, on the UI thread.
   const press = useSharedValue(1);
+  const scale = lifted ? 1.1 : pressed ? 0.96 : 1;
+  const lastScale = React.useRef(1);
   React.useEffect(() => {
-    press.value = withSpring(lifted ? 1.1 : pressed ? 0.96 : 1, tokens.motion.spring.spatialFast);
-  }, [pressed, lifted, press]);
+    if (scale === lastScale.current) return;
+    lastScale.current = scale;
+    press.value = withSpring(scale, tokens.motion.spring.spatialFast);
+  }, [scale, press]);
 
   // Born (INTERACTION 4.8 step 2): grows out of the landed drop.
   const grow = useSharedValue(1);
@@ -590,10 +605,11 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   const measureRect = React.useCallback(() => {
     if (!miniId || !imageRef.current) return;
     imageRef.current.measureInWindow((x, y, w, h) => {
-      const on = w > 0 && x >= 0 && x + w <= winW + 1 && y >= 0 && y + h <= winH + 1;
+      const { width, height } = Dimensions.get('window');
+      const on = w > 0 && x >= 0 && x + w <= width + 1 && y >= 0 && y + h <= height + 1;
       registerIconRect(miniId, on ? { x, y, width: w, height: h } : null);
     });
-  }, [miniId, winW, winH]);
+  }, [miniId]);
   React.useEffect(() => {
     if (!miniId) return;
     const off = onRemeasure(measureRect);
@@ -1468,14 +1484,17 @@ export function useInstalledApps(): InstalledApp[] | null {
   React.useEffect(() => {
     if (!HatchLauncher) return;
     let live = true;
+    let saved = JSON.stringify(bootCache.get<InstalledApp[]>('apps'));
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = () =>
       HatchLauncher!.listApps().then(
         (a) => {
           if (!live) return;
+          const snapshot = JSON.stringify(a);
+          if (snapshot === saved) return;
+          saved = snapshot;
           bootCache.set('apps', a);
-          // Same list as the cached one: keep the old array, so nothing re-renders.
-          setApps((prev) => (prev && JSON.stringify(prev) === JSON.stringify(a) ? prev : a));
+          setApps(a);
         },
         () => live && setApps((prev) => prev ?? [])
       );

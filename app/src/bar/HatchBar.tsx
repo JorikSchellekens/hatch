@@ -37,6 +37,7 @@ import { S } from '../strings';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { emit, on } from '../runtime/bus';
+import { trackAppVisible } from '../runtime/appVisibility';
 import RestingLine from './RestingLine';
 import { restScrim, withAlpha } from './restScrim';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -157,6 +158,24 @@ const G_POINT = 4;
 const G_SWIPE = 5;
 const G_STOPTAP = 6; // a new touch while a hold is listening: a tap that stops it
 
+function useBarVisible(appId: string | null, isHome: boolean) {
+  const [visible, setVisible] = React.useState(true);
+  React.useEffect(() => {
+    // Switching between local mini-apps can leave React Native's AppState active.
+    if (appId !== null) return trackAppVisible(appId, HatchRuntime, setVisible);
+    const appState = AppState.addEventListener('change', (state) => setVisible(state === 'active'));
+    const shown = isHome ? HatchLauncher?.addListener('onHomeShown', () => setVisible(true)) : undefined;
+    const hidden = isHome ? HatchLauncher?.addListener('onHomeHidden', () => setVisible(false)) : undefined;
+    if (AppState.currentState) setVisible(AppState.currentState === 'active');
+    return () => {
+      appState.remove();
+      shown?.remove();
+      hidden?.remove();
+    };
+  }, [appId, isHome]);
+  return visible;
+}
+
 export default function HatchBar({
   appId,
   onOpenSetup,
@@ -176,6 +195,7 @@ export default function HatchBar({
   const t = useTheme();
   const h = useHaptics();
   const ui = useHatchUi();
+  const visible = useBarVisible(appId, onHomeOptions !== undefined);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number; follow?: number } | null>(null);
@@ -577,7 +597,11 @@ export default function HatchBar({
   // Working away (READY_PILL_AUDIT.md): the line lives inside the idle pill, so it never
   // covers the dock or the grid. Ready and working show for awayAnnounce, then a dot.
   // Stepped aside: only the plain idle pill fades; Undo, the sheet and every other state still show.
-  const asideNow = aside && view.kind === 'idle' && !undoFor && !sheet;
+  // The app's own text field has the keyboard (not the bar's): the idle bar steps aside too.
+  // Riding the keyboard, its pill (or the resting line's invisible touch area) sat over the
+  // app's content just above the keys and took taps meant for the app's buttons (owner, Shelf).
+  const appKeyboard = kb > 0 && !typing && !sheet;
+  const asideNow = (aside || appKeyboard) && view.kind === 'idle' && !undoFor && !sheet;
   const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden && !asideNow;
   const aw = awayFree && !resting ? awayShow(away, ANNOUNCED, front, Date.now()) : { show: away ? ('dot' as const) : ('none' as const), until: null };
   const lineOn = !!away && aw.show === 'line';
@@ -758,7 +782,7 @@ export default function HatchBar({
 
   // Usage limit: the dots fill with the time passed (checked every few seconds; the breathing is on the UI thread).
   React.useEffect(() => {
-    if (!limitTurn?.needs) return;
+    if (!visible || !limitTurn?.needs) return;
     const from = limitTurn.t;
     const to = limitTurn.needs.resetsAt ?? 0;
     const tick = () => {
@@ -767,8 +791,10 @@ export default function HatchBar({
     tick();
     const id = setInterval(tick, 5000);
     return () => clearInterval(id);
-  }, [limitTurn?.requestId, limitTurn?.needs?.resetsAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  useWaveLoop(ctl, expanded || talk !== null);
+  }, [visible, limitTurn?.requestId, limitTurn?.needs?.resetsAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const animates = view.kind === 'listening' || view.kind === 'working' || view.kind === 'choosing' ||
+    view.kind === 'done' || (view.kind === 'needs' && view.limit === true);
+  useWaveLoop(ctl, visible && animates);
 
   // Pill size: idle (wider with Undo in it), expanded, or two lines for a long error.
   const twoLine = (view.kind === 'error' || view.kind === 'done' || view.kind === 'note') && view.text.length > B.statusMaxChars;

@@ -8,6 +8,42 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Phone-wide performance
+
+Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.
+
+With [Perfetto Trace Processor](https://perfetto.dev/docs/analysis/trace-processor) available, run
+`python3 scripts/perf/android.py run.pftrace --serial DEVICE --package PACKAGE --seconds 30 > run.json`.
+Repeat each interaction scenario with a new trace path and take the median of at least three runs. Omit
+`--serial` to reanalyze an existing trace. Check `data_loss` and report the whole process tree.
+Confirm that the injected gestures worked in the intended window. Use the same Home customization and keyboard
+configuration for both builds. Let post-install checks and downloads finish before measuring idle CPU.
+For a static prompt, also record a foreground trace with no touches to catch unnecessary frame callbacks.
+Add `--power` to capture hardware power rails on supported phones. These measure device-wide
+power, so use the same foreground workload, display brightness, charge and thermal conditions.
+
+1. Trace a cold Home start, a warm return from an Android app and the drawer sequence below. Record tap-to-content and dropped frames. Compare returning to the same spot in the Android app.
+2. Open a local mini-app cold and again from Recents. Repeat with a received app before and after the spare warms. `adb logcat -d -s HatchOpen HatchInstances` shows first draw and spare lifecycle. When leaving Hatch, confirm that a memory trim releases only the unused spare. Reopen the received app and check permissions and retained data.
+3. With a regular Android app in front for 30 s, capture Perfetto CPU scheduling and process memory. Include `dev.hatch`, `dev.hatch:engine` and their Bare/Bun children. Pair that with `adb shell dumpsys meminfo dev.hatch` and system available memory. Repeat after opening and closing several mini-apps to check for accumulating memory.
+4. Run a Hatch turn, leave it for an Android app, and return. The turn completes and the bar animation resumes when visible. Repeat with a rule that runs a background action. The idle background capture should not include either workload.
+5. Compare equal screen-off intervals on battery with the same network and background settings. Record device charge, thermal status, Hatch wake locks and CPU/network deltas from `adb shell dumpsys batterystats dev.hatch`. Measure idle, scheduled rules, and any explicitly enabled nearby background app separately.
+6. Open the conversation sheet with recent apps and return to the drawer. The icons should appear without blocking the slide-in or forcing Home's sizes to regenerate. After bundling a mini-app, wait 30 s for the esbuild process to exit, then bundle another edit and verify that it completes.
+
+---
+
+## Home and drawer responsiveness
+
+Pixel 7 build 241 baseline, personalized Home, two warm opens, a four-character search and two closes.
+Perfetto recorded 7 app-deadline misses across 98 Home frames. The slowest frame was 71.5 ms.
+
+1. On the same device and refresh rate, repeat the drawer sequence three times per build with Perfetto's FrameTimeline, CPU scheduling and app view tracing. Compare the Home layer's app-deadline misses, slowest frame and longest Fabric mount slice.
+2. Repeat immediately after a fresh process start. Record the `home first full frame` log, watch for icons arriving after the first drawer swipe and check when the search keyboard appears.
+3. Scroll quickly, use the letter scrubber, type a search and press Enter. On a personalized Home that focuses search while swiping, check that it still does so.
+4. [ ] Landing PR #1 on main (hatchd 0.8.16). On the owner's personalised Home, after the built-in update merges: open the drawer right after a fresh start and again warm. The list is filled (never empty, also if your index.tsx does not pass `prepared`), the search field has the cursor, the keyboard comes up once with no flicker or hide-and-show, and the Ask Hatch pill is gone while the drawer is open. Record one Perfetto trace of this sequence and compare app-deadline misses with the table in PROGRESS.md.
+5. [ ] Icons after the merge: home, drawer, the bar's Recent list and Shelf show every mini-app icon; delete a mini-app, force-stop Hatch, open home: `adb shell run-as dev.hatch ls cache/app-icons` has no folder for it and no flat `<id>-<key>.png` files.
+
+---
+
 ## Mini-app icons stay drawn (APK after the "Icons never go blank" commit, fix/icons-vanish)
 
 Before this, any request for a mini-app icon at another size (the bar's Recent list, an app
@@ -24,6 +60,25 @@ icons went blank (only the "made with Hatch" dot left).
        in the first frame, none blank.
 6. [ ] If any icon is blank: note which, what you did just before, and run
        `adb shell run-as dev.hatch ls -R cache/app-icons | head -50`.
+## Shelf gaps: share links as text, Hatch links in apps, clipboard ask, FAB, keyboard (APK after feat/app-links-api)
+
+Not compiled with Gradle here (no build run); nothing has run on a phone yet.
+
+- [ ] 1. In a new app of yours: "show the share link of Chores". It asks "<App> wants to share
+  your apps as links. Allow?". Always: the link shows; asking again gives the same link.
+  No: the app says it could not, nothing is shared.
+- [ ] 2. On a second phone, an app calls `hatch.device.openUrl(link)` with that link: Hatch's
+  "Someone shared Chores. Add it?" opens (not Chrome). Add it: Chores installs locked.
+  Same for a group invite link (/j/): the join question opens.
+- [ ] 3. An app of yours reads the clipboard (Paste button): "<App> wants to read what you
+  copied. Allow?". No: nothing is read. Copy buttons (setStringAsync) never ask.
+- [ ] 4. An app with a kit FAB and a long list: scroll down, the FAB slides off to the right;
+  scroll up or reach the end, it comes back. Open Add someone (QR dialog): no FAB over it.
+- [ ] 5. Keyboard up on a kit text field (Group Switch name field): tap a button just above
+  the keys (around 540,1370 on the S23): the button presses, the bar does not open. The bar
+  pill is gone while that keyboard is up and back when it closes.
+
+---
 
 ## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
 
@@ -155,6 +210,8 @@ yours back afterwards).
 6. [ ] With the drawer closed, tap the Hatch bar and type an app name: the drawer opens with the
        results, the top field is hidden, and typing on does not close the bar or the drawer.
 
+---
+
 ## Opening an app without jank (APK after perf/open-jank)
 
 Before (build 240, S23 Ultra at 120 Hz, open Budget from the drawer, 3 rounds): 53-62 frames,
@@ -179,6 +236,51 @@ Look:
 - [ ] 2. Back from the app, the bar, swipe-up sheet and "Change it" (bar opens for typing)
       work as before. Recents shows the app's own name (and icon where One UI draws one).
 - [ ] 3. Opening an app that is already open (from Recents or home) is instant, as before.
+
+---
+
+## Open regression (APK after perf/open-regression)
+
+Build 249 opened Budget and Tip Splitter with 22-27 % janky frames, p99 93-129 ms (build 241:
+Automations 8.6-8.8 %, p99 32-38). Measure both apps, before (build 249) and after (this APK),
+from the home grid and from the drawer, so the drawer's focused search field (keyboard up)
+is separated from the kit changes. Put Budget and Tip Splitter on page one of home first.
+
+Per open (3 rounds per app, per place, per build; close the app from Recents between rounds):
+1. App code unchanged between builds: `adb shell ls -l /sdcard/Hatch/apps/budget/dist/app.js /sdcard/Hatch/apps/tip-splitter/dist/app.js` (note the times once per build).
+2. Find the icon: `adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E 'content-desc="(Budget|Tip Splitter)"' | grep -o 'bounds="[^"]*"'`. Tap the centre of the bounds with `adb shell input tap X Y`. From the drawer: open it first (`adb shell input swipe 540 2000 540 600 200`), wait 1 s, dump again, tap.
+3. `adb shell dumpsys gfxinfo dev.hatch reset`, then the tap, wait 3 s, then `adb shell dumpsys gfxinfo dev.hatch | grep -E "Total frames|Janky|99th|Slow UI|Slow bitmap|Slow issue draw"`.
+4. `adb logcat -d -s HatchOpen | tail -1` (the hold: "held N ms (content|cap)").
+Report per row: build, app, grid/drawer, frames, janky %, p99, slow UI thread, held ms.
+
+One trace per app on each build (from the grid), for the frames that are still late:
+```
+adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/open.pftrace <<'EOF2'
+buffers: { size_kb: 131072 fill_policy: RING_BUFFER }
+data_sources: { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch" ftrace_events: "sched/sched_waking"
+  ftrace_events: "power/cpu_frequency"
+  atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "input"
+  atrace_categories: "wm" atrace_categories: "am" atrace_categories: "dalvik"
+  atrace_categories: "res" atrace_apps: "dev.hatch" } } }
+data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources: { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+duration_ms: 8000
+EOF2
+```
+Start it, tap the icon within 2 s (`adb shell input tap X Y`), then
+`adb pull /data/misc/perfetto-traces/open.pftrace open-<app>-<build>.pftrace`. In
+ui.perfetto.dev, Query (SQL):
+```
+select a.ts, a.dur/1e6 ms, a.jank_type from actual_frame_timeline_slice a
+join process p using(upid) where p.name = 'dev.hatch' and a.jank_type != 'None' order by a.ts;
+select t.name thread, s.name, s.dur/1e6 ms from slice s join thread_track tt on s.track_id = tt.id
+join thread t using(utid) join process p using(upid) where p.name = 'dev.hatch'
+and (t.tid = p.pid or t.name = 'RenderThread') and s.dur > 4e6 order by s.dur desc limit 40;
+```
+What to look for in the late frames: `RNSVG`/`SvgView` draw or `Bitmap` uploads (Svg drawn in
+software), Reanimated `commit` or `layout` slices every frame (an animation through the shadow
+tree), `traversal` after the hold released, and keyboard or insets work in the drawer opens.
 
 ---
 

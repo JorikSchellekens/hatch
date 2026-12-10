@@ -38,6 +38,34 @@ class HatchShareModule : Module() {
       withContext(Dispatchers.Main) { SharedApps.shareLink(activity, appId) }
     }
 
+    /**
+     * The app's share link as text (hatch.share.link): serves it exactly like
+     * Share does (the same link, made or reused), without the share sheet.
+     * [callerId] is the asking app; it must be allowed "shareLinks" (asked once
+     * per app, never given to received apps).
+     */
+    AsyncFunction("link") Coroutine { callerId: String, appId: String ->
+      requireLocal(appId)
+      if (!Grants.checkFor(Instances.idOf(appContext.reactContext), callerId, Grants.SHARE_LINKS)) {
+        throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to share apps as links", null)
+      }
+      SharedApps.link(context, appId)
+    }
+
+    /**
+     * Opens a Hatch link (share link /a/ or group invite /j/) in Hatch's own
+     * receive flow ("Sam shared Chores. Add it?"), whatever Android would pick
+     * for the URL. Never installs anything by itself. False if it is not a Hatch link.
+     */
+    Function("openLink") { link: String ->
+      val target = Share.linkActivity(link) ?: return@Function false
+      val ctx = appContext.currentActivity ?: Foreground.current() ?: context
+      val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).setClass(ctx, target)
+      if (ctx !is android.app.Activity) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+      ctx.startActivity(intent)
+      true
+    }
+
     /** This app's active direct link: [{at}] or [] (read without the engine). */
     Function("links") { appId: String ->
       requireLocal(appId)

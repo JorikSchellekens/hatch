@@ -1262,6 +1262,18 @@
   "Overnight".
 
 ## Done
+### Shelf gaps (2026-12-10, feat/app-links-api)
+- `hatch.share.link(appId)`: the share link as a string (same link Share sends, made or reused). New personal grant `shareLinks`, asked once per app, never for received apps.
+- `hatch.device.openUrl` on a Hatch link (/a/, /j/) starts ShareLinkActivity / JoinActivity explicitly, so the receive or join question opens even if Android would pick the browser.
+- expo-clipboard reads (`get*Async`) go through a personal grant `clipboard` (app/src/runtime/clipboard.ts); copying and `has*Async` stay open.
+- Kit FAB slides away while scrolling down and while a kit dialog is open (overlays.ts).
+- Hatch bar: the idle bar steps aside while an app's own field has the keyboard (it rode the keyboard and took taps above the keys).
+- Not done: a "shipped" flag on miniApps.list (owner: built-in apps count as yours). Sending an app to a group inside Hatch without links: design/SHARE_TO_GROUP.md (needs a packages/bare record type).
+- Icons for other phones: no new API; `miniApps.icon` file read as a base64 data URI (sdk/miniapp-CLAUDE.md). Its size per icon needs measuring on the S23.
+### Hatch updates reach a customised home again (2026-12-10, fix/home-update-merge, hatchd 0.8.16)
+- Phone: update 2fe4a5c7 (8cffc6e, the drawer search lifted into the shipped home) waited with "checks: The app could not be built:" and nothing after it. Two causes. (1) resolveUpdate kept only the first line of the check error, which is the heading. (2) The owner's own SearchField (end of drawer.tsx) and the shipped one (higher up) were both added outside any conflict, so the merge declared SearchField twice and esbuild refused it. The conflict turn was told to change nothing outside the markers, and a merge with conflicts got no fix turn. Reproduced with the 3 phone patches applied to the 78c714b home, merged with 8cffc6e.
+- Fix: bundleApp throws `file:line:col: what` lines (worklet plugin errors unwrapped, notes kept), never an empty message. Every failure reason is all its lines joined (checks.mjs failureLine), in hatchd.log, the app's log, the stamp (`reason`) and Changes (history.update.why, under the waiting note). The conflict turn is told to look for things the merge put in twice; failed checks after the conflict turn now also get one fix turn with the real error. The merge shows in the app's chat as one turn (fixing.merge.request, then Claude's lines or why it waits) and Claude's lines go to the app's log.
+- Tests: defaults.test.mjs (duplicate function through the real build; a failure never waits without a reason), harness 24 (fake Claude: conflict turn leaves the duplicate, fix turn gets the build error; unfixable waits with the reason in stamp, log, Changes and chat; fixable lands as one change).
 ### One search in the drawer (2026-12-10, fix/drawer-one-bar)
 - Kit `useHatchBarAside(on)`: while on, the Hatch bar's idle pill fades out (motion short) and takes no touches; typing, working, done, Undo and the sheet still show. Home calls it with `drawerOpen`, so the drawer's field is the only search on screen. A home that does not call it is unchanged.
 - ItemCell: a release more than SLOP from the press is never a tap (a fast swipe right after home restarted, build 248, opened the icon it started on). Why JS saw no move for those swipes is not known yet: needs a touch log on the S23.
@@ -1961,6 +1973,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
 
 ## Known issues
+- Clipboard grant is a JS-level gate like GATED_MODULES: an app that reaches `globalThis.expo.modules.ExpoClipboard` directly skips it. A native check needs a patch to expo-clipboard.
 - A4, transitions: a third-party launcher cannot use Quickstep's window morph (icon to app and back,
   swipe-up-to-home animation into the icon). Opening uses ActivityOptions.makeScaleUpAnimation from
   the icon rect; going home uses the system's default animation. Recents stays the system's.
@@ -2114,5 +2127,65 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - Wean Off was changed by Hatch (e42d50a) to copy them from home's records once; that needs the owner's data answer (asked).
 - Last night's after-update reply claimed "it keeps your logged puffs" without having seen them: fix replies must not promise data they did not check.
 
+## Open regression after build 241 (2026-12-10, branch perf/open-regression, not measured on the phone yet)
+- Build 249 opened apps with 7-27 % janky frames and p99 up to 129 ms (build 241: 8.6-8.8 %, p99 32-38 ms on Automations). Read of the open path since 84fe7d5; suspects, most likely first:
+  1. The drawer's search field (142cc80) is focused with the keyboard up whenever the drawer is open, so every open "from the drawer" now also hides the keyboard. The Hatch bars in the one React instance get keyboard events, and home's bar re-renders during the hold. This changes the measurement itself: compare opens from the home grid and from the drawer (TESTING.md "Open regression").
+  2. Kit components that animated on mount, during the clip reveal (cff4e4b): Ring filled from 0 with animated Svg props (on Android each Svg frame is a software redraw on the main thread plus a texture upload); SegmentedButtons slid its thumb in from the left after its first layout. Now Ring opens at its value and springs only on later changes; SegmentedButtons places the thumb at once and springs only on a new choice.
+  3. Hero's glow became a react-native-svg gradient: react-native-svg draws each Svg into a software bitmap the size of the view on the main thread, in the first frame. Now an expo-linear-gradient (a native shader).
+  4. Recents icon recipe 2 (blurred shadow) was rendered again on every open on the background describer thread. Off the main thread, so a small effect at most; now cached per app in memory.
+  5. App code: the new miniapp-CLAUDE.md "Design" asks for Svg signatures and springs. Apps rebuilt since then may animate on mount themselves. The doc now says: open at rest, spring on changes, move Svgs with an Animated.View transform.
+
 ## Open jank (2026-12-09, branch perf/open-jank, not measured on the phone yet)
 - Opening Budget had 5-9 janky frames (perfetto: empty first frame 54.9 ms, ~6 premount frames of 10-12 ms, one 39.6 ms mount+draw frame, all while the system clip reveal ran). MiniAppActivity now holds its first draw (OnPreDrawListener, like androidx SplashScreen) until MiniAppHost calls `HatchRuntime.contentReady` after its first screen commits, capped at 1 s, and logs `HatchOpen <id> held <ms> ms (content|cap)`. The Recents task description (app.json, glyph, icon bitmap) is built on a background thread instead of in onCreate and every onResume. Device numbers: TESTING.md "Opening an app without jank".
+
+## Home and drawer responsiveness (2026-12-09)
+
+- Home runs in its own long-lived React instance. The host reads and evaluates the editable Home bundle, which draws the wallpaper layout, bar and drawer. Local mini-apps use a separate, shared React instance. Android and mini-app icons are generated natively as cached PNGs.
+- Pixel 7, build 241, personalized Home with search focused during the swipe. An 18 s Perfetto capture of two warm drawer openings, one four-character search and two closes showed 7 app-deadline misses in 98 Home frames. The worst frame took 71.5 ms against a 16.6 ms scheduled duration. Its UI thread spent 58.2 ms mounting Fabric views, including 28.9 ms processing 454 layout updates.
+- Home now draws before filling the drawer. The shell and search field stay mounted. The list keeps one viewport of rows on each side of the visible one. Search reuses the alphabetical sort and ranks each match once. Icon cells skip repeated renders and no-op springs during keyboard resize. In a Mac Node benchmark with 255 synthetic entries, median section-building time per query went from 0.460 ms to 0.046 ms, with matching result order across 42 cases.
+- Icon lookups share in-flight requests and notify the affected cells. Mini-app icon generation runs on a bounded native worker. Engine file installation runs on the IO dispatcher so Home can read its bundle while the files are copied.
+- The changes to the two editable Home files merge cleanly against the Pixel's shipped base and customized sources. The repeat device comparison is recorded below.
+
+## Phone-wide performance (2026-12-09)
+
+- Pixel 7 build 241, 30 s Perfetto trace while an unrelated test app stayed in front. The complete process tree used 705.02 ms of CPU: Bun 465.86 ms, esbuild 142.94 ms, Bare 71.20 ms, the app 21.34 ms and the Android engine service 3.68 ms. Android recorded child process names as full executable paths. Matching only bare names originally missed 680 ms of CPU.
+- Android reported 570 MiB proportional memory for Hatch's main process in a nearby snapshot, including 115 MiB attributed to graphics, and 12 MiB for the engine process. The phone had about 790 MiB available RAM and 8 MiB free swap at the time. Concurrent tests contribute to system-wide pressure. These are baseline observations.
+- React registers the screens and the automation task without evaluating their modules in every instance. The first use of each screen loads its module and error handler. The Hatch bar suspends its wave and usage-limit timer on the activity's own visibility signal. The isolated received-app spare warms after foreground activity and is trimmed on Android's UI-hidden memory callback. Home, local app state and running automations keep their existing lifecycle.
+- TESTING.md covers launch latency, interactions, pressure while switching apps, received-app isolation, sustained battery and automation.
+
+## Runtime and compiler follow-up (2026-12-10)
+
+- Fabric performed 454 layout updates on the 71.5 ms drawer frame. The editable Home stays in React Native. Its drawer uses a smaller native view window, and the app's compiled host still separates the launcher from mini-apps for crash recovery. A shared runtime amortizes loading for local apps. Received apps keep independent runtimes for grants, with the unused spare eligible for trimming.
+- The background trace attributes 331 ms of Bun CPU to `mi-scavenger`. That allocator thread reclaims memory. Disabling it would require a controlled RAM and battery comparison. The Android service remains available for rules and active changes. Native notifications and media use callbacks, usage-access rules poll only when needed, and scheduled sync and update work use WorkManager.
+- A second background capture on build 241 gave 995 ms of CPU over 45 s across the process tree, including 481 ms from Bun and 152 ms from esbuild. Hatch presented no activity frames. The battery was charging, so neither capture measures power drain.
+- esbuild now exits 30 s after the final build. The next edit can restart it, including after failed or concurrent builds. On the Mac, median minimal esbuild requests took 0.36 ms with the service warm and 5.09 ms after restarting it in 31 paired samples. The handset restart cost needs measuring.
+- Android icon generation uses its own queue, the recent-app sheet requests icons asynchronously, and icon sizes no longer evict each other. The app inventory reuses the manifest already read for each app when building its icon stamp. Home saves inventories only when the result changes.
+- `scripts/perf/android.py` records a handset trace and reports the full process tree, frame deadlines, memory, scoped native spans and trace data loss.
+- The first native candidate build caught ambiguous zero-argument Expo coroutine registrations and two receive paths still using the old spare function. The registrations now declare zero arguments explicitly. Both receive paths use the foreground-aware warm-up.
+
+- Virtual-display traces showed Home continuing to draw after the last swipe with a static sign-in prompt. The bar now runs its frame loop only for the wave, the completion sweep and usage-limit dots. Static prompts, errors and the typing field keep their existing presentation.
+- The Pixel's post-update check rejected Home on upstream and on the candidate. The on-device bundle worked. esbuild reads the default export from the module's own properties and the smoke mock only supplied it through the proxy. The mock now exposes an enumerable default export. The defaults tests bundle the real Home and verify it through the post-update smoke check.
+
+
+## Pixel 7 performance comparison (2026-12-10)
+
+The upstream and candidate were release builds installed in separate app sandboxes. They ran on the same virtual display while the phone's other tests continued. App frames are Perfetto FrameTimeline records. The personalized trial used a copy of the Pixel's editable Home and a clean merge for the candidate. Screenshots confirmed that the early keyboard and the same search matches appeared in both editions.
+
+| Scenario | Upstream | Candidate |
+| --- | ---: | ---: |
+| Personalized drawer and keyboard, median trace p95 | 22.88 ms | 12.39 ms |
+| Personalized drawer and keyboard, app-deadline misses | 121 / 1,650 | 32 / 1,741 |
+| Personalized drawer and keyboard, median Fabric mount time per trace | 614 ms | 260 ms |
+| Default drawer, median trace p95 | 15.08 ms | 12.07 ms |
+| Hot return to Home, median Android window time | 139 ms | 68 ms |
+| Automations first draw hold with a cold shared runtime | 220 ms | 188 ms |
+| Automations first draw hold with a warm shared runtime | 55 ms | 29 ms |
+
+- Each interaction scenario was run three times per build. The default Home's first full frame took 1,194 ms in the median cold baseline and 891 ms in the median cold candidate after priming. The candidate had two process-cold starts and one Android-classified warm start, which was excluded from the cold median.
+- The longest personalized frames took 82.39 ms upstream and 79.14 ms on the candidate. The candidate's longest still spent 48.17 ms mounting Fabric views, with one batch applying 92 layout updates. Mounting and layout remained the largest cost in that frame.
+- In two 15 s captures per side with a static sign-in prompt, the median full-process-tree CPU time fell from 13.46 s to 3.57 s when the bar frame loop stopped. The median count of Home frames fell from about 1,351 to 238 in the same mode. These captures used the virtual display encoder and a charging phone. A controlled battery and thermal comparison is pending.
+- On the candidate, an isolated received app opened and updated its counter. The spare warmed after the foreground delay. A UI-hidden memory trim released the spare and the open app resumed with the counter intact. The first open before the spare warms can require starting a new Hermes instance.
+- Process activity varied in background samples. A package mismatch caused one test-only updater download, so that capture was repeated. The repeated captures leave total background CPU improvement unverified.
+- The final native release build and full repository checks passed [fork CI](https://github.com/swapnilraj/hatch/actions/runs/48445318256). The compiler and update fixes ship in hatchd 0.8.12 so an older running daemon picks them up.
+- A separate native test app scrolled for 10 s in nine balanced trials, three per condition. Its median p95 was 5.12 ms with both benchmark Hatch packages stopped, 5.18 ms with upstream Hatch in the background, and 5.18 ms with the candidate in the background. All three conditions had zero missed deadlines. This isolates a second app's frame timing on the virtual display.
+- On the Pixel, test APK 208 upgraded APK 205. All six shipped apps passed the after-update check, including Home. The process tree showed esbuild start during the checks and stop after the idle period while hatchd and Bare stayed up. Automations and the received fixture both subsequently opened to content on the final APK.

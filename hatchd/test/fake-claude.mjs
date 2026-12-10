@@ -192,6 +192,45 @@ function write(file, text) {
   result(id);
 }
 
+// The update merge turns (engine.mjs resolveUpdate). The conflict turn keeps the
+// "Hatch update" side of every marked place and, like the real one did on the
+// phone (2026-12-10), leaves alone what the merge put in twice outside the
+// markers. The fix turn reads "file:line:col: The symbol "X" has already been
+// declared" from the error it is given and removes that second declaration
+// (not with .hatch/fake-unfixable).
+function mergeTurn(text) {
+  const done = (said) => {
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
+    out({ type: 'result', is_error: false, result: said, session_id: sid });
+  };
+  if (/does not pass the checks/.test(text)) {
+    const dup = /(\S+\.tsx?):(\d+):\d+: The symbol "(\w+)" has already been declared/.exec(text);
+    if (!dup || fs.existsSync('.hatch/fake-unfixable')) return done('I could not find what breaks the build.');
+    const lines = fs.readFileSync(dup[1], 'utf8').split('\n');
+    const from = Number(dup[2]) - 1;
+    let to = from;
+    while (to < lines.length && lines[to] !== '}') to++;
+    lines.splice(from, to - from + 2);
+    write(dup[1], lines.join('\n'));
+    return done(`Removed the second ${dup[3]}: the update's one stays.`);
+  }
+  for (const f of fs.readdirSync('.').filter((f) => /\.tsx?$/.test(f))) {
+    const src = fs.readFileSync(f, 'utf8');
+    if (!/^<<<<<<< /m.test(src)) continue;
+    let side = 0;
+    const kept = [];
+    for (const l of src.split('\n')) {
+      if (/^<<<<<<< /.test(l)) side = 1;
+      else if (/^\|\|\|\|\|\|\| /.test(l)) side = 2;
+      else if (l === '=======') side = 3;
+      else if (/^>>>>>>> /.test(l)) side = 0;
+      else if (side === 0 || side === 3) kept.push(l);
+    }
+    write(f, kept.join('\n'));
+  }
+  return done('Kept your search, brought in the update around it.');
+}
+
 out({ type: 'system', subtype: 'init', session_id: sid });
 
 const rl = readline.createInterface({ input: process.stdin });
@@ -220,6 +259,8 @@ rl.on('line', async (line) => {
   }
   if (isFix) fixPrompts.push(text);
   fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
+  // A Hatch update merged into a built-in app the owner changed (engine.mjs resolveUpdate).
+  if (/^Hatch has a new version of this built-in app/.test(text)) return mergeTurn(text);
   const overnight = /overnight improvement pass|background task from the automation/.test(text);
   const finish = (said) => {
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });

@@ -619,7 +619,8 @@ nobody asked for. Overnight changes carry the reason, from how the app is used,
 and the label `history.overnight` instead of a request. A Hatch update that
 could not be merged with the owner's own changes shows a calm note at the top
 (`history.update.waiting`) with `history.update.try`; the owner's version stays
-until it merges.
+until it merges. Under it, small and muted, what stopped the last try
+(`history.update.why`, the check's own words, so it can be reported).
 
 | Key | String |
 |---|---|
@@ -631,6 +632,7 @@ until it merges.
 | `history.line.overnight` | {what}: {why} |
 | `history.asked` | You asked: {request} |
 | `history.update.waiting` | A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now. |
+| `history.update.why` | Last try: {reason} |
 | `history.update.try` | Try again |
 | `history.update.trying` | Trying… |
 
@@ -748,7 +750,9 @@ Hatch's version and its self-update (SPEC 10): one quiet row under the options.
 Shown instead of a home screen or app that a Hatch update broke, while Claude
 fixes it. Compiled into the APK with a fixed look, like the rescue. The status
 line is the fix turn's own live line (bar.status.*). Hatch's request in the
-chat and History is `fixing.request`.
+chat and History is `fixing.request`. A built-in app's update merged with the owner's changes
+that needed Claude shows in the app's chat as `fixing.merge.request`, then
+Claude's own line (or `fixing.merge.done`), or why it waits.
 
 | Key | String |
 |---|---|
@@ -759,6 +763,8 @@ chat and History is `fixing.request`.
 | `fixing.status.checking` | Checking it after the update… |
 | `fixing.status.start` | Fixing it after the update… |
 | `fixing.request` | Fix after the Hatch update |
+| `fixing.merge.request` | Bring in the Hatch update |
+| `fixing.merge.done` | Brought in the Hatch update and kept your changes. |
 | `fixing.home.stuck` | Your home screen still needs a fix |
 | `fixing.app.stuck` | {name} still needs a fix |
 | `fixing.failed` | Claude tried, but it still doesn't work. Your changes are safe. |
@@ -999,6 +1005,19 @@ onboarding list: the part before the colon is the name, the rest the reason.
 | `ask.row.contacts` | Contacts: Names, numbers, emails and birthdays. It can only read them. |
 | `ask.row.photos` | Photos: Only the ones you pick. |
 | `ask.row.notifications` | Notifications from {source}: What they say, as they arrive. |
+
+Two asks have their own title instead of `ask.title`, because "wants to use"
+reads badly for them. Both are asked per app, for the person's own apps too.
+Sharing links is never allowed for apps from other people.
+
+| Key | String |
+|---|---|
+| `ask.title.shareLinks` | {name} wants to share your apps as links. Allow? |
+| `ask.row.shareLinks` | Share your apps: Make a link to any of your apps. Anyone with the link can add the app and gets your changes. |
+| `ask.thing.shareLinks` | links to your apps |
+| `ask.title.clipboard` | {name} wants to read what you copied. Allow? |
+| `ask.row.clipboard` | What you copied: The text, link or picture you last copied, when the app asks. |
+| `ask.thing.clipboard` | what you copied |
 
 ### Taking permissions back (an app's long-press menu, Permissions)
 

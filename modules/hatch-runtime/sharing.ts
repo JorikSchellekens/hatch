@@ -49,6 +49,10 @@ declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: 
   /** Share as a link (SPEC 6.5): served from this phone, sent as text through the share sheet. */
   shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
+  /** The same link as text (made or reused). `callerId` must be allowed "shareLinks" (asked once per app). */
+  link(callerId: string, appId: string): Promise<string>;
+  /** Opens a Hatch link (/a/ app, /j/ group) in Hatch's own receive flow; false if it is not one. */
+  openLink(link: string): boolean;
   /** This app's active link: [{at}] while it is being shared, else []. */
   links(appId: string): { at: number }[];
   /** Shared links: when it was made, with Stop sharing. */

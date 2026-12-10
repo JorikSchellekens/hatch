@@ -23,6 +23,30 @@ const externalSet = new Set(externals);
 const TARGET = 'es2020';
 const WORKLET_HINT = /['"]worklet['"]|useAnimated|useDerivedValue|useFrameCallback|useScrollViewOffset|runOnUI|scheduleOnUI|runOnJS|scheduleOnRN|withTiming|withSpring|withDecay|Gesture\.|useEvent|createWorkletRuntime/;
 
+// Keep the compiler warm through successive checks in a turn. The daemon can
+// otherwise keep the esbuild child alive indefinitely after the last edit.
+const COMPILER_IDLE_MS = 30_000;
+let activeBuilds = 0;
+let compilerIdle = null;
+
+async function build(options) {
+  clearTimeout(compilerIdle);
+  activeBuilds += 1;
+  try {
+    // Worklet transforms run inside build's onLoad callbacks and use the same service.
+    return await esbuild.build(options);
+  } finally {
+    activeBuilds -= 1;
+    if (activeBuilds === 0) {
+      compilerIdle = setTimeout(() => {
+        compilerIdle = null;
+        esbuild.stop().catch(() => {});
+      }, COMPILER_IDLE_MS);
+      compilerIdle.unref();
+    }
+  }
+}
+
 function isExternal(spec) {
   if (externalSet.has(spec)) return true;
   // Deep imports of an external package (e.g. "react-native-reanimated/src/...") are also host-owned.
@@ -74,6 +98,42 @@ const workletTransform = (stats) => ({
 });
 
 /**
+ * A build failure as plain lines: `file:line:col: what` for each error, with
+ * the source line and esbuild's notes ("originally declared here"). A
+ * Transform failure inside the worklet plugin is unwrapped to the error in the
+ * app's own file. Never an empty message: a failure must always say what
+ * failed (the update merge showed "could not be built:" with nothing after it).
+ */
+export function buildErrorText(e, appDir, cwd = appDir) {
+  const where = (loc) => {
+    if (!loc?.file) return '';
+    const file = path.isAbsolute(loc.file) ? loc.file : path.resolve(cwd, loc.file);
+    const rel = path.relative(appDir, file);
+    return `${rel.startsWith('..') ? path.basename(file) : rel}:${loc.line}:${loc.column}: `;
+  };
+  const lines = [];
+  const add = (m) => {
+    const inner = m?.detail?.errors;
+    if (Array.isArray(inner) && inner.length) return inner.forEach(add);
+    let text = String(m?.text || '').trim();
+    // A plugin error whose text is esbuild's own "Transform failed ... file:l:c: ERROR: what".
+    text = text.replace(/^Transform failed with \d+ errors?:\n/, '').replace(/^(\S+:\d+:\d+): ERROR: /, '');
+    lines.push(`${where(m?.location)}${text || 'unknown error'}`);
+    if (m?.location?.lineText) lines.push(`    ${m.location.lineText.split('\n')[0].trim()}`);
+    for (const n of m?.notes || []) if (n?.text && !/came from the "onLoad" callback|is considered to be an ECMAScript module/.test(n.text)) lines.push(`  note: ${where(n.location)}${n.text}`);
+  };
+  if (Array.isArray(e?.errors) && e.errors.length) e.errors.slice(0, 8).forEach(add);
+  const text = lines.join('\n').trim() || String(e?.message || '').trim() || String(e || '').trim();
+  return text || `${e?.name || 'Error'} with no message`;
+}
+
+function buildError(e, appDir, cwd) {
+  const err = new Error(buildErrorText(e, appDir, cwd));
+  err.errors = e?.errors;
+  return err;
+}
+
+/**
  * Bundle one app folder. Writes dist/app.js only if the build succeeds, so a
  * broken edit never replaces a working bundle (SPEC 6.2). `verify(code)` may
  * return {ok:false, error} to reject a bundle that built but is not usable.
@@ -88,27 +148,32 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
   // the entry itself). Absolute paths there work from any other working
   // folder, so build from the engine's home instead.
   const cwd = /^\/(sdcard|storage)\//.test(appDir) ? process.env.HOME || os.tmpdir() : appDir;
-  const result = await esbuild.build({
-    entryPoints: [entry],
-    absWorkingDir: cwd,
-    bundle: true,
-    write: false,
-    format: 'cjs',
-    platform: 'neutral',
-    mainFields: ['react-native', 'browser', 'module', 'main'],
-    conditions: ['react-native'],
-    target: TARGET,
-    jsx: 'automatic',
-    // jsxDev passes {fileName, lineNumber, columnNumber} for every element to
-    // react/jsx-dev-runtime. The host's runtime hands it to kit components as
-    // `hatchSource`, so point-at can tell Claude where the element is (SPEC 4.0).
-    jsxDev: true,
-    minify,
-    legalComments: 'none',
-    define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },
-    plugins: [hostExternals, workletTransform(stats)],
-    logLevel: 'silent',
-  });
+  let result;
+  try {
+    result = await build({
+      entryPoints: [entry],
+      absWorkingDir: cwd,
+      bundle: true,
+      write: false,
+      format: 'cjs',
+      platform: 'neutral',
+      mainFields: ['react-native', 'browser', 'module', 'main'],
+      conditions: ['react-native'],
+      target: TARGET,
+      jsx: 'automatic',
+      // jsxDev passes {fileName, lineNumber, columnNumber} for every element to
+      // react/jsx-dev-runtime. The host's runtime hands it to kit components as
+      // `hatchSource`, so point-at can tell Claude where the element is (SPEC 4.0).
+      jsxDev: true,
+      minify,
+      legalComments: 'none',
+      define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },
+      plugins: [hostExternals, workletTransform(stats)],
+      logLevel: 'silent',
+    });
+  } catch (e) {
+    throw buildError(e, appDir, cwd);
+  }
   // Hermes compiles bundle text at runtime (new Function), and that compiler
   // does not give let/const per-iteration bindings in loops: closures created
   // in a loop all see the last value. esbuild's own interop helper (__copyProps)
@@ -162,7 +227,7 @@ const workerExternals = {
 };
 
 export async function buildWorker(appDir, workerFile, { cwd = appDir, minify = false } = {}) {
-  const result = await esbuild.build({
+  const result = await build({
     entryPoints: [path.join(appDir, workerFile)],
     absWorkingDir: cwd,
     bundle: true,

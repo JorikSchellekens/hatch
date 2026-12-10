@@ -78,6 +78,13 @@ Versions are exact pins from app/package.json (Expo SDK 58.1.1, React Native 0.8
 | `expo-secure-store` | 58.0.3 |
 | `expo-local-authentication` | 58.0.3 |
 
+`expo-clipboard`: copying is open. Reading what the person copied
+(`getStringAsync`, `getUrlAsync`, `getImageAsync`) asks once per app, for the
+owner's own apps too ("X wants to read what you copied. Allow?"); "No" rejects
+with code `ERR_HATCH_NOT_ALLOWED`. `has*Async` and the change listener do not
+ask. Read only when the person taps something (a Paste button), never on open
+or resume.
+
 ## Bluetooth
 
 | Import | Version |

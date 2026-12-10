@@ -59,6 +59,7 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   engineToken(): string;
   /** Generated icon for an app (DESIGN 8) as a file:// PNG URI, `size` in px. */
   appIcon(id: string, size: number): string | null;
+  appIconAsync(id: string, size: number): Promise<string | null>;
   termuxStatus(): TermuxStatus;
   installEngineFiles(): Promise<number>;
   requestRunCommandPermission(): Promise<{ granted: boolean; status: string }>;
