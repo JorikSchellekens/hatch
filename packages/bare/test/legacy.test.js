@@ -27,6 +27,9 @@ function tmpRoot() {
   return root;
 }
 
+// A hang fails the test instead of stalling the run.
+const T = { timeout: 60000 };
+
 const DAY = 24 * 60 * 60 * 1000;
 const BIG = Array.from({ length: 900 }, (_, i) => ({ at: 1_700_000_000_000 + i * 60000, note: 'x'.repeat(80) })); // > 64 KB as one value
 
@@ -84,7 +87,7 @@ async function oldGroup(groupsDir, { appId, name, key = null, encryptionKey = nu
   return { store, group, device, rec };
 }
 
-test('import: hatch.data, useStore and useShared come over as records, once', async (t) => {
+test('import: hatch.data, useStore and useShared come over as records, once', T, async (t) => {
   const root = tmpRoot();
   writeOldPersonal(root);
   const testnet = await createTestnet(3);
@@ -164,7 +167,7 @@ test('import: hatch.data, useStore and useShared come over as records, once', as
   for (const f of before) assert.ok(after.includes(f), `kept ${f}`);
 });
 
-test('readLegacy: nothing there, nothing to do', async () => {
+test('readLegacy: nothing there, nothing to do', T, async () => {
   const root = tmpRoot();
   try {
     assert.deepEqual(await readLegacy(root), { ops: [], skipped: [], collections: [] });
@@ -174,7 +177,7 @@ test('readLegacy: nothing there, nothing to do', async () => {
   }
 });
 
-test('old groups keep their keys and members: records, files, and new writes sync', async (t) => {
+test('old groups keep their keys and members: records, files, and new writes sync', T, async (t) => {
   const rootA = tmpRoot();
   const rootB = tmpRoot();
   const down = []; // run in reverse at the end: engines close before the testnet goes
@@ -188,7 +191,16 @@ test('old groups keep their keys and members: records, files, and new writes syn
   // Two phones on the old Hatch in one Trip Split group (replicated directly, no swarm).
   const A = await oldGroup(path.join(rootA, 'groups'), { appId: 'trip-split', name: 'Jorik' });
   await A.group.append({ t: 'meta', name: 'Lisbon', appId: 'trip-split', appName: 'Trip Split', creator: A.device, memberName: 'Jorik', at: 1_700_000_000_000 });
+  // Close each Autobase before its store, also if the test fails early: a store
+  // closed under an open Autobase can leave its drain loop spinning in
+  // microtasks, which starves timers and hangs the whole file.
+  const closeOld = async (X) => {
+    await X.group.close().catch(() => {});
+    await X.store.close().catch(() => {});
+  };
+  down.push(() => closeOld(A));
   const B = await oldGroup(path.join(rootB, 'groups'), { appId: 'trip-split', name: 'Sam', key: A.group.key, encryptionKey: b4a.from(A.rec.encryptionKey, 'hex') });
+  down.push(() => closeOld(B));
   const s1 = A.store.replicate(true);
   const s2 = B.store.replicate(false);
   s1.pipe(s2).pipe(s1);
@@ -208,8 +220,8 @@ test('old groups keep their keys and members: records, files, and new writes syn
   }, 15000, 'A has B\'s writes');
   s1.destroy();
   s2.destroy();
-  await A.store.close();
-  await B.store.close();
+  await closeOld(A);
+  await closeOld(B);
 
   // Both phones update.
   const testnet = await createTestnet(3);
@@ -261,7 +273,7 @@ const HOME_PUFFS = [
 ];
 const jsonl = (lines) => lines.map((x) => JSON.stringify(x)).join('\n') + '\n';
 
-test('readLegacy: a collection owned by home (or nobody) goes to the app that wrote most of it', async () => {
+test('readLegacy: a collection owned by home (or nobody) goes to the app that wrote most of it', T, async () => {
   const root = tmpRoot();
   try {
     fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
@@ -286,7 +298,7 @@ test('readLegacy: a collection owned by home (or nobody) goes to the app that wr
   }
 });
 
-test('a phone imported before re-homing (v1 marker) gets a top-up of the re-homed collections only, once', async (t) => {
+test('a phone imported before re-homing (v1 marker) gets a top-up of the re-homed collections only, once', T, async (t) => {
   const root = tmpRoot();
   fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
   fs.writeFileSync(path.join(root, 'data', 'home.notes.jsonl'), jsonl([{ meta: { owner: 'home' } }, { id: 'n1', at: 1, app: 'home', v: { t: 'a' } }]));
@@ -358,7 +370,7 @@ test('a phone imported before re-homing (v1 marker) gets a top-up of the re-home
   assert.deepEqual(events.filter((x) => x.type === 'import').map((x) => x.mode), ['done']);
 });
 
-test('fresh install: a home-owned collection lands with its app; one only home wrote stays with home', async (t) => {
+test('fresh install: a home-owned collection lands with its app; one only home wrote stays with home', T, async (t) => {
   const root = tmpRoot();
   fs.writeFileSync(path.join(root, 'data', 'vaping.puffs.jsonl'), jsonl(HOME_PUFFS));
   fs.writeFileSync(path.join(root, 'data', 'home.notes.jsonl'), jsonl([{ meta: { owner: 'home' } }, { id: 'n1', at: 1, app: 'home', v: { t: 'a' } }]));
