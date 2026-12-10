@@ -23,6 +23,8 @@ declare module 'hatch' {
     onMessage(fn: (m: AppMessage) => void): () => void;
     /** Not available yet: throws. */
     ask(prompt: string): never;
+    /** This app goes away at `at` (Recently removed can bring it back; its data stays); null keeps it. */
+    expire(at: number | Date | null): Promise<string | null>;
     /** What Hatch opened the app for (an invite, a notification tap, a share), or null. Components: useOpenTarget(). */
     openTarget(): OpenTarget | null;
     /** Called for every later open. Returns an unsubscribe function. */

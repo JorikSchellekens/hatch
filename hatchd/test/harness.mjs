@@ -1241,6 +1241,25 @@ async function removeRun(water) {
   const nh = await fresh('removeApp', { type: 'removeApp', appId: 'home', requestId: rid() });
   ok(nh.ok === false && fs.existsSync(path.join(apps, 'home', 'app.json')), 'Remove never removes home');
 
+  // Apps that expire (hatch.app.expire, expiry.mjs): put away at their time like Remove; back without the expiry.
+  const until = async (fn, ms) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 100))) if (fn()) return true;
+    return false;
+  };
+  const past = await fresh('setExpiry', { type: 'setExpiry', appId: 'gym', at: Date.now() - 1000, requestId: rid() });
+  ok(past.ok === false && /passed/.test(past.error), `expire: a time that has passed is refused (${past.error})`);
+  const se = await fresh('setExpiry', { type: 'setExpiry', appId: 'gym', at: Date.now() + 2 * 3600000, requestId: rid() });
+  const gymManifest = () => JSON.parse(fs.readFileSync(path.join(gym, 'app.json'), 'utf8'));
+  ok(se.ok && gymManifest().expires === se.expires && /expires/.test(g('log', '-1', '--format=%s', '--', 'gym/app.json')), `expire: saved in app.json and committed (${se.expires})`);
+  // Time passes (the clock is not faked): the saved time moves into the past, and any change pokes the clock.
+  fs.writeFileSync(path.join(gym, 'app.json'), JSON.stringify({ ...gymManifest(), expires: '2020-01-01T00:00' }, null, 2));
+  await fresh('setExpiry', { type: 'setExpiry', appId: water, at: null, requestId: rid() });
+  const gone = await until(() => !fs.existsSync(gym), 15000);
+  ok(gone && msgs.some((m) => m.type === 'appRemoved' && m.appId === 'gym' && String(m.requestId).startsWith('expire-')), 'expired: put away like Remove from home');
+  const r5 = await recentNow();
+  await undo('gym', `${r5.removed[0].commit}^`);
+  ok(src('gym') === gymSrc && !('expires' in gymManifest()), 'Bring back: it is back and stays (no expiry)');
+
   // On home, "delete my gym app" is a turn of the Hatch agent (which removes it with REMOVE APP:), never a new app.
   const dh = await route('delete my gym app', null);
   ok(dh.m.type === 'started' && dh.m.appId === 'home' && !dh.m.isNew, 'on home, "delete my gym app" goes to the Hatch agent');

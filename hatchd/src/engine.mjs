@@ -1353,7 +1353,10 @@ export class Engine {
 
   async #bundle(appId, extra = {}) {
     const seq = ++this.bundleSeq;
-    const { actions: decl, errors } = readDeclared(apps.readManifest(appId));
+    const manifest = apps.readManifest(appId);
+    const { actions: decl, errors: actionErrors } = readDeclared(manifest);
+    // app.json "expires" (expiry.mjs) is checked with the actions: a bad date fails the turn's checks.
+    const errors = [...actionErrors, ...(expiryProblem(manifest) ? [expiryProblem(manifest)] : [])];
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
     const r = await bundleApp(apps.appDir(appId), { verify: (code) => smokeCheck(code, declared), banner: `// hatch-bundle ${seq}` });
     this.lastSeq.set(appId, seq);

@@ -1148,6 +1148,8 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.auto.timer` | Tap to start a {minutes} min timer |
 | `notify.auto.alarm` | Tap to set an alarm for {time} |
 | `notify.auto.claudeDone` | {app}: {what changed} (with Undo) |
+| `notify.expired.title` | {name} is put away (quiet, when an app's "expires" time comes) |
+| `notify.expired.body` | Its time was up. Bring it back from Recently removed. |
 | `notify.auto.claudeLimit` | Skipped: Claude already ran 3 times today |
 | `notify.auto.claudeFailed` | Claude couldn't change {app} this time |
 | `notify.auto.claudeOff` | Claude couldn't start, Hatch's engine is off |

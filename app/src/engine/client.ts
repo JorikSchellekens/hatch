@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.14';
+export const HATCHD_VERSION = '0.8.15';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -851,6 +851,18 @@ export async function removeApp(appId: string): Promise<{ ok: boolean; commit: s
   if (!state.connected) return null;
   const requestId = newRequestId();
   return request<{ ok: boolean; commit: string | null }>({ type: 'removeApp', appId, requestId }, (m) => m.type === 'removeApp' && m.requestId === requestId, 15000);
+}
+
+/**
+ * An app's lifetime (hatch.app.expire): at `at` (ms) hatchd puts it away like
+ * Remove from home; null keeps it. Rejects with hatchd's reason.
+ */
+export async function setExpiry(appId: string, at: number | null): Promise<string | null> {
+  if (!state.connected) throw new Error('the Hatch engine is not running');
+  const requestId = newRequestId();
+  const r = await request<{ ok: boolean; expires?: string | null; error?: string }>({ type: 'setExpiry', appId, at, requestId }, (m) => m.type === 'setExpiry' && m.requestId === requestId, 15000);
+  if (!r?.ok) throw new Error(r?.error || 'could not set the expiry');
+  return r.expires ?? null;
 }
 
 /** What Hatch learns from this app (SPEC 4.4): the digest the improve prompt would carry. */

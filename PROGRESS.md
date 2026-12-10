@@ -1,7 +1,7 @@
 # Hatch progress
 
 ## Status
-- 2026-12-10: What the site promises (branch feat/site-capabilities, hatchd 0.8.12). Four general
+- 2026-12-10: What the site promises (branch feat/site-capabilities, hatchd 0.8.15). Four general
   powers, each asked per app: (1) `media` trigger (new screenshot or camera photo, MediaStore
   ContentObserver, Android photos permission + `auto:media`; `{path}` private copy, `{uri}`) and
   claude `answer` (one Read-only `claude -p` with a JSON schema; values feed later steps; `skip`
@@ -17,7 +17,7 @@
   prompt, home target, setExpiry and expiry). Kotlin: local compileDebugKotlin only. Phone
   checks: TESTING.md "What the site promises". Not verified: MediaStore timing, Overpass from the
   phone, geofence latency, home's brief quality (all need the S23).
-- 2026-12-10: The line above the bar, never stuck (branch ux/ready-pill, hatchd 0.8.12; audit
+- 2026-12-10: The line above the bar, never stuck (branch ux/ready-pill, hatchd 0.8.15; audit
   in design/READY_PILL_AUDIT.md). Build 241 kept "Nearby Chat is ready  Open" over the dock a
   day after the after-update pass fixed it. Causes: the after-update fix turn made ready lines
   and notifications like an asked change; ready only cleared by opening that app; no dismiss;
@@ -28,7 +28,7 @@
   ready"); "+N" is gone; StatusChip.tsx replaced by AwayDot.tsx. Tests: awayLine.test.ts,
   appStatus.test.mjs (4 new), kit appStatus.test.ts, client.test.ts. Phone checks: TESTING.md
   "The line above the bar".
-- 2026-12-10: Premium apps, not Material sketches (branch design/premium-apps, hatchd 0.8.12; owner:
+- 2026-12-10: Premium apps, not Material sketches (branch design/premium-apps, hatchd 0.8.15; owner:
   "all the apps look a bit Material UI, low effort"). sdk/miniapp-CLAUDE.md "Design" rewritten
   shorter (68,344 -> 64,984 chars; the Design section 12,547 -> 8,528): each app gets one
   signature interaction or drawing (Product block line 3), hero type, the app's own colour

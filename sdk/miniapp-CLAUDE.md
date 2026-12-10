@@ -70,6 +70,7 @@ Hatch sends you the error once: fix it with the smallest change.
 - `icon.svg` (optional file next to `app.json`): the app's own glyph for its
   icon, drawn by you. See "The icon: `icon.svg`".
 - Leave `entry`, `bar`, `background` and `origin` as they are unless asked.
+- `expires` (only when asked: "gone on Sunday"): a local time like `"2026-12-14T00:00"`; Hatch puts the app away then (Recently removed can bring it back).
 - `bar`: `"auto"` (the Hatch bar rests as a thin line after 3 s) or `"hidden"`
   (no bar at all while idle; for full-screen games and players; a two-finger
   long-press brings it back). Set `"hidden"` only when the person asks for the
