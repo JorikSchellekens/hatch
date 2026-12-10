@@ -123,7 +123,7 @@ export function dots(current: Step, f: Facts): { count: number; index: number } 
  * Apps Hatch ships (they exist on a fresh install too, so they do not count as the owner's).
  * Exactly the apps in package.json `bundle:defaults` (onboardingFlow.test.ts checks).
  */
-export const SHIPPED_APPS: ReadonlySet<string> = new Set(['home', 'automations', 'trip-split', 'chores', 'shopping-list', 'group-chat']);
+export const SHIPPED_APPS: ReadonlySet<string> = new Set(['home', 'automations', 'swapshop', 'trip-split', 'chores', 'shopping-list', 'group-chat']);
 
 /** How many apps the owner has (null when Hatch cannot read its folder yet). */
 export function ownAppCount(ids: string[] | null): number | null {

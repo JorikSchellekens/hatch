@@ -299,8 +299,16 @@ declare module '@hatch/kit' {
    * from and Start another (`title`, `body`, `placeholder` for the first one).
    * With one open, `children(group, back)` draws the screen (with
    * <AppBar onBack={back} />). Opens the group an invite or a notification named.
+   * Android Back from a group goes back to the list.
    */
   export function GroupSwitch(props: { name: string; title: string; body?: string; placeholder?: string; children: (group: GroupInfo, back: () => void) => React.ReactNode }): React.JSX.Element;
+  /**
+   * Android Back (gesture or button) runs `onBack` instead of leaving the app:
+   * for a screen inside the app (a detail, an editor) put the same function as
+   * its <AppBar onBack>. Pass null when there is nothing to go back to. Only the
+   * app in front gets it, and an open kit dialog closes first.
+   */
+  export function useBack(onBack: (() => void) | null | undefined): void;
 
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;

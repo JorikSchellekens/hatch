@@ -11,6 +11,7 @@ import { useTheme } from './theme';
 import { useAppId } from './app';
 import { InviteQr, useGroups, useOpenTarget } from './dataHooks';
 import { groups as groupsOf, groupStatus, type GroupInfo } from './records';
+import { useBack } from './back';
 
 const T = {
   add: 'Add someone', // group.invite.button
@@ -130,6 +131,8 @@ export function GroupSwitch({
     if (target?.group) setPicked(target.group);
   }, [target]);
   const open = g.groups.find((x) => x.id === picked) ?? (g.groups.length === 1 && picked === null ? g.groups[0] : null);
+  // Android Back from a group goes to the list of groups, like the app bar's back arrow.
+  useBack(open ? () => setPicked('') : null);
   if (open) return <>{children(open, () => setPicked(''))}</>;
   return (
     <Screen scroll>

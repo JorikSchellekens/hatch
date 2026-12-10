@@ -27,6 +27,11 @@ export type MiniApp = {
   noUpdates: boolean;
   /** Changes when the generated icon would (app.json, icon.svg, home/ui.json icons). */
   iconStamp: string | null;
+  /**
+   * For an app added from a share link: the link's id (the 16 hex after /a/), so
+   * an app can tell "I already have the app behind this link" without names.
+   */
+  shareId: string | null;
 };
 
 const EVENTS = {
@@ -58,6 +63,11 @@ function native() {
   return HatchLauncher;
 }
 
+function shareIdOf(share: unknown): string | null {
+  const id = share && typeof share === 'object' ? (share as { id?: unknown }).id : null;
+  return typeof id === 'string' && /^[0-9a-f]{16}$/.test(id) ? id : null;
+}
+
 async function listMiniApps(): Promise<MiniApp[]> {
   const apps = await HatchRuntime.listApps();
   return apps
@@ -77,6 +87,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         from: typeof m.from === 'string' ? m.from : null,
         noUpdates: !!(m.share && typeof m.share === 'object' && (m.share as { stopped?: unknown }).stopped === true),
         iconStamp: a.iconStamp ?? null,
+        shareId: shareIdOf(m.share),
       } as MiniApp;
     });
 }

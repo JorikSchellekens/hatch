@@ -1,0 +1,13 @@
+{
+  "id": "swapshop",
+  "name": "Swapshop",
+  "icon": "storefront",
+  "color": "#D4573B",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "local",
+  "handles": {
+    "invite": true
+  }
+}

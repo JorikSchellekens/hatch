@@ -328,6 +328,8 @@ import {
   above it. The bottom of the screen is the bar's: put things there only with
   `footer` or `FAB`, never with `position: 'absolute'` yourself.
 - `<AppBar title onBack? actions?=[{icon, label, onPress}]>`: top bar, above `Screen`.
+  A screen with `onBack` also calls `useBack(onBack)`, so Android's Back goes
+  there too instead of leaving the app (pass null on the first screen).
 
 **Content**
 - `<Text variant="hero|display|headline|title|body|label|small" color="onSurface|onSurfaceVariant|primary|error">`
