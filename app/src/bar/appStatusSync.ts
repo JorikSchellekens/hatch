@@ -4,7 +4,7 @@
 // is working on, whichever window asked, and closes when it is done.
 import React from 'react';
 import { getMaking, setAppStatus, setMaking, type AppStatusItem } from '@hatch/kit';
-import { useEngine } from '../engine/useEngine';
+import { useEngineSlice } from '../engine/useEngine';
 import { useHatchUi } from '../ui/useHatchUi';
 import type { HatchUi } from '../ui/hatchUi';
 
@@ -21,7 +21,7 @@ function sync(items: AppStatusItem[], look: HatchUi['status']) {
 
 /** Called by every Hatch bar; the work is shared, so several bars in one window are fine. */
 export function useAppStatusSync() {
-  const { appStatus } = useEngine();
+  const appStatus = useEngineSlice((s) => s.appStatus, [], Object.is);
   const ui = useHatchUi();
   React.useEffect(() => sync(appStatus as AppStatusItem[], ui.status), [appStatus, ui.status]);
 }

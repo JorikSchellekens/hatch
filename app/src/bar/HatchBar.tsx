@@ -35,7 +35,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { Chip, Dialog, Icon, IconButton, Text, WaveMark, setMaking, tokens, useHaptics, useTheme, type AppStatusItem } from '@hatch/kit';
 import { S } from '../strings';
 import * as engine from '../engine/client';
-import { useEngine } from '../engine/useEngine';
+import { useEngineSlice } from '../engine/useEngine';
+import { barSlice, barSliceEqual } from '../engine/select';
 import { emit, on } from '../runtime/bus';
 import { trackAppVisible } from '../runtime/appVisibility';
 import RestingLine from './RestingLine';
@@ -139,9 +140,9 @@ function timeOf(ms: number | null | undefined) {
 
 /** The turn this bar shows: the newest one started here, or running in this app. */
 function useTurn(appId: string | null) {
-  const st = useEngine();
-  const mine = st.turns.filter((t) => (appId === null ? t.from === null : t.from === appId || t.appId === appId));
-  return { st, turn: mine[mine.length - 1] ?? null };
+  // Only this bar's turns: a step of a turn in another app does not re-render it (engine/select.ts).
+  const st = useEngineSlice((s) => barSlice(s, appId), [appId], barSliceEqual);
+  return { st, turn: st.mine[st.mine.length - 1] ?? null };
 }
 
 /** Times the point-at hint has shown (INTERACTION 4.4 step 7: first 3 times only). */
@@ -428,7 +429,7 @@ export default function HatchBar({
   // with only an answer opens the conversation sheet, on the turn's app. Dispatch stays in the bar.
   const chatOpened = React.useRef(new Set<string>());
   React.useEffect(() => {
-    for (const tn of st.turns) {
+    for (const tn of st.mine) {
       if (!opensChat(tn, appId, engine.isVisible(appId ?? 'home'), chatOpened.current)) continue;
       chatOpened.current.add(tn.requestId);
       // Open already: the reply was typed in the sheet, which shows it live.
@@ -445,7 +446,7 @@ export default function HatchBar({
         follow: appId === null ? Date.now() - FOLLOW_BACK_MS : undefined,
       });
     }
-  }, [st.turns, sheet, appId]);
+  }, [st.mine, sheet, appId]);
 
   // Bus: two-finger long-press and Change it, History from a menu, touches in the app.
   React.useEffect(() => {
