@@ -62,6 +62,7 @@ object Copy {
   /** The ask's title for [capability]: its own sentence where "wants to use ..." reads badly, else ask.title. */
   fun askTitleFor(ctx: Context, name: String, capability: String): String = when (capability) {
     Grants.SHARE_LINKS -> "$name wants to share your apps as links. Allow?" // ask.title.shareLinks
+    Grants.CLIPBOARD -> "$name wants to read what you copied. Allow?" // ask.title.clipboard
     else -> askTitle(name, thing(ctx, capability))
   }
   const val ASK_ONCE = "Allow once" // ask.once
@@ -111,6 +112,7 @@ object Copy {
     capability == Grants.AUTO_CLAUDE -> "Claude, in the background" // ask.thing.autoClaude
     capability == Grants.AUTO_MANAGE -> "all your automations" // ask.thing.autoManage
     capability == Grants.SHARE_LINKS -> "links to your apps" // ask.thing.shareLinks
+    capability == Grants.CLIPBOARD -> "what you copied" // ask.thing.clipboard
     else -> capability
   }
 
@@ -132,6 +134,7 @@ object Copy {
     capability == Grants.AUTO_CLAUDE -> "Claude in the background" to "Change your apps on its own, up to 3 times a day. You can undo it." // ask.row.autoClaude
     capability == Grants.AUTO_MANAGE -> "Your automations" to "See every app's automations, turn them on or off, and run them." // ask.row.autoManage
     capability == Grants.SHARE_LINKS -> "Share your apps" to "Make a link to any of your apps. Anyone with the link can add the app and gets your changes." // ask.row.shareLinks
+    capability == Grants.CLIPBOARD -> "What you copied" to "The text, link or picture you last copied, when the app asks." // ask.row.clipboard
     else -> null
   }
 
@@ -151,6 +154,7 @@ object Copy {
     capability == Grants.AUTO_CLAUDE -> "auto_awesome"
     capability == Grants.AUTO_MANAGE -> "bolt"
     capability == Grants.SHARE_LINKS -> "share"
+    capability == Grants.CLIPBOARD -> "content_paste"
     else -> "lock"
   }
 

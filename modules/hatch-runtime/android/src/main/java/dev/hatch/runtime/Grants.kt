@@ -83,13 +83,15 @@ object Grants {
   const val AUTO_MANAGE = "auto:manage"
   /** hatch.share.link: publishes one of the owner's apps and hands the app its link. Personal; never for received apps. */
   const val SHARE_LINKS = "shareLinks"
+  /** Reading what was copied (expo-clipboard's get* calls). Personal: asked per app, for the owner's own apps too. */
+  const val CLIPBOARD = "clipboard"
 
   /** Locked for received apps until allowed. */
   val LOCKED = setOf(SHELL, FILES, BLE, NEARBY, WIFI_DIRECT, NET, START_INTENT, OPEN_APPS, LOCATION, CAMERA, MIC, CONTACTS, CALENDAR, ASK, DATA, HEALTH, CALENDAR_WRITE, PHOTOS, AUTO, AUTO_PHONE)
   /** Never granted to a received app. */
   val NEVER = setOf(SHELL, AUTO_CLAUDE, AUTO_MANAGE, SHARE_LINKS)
   /** Personal data: asked per app, for the owner's own apps too. */
-  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_NEARBY, AUTO_APPS, AUTO_MEDIA, AUTO_CLAUDE, AUTO_MANAGE, NOTIFICATION_LOG, SHARE_LINKS)
+  val PERSONAL = setOf(HEALTH, CALENDAR, CALENDAR_WRITE, CONTACTS, PHOTOS, AUTO_PLACE, AUTO_NEARBY, AUTO_APPS, AUTO_MEDIA, AUTO_CLAUDE, AUTO_MANAGE, NOTIFICATION_LOG, SHARE_LINKS, CLIPBOARD)
 
   fun isPersonal(capability: String): Boolean =
     capability in PERSONAL ||
