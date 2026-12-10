@@ -365,7 +365,7 @@ export default function HatchBar({
     setReview(null);
     point.end(false);
     if (r.target) return send(r.text, r.target);
-    openNamed(r.text).then((opened) => opened || send(r.text));
+    openNamed(r.text).then((opened) => opened || interceptSubmit(r.text, appId, 'voice') || send(r.text));
   };
   const editReview = () => {
     if (!review) return;

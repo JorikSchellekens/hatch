@@ -113,6 +113,14 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
             </Section>
           ) : null}
 
+          <Section>
+            <ListItem
+              title="Use Hatch as your assistant"
+              supporting="Choose Hatch under Digital assistant app to ask about the Android app you have open."
+              onPress={() => L.system.openSettings('android.settings.MANAGE_DEFAULT_APPS_SETTINGS')}
+            />
+          </Section>
+
           {overnight !== null ? (
             <Section>
               <ListItem

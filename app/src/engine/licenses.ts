@@ -20,6 +20,8 @@ export type EngineComponent = {
 const TERMUX_RECIPES = 'https://github.com/termux/termux-packages/tree/master/packages';
 
 export const ENGINE_COMPONENTS: EngineComponent[] = [
+  { name: 'APKEditor', version: '1.4.3', licence: 'Apache-2.0', source: 'https://github.com/REAndroid/APKEditor/tree/V1.4.3', binary: 'Official Java release with Android API stubs removed' },
+  { name: 'apksig', version: '8.13.2', licence: 'Apache-2.0', source: 'https://android.googlesource.com/platform/tools/apksig/', binary: 'Google Maven' },
   { name: 'Bun', version: '1.4.5', licence: 'MIT; includes JavaScriptCore (WebKit), LGPL-2.1', source: 'https://github.com/oven-sh/bun/tree/bun-v1.4.5 and https://github.com/oven-sh/WebKit', binary: 'Official Android build (bun-linux-aarch64-android.zip)' },
   { name: 'esbuild', version: '0.28.2', licence: 'MIT', source: 'https://github.com/evanw/esbuild/tree/v0.28.2', binary: 'npm @esbuild/android-arm64' },
   { name: 'musl (dynamic loader, patched)', version: '1.2.5', licence: 'MIT', source: 'https://musl.libc.org/releases/musl-1.2.5.tar.gz plus Hatch\'s patch (research/v2-runtime/musl-claude-exe)', binary: 'Built by Hatch' },

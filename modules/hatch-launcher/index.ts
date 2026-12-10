@@ -103,6 +103,7 @@ type Events = {
   onHomePressed(e: { alreadyOnHome: boolean }): void;
   onHomeBack(e: { t: number }): void;
   onHomeShown(e: { t: number }): void;
+  onAppCopyAssist(e: Record<string, never>): void;
   /** Home left the front (HomeActivity paused). */
   onHomeHidden(e: { t: number }): void;
   onPinRequest(e: PinRequest): void;
@@ -113,6 +114,12 @@ type Events = {
 
 declare class HatchLauncherNative extends NativeModule<Events> {
   listApps(): Promise<InstalledApp[]>;
+  beginAppCopy(pkg: string, user: number | null): Promise<string>;
+  discardAppCopy(id: string): Promise<void>;
+  buildAppCopy(id: string): Promise<void>;
+  installAppCopy(pkg: string): Promise<void>;
+  takeAppCopyAssist(): { pkg?: string; name?: string } | null;
+  dictateAppCopy(): Promise<string | null>;
   icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;
   clearIconCache(): Promise<void>;
   launch(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null } | null): boolean;

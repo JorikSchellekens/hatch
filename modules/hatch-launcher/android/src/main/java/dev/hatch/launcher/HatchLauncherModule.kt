@@ -1,6 +1,7 @@
 package dev.hatch.launcher
 
 import android.app.ActivityOptions
+import android.app.Activity
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.app.usage.UsageStatsManager
@@ -17,6 +18,7 @@ import android.os.Environment
 import android.os.Process
 import android.os.UserManager
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.View
 import expo.modules.kotlin.Promise
@@ -32,8 +34,13 @@ import java.io.File
  * state and events live in [Launcher]. JS facade: modules/hatch-launcher/index.ts.
  */
 class HatchLauncherModule : Module() {
+  private var copySpeech: Promise? = null
   private val context: Context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+
+  private fun copyHome(): HomeActivity =
+    appContext.currentActivity as? HomeActivity
+      ?: throw CodedException("ERR_APP_COPY_HOME", "Open app copies from Hatch home.", null)
 
   fun emit(name: String, body: Map<String, Any?>) = sendEvent(name, body)
 
@@ -43,7 +50,7 @@ class HatchLauncherModule : Module() {
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
       "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
-      "onWidgetsRestored",
+      "onWidgetsRestored", "onAppCopyAssist",
     )
 
     OnCreate {
@@ -55,10 +62,41 @@ class HatchLauncherModule : Module() {
 
     OnActivityResult { activity, payload ->
       Widgets.onActivityResult(activity, payload.requestCode, payload.resultCode)
+      if (payload.requestCode == APP_COPY_SPEECH) {
+        val pending = copySpeech
+        copySpeech = null
+        val text = if (payload.resultCode == Activity.RESULT_OK) {
+          payload.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        } else null
+        pending?.resolve(text)
+      }
     }
 
     // ---- apps ---------------------------------------------------------
     AsyncFunction("listApps") { Launcher.listApps() }
+
+    AsyncFunction("beginAppCopy") { pkg: String, user: Double? -> ApkCopies.begin(copyHome(), pkg, user) }
+    AsyncFunction("discardAppCopy") { id: String -> ApkCopies.discard(copyHome(), id) }
+    AsyncFunction("buildAppCopy") { id: String -> ApkCopies.build(copyHome(), id) }
+    AsyncFunction("installAppCopy") { pkg: String -> ApkCopies.install(copyHome(), pkg) }.runOnQueue(Queues.MAIN)
+    Function("takeAppCopyAssist") { (appContext.currentActivity as? HomeActivity)?.takeAppCopyAssist() }
+    AsyncFunction("dictateAppCopy") { promise: Promise ->
+      val activity = copyHome()
+      if (copySpeech != null) {
+        promise.reject("ERR_APP_COPY_SPEECH", "Voice input is already open.", null)
+        return@AsyncFunction
+      }
+      copySpeech = promise
+      try {
+        activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }, APP_COPY_SPEECH)
+      } catch (e: Exception) {
+        copySpeech = null
+        promise.reject("ERR_APP_COPY_SPEECH", "Voice input is unavailable.", e)
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("icon") { pkg: String, opts: Map<String, Any?>? ->
       IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
@@ -553,6 +591,7 @@ class HatchLauncherModule : Module() {
 
   companion object {
     private const val TAG = "HatchLauncher"
+    private const val APP_COPY_SPEECH = 0x4811
     const val REQ_HOME_ROLE = 0x4810
   }
 }

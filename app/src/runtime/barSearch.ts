@@ -3,7 +3,7 @@
 // when typing ends) and calls interceptSubmit before sending a prompt. The
 // home host installs a handler here; when it returns true (for example an
 // exact app name was launched), the bar clears and sends nothing.
-type Handler = (text: string, appId: string | null) => boolean;
+type Handler = (text: string, appId: string | null, input: 'text' | 'voice') => boolean;
 
 let handler: Handler | null = null;
 
@@ -16,10 +16,10 @@ export function setSubmitInterceptor(fn: Handler | null): () => void {
 }
 
 /** Called by the Hatch bar on submit. True means "handled, do not prompt". */
-export function interceptSubmit(text: string, appId: string | null): boolean {
+export function interceptSubmit(text: string, appId: string | null, input: 'text' | 'voice' = 'text'): boolean {
   if (!handler) return false;
   try {
-    return handler(text, appId) === true;
+    return handler(text, appId, input) === true;
   } catch (e) {
     console.warn('[hatch] bar submit interceptor threw', e);
     return false;

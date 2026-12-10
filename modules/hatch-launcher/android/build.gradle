@@ -17,7 +17,52 @@ android {
   }
 }
 
+// APKEditor is a Java library here. App copies are decoded and built on Android.
+def apkEditorJar = layout.buildDirectory.file('apk-editor/APKEditor-1.4.3.jar')
+def fetchApkEditor = tasks.register('fetchApkEditor') {
+  outputs.file(apkEditorJar)
+  doLast {
+    def jar = apkEditorJar.get().asFile
+    jar.parentFile.mkdirs()
+    def tmp = new File(jar.parentFile, jar.name + '.download')
+    def prepared = new File(jar.parentFile, jar.name + '.prepared')
+    try {
+      def connection = new URI('https://github.com/REAndroid/APKEditor/releases/download/V1.4.3/APKEditor-1.4.3.jar').toURL().openConnection()
+      connection.connectTimeout = 30000
+      connection.readTimeout = 30000
+      connection.inputStream.withCloseable { input ->
+        tmp.withOutputStream { output -> output << input }
+      }
+      def hash = java.security.MessageDigest.getInstance('SHA-256').digest(tmp.bytes).encodeHex().toString()
+      if (hash != 'c242f5fc4591667a0084668320d0016a20e7c2abae102c1bd4d640e11d9f60ee') {
+        throw new GradleException('APKEditor checksum does not match the pinned release')
+      }
+      // The CLI ships desktop stubs for Android APIs and its own copies of standard XML
+      // interfaces. On the phone these come from Android itself.
+      new java.util.zip.ZipFile(tmp).withCloseable { source ->
+        new java.util.zip.ZipOutputStream(new FileOutputStream(prepared)).withCloseable { output ->
+          source.entries().each { entry ->
+            if (!entry.directory && !['android/', 'org/xmlpull/', 'javax/annotation/'].any { entry.name.startsWith(it) }) {
+              def retained = new java.util.zip.ZipEntry(entry.name)
+              retained.time = entry.time
+              output.putNextEntry(retained)
+              source.getInputStream(entry).withCloseable { input -> output << input }
+              output.closeEntry()
+            }
+          }
+        }
+      }
+      java.nio.file.Files.move(prepared.toPath(), jar.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+      tmp.delete()
+      prepared.delete()
+    }
+  }
+}
+
 dependencies {
   // HomeActivity extends ReactActivity and builds its own ReactHost; the version is pinned by the app's RN Gradle plugin.
   implementation 'com.facebook.react:react-android'
+  implementation files(apkEditorJar).builtBy(fetchApkEditor)
+  implementation 'com.android.tools.build:apksig:8.13.2'
 }

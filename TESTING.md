@@ -91,6 +91,36 @@ The conversation sheet:
 
 Build 238 on the S23 Ultra, checked over adb (2026-12-09): 6, 15 to 21 pass on the device (17: the dialog asks first; cancelled, nothing forgotten). 22 is checked in app/src/onboarding/strings.ts, not on the device. 1 to 5, 7 to 14 need a voice or a failure set up, still to do. Seen: after a long-press, tapping elsewhere in the sheet does not clear the selection (only a tap on the same text does), and the copy menu covers the turn picture.
 
+## Ask Hatch to edit an Android app copy
+
+Use an APK you own with a normal launcher activity, XML resources, and DEX
+code. Sign in to Claude with the built-in engine, then hold the app's icon
+and choose **Edit a copy**.
+
+1. Ask for a visible change, such as a new title or a different button
+   label. Android's installer should open when the copy is ready. Confirm
+   the install and check the change in the copy and the old title in the
+   original.
+2. Ask for another change from the same original icon. Confirm that
+   Android offers an update to the copy and that both changes are present.
+3. Cancel an install and use **Install copy** on the Hatch screen to reopen
+   the installer. The installed copy should stay at its previous version
+   until the update is accepted.
+4. Try an app with splits and report whether it decodes, installs and
+   opens. Try a system app and confirm that Hatch refuses the copy.
+5. Hold the Hatch bar on home and say "Edit Notes to add folders", with
+   Notes replaced by the app's name. Check that the right app and request
+   appear for review. Repeat by typing the request. Open a Hatch mini-app
+   and say "Add a button" to its own bar. That remains a mini-app edit.
+6. In Hatch Home settings, open **Use Hatch as your assistant** and choose
+   Hatch as the Android digital assistant. Launch the test app and invoke
+   the Android assistant shortcut. Check that the copy prompt is named
+   for the open app. Tap **Speak**, say the change, and confirm the text
+   appears before any edit starts. Repeat from an installed copy.
+
+On the Mac, run `bun test hatchd/test/apkCopy.test.mjs` to check project
+file access and edits.
+
 ## Automations tell the truth (APK after fix/automations-truth, hatchd 0.8.6)
 
 Start with notification access and usage access OFF for Hatch (Settings > Notifications >

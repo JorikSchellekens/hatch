@@ -22,6 +22,75 @@
   keptWords.test.ts, conversations.test.ts failLine, harness (why on errors and chat lines,
   all conversations). Phone checks: TESTING.md "UX pass". Not done: conversation search, a cap
   on chat.jsonl (its size after real use needs measuring on the S23).
+
+- App copy voice entry: say or type "Edit Notes to add folders" in the home
+  bar to review an edit for a clearly named Android app. Configure Hatch as
+  the Android digital assistant to open the edit prompt from an app already
+  on screen. The prompt has a Speak button using Android's speech UI.
+  Hatch mini-apps use their own bar. Android assistant and speech input
+  still need physical phone checks (TESTING.md).
+- Android app copies: hold an installed app and choose Edit a copy. The owner
+  describes the change and Claude edits the decompiled resources and Smali
+  through a file tool scoped to that attempt. The built-in engine, APKEditor
+  and Android Keystore run the process on the phone. A successful build opens
+  Android's installer for a distinct package. Failed edits leave the previous
+  project intact. The original app and its saved data are separate.
+  XML resources and DEX must round-trip through APKEditor. Native binaries,
+  obfuscated resources, apps tied to the original signing key, and split apps
+  missing modules can limit what a copy can do. System apps, apps in another
+  profile, and apps with a shared Android user ID are excluded.
+  Verified on the Mac: APKEditor 1.4.3 merged a fixture's base and French
+  language split. A named voice request went through the bundled Hatch
+  engine and its scoped file tools with a fake Claude. The rebuilt APK
+  retained the French label, included the edited default label and Smali,
+  and verified under a distinct package ID with a test v2 signature. An
+  edit that restored the original package ID was rejected. Apktool 3.0.3
+  rebuilt the equivalent single APK with the same two edits using the
+  SDK's aapt2. On a Pixel 7 running Android 17, a disposable test app
+  ran Hatch's APK copy code against an installed fixture. The phone
+  rebuilt and signed the copy with Android Keystore. Both revisions
+  installed through ADB, opened with the edited label, and ran the edited
+  code. The second revision kept the package ID and signing key. The
+  original kept its label and behavior. Android's interactive installer
+  opened from the probe. The installed Hatch build did not expose the
+  new assistant entry point. The complete flow inside Hatch, including
+  voice and the real model, still needs validation (TESTING.md).
+  A separate test used the four APKs from a Play Store installation of
+  Podcst on the same Pixel 7. Hatch merged, decoded and rebuilt them.
+  Android initially refused the copy because it redeclared the original's
+  generated AndroidX receiver permission. Hatch now gives that permission
+  and its matching requests the copy's package name and keeps signature
+  protection. The corrected APK installed. Podcst opened its Play license
+  error screen instead of the player. This distribution cannot validate a
+  working edited copy with its license checks intact.
+  A real-app test used AntennaPod 3.13.0 from F-Droid on the Pixel 7.
+  The first decode exhausted the standard 256 MiB Java heap. The same
+  native copy code decoded and rebuilt the installed APK with the device's
+  512 MiB large heap. Hatch's launcher manifest now requests that heap, and
+  APKEditor heap exhaustion surfaces a copy error. The AntennaPod edit also
+  had to give its private FileProvider a new authority in its string
+  resources, where the app looks it up for sharing and exports. The model
+  prompt now calls out this case. Android's standard installer installed
+  AntennaPod Listening Lab alongside the F-Droid original. The new
+  Listening presets UI applied Deep listening and Fast catch-up, and
+  Fast catch-up's 15 s rewind, 90 s forward and 1.50× speed survived
+  restarting the app. A follow-up rebuild added 90 s to AntennaPod's
+  existing skip-time menu. The update reused the signing key and package
+  ID, preserved the preset, and the original playback controls showed
+  90 s forward and 15 s rewind. Codex applied the scoped edits from the
+  Mac through a disposable test harness.
+  A later Pixel run used an isolated Android test runner that packaged
+  Hatch's native copy code and v2 engine. The runner fetched Claude Code
+  and signed in on the phone. For a home redesign request, live Claude
+  changed AntennaPod's layout and strings through Hatch's phone-local MCP
+  tools, including its private provider authority. The Pixel rebuilt and
+  signed the result, and Android's interactive installer installed and
+  launched AntennaPod Studio alongside the original. A second request in
+  the runner's text form had Claude correct a stray backslash in the
+  rendered headline. Android installed the update in place. The installed
+  APK's SHA-256 matched the signed output on the phone, and the corrected
+  headline rendered on launch. Hatch's release bar and assistant entry
+  still need verification.
 - 2026-12-08: Automations tell the truth (branch fix/automations-truth, hatchd 0.8.6; the
   routing-gaps branch may also bump HATCHD_VERSION: take the next free number when merging).
   Measured on the S22 (build 227): a `once` play step said ok while Spotify only opened its

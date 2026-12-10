@@ -7,6 +7,7 @@ import React from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import hatch, { type Shortcut } from 'hatch';
 import { Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
+import type { CopyTarget } from './appCopyIntent';
 
 const L = hatch.launcher;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -17,6 +18,7 @@ const T = {
   uninstall: 'Uninstall', // home.menu.uninstall
   hide: 'Hide', // home.menu.hide
   changeIt: 'Change it', // home.menu.changeIt
+  editCopy: 'Edit a copy', // home.menu.editCopy
   history: 'History', // home.menu.history
   permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
@@ -138,6 +140,8 @@ export function ItemMenu(props: {
   onRemoveWidget: (id: number) => void;
   onDeleted: (id: string) => void;
   onToast: (msg: string) => void;
+  canEditCopy: (key: string) => boolean;
+  onEditCopy: (target: CopyTarget) => void;
 }) {
   const { target, onClose } = props;
   const h = useHaptics();
@@ -175,6 +179,11 @@ export function ItemMenu(props: {
           onPress: close(() => L.apps.launchShortcut(s.package, s.id, { user: s.user, rect: target.rect })),
         });
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { activity: item.activity, user: item.user, rect: target.rect })) });
+      if (props.canEditCopy(item.key)) {
+        rows.push({ icon: 'file-edit-outline', label: T.editCopy, onPress: close(() => props.onEditCopy({
+          pkg: item.package, name: item.label, user: item.user,
+        })) });
+      }
       rows.push({ icon: 'delete-outline', label: T.uninstall, onPress: close(() => L.apps.uninstall(item.package, item.user)) });
       rows.push({ icon: 'eye-off-outline', label: T.hide, onPress: close(() => props.onHide(item.key, item.label)) });
     } else if (item.type === 'mini') {

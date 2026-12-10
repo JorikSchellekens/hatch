@@ -201,6 +201,8 @@ export function testLauncher<L extends Record<string, any>>(real: L, log: Log): 
       }
     };
   const stub: Record<string, any> = {
+    // Taking an assistant request would consume it in the real home.
+    appCopies: { takeAssist: () => null },
     apps: {
       list: read(r.apps?.list, Promise.resolve([])),
       icon: read(r.apps?.icon, Promise.resolve(null)),

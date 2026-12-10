@@ -45,6 +45,10 @@ function withHomeActivity(config) {
       },
       'intent-filter': [
         {
+          action: [{ $: { 'android:name': 'android.intent.action.ASSIST' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+        },
+        {
           action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
           category: [
             { $: { 'android:name': 'android.intent.category.HOME' } },

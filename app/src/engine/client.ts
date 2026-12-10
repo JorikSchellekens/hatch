@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.11';
+export const HATCHD_VERSION = '0.8.12';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -782,7 +782,18 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
   });
 }
 
-/** The app's chat; with a window, only that conversation's turns (start..end, ms). */
+export async function editApkCopy(id: string, text: string, buildError?: string) {
+  const requestId = `${id}:${buildError ? 'repair' : 'edit'}`;
+  const result = await request<{ answer?: string; changed?: boolean; error?: string }>(
+    { type: 'editApkCopy', id, text, requestId, buildError },
+    (m) => m.type === 'apkCopyEdited' && m.requestId === requestId,
+    210_000,
+  );
+  if (!result) throw new Error('Hatch didn’t hear back from Claude. Try again.');
+  if (result.error) throw new Error(result.error);
+  return { answer: result.answer ?? '', changed: result.changed === true };
+}
+
 /**
  * One app's chat. window: the turns between start and end. sid: one conversation by its
  * session, or "current" for the app's conversation now (the window is the fallback for an

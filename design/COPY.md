@@ -770,6 +770,7 @@ chat and History is `fixing.request`.
 |---|---|
 | `home.menu.shortcuts` | Shortcuts |
 | `home.menu.appInfo` | App info |
+| `home.menu.editCopy` | Edit a copy |
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |

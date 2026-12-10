@@ -8,6 +8,7 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The HOME activity (SPEC 3, 9). It shows the "HatchHome" surface, which runs
@@ -23,6 +24,22 @@ import java.lang.ref.WeakReference
  *   onColorsChanged.
  */
 class HomeActivity : ReactActivity() {
+  private val pendingAssist = AtomicReference<Map<String, Any?>?>()
+
+  fun takeAppCopyAssist(): Map<String, Any?>? = pendingAssist.getAndSet(null)
+
+  private fun appCopyAssist(intent: Intent?) {
+    if (intent?.action != Intent.ACTION_ASSIST) return
+    // Android may omit the package if assist context is disabled. Open only a
+    // prompt for the user to review, even if another app invoked this activity.
+    val target = runCatching {
+      val pkg = intent.getStringExtra(Intent.EXTRA_ASSIST_PACKAGE) ?: return@runCatching null
+      ApkCopies.assistTarget(this, pkg, intent.getIntExtra(Intent.EXTRA_ASSIST_UID, -1))
+    }.getOrNull()
+    pendingAssist.set(target ?: emptyMap())
+    Launcher.emit("onAppCopyAssist", emptyMap())
+  }
+
   override fun getMainComponentName(): String = "HatchHome"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
@@ -35,6 +52,7 @@ class HomeActivity : ReactActivity() {
     super.onCreate(null)
     current = WeakReference(this)
     Launcher.init(applicationContext)
+    appCopyAssist(intent)
   }
 
   override fun onStart() {
@@ -70,6 +88,7 @@ class HomeActivity : ReactActivity() {
     val alreadyOnHome = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
     super.onNewIntent(intent)
     setIntent(intent)
+    appCopyAssist(intent)
     if (Intent.ACTION_MAIN == intent.action && intent.hasCategory(Intent.CATEGORY_HOME)) {
       Launcher.emit("onHomePressed", mapOf("alreadyOnHome" to alreadyOnHome))
     }
