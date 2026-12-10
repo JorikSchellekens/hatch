@@ -39,6 +39,8 @@ Perfetto recorded 7 app-deadline misses across 98 Home frames. The slowest frame
 1. On the same device and refresh rate, repeat the drawer sequence three times per build with Perfetto's FrameTimeline, CPU scheduling and app view tracing. Compare the Home layer's app-deadline misses, slowest frame and longest Fabric mount slice.
 2. Repeat immediately after a fresh process start. Record the `home first full frame` log, watch for icons arriving after the first drawer swipe and check when the search keyboard appears.
 3. Scroll quickly, use the letter scrubber, type a search and press Enter. On a personalized Home that focuses search while swiping, check that it still does so.
+4. [ ] Landing PR #1 on main (hatchd 0.8.16). On the owner's personalised Home, after the built-in update merges: open the drawer right after a fresh start and again warm. The list is filled (never empty, also if your index.tsx does not pass `prepared`), the search field has the cursor, the keyboard comes up once with no flicker or hide-and-show, and the Ask Hatch pill is gone while the drawer is open. Record one Perfetto trace of this sequence and compare app-deadline misses with the table in PROGRESS.md.
+5. [ ] Icons after the merge: home, drawer, the bar's Recent list and Shelf show every mini-app icon; delete a mini-app, force-stop Hatch, open home: `adb shell run-as dev.hatch ls cache/app-icons` has no folder for it and no flat `<id>-<key>.png` files.
 
 ---
 
