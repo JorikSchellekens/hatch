@@ -47,3 +47,21 @@ export function screenBottom(inset: number, footer: number, fab: boolean, gap: n
     fabBottom: floor + gap,
   };
 }
+
+/** How far (dp) a scroll must move before the FAB leaves or comes back. */
+export const FAB_SCROLL_SLOP = 8;
+
+/**
+ * The FAB steps out of the content while the person scrolls down (so it never
+ * sits over a row or a right-hand tile they are reading) and comes back when
+ * they scroll up, at the top, or at the end, where the content already ends
+ * above it (screenBottom). `y`/`lastY`: scroll offsets; `over`: how far the
+ * content can scroll. Returns the new state.
+ */
+export function fabAway(away: boolean, y: number, lastY: number, over: number): boolean {
+  if (y <= 0 || y >= over - FAB_SCROLL_SLOP) return false;
+  const dy = y - lastY;
+  if (dy > FAB_SCROLL_SLOP) return true;
+  if (dy < -FAB_SCROLL_SLOP) return false;
+  return away;
+}

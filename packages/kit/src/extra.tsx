@@ -25,6 +25,8 @@ import { useTheme } from './theme';
 import { Text, Button, useHatchBarInset, useScreenFloat } from './components';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { EMPTY_ART } from './emptyArt';
+import { holdOverlay, isOverlayOpen, onOverlay } from './overlays';
+import { useAppIdOrNull } from './app';
 
 type Src = { hatchSource?: HatchSource };
 
@@ -70,21 +72,40 @@ export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: F
   return <FabView icon={icon} label={label} accessibilityLabel={accessibilityLabel} hatchSource={hatchSource} onPress={onPress} />;
 }
 
+/** Marks a kit dialog open while `visible`, so the FAB steps out of its way (overlays.ts). */
+export function useOverlayWhile(visible: boolean) {
+  const appId = useAppIdOrNull() ?? '';
+  React.useEffect(() => (visible ? holdOverlay(appId) : undefined), [visible, appId]);
+}
+
 function FabView({ icon, label, onPress, accessibilityLabel, hatchSource }: FabProps) {
   const t = useTheme();
   const inset = useHatchBarInset();
-  const bottom = useScreenFloat()?.fabBottom ?? inset + t.space.lg;
+  const float = useScreenFloat();
+  const bottom = float?.fabBottom ?? inset + t.space.lg;
+  const appId = useAppIdOrNull() ?? '';
+  const dialog = React.useSyncExternalStore(onOverlay, () => isOverlayOpen(appId));
+  // Away while scrolling down (Screen) or under a dialog: slid off the right edge, no touches.
+  const gone = dialog || !!float?.away;
+  const reduced = useReducedMotion();
+  const out = useSharedValue(gone ? 1 : 0);
+  React.useEffect(() => {
+    out.value = reduced ? (gone ? 1 : 0) : withSpring(gone ? 1 : 0, { damping: 26, stiffness: 300 });
+  }, [gone, reduced, out]);
+  const slide = useAnimatedStyle(() => ({ opacity: 1 - out.value, transform: [{ translateX: out.value * 96 }] }));
   const tag = useTag('button', 'FAB', keyProps({ icon, label }), hatchSource, { borderRadius: t.radius.md });
   return (
-    <PaperFAB
-      ref={tag as any}
-      icon={icon}
-      label={label}
-      onPress={onPress}
-      accessibilityLabel={accessibilityLabel ?? label}
-      style={{ position: 'absolute', right: t.space.lg, bottom, backgroundColor: t.colors.primaryContainer }}
-      color={t.colors.onPrimaryContainer}
-    />
+    <Animated.View pointerEvents={gone ? 'none' : 'box-none'} style={[{ position: 'absolute', right: t.space.lg, bottom }, slide]}>
+      <PaperFAB
+        ref={tag as any}
+        icon={icon}
+        label={label}
+        onPress={onPress}
+        accessibilityLabel={accessibilityLabel ?? label}
+        style={{ backgroundColor: t.colors.primaryContainer }}
+        color={t.colors.onPrimaryContainer}
+      />
+    </Animated.View>
   );
 }
 tagKind(FAB, 'button');
@@ -376,6 +397,7 @@ export function Dialog({
   onDismiss: () => void;
 }) {
   const t = useTheme();
+  useOverlayWhile(visible);
   return (
     <Portal>
       <PaperDialog visible={visible} onDismiss={onDismiss} style={{ borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }}>
