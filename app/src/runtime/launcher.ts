@@ -37,6 +37,7 @@ const EVENTS = {
   colorsChanged: 'onColorsChanged',
   homePressed: 'onHomePressed',
   homeShown: 'onHomeShown',
+  appCopyAssist: 'onAppCopyAssist',
   pinRequest: 'onPinRequest',
   alarm: 'onAlarmChanged',
   battery: 'onBatteryChanged',
@@ -88,6 +89,33 @@ async function automationItems() {
 
 export function createLauncher() {
   return {
+    appCopies: {
+      edit: async (pkg: string, text: string, user?: number, progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void) => {
+        if (hatchEngine.status().engine !== 'v2') throw new Error('App copies need Hatch’s built-in engine.');
+        progress?.('opening');
+        const id = await native().beginAppCopy(pkg, user ?? null);
+        try {
+          progress?.('editing');
+          let result = await engine.editApkCopy(id, text);
+          if (!result.changed) return { answer: result.answer, ready: false };
+          progress?.('building');
+          try {
+            await native().buildAppCopy(id);
+          } catch (error) {
+            progress?.('repairing');
+            result = await engine.editApkCopy(id, text, error instanceof Error ? error.message : 'The app build failed.');
+            progress?.('building');
+            await native().buildAppCopy(id);
+          }
+          return { answer: result.answer, ready: true };
+        } finally {
+          await native().discardAppCopy(id).catch(() => {});
+        }
+      },
+      install: (pkg: string) => native().installAppCopy(pkg),
+      takeAssist: () => native().takeAppCopyAssist(),
+      dictate: () => native().dictateAppCopy(),
+    },
     apps: {
       list: () => native().listApps(),
       icon: (pkg: string, opts?: Parameters<NonNullable<typeof HatchLauncher>['icon']>[1]) => native().icon(pkg, opts ?? null),
@@ -228,10 +256,11 @@ export function createLauncher() {
     takePinRequests: () => native().takePinRequests(),
     search: {
       /**
-       * Called when the person presses Enter in the Hatch bar on home. Return
-       * true when handled (an app was launched), so nothing is sent to Claude.
+       * Called when the person submits from the Hatch bar on home. Return
+       * true when handled, so nothing is sent to the regular Claude turn.
        */
-      onSubmit: (fn: (text: string) => boolean) => setSubmitInterceptor((text, appId) => (appId === null ? fn(text) : false)),
+      onSubmit: (fn: (text: string, input: 'text' | 'voice') => boolean) =>
+        setSubmitInterceptor((text, appId, input) => appId === null && fn(text, input)),
     },
     /** Subscribe to a launcher event. Returns an unsubscribe function. */
     on: (event: LauncherEvent, fn: (payload: any) => void): (() => void) => {

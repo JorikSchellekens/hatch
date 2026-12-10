@@ -121,6 +121,12 @@ import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
 import { AppStatus } from './appStatus.mjs';
 import { AfterUpdate } from './afterUpdate.mjs';
+import { editApkCopy, serveApkCopyTools } from './apkCopy.mjs';
+
+if (process.argv[2] === '--apk-copy-tools') {
+  await serveApkCopyTools(process.argv[3]);
+  process.exit(0);
+}
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -315,6 +321,22 @@ async function handle(ws, msg) {
       return;
     case 'cancel':
       return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
+    case 'editApkCopy': {
+      const { requestId } = msg;
+      const reply = (body) => send(ws, { type: 'apkCopyEdited', requestId, ...body });
+      if (ENGINE !== 'v2') return reply({ error: 'App copies need Hatch’s built-in engine.' });
+      if (state.loggedIn === false && !(await checkLogin()).loggedIn) {
+        return reply({ error: 'Sign in to Claude in Hatch first.' });
+      }
+      const release = holdWake();
+      try {
+        return reply(await editApkCopy(msg));
+      } catch (error) {
+        return reply({ error: error.code ? 'This app edit is unavailable.' : error.message });
+      } finally {
+        release();
+      }
+    }
     case 'history':
       if (msg.appId === 'theme') return send(ws, { type: 'history', appId: 'theme', items: theme.history() });
     {

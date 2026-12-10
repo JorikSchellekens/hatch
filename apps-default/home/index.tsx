@@ -63,6 +63,8 @@ import { Glance } from './glance';
 import { HomeDrawer } from './drawer';
 import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
+import { AppCopy } from './appCopy';
+import { appCopyIntent, canEditCopy, type CopyTarget } from './appCopyIntent';
 import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
 
@@ -218,6 +220,7 @@ export default function Home() {
   const openedByQuery = React.useRef(false);
   const [folder, setFolder] = React.useState<{ id: string; from: Rect } | null>(null);
   const [menu, setMenu] = React.useState<MenuTarget | null>(null);
+  const [copyTarget, setCopyTarget] = React.useState<CopyTarget | null>(null);
   const [editAt, setEditAt] = React.useState<Point | null>(null);
   const [picker, setPicker] = React.useState(false);
   const [settings, setSettings] = React.useState(false);
@@ -381,10 +384,18 @@ export default function Home() {
 
   const results = React.useMemo(() => (query.trim() ? drawerItems.filter((i) => matchesQuery(i.label, query)) : []), [drawerItems, query]);
 
-  // Enter in the bar: open the app if the text names one; otherwise it goes to Claude.
+  // Edits of installed Android apps have their own review flow. A bare typed
+  // app name opens the app.
   React.useEffect(
     () =>
-      L.search.onSubmit((text) => {
+      L.search.onSubmit((text, input) => {
+        const copy = appCopyIntent(text, apps ?? [], (minis ?? []).map((app) => app.name));
+        if (copy) {
+          setCopyTarget(copy);
+          animateDrawer(false);
+          return true;
+        }
+        if (input === 'voice') return false;
         const q = text.trim().toLocaleLowerCase();
         if (!q) return false;
         const exact = drawerItems.find((i) => i.label.toLocaleLowerCase() === q);
@@ -395,8 +406,25 @@ export default function Home() {
         animateDrawer(false);
         return true;
       }),
-    [drawerItems, animateDrawer]
+    [apps, minis, drawerItems, animateDrawer]
   );
+
+  React.useEffect(() => {
+    const takeAssist = () => {
+      const target = L.appCopies.takeAssist();
+      if (!target) return;
+      const { pkg, name } = target;
+      if (pkg && name) {
+        setCopyTarget((current) => current ?? { pkg, name });
+      } else {
+        setToast('Open an app before using the assistant, or ask Hatch to edit it by name.');
+      }
+    };
+    const off = L.on('appCopyAssist', takeAssist);
+    const offShown = L.on('homeShown', takeAssist);
+    takeAssist();
+    return () => { off(); offShown(); };
+  }, []);
 
   // ---- home button and back ---------------------------------------------
 
@@ -943,7 +971,13 @@ export default function Home() {
         }}
         onDeleted={(id) => setLayout((l) => removeKey(l, miniKey(id)))}
         onToast={setToast}
+        canEditCopy={(key) => {
+          const app = appByKey.get(key);
+          return !!app && canEditCopy(app);
+        }}
+        onEditCopy={setCopyTarget}
       />
+      {copyTarget ? <AppCopy key={copyTarget.pkg} target={copyTarget} onClose={() => setCopyTarget(null)} /> : null}
       <EditMenu
         at={editAt}
         open={!!editAt && !menuOpen}

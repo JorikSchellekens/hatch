@@ -528,10 +528,21 @@ declare module 'hatch' {
    */
   export type LauncherEvent =
     | 'appsChanged' | 'shortcutsChanged' | 'notificationCounts' | 'media' | 'colorsChanged'
-    | 'homePressed' | 'homeShown' | 'homeBack' | 'pinRequest' | 'alarm' | 'battery' | 'widgetsRestored'
+    | 'homePressed' | 'homeShown' | 'homeBack' | 'pinRequest' | 'alarm' | 'battery' | 'widgetsRestored' | 'appCopyAssist'
     | 'layoutChanged' | 'miniAppsChanged' | 'query';
 
   export type HatchLauncher = {
+    /** Local projects made from installed Android APKs. Only available on Hatch home. */
+    appCopies: {
+      /** Asks Claude to make the change and prepares the copy for Android's installer. */
+      edit(pkg: string, text: string, user?: number, progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void): Promise<{ answer: string; ready: boolean }>;
+      /** Opens the Android installer for the built copy. */
+      install(pkg: string): Promise<void>;
+      /** The current-app request from Android's assistant shortcut. Empty when Android omitted the app. */
+      takeAssist(): { pkg?: string; name?: string } | null;
+      /** Open the phone's speech input. Resolves to null when it is cancelled. */
+      dictate(): Promise<string | null>;
+    };
     apps: {
       list(): Promise<InstalledApp[]>;
       /** A cached PNG file URI, or null if the app is gone. */
@@ -642,7 +653,7 @@ declare module 'hatch' {
     takePinRequests(): PinRequest[];
     search: {
       /** Enter in the Hatch bar on home. Return true if handled (nothing goes to Claude). */
-      onSubmit(fn: (text: string) => boolean): () => void;
+      onSubmit(fn: (text: string, input: 'text' | 'voice') => boolean): () => void;
     };
     on(event: LauncherEvent, fn: (payload: any) => void): () => void;
   };
