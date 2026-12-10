@@ -29,6 +29,8 @@ export type NearbyNativeLike = {
 export type ShareNativeLike = {
   shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
+  link(callerId: string, appId: string): Promise<string>;
+  openLink(link: string): boolean;
   links(appId: string): { at: number }[];
   manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
 };
@@ -93,10 +95,17 @@ export function createNearby(native: NearbyNativeLike, appId: string, register: 
   };
 }
 
-export function createShare(native: ShareNativeLike) {
+/** A Hatch link (an app /a/ or a group invite /j/), which Hatch opens in its own receive flow. */
+export function isHatchLink(url: string): boolean {
+  return /^https:\/\/hatch\.mempoolsurfer\.com\/[aj]\//.test(String(url));
+}
+
+export function createShare(native: ShareNativeLike, callerId: string) {
   return {
     /** Share one of your apps as a link (SPEC 6.5): any chat app carries it; Hatch on the other phone fetches it from this one. */
     shareLink: (appId: string) => native.shareLink(appId),
+    /** The same link as text, made or reused. Asks the owner once per calling app ("shareLinks"). */
+    link: (appId: string) => native.link(callerId, appId),
     /** Share one of your apps as a .hatch file through the share sheet. */
     shareFile: (appId: string) => native.shareFile(appId),
     /** This app's active link ([{at}]), or [] when it is not shared by link. */

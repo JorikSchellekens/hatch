@@ -59,6 +59,11 @@ object Copy {
   const val RECEIVE_HOME_TRYING = "Switching to the new home screen…" // receive.home.trying
 
   fun askTitle(name: String, thing: String) = "$name wants to use $thing. Allow?" // ask.title
+  /** The ask's title for [capability]: its own sentence where "wants to use ..." reads badly, else ask.title. */
+  fun askTitleFor(ctx: Context, name: String, capability: String): String = when (capability) {
+    Grants.SHARE_LINKS -> "$name wants to share your apps as links. Allow?" // ask.title.shareLinks
+    else -> askTitle(name, thing(ctx, capability))
+  }
   const val ASK_ONCE = "Allow once" // ask.once
   const val ASK_ALWAYS = "Always" // ask.always
   const val ASK_NO = "No" // ask.no
@@ -105,6 +110,7 @@ object Copy {
     capability == Grants.NOTIFICATION_LOG -> "your notifications from the last day" // ask.thing.notificationLog
     capability == Grants.AUTO_CLAUDE -> "Claude, in the background" // ask.thing.autoClaude
     capability == Grants.AUTO_MANAGE -> "all your automations" // ask.thing.autoManage
+    capability == Grants.SHARE_LINKS -> "links to your apps" // ask.thing.shareLinks
     else -> capability
   }
 
@@ -125,6 +131,7 @@ object Copy {
     capability == Grants.NOTIFICATION_LOG -> "Your notifications" to "What every app told you in the last day, read by Claude when this runs. Kept on this phone." // ask.row.notificationLog
     capability == Grants.AUTO_CLAUDE -> "Claude in the background" to "Change your apps on its own, up to 3 times a day. You can undo it." // ask.row.autoClaude
     capability == Grants.AUTO_MANAGE -> "Your automations" to "See every app's automations, turn them on or off, and run them." // ask.row.autoManage
+    capability == Grants.SHARE_LINKS -> "Share your apps" to "Make a link to any of your apps. Anyone with the link can add the app and gets your changes." // ask.row.shareLinks
     else -> null
   }
 
@@ -143,6 +150,7 @@ object Copy {
     capability == Grants.NOTIFICATION_LOG -> "notifications_active"
     capability == Grants.AUTO_CLAUDE -> "auto_awesome"
     capability == Grants.AUTO_MANAGE -> "bolt"
+    capability == Grants.SHARE_LINKS -> "share"
     else -> "lock"
   }
 

@@ -41,7 +41,7 @@ object AskView {
     root.addView(icon, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
     val title = TextView(ctx).apply {
-      text = Copy.askTitle(appName, Copy.thing(ctx, capability))
+      text = Copy.askTitleFor(ctx, appName, capability)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f) // DESIGN type role `title`: 22 / 28
       setLineSpacing(0f, 28f / 22f)
       gravity = Gravity.CENTER_HORIZONTAL

@@ -999,6 +999,15 @@ onboarding list: the part before the colon is the name, the rest the reason.
 | `ask.row.photos` | Photos: Only the ones you pick. |
 | `ask.row.notifications` | Notifications from {source}: What they say, as they arrive. |
 
+Sharing links has its own title instead of `ask.title`. It is asked per app,
+for the person's own apps too, and never allowed for apps from other people.
+
+| Key | String |
+|---|---|
+| `ask.title.shareLinks` | {name} wants to share your apps as links. Allow? |
+| `ask.row.shareLinks` | Share your apps: Make a link to any of your apps. Anyone with the link can add the app and gets your changes. |
+| `ask.thing.shareLinks` | links to your apps |
+
 ### Taking permissions back (an app's long-press menu, Permissions)
 
 | Key | String |
