@@ -576,6 +576,12 @@ export default function HatchBar({
   const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden;
   const aw = awayFree && !resting ? awayShow(away, ANNOUNCED, front, Date.now()) : { show: away ? ('dot' as const) : ('none' as const), until: null };
   const lineOn = !!away && aw.show === 'line';
+  // The line just left: the idle label waits for it to fade out, so the two never overlap.
+  const lineWas = React.useRef(lineOn);
+  const lineLeft = lineWas.current && !lineOn;
+  React.useEffect(() => {
+    lineWas.current = lineOn;
+  }, [lineOn]);
   React.useEffect(() => {
     if (aw.until === null) return;
     const id = setTimeout(() => setAwayTick((n) => n + 1), Math.max(0, aw.until - Date.now()) + 16);
@@ -1148,7 +1154,8 @@ export default function HatchBar({
   if (view.kind === 'idle') {
     content = lineOn && away ? (
       // Working away, inside the pill: mark, lead dot, the line, and Open at the right end (like Undo).
-      <Animated.View key={away.key} entering={FadeIn.duration(M.duration.short)} exiting={FadeOut.duration(M.duration.short)} style={[styles.row, styles.fill]}>
+      // It fades in after whatever it replaces has gone (a previous line fades out first), never over it.
+      <Animated.View key={away.key} entering={FadeIn.duration(M.duration.short).delay(M.duration.short)} exiting={FadeOut.duration(M.duration.short)} style={[styles.row, styles.fill]}>
         <View style={[styles.row, styles.fill, { gap: t.space.sm, paddingLeft: t.space.md, paddingRight: away.actionLabel ? 0 : t.space.md }]}>
           <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y}>
             <WaveMark width={28} height={20} />
@@ -1179,7 +1186,7 @@ export default function HatchBar({
         ) : null}
       </Animated.View>
     ) : (
-      <View style={[styles.row, styles.fill]}>
+      <Animated.View key="idle" entering={lineLeft ? FadeIn.duration(M.duration.short).delay(M.duration.short) : undefined} style={[styles.row, styles.fill]}>
         <View accessible accessibilityRole="button" accessibilityLabel={S.barA11y} style={[styles.row, styles.center, styles.fill, { gap: t.space.sm }]}>
           <WaveMark width={28} height={20} />
           {appId === null && !undoFor && ui.bar.idleLabel ? <Text variant="label">{ui.bar.idleLabel}</Text> : null}
@@ -1208,7 +1215,7 @@ export default function HatchBar({
             <Animated.View style={[styles.drain, { backgroundColor: t.colors.onSecondaryContainer }, drainStyle]} />
           </Pressable>
         ) : null}
-      </View>
+      </Animated.View>
     );
   } else if (view.kind === 'typing') {
     content = (

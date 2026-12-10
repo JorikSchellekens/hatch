@@ -89,6 +89,7 @@ Look:
   finishes. Unlock later and go home: the "is ready" line shows for about 10 s then (not used
   up while the screen was off).
 - [ ] 11. TalkBack (optional): on the line, the actions menu has Dismiss.
+- [ ] 12. Clean swap (APK after fix/polish-1210). Watch the line shrink back after 10 s, and appear: the line's words fade out first, then "Ask Hatch" fades in (and the reverse); the two texts are never both readable on top of each other, even for a moment.
 ## Premium apps (APK after design/premium-apps, hatchd 0.8.12)
 
 Rules to compare against: sdk/miniapp-CLAUDE.md "Design: premium by default" (Avoid list and checklist).

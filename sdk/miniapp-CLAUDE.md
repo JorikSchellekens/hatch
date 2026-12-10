@@ -818,6 +818,7 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
   "invalid", "ID"), no exclamation marks, no emojis, sentence case.
 - **Everyone.** Light and dark come from the theme (never check the mode). No
   fixed heights on text. Every icon-only control has an `accessibilityLabel`.
+- **Labels and numbers never truncate.** No "Gram…": give the field room (its own row, `flex: 1`), shorten the label ("g in"), or stack label above value.
 
 **Avoid** (each makes an app look generic):
 - a tinted `Hero` card on top of a stack of `Card`s and a `List`, on every app;
@@ -861,7 +862,8 @@ you pictures of it. Fix what fails; do not explain it.
 3. Is it in the app's own colour, with one accent, and nothing from the Avoid list?
 4. Do the empty, loading, error and full states each look designed?
 5. Do presses feel physical (Press, haptics) and do changing values move?
-6. Would someone show it to a friend? If not, make the signature bolder and
+6. Is every label and number shown in full, with no "…", in the narrowest column?
+7. Would someone show it to a friend? If not, make the signature bolder and
    remove something.
 
 ### The logo: `icon.svg`
