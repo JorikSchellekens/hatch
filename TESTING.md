@@ -47,6 +47,22 @@ Look:
   finishes. Unlock later and go home: the "is ready" line shows for about 10 s then (not used
   up while the screen was off).
 - [ ] 11. TalkBack (optional): on the line, the actions menu has Dismiss.
+## Premium apps (APK after design/premium-apps, hatchd 0.8.12)
+
+Rules to compare against: sdk/miniapp-CLAUDE.md "Design: premium by default" (Avoid list and checklist).
+
+- [ ] Ask the bar for a new app, e.g. "a pomodoro timer" or "a budget for this month". When it opens:
+  can you name its one signature thing (a drawn dial, a filling shape, bars) in five seconds?
+- [ ] Its biggest text is the answer (time left, money left), much bigger than anything else.
+- [ ] It is in its own colour (the icon's hue), not the wallpaper teal.
+- [ ] None of: a tinted card on top of grey cards, a row of segmented buttons as the main control,
+  an empty state that is an icon in a circle, a thin grey slider, a column of text buttons.
+- [ ] Tapping its main control sinks a little and buzzes; values move rather than jump.
+- [ ] Older apps (Wean Off, Budget, Pomodoro, Plants, Tip Splitter) still open. Their segmented
+  buttons are now a pill track with a sliding thumb, sliders thicker, empty states a ghost row:
+  anything broken or cramped?
+- [ ] Drag a slider in an old app inside a scrolling screen: it follows the finger, the page does not scroll.
+- [ ] Trip Split (built in): open a trip. The amount you are owed or owe is the big number, bars per person, add row at the bottom.
 
 ## Opening an app without jank (APK after perf/open-jank)
 

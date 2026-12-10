@@ -27,6 +27,8 @@ export const tokens = {
 
   // fontFamily undefined = system default font, so the phone's own font choice wins.
   type: {
+    // The one big number or word an app is about (a count, an amount, time left). Light and tight.
+    hero:     { fontSize: 64, lineHeight: 72, fontWeight: '300', letterSpacing: -1.5 },
     display:  { fontSize: 36, lineHeight: 44, fontWeight: '400', letterSpacing: 0 },
     headline: { fontSize: 28, lineHeight: 36, fontWeight: '400', letterSpacing: 0 },
     title:    { fontSize: 22, lineHeight: 28, fontWeight: '400', letterSpacing: 0 },

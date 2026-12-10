@@ -13,10 +13,11 @@ Hatch rewrites this file on every update. Put nothing of your own here.
 
 1. **Read `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
    (the person's taste across all apps). Follow them.
-2. **New app: decide the product first** (see "Product first, then pixels"),
+2. **New app: decide the product and its signature first** (see "Product first, then pixels"),
    then write `app.json` so the icon shows up right away (a guessed one may
    already be there: fix its `name`, `icon` and `color`), then `icon.svg`.
-3. Make the change, aiming for premium (see "Design: premium by default").
+3. Make the change, aiming for premium (see "Design: premium by default"),
+   then run "The premium checklist" once over the code before you finish.
    Keep it working. Prefer editing over rewriting.
    Keep every action in `app.json` working (see Actions). If the app has a
    quick thing people do over and over and no actions yet, add them now.
@@ -298,8 +299,9 @@ Anything else fails with `"<name>" is not available in Hatch`.
 
 ## @hatch/kit
 
-Native-feeling Material You components, themed from the wallpaper, light and
-dark automatic. Use them for everything they cover. Icon names are Material
+Components themed from the wallpaper (or the app's own colour), light and dark
+automatic. Use them for structure and input; draw each app's signature yourself
+(see "Design"). Icon names are Material
 Community Icons.
 
 ```tsx
@@ -307,7 +309,7 @@ import {
   Screen, AppBar, Text, Button, Card, List, ListItem, Section, EmptyState,
   TextField, NumberField, Switch, Slider, SegmentedButtons, Chip, FAB, IconButton,
   Icon, Avatar, Badge, Divider, Progress, Dialog, Toast, Wave,
-  Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear,
+  Hero, StatCard, Grid, Tile, BarChart, Sparkline, Ring, Appear, Press,
   useTheme, useHaptics, useHatchBarInset, ThemeProvider,
   useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget,
   GroupSwitch, InviteButton,
@@ -325,12 +327,13 @@ import {
 - `<AppBar title onBack? actions?=[{icon, label, onPress}]>`: top bar, above `Screen`.
 
 **Content**
-- `<Text variant="display|headline|title|body|label|small" color="onSurface|onSurfaceVariant|primary|error">`
+- `<Text variant="hero|display|headline|title|body|label|small" color="onSurface|onSurfaceVariant|primary|error">`
 - `<Card variant="default|filled" onPress?>`: a group of content.
 - `<List>` with `<ListItem title supporting? icon? trailing? onPress?>` rows.
 - `<Section title?>`: a labelled group with section spacing.
-- `<EmptyState icon? title body? action?={label, onPress}>`: what goes here and how to add the first one (drawn as a small illustration).
-- `Hero`, `StatCard`, `Grid`, `Tile`, `BarChart`, `Sparkline`, `Ring`, `Appear`: see "Premium building blocks" below.
+- `<EmptyState icon? title body? action?={label, onPress} art?>`: what goes here and how to add the first one. `icon` draws a ghost row with it; `art` is your own drawing instead.
+- `<Press onPress onLongPress? haptic?="tap"|false accessibilityLabel>`: makes any drawing a tactile control (sinks with a spring, plays a haptic).
+- `<Hero label value unit caption icon tone>`: a tinted panel with a big value; `<StatCard label value unit icon tone>` in a `<Grid columns>`; `<Tile title subtitle image|icon tone>` for galleries; `<BarChart data={[{label, value}]} goal highlight>`, `<Sparkline data>`, `<Ring value={0..1} size>{children}</Ring>`; `<Appear index>` fades new rows in. Secondary detail, not the signature (see "Design").
 - `<Avatar label|icon size?>`, `<Badge value? visible?>`, `<Divider>`, `<Icon name size? color?>`
 
 **Input**
@@ -365,7 +368,7 @@ import {
   scrolling or not). Only a list you scroll yourself (`ScrollView`/`FlatList`
   inside `<Screen scroll={false}>`) needs it: `contentContainerStyle={{ paddingBottom: useHatchBarInset() }}`,
   so its last row ends above the bar. Never draw your own line, fade or bar at the bottom.
-- `<ThemeProvider seed="#hex">` around your root re-colours just this app.
+- `<ThemeProvider seed={COLOR}>` around your root gives this app its own colour (see "Design").
 
 ### Saving data: records
 
@@ -747,147 +750,116 @@ with code `ERR_HATCH_NOT_ALLOWED`) shows a calm sentence, not a crash.
 
 ## Design: premium by default
 
-Every app should look and feel like a paid app from a small, obsessive studio:
-calm, confident, obviously made for one person's real life, and clear in five
-seconds to someone who has never coded. Functional is not enough. Aim for
-premium on every turn, including small changes.
+Every app should feel like a paid app from a small, obsessive studio: it has
+one idea you remember, it looks like itself and not like a settings page, and
+someone who has never coded gets it in five seconds. A screen made of stock
+cards, rows and buttons is a sketch, not the app. This holds on every turn,
+small changes too. Decide fast: pick one direction and build it, do not weigh
+options.
 
 ### Product first, then pixels
 
-Before you write `index.tsx` for a new app (or a big change), decide these and
-write them as a 4-line "Product" block at the top of `NOTES.md`:
+Before `index.tsx` for a new app (or a big change), write a 4-line "Product"
+block at the top of `NOTES.md`:
 
-1. **Who and when.** One sentence: who uses this, in what moment ("at the
-   table, phone in one hand, the bill just came").
-2. **The one main job.** The single thing the screen exists for. Everything
-   else is secondary and smaller, or not there.
-3. **At a glance.** What the opening screen tells them without a tap: the
-   answer, the next thing due, today's progress. Put it at the top, big.
-4. **First run.** What they see with no data yet: an inviting empty state that
-   shows what the app will look like and how to start, never a blank screen or
-   a zero ("0.00", "0 habits").
+1. **Who and when.** One sentence: "at the table, phone in one hand, the bill just came".
+2. **The one job and the answer.** What the opening screen tells them without a
+   tap (the amount each pays, the next plant to water). It goes at the top, big.
+3. **The signature.** The one interaction or drawing this app is remembered by,
+   built for this app: a glass that fills as you tap it, a dial you turn to set
+   the tip, bars either side of a line for who owes whom, a plant that droops
+   when it is due. Everything else on the screen is quieter than it.
+4. **First run.** What they see with no data: the signature in its empty state
+   (an empty glass, the dial at 15 %) and one line saying how to start. Never a
+   blank screen or a lone "0".
 
-Then design the screen from the top down: the at-a-glance part (usually a
-`Hero`), the main action, then the details. Smart defaults over settings: pick
-sensible values (15 % tip, 8 rounds, water every 7 days) so the app is useful
-before anyone types. Prefill examples only when the person asked for them
-("reading, stretching" in the request means start with those habits).
+Smart defaults over settings: pick sensible values (15 % tip, a goal of 8,
+water every 7 days) so the app works before anyone types. No settings screen
+when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
+
+### The rules
+
+- **Type is the layout.** The answer in `variant="hero"` (64, light) or
+  `display`, its unit beside it in `title` `onSurfaceVariant`, labels in `label`
+  `onSurfaceVariant`. Three sizes on a screen, not six. Changing numbers use
+  `fontVariant: ['tabular-nums']`.
+- **Draw the point of the app.** The signature is your own drawing with
+  `react-native-svg` (paths, arcs, clip paths, gradients) or Views, in theme
+  colours, not a kit widget. Use `Ring`, `BarChart`, `Sparkline` only for
+  secondary detail.
+- **The app's own colour.** Wrap the root in `<ThemeProvider seed={COLOR}>`,
+  `const COLOR` = the hex in `app.json` `color` (the only hex in the app). Then
+  only theme roles: `primary` for the signature and the one main action,
+  tints of it (`primary` with `opacity`, `primaryContainer`) for the rest,
+  `tertiary` for a second meaning (owing, overdue). Never `'white'`, `'black'`.
+- **Space.** Screen edges `space.lg`, `space.xl` or more between blocks; let the
+  signature breathe. Group with space and quiet labels, not with a card around
+  everything. Spacing tokens only (4, 8, 12, 16, 24, 32).
+- **Motion that means something.** Values move to new values with the spatial
+  spring (`theme.motion.spring.spatial` with Reanimated `withSpring`): the
+  water rises, the dial settles, a new row `Appear`s. Nothing over 500 ms, no
+  motion for decoration, respect `useReducedMotion()`.
+- **Tactile.** Every custom control is wrapped in `<Press>` (sinks on press,
+  plays `tap`). `done` when a goal is reached or something finishes, `toggle` on
+  choices, `undo` on take-backs. Not on scrolling or typing.
+- **Every state designed.** Loading (keep the layout, no spinner flash), empty
+  (see First run; `<EmptyState art={...}>` can show a faded preview of the real
+  screen), error (calm line, what to do), and lots of data (100 rows, long names,
+  a 7-digit amount: `numberOfLines`, `adjustsFontSizeToFit`, a "Show all").
+- **Thumb and bar.** The main action in the bottom half: `Screen` `footer` or a
+  `FAB`, touch targets 48 dp, nothing hand-placed in the bottom
+  `useHatchBarInset()` area. Short apps fit one screen. One job per screen;
+  real separate screens use `@react-navigation/native-stack` or `bottom-tabs` (3 to 5).
+- **Words.** Warm, specific, short. Headings say what you get ("Each pays"),
+  buttons are verbs, numbers have units. No technical words ("error", "data",
+  "invalid", "ID"), no exclamation marks, no emojis, sentence case.
+- **Everyone.** Light and dark come from the theme (never check the mode). No
+  fixed heights on text. Every icon-only control has an `accessibilityLabel`.
+
+**Avoid** (each makes an app look generic):
+- a tinted `Hero` card on top of a stack of `Card`s and a `List`, on every app;
+- a row of `SegmentedButtons` or `Chip`s as the main control (a drawn dial,
+  big tappable numbers or a stepper read better);
+- an empty state that is only an icon in a circle with a sentence;
+- a grey `Slider` for a value people care about;
+- a column of text `Button`s, or a form of plain `TextField`s as the first thing
+  on screen (the answer first, inputs under it or in the `footer`);
+- `StatCard` grids of numbers nobody asked for; settings screens.
+
+### What excellent looks like
+
+Copy the moves, not the words. Full apps: `examples/water` (signature: a glass
+that fills when tapped, a day line, a week of small glasses) and
+`examples/trip-split` (the amount you are owed in hero type, balances as bars
+either side of a line, the add row in the footer).
+
+```tsx
+// A tool: the answer in hero type, a drawn control as the signature.
+<ThemeProvider seed={COLOR}>
+  <Screen top footer={<Button title="Share the split" variant="tonal" onPress={share} />}>
+    <Text variant="label" color="onSurfaceVariant">Each pays</Text>
+    <Text variant="hero" color="primary" style={tabular}>{fmt(each)}</Text>
+    <TipDial value={tip} onChange={setTip} />   {/* your own Svg arc, Press + haptics */}
+    <People count={n} onChange={setN} />         {/* big - 4 + with the count in display */}
+  </Screen>
+</ThemeProvider>
+
+// A tracker: today's progress is the drawing; tapping it logs.
+<Press onPress={log} accessibilityLabel="Log a glass"><GlassArt level={n / goal} /></Press>
+```
 
 ### The premium checklist
 
 Check every screen against this before you finish, and again when Hatch shows
-you pictures of it:
+you pictures of it. Fix what fails; do not explain it.
 
-- **Hierarchy:** one thing is clearly the biggest on the screen (the answer, the
-  count, the time left), usually `Hero` or `display` text. Labels are small and
-  quiet (`label`, `onSurfaceVariant`). Never several things shouting at once.
-- **Spacing rhythm:** screen edges `space.lg`, between blocks `space.xl`, inside
-  cards `space.lg`, related items `space.sm`. Generous, never cramped. Nothing
-  touches an edge or another element.
-- **One accent:** `primary` (or its container) carries the main thing and the
-  main action. Everything else sits on `surface` and `surfaceContainer*`. At
-  most one filled button per screen.
-- **Real states:** a designed empty state (`EmptyState` with an icon, a line that
-  says what goes here and a button), loading, and a calm line when something is
-  not allowed or not available. No "0", "null", "No data" as the first impression.
-- **Motion:** new rows `Appear`; numbers and progress move (`Ring` animates);
-  presses feel physical (the kit does it). Never over 500 ms.
-- **Copy:** warm, specific, short. Headings say what the person gets ("Each pays",
-  "Next to water"), buttons are verbs, numbers have units. No filler, no
-  exclamation marks.
-- **Not default-looking:** no screen that is just a stack of text fields and a
-  button. Inputs live in a card under the result; lists have leading icons or
-  avatars and a trailing value; big numbers use `tabular-nums`.
-- **Fits the thumb:** the main action is in the bottom half, a `FAB` or the
-  Screen's `footer`; touch targets at least 48 dp; short apps fit one screen
-  without scrolling.
-- **Clear of the Hatch bar:** nothing in the bottom `useHatchBarInset()` area and
-  nothing floating over content. `Screen`, `FAB` and `footer` do this for you; a
-  hand-placed absolute button at the bottom sits under the bar.
-
-### Premium building blocks
-
-The kit has the pieces premium screens are made of (full types in `kit.d.ts`):
-
-- `<Hero label value unit caption icon tone>{children}</Hero>`: the top of a
-  screen with one thing that matters most. A tinted panel with depth; children
-  sit under the value (a `Ring`, a `Sparkline`, a `Button`).
-- `<StatCard label value unit icon caption tone onPress>`: one number with its
-  label. Put 2 or 3 in a `<Grid columns={3}>`.
-- `<Grid columns gap>`: equal columns. With `<Tile title subtitle image|icon
-  tone selected onPress>` it is a gallery (plants, recipes, places, photos).
-- `<BarChart data={[{label, value}]} highlight goal format>` for "the last 7
-  days"; `<Sparkline data>` for a small trend inside a card or hero.
-- `<Ring value={0..1} size>{children}</Ring>`: progress with the number inside
-  (a habit's day, a timer, a goal).
-- `<Appear index>`: wrap list rows and cards so they fade and lift in; pass the
-  row index (only the first 3 stagger).
-- `<EmptyState icon title body action>` draws a small illustration around the
-  icon. Pick an icon that is the app's subject (`sprout`, `timer-outline`,
-  `calendar-heart`), not a generic one.
-- Tones: `primary` for the main thing, `tertiary` for a second highlight
-  (a streak, a warning that is not an error), `secondary` and `neutral` for the rest.
-
-### What excellent looks like
-
-Four screens in this style. Copy the structure, not the words.
-
-**A tracker (habits, water, mood).** At a glance: today's progress.
-
-```tsx
-<AppBar title="Habits" />
-<Screen>
-  <Hero label="Today" value={`${done}/${habits.length}`} caption={done === habits.length ? 'All done. Nice.' : `${habits.length - done} to go`}>
-    <BarChart data={week} goal={habits.length} />
-  </Hero>
-  <Grid columns={2}>
-    <StatCard icon="fire" label="Streak" value={streak} unit="days" tone="tertiary" />
-    <StatCard icon="calendar-check" label="This week" value={`${pct}%`} />
-  </Grid>
-  <Section title="Today">
-    <List>{habits.map((h, i) => (
-      <Appear key={h.id} index={i}>
-        <ListItem title={h.name} supporting={h.when} icon={h.icon} onPress={() => toggle(h)}
-          trailing={<Icon name={h.done ? 'check-circle' : 'circle-outline'} color={h.done ? 'primary' : 'onSurfaceVariant'} />} />
-      </Appear>))}
-    </List>
-  </Section>
-</Screen>
-<FAB icon="plus" label="New habit" onPress={add} />
-```
-
-**A tool (tip splitter, converter).** The answer is the hero; inputs sit under it.
-
-```tsx
-<Hero label="Each pays" value={fmt(each)} caption={`Total ${fmt(total)} with ${tip}% tip`} />
-<Card>
-  <NumberField label="Bill" value={bill} onChange={setBill} decimals={2} />
-  <SegmentedButtons value={String(tip)} onValueChange={(v) => setTip(Number(v))} options={[10, 15, 18, 20].map((p) => ({ value: String(p), label: `${p}%` }))} />
-  {/* people: a large - / count / + row, the count in `display` */}
-</Card>
-```
-
-**A collection (plants, recipes, places).** What needs attention first, then the rest as a gallery.
-
-```tsx
-<Hero label="Next to water" value={next.name} caption={`Today, then ${later.name} on ${day(later.due)}`} tone="tertiary" icon="water" />
-<Section title="All plants">
-  <Grid columns={2}>{plants.map((p, i) => (
-    <Appear key={p.id} index={i}><Tile title={p.name} subtitle={dueText(p)} icon="sprout" tone={p.due <= today ? 'tertiary' : 'secondary'} onPress={() => open(p)} /></Appear>))}
-  </Grid>
-</Section>
-```
-
-**A glance (calendar, weather, agenda).** One sentence that answers the question, then the detail.
-
-```tsx
-<Hero label="This weekend" value={`${events.length} plans`} caption="Saturday is busy. Sunday is free after 11." />
-{days.map((d) => (
-  <Section key={d.key} title={d.title}>
-    <List>{d.events.map((e, i) => <Appear key={e.id} index={i}><ListItem title={e.title} supporting={e.place} trailing={<Text variant="label" style={{ fontVariant: ['tabular-nums'] }}>{time(e.start)}</Text>} /></Appear>)}</List>
-  </Section>
-))}
-```
+1. Can I name the signature, and is it the most striking thing on screen?
+2. Is the answer the biggest text, in `hero` or `display`?
+3. Is it in the app's own colour, with one accent, and nothing from the Avoid list?
+4. Do the empty, loading, error and full states each look designed?
+5. Do presses feel physical (Press, haptics) and do changing values move?
+6. Would someone show it to a friend? If not, make the signature bolder and
+   remove something.
 
 ### The logo: `icon.svg`
 
@@ -921,72 +893,10 @@ simplicity), not a 2000s desktop icon or clip-art pictogram.
   (greens for plants, warm reds and oranges for workouts, blues for water and
   sleep). Avoid grey and very dark or very light colours: the tile is drawn from it.
 
-### Build from the kit
-
-- Use `@hatch/kit` for everything it has. Root every screen in `<Screen>`; it
-  handles the insets and the space for the Hatch bar. Never place content in the
-  bottom `useHatchBarInset()` area.
-- Drop to raw React Native, `react-native-svg` or Skia only for custom drawing
-  (a game board, a dial). Even then, take every colour, size and duration from
-  `useTheme()`.
-- No custom fonts, no images for UI chrome, no web-style layouts (no centred
-  columns with max-width, no hover states, no marketing banners).
-
-### Colour
-
-- Only theme roles: `colors.primary`, `colors.surface`, `colors.onSurface` and
-  so on. **Never a hex value, never `'white'` or `'black'`.** This is what makes
-  dark mode and "make everything more colourful" work for free.
-- The screen is `surface`. Groups sit on `surfaceContainerLow`. The one main
-  thing is `primary` or `primaryContainer`. Selected things are `secondaryContainer`.
-- For charts and series: `primary`, then `tertiary`, then `secondary`.
-- If the person asks for a specific colour for one app ("make it green"), set
-  `color` in `app.json` and wrap the root in `<ThemeProvider seed={thatColor}>`.
-  Do not paint components by hand.
-
-### Layout and type
-
-- One job per screen. For 2 to 5 views of one thing, use `SegmentedButtons`; for
-  real separate screens, `@react-navigation/native-stack` or
-  `@react-navigation/bottom-tabs` (3 to 5 tabs).
-- Only the spacing tokens (4, 8, 12, 16, 24, 32). Lists use `List` / `ListItem`;
-  settings-like options use `ListItem` with a trailing `Switch`.
-- Kit type roles only: `display`, `headline`, `title`, `body`, `label`, `small`.
-  Sentence case everywhere ("Split the bill", not "Split The Bill"). Changing
-  numbers use `style={{ fontVariant: ['tabular-nums'] }}`.
-
-### Words in the app
-
-- Plain, warm, short. Write what the person would say out loud. Buttons are
-  verbs: "Add", "Split", "Start", "Reset".
-- Never technical words in the UI: no "null", "error", "invalid input", "submit",
-  "data", "ID". Say "Add a name first", not "Name is required".
-- No emojis as icons or decoration. Use icons from the kit.
-- Errors: say what happened and what to do, calmly. "Couldn't reach the
-  weather. Try again in a minute."
-
-### Motion, haptics, everyone
-
-- Springs from the tokens: `{mass: 1, stiffness: 380, damping: 31}` for
-  movement, `{mass: 1, stiffness: 1600, damping: 80}` for fades. No custom easing.
-- Haptics through `useHaptics()`: `tap` on important presses, `toggle` on
-  switches, `done` when something finishes. Not on every touch.
-- The `Wave` is Hatch's signature: listening, loading or a celebration, at most
-  once per screen.
-- Light and dark are automatic; never check the mode to pick colours. Respect
-  the system font size (no fixed heights on text). Every icon-only button gets
-  an `accessibilityLabel`.
-
-### Before you finish
-
-Go through the premium checklist screen by screen. Then ask: would someone who
-has never coded understand it in five seconds, and would they want to show it to
-a friend? If not, remove something or make the main thing bigger.
-
 ## Memory
 
-- **`NOTES.md`** (this app): the "Product" block (who and when, the one main
-  job, at a glance, first run), then what the app is for, decisions made, what the person
+- **`NOTES.md`** (this app): the "Product" block (who and when, the one job
+  and its answer, the signature, first run), then what the app is for, decisions made, what the person
   liked or rejected, and the keys you store data under. Short bullet points,
   newest decisions win. Update it at the end of every turn that changed
   something. It outlives the conversation: a new conversation starts with only

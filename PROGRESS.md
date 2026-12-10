@@ -12,6 +12,26 @@
   ready"); "+N" is gone; StatusChip.tsx replaced by AwayDot.tsx. Tests: awayLine.test.ts,
   appStatus.test.mjs (4 new), kit appStatus.test.ts, client.test.ts. Phone checks: TESTING.md
   "The line above the bar".
+- 2026-12-10: Premium apps, not Material sketches (branch design/premium-apps, hatchd 0.8.12; owner:
+  "all the apps look a bit Material UI, low effort"). sdk/miniapp-CLAUDE.md "Design" rewritten
+  shorter (68,344 -> 64,984 chars; the Design section 12,547 -> 8,528): each app gets one
+  signature interaction or drawing (Product block line 3), hero type, the app's own colour
+  (`ThemeProvider seed={COLOR}`), meaningful springs, `Press` + haptics, every state designed, an
+  Avoid list (Hero-on-cards stacks, segmented rows, icon-in-circle empty states, grey sliders,
+  button walls), a 6-question checklist. New-app note and look-over prompt point at the signature
+  and Avoid list (no extra round trips: the look-over already exists). Kit (APK-only): type
+  token `hero` (64/72, 300); SegmentedButtons = track + springing primary thumb (role tab);
+  Slider = own thick track + pill handle + haptic per step (no community slider); EmptyState =
+  ghost row with the icon on a tile, `art` prop, filled action; Hero = gradient glow instead of
+  circles, value in `hero`; StatCard = inline icon + light display value; Ring animates (spring)
+  on a tint track; BarChart bars are primary tints; Section labels quiet; new `Press`. Examples
+  rebuilt to the bar: examples/water (a glass that fills when tapped, day line, week of glasses)
+  and examples/trip-split (amount owed in hero type, balance bars either side of a line, add
+  row in the footer). Render harness: shims/hatch.js now runs records on an in-memory engine
+  (it imported removed modules); fixtures kit-gallery, water-day, trip-lisbon, trip-new.
+  Pictures: research/premium/after-2026-12-10/. Phone check: TESTING.md "Premium apps".
+  Option not enabled: a second look-over pass (one more Claude turn, up to HATCH_REVIEW_MAX_MS
+  150 s) for every change, not just new apps: HATCH_REVIEW=all already does it.
 - 2026-12-09: Import re-homing (branch fix/import-rehome, no hatchd change). On the owner's phone
   Wean Off (`break-my-vaping`) showed no history: `data/vaping.puffs.jsonl` had meta owner `home`
   (a home widget logged first), so the v1 import put it in `home/vaping.puffs`. legacy.js now

@@ -51,9 +51,9 @@ const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line 
 // The Hatch agent (owner 2026-12-07): every request said on home is one turn here, in home's
 // session, and the agent decides what it is and does it. Nothing guesses before it.
 const PREMIUM =
-  `Make it premium: a finished, beautiful app someone would pay for, not a functional sketch. ` +
-  `First decide the product (who and when, the one main job, what the opening screen shows at a glance, the first run with no data), ` +
-  `then design it with "Design: premium by default" in CLAUDE.md. Check every screen against the premium checklist before you finish.`;
+  `Make it premium: a finished, beautiful app someone would pay for, not a stack of stock cards. ` +
+  `Decide the product and its one signature interaction or drawing at once (no weighing options), ` +
+  `then build it with "Design: premium by default" in CLAUDE.md and check it against the premium checklist and the Avoid list before you finish.`;
 const HATCH_NOTE = (taken) =>
   `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
   `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
@@ -894,7 +894,8 @@ export class Engine {
         `Look over the app you just made, as a demanding product designer would, before the person sees it.\n\n` +
         `${describeReport(test, 'Pictures of its screens')}\n` +
         (fs.existsSync(icon) ? `Its home screen icon, as Hatch draws it: ${icon} (read it too).\n` : '') +
-        `\nRead every picture. Check them against "The premium checklist" in CLAUDE.md. Then fix the three most visible problems, ` +
+        `\nRead every picture. Check them against "The premium checklist" and the Avoid list in CLAUDE.md. Then fix the three most visible problems ` +
+        `(a missing or timid signature, generic stock widgets, a weak hierarchy count first), ` +
         `in as few edits as you can (this pass is short: no new features, no rewrites). If it already meets the checklist, change nothing. ` +
         `Keep every action and saved key working. Reply with one short line for yourself, not for the person.`;
       const timeout = new Promise((_, reject) => {

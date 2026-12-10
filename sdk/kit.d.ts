@@ -23,7 +23,7 @@ declare module '@hatch/kit' {
   export type Colors = Record<ColorRole, string> & { inversePrimary: string; surfaceVariant: string };
 
   type TypeStyle = { fontSize: number; lineHeight: number; fontWeight: string; letterSpacing: number };
-  export type TextVariant = 'display' | 'headline' | 'title' | 'body' | 'label' | 'small';
+  export type TextVariant = 'hero' | 'display' | 'headline' | 'title' | 'body' | 'label' | 'small';
 
   export type Theme = {
     colors: Colors;
@@ -97,7 +97,8 @@ declare module '@hatch/kit' {
   export function ListItem(props: { title: string; supporting?: string; icon?: string; trailing?: React.ReactNode; onPress?: () => void }): React.JSX.Element;
   export function Section(props: { title?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
   /** With an icon: drawn as a small illustration (tinted disc, accent dots); `plain` for the bare icon. */
-  export function EmptyState(props: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean }): React.JSX.Element;
+  /** With `icon`: a ghost of the content to come with the icon on a tile. `art`: your own drawing instead (a faded preview of the real screen). */
+  export function EmptyState(props: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean; art?: React.ReactNode }): React.JSX.Element;
   export function Avatar(props: { label?: string; icon?: string; size?: number }): React.JSX.Element;
   export function Badge(props: { value?: number | string; visible?: boolean }): React.JSX.Element;
   export function Divider(props: Layout): React.JSX.Element;
@@ -136,6 +137,7 @@ declare module '@hatch/kit' {
     decimals?: number;
   } & Layout): React.JSX.Element;
   export function Switch(props: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean }): React.JSX.Element;
+  /** Thick track in primary, pill handle, a haptic tick per `step`. */
   export function Slider(props: { value: number; onValueChange: (v: number) => void; min?: number; max?: number; step?: number } & Layout): React.JSX.Element;
   export function SegmentedButtons<T extends string>(props: {
     value: T;
@@ -170,7 +172,7 @@ declare module '@hatch/kit' {
   export function useHaptics(): Record<HapticName, () => void>;
   export function playHaptic(name: HapticName): void;
 
-  // ---- premium building blocks (miniapp-CLAUDE.md "Premium building blocks") --
+  // ---- premium building blocks (miniapp-CLAUDE.md "@hatch/kit" and "Design") --
 
   /** Container colours: primary, secondary, tertiary, or neutral (surface greys). */
   export type Tone = 'primary' | 'secondary' | 'tertiary' | 'neutral';
@@ -188,6 +190,8 @@ declare module '@hatch/kit' {
   export function Sparkline(props: { data: number[]; height?: number; color?: 'primary' | 'tertiary' | 'secondary' } & Layout): React.JSX.Element;
   /** Progress ring for 0..1 with anything in the middle (a count, time left). */
   export function Ring(props: { value: number; size?: number; thickness?: number; color?: 'primary' | 'tertiary' | 'secondary'; children?: React.ReactNode } & Layout): React.JSX.Element;
+  /** Makes anything a tactile control: sinks on press with a spring and plays a haptic (`tap` by default, false for none). */
+  export function Press(props: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; accessibilityLabel?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
   /** Fades and lifts children in on first show; pass `index` in lists (only the first 3 stagger). */
   export function Appear(props: { index?: number; children?: React.ReactNode } & Layout): React.JSX.Element;
 
