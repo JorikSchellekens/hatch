@@ -24,6 +24,25 @@ icons went blank (only the "made with Hatch" dot left).
        in the first frame, none blank.
 6. [ ] If any icon is blank: note which, what you did just before, and run
        `adb shell run-as dev.hatch ls -R cache/app-icons | head -50`.
+## Shelf gaps: share links as text, Hatch links in apps, clipboard ask, FAB, keyboard (APK after feat/app-links-api)
+
+Not compiled with Gradle here (no build run); nothing has run on a phone yet.
+
+- [ ] 1. In a new app of yours: "show the share link of Chores". It asks "<App> wants to share
+  your apps as links. Allow?". Always: the link shows; asking again gives the same link.
+  No: the app says it could not, nothing is shared.
+- [ ] 2. On a second phone, an app calls `hatch.device.openUrl(link)` with that link: Hatch's
+  "Someone shared Chores. Add it?" opens (not Chrome). Add it: Chores installs locked.
+  Same for a group invite link (/j/): the join question opens.
+- [ ] 3. An app of yours reads the clipboard (Paste button): "<App> wants to read what you
+  copied. Allow?". No: nothing is read. Copy buttons (setStringAsync) never ask.
+- [ ] 4. An app with a kit FAB and a long list: scroll down, the FAB slides off to the right;
+  scroll up or reach the end, it comes back. Open Add someone (QR dialog): no FAB over it.
+- [ ] 5. Keyboard up on a kit text field (Group Switch name field): tap a button just above
+  the keys (around 540,1370 on the S23): the button presses, the bar does not open. The bar
+  pill is gone while that keyboard is up and back when it closes.
+
+---
 
 ## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
 

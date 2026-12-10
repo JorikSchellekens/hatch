@@ -1193,6 +1193,14 @@
   "Overnight".
 
 ## Done
+### Shelf gaps (2026-12-10, feat/app-links-api)
+- `hatch.share.link(appId)`: the share link as a string (same link Share sends, made or reused). New personal grant `shareLinks`, asked once per app, never for received apps.
+- `hatch.device.openUrl` on a Hatch link (/a/, /j/) starts ShareLinkActivity / JoinActivity explicitly, so the receive or join question opens even if Android would pick the browser.
+- expo-clipboard reads (`get*Async`) go through a personal grant `clipboard` (app/src/runtime/clipboard.ts); copying and `has*Async` stay open.
+- Kit FAB slides away while scrolling down and while a kit dialog is open (overlays.ts).
+- Hatch bar: the idle bar steps aside while an app's own field has the keyboard (it rode the keyboard and took taps above the keys).
+- Not done: a "shipped" flag on miniApps.list (owner: built-in apps count as yours). Sending an app to a group inside Hatch without links: design/SHARE_TO_GROUP.md (needs a packages/bare record type).
+- Icons for other phones: no new API; `miniApps.icon` file read as a base64 data URI (sdk/miniapp-CLAUDE.md). Its size per icon needs measuring on the S23.
 ### One search in the drawer (2026-12-10, fix/drawer-one-bar)
 - Kit `useHatchBarAside(on)`: while on, the Hatch bar's idle pill fades out (motion short) and takes no touches; typing, working, done, Undo and the sheet still show. Home calls it with `drawerOpen`, so the drawer's field is the only search on screen. A home that does not call it is unchanged.
 - ItemCell: a release more than SLOP from the press is never a tap (a fast swipe right after home restarted, build 248, opened the icon it started on). Why JS saw no move for those swipes is not known yet: needs a touch log on the S23.
@@ -1892,6 +1900,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
 
 ## Known issues
+- Clipboard grant is a JS-level gate like GATED_MODULES: an app that reaches `globalThis.expo.modules.ExpoClipboard` directly skips it. A native check needs a patch to expo-clipboard.
 - A4, transitions: a third-party launcher cannot use Quickstep's window morph (icon to app and back,
   swipe-up-to-home animation into the icon). Opening uses ActivityOptions.makeScaleUpAnimation from
   the icon rect; going home uses the system's default animation. Recents stays the system's.
