@@ -8,11 +8,25 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
-import babel from '@babel/core';
-// Static imports (not require.resolve paths), so the v2 engine can ship hatchd
-// as one file built with `bun build` (scripts/engine/build-hatchd.sh).
-import workletsPlugin from 'react-native-worklets/plugin/index.js';
-import blockScopingPlugin from '@babel/plugin-transform-block-scoping';
+// Babel and its plugins load at the first build, not when hatchd starts: they
+// were most of hatchd's own module loading (Mac, 2026-12-10, median of 12
+// starts to ready: node 227 -> 159 ms, the v2 one-file bun build 254 -> 221 ms;
+// the phone needs measuring). Import specifiers, not
+// require.resolve paths, so `bun build` still puts them in the v2 engine's one
+// file (hatchd/build-v2.mjs).
+let babelTools = null;
+function loadBabel() {
+  babelTools ??= Promise.all([
+    import('@babel/core'),
+    import('react-native-worklets/plugin/index.js'),
+    import('@babel/plugin-transform-block-scoping'),
+  ]).then(([core, worklets, blockScoping]) => ({
+    babel: core.default ?? core,
+    workletsPlugin: worklets.default ?? worklets,
+    blockScopingPlugin: blockScoping.default ?? blockScoping,
+  }));
+  return babelTools;
+}
 import externalsJson from './externals.json' with { type: 'json' };
 import workerExternalsJson from './worker-externals.json' with { type: 'json' };
 
@@ -81,6 +95,7 @@ const workletTransform = (stats) => ({
         target: TARGET,
         sourcefile: path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path),
       });
+      const { babel, workletsPlugin } = await loadBabel();
       const out = await babel.transformAsync(stripped.code, {
         filename: args.path,
         babelrc: false,
@@ -179,6 +194,7 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
   // in a loop all see the last value. esbuild's own interop helper (__copyProps)
   // depends on that, so every named import resolved to the last export.
   // Lower block scoping to var + closures, as Metro's preset does for Hermes.
+  const { babel, blockScopingPlugin } = await loadBabel();
   const lowered = await babel.transformAsync(result.outputFiles[0].text, {
     babelrc: false,
     configFile: false,
