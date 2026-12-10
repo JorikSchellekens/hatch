@@ -388,9 +388,13 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.allow.dndAccess` | Works once you allow Do Not Disturb access |
 | `bar.allow.calendar` | Works once you allow the calendar |
 | `bar.allow.bluetooth` | Works once you allow nearby devices |
+| `bar.allow.photos` | Works once you allow photos |
 | `bar.allow.grant` | Starts once you allow it |
 | `bar.allow.apps` | Starts once you allow it to see which apps you open |
 | `bar.allow.place` | Starts once you allow it to use your places |
+| `bar.allow.media` | Starts once you allow it to see new screenshots and photos |
+| `bar.allow.nearby` | Starts once you allow it to look up places near you |
+| `bar.allow.notificationLog` | Starts once you allow it to read your notifications |
 | `bar.allow.notificationsFrom` | Starts once you allow it to read {app} notifications |
 | `bar.undo` | Undo |
 | `bar.undone` | Undone. {name} is back how it was. |
@@ -398,9 +402,12 @@ Fallback lines, used when there is no paraphrase or for each step:
 
 ### Working away (an app changed while you are somewhere else)
 
-A small line 8 dp above the idle pill, on home and in other apps (DESIGN 7,
-"Working away"). It names the most pressing app: needs you, then ready, then
-working. Tap opens that app. `{name}` is the app's name as the person named it.
+One line inside the idle pill, on home and in other apps (DESIGN 7, "Working
+away"; design/READY_PILL_AUDIT.md). It talks about the most pressing group:
+needs you, then ready, then working, and names the newest app in it. Several in
+the group collapse into one line. Work nobody asked for (the after-update fix)
+never shows here. "Open" opens the app named first. `{name}` is the app's name
+as the person named it.
 
 | Key | String |
 |---|---|
@@ -408,15 +415,18 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `bar.away.changing` | Changing {name}… |
 | `bar.away.many` | {count} changes working… |
 | `bar.away.ready` | {name} is ready |
+| `bar.away.readyTwo` | {name} and {name2} are ready |
+| `bar.away.readyMany` | {name} and {count} more are ready |
+| `bar.away.needsMany` | {name} and {count} more need you |
 | `bar.away.failed` | {name}: that change didn't work |
 | `bar.away.removed` | {name} didn't work out (a new app that never worked, so it has no icon) |
 | `bar.away.interrupted` | {name} stopped halfway |
 | `bar.away.signin` | Sign in to finish {name} |
 | `bar.away.limit` | {name} is waiting for Claude |
-| `bar.away.more` | +{count} (other apps with news, after the line) |
 | `bar.away.open` | Open |
 | `bar.away.tryAgain` | Try again (puts the words back in the bar) |
 | `bar.away.a11yOpen` | {line}. Open it |
+| `bar.away.dismiss` | Dismiss (accessibility action; a sideways or downward swipe on the pill does the same) |
 
 ### Actions (an app's action run from the bar, SPEC 6.8)
 
@@ -467,6 +477,8 @@ working. Tap opens that app. `{name}` is the app's name as the person named it.
 | `auto.when.appOpened` | when you open {app} |
 | `auto.when.notificationSays` | when {app} says "{words}" / when {app} says <= {number} |
 | `auto.when.calendar` | when events start / when events end / {count} min before events |
+| `auto.when.media` | when you take a screenshot / when you take a photo |
+| `auto.when.placeKind` | when you're near a pharmacy / when you leave a pharmacy (atm: a cash machine, post: a post office) |
 | `auto.when.event` | on {app} {event} |
 | `auto.when.manual` | when you run it |
 
@@ -796,6 +808,8 @@ chat and History is `fixing.request`.
 | `drawer.noMatch` | No apps called "{query}" |
 | `drawer.make` | Make: {query} |
 | `drawer.ask` | Ask: {query} (a question or an automation: "what automations do I have", "remind me at 9"; sent without forcing a new app) |
+| `drawer.search` | Search apps or ask Hatch |
+| `drawer.search.clear` | Clear search |
 | `home.a11y.madeBadge` | Made with Hatch |
 
 ---
@@ -1135,6 +1149,8 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.auto.timer` | Tap to start a {minutes} min timer |
 | `notify.auto.alarm` | Tap to set an alarm for {time} |
 | `notify.auto.claudeDone` | {app}: {what changed} (with Undo) |
+| `notify.expired.title` | {name} is put away (quiet, when an app's "expires" time comes) |
+| `notify.expired.body` | Its time was up. Bring it back from Recently removed. |
 | `notify.auto.claudeLimit` | Skipped: Claude already ran 3 times today |
 | `notify.auto.claudeFailed` | Claude couldn't change {app} this time |
 | `notify.auto.claudeOff` | Claude couldn't start, Hatch's engine is off |
@@ -1144,10 +1160,16 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `ask.thing.autoPhone` | your sound, Do Not Disturb and torch |
 | `ask.thing.autoPlace` | when you arrive or leave places |
 | `ask.thing.autoApps` | which apps you open |
+| `ask.thing.autoMedia` | your new screenshots and photos |
+| `ask.thing.autoNearby` | when you're near a kind of place |
+| `ask.thing.notificationLog` | your notifications from the last day |
 | `ask.thing.autoClaude` | Claude, in the background |
 | `ask.thing.autoManage` | all your automations |
 | `ask.row.autoPlace` | Places / When you arrive or leave a place you saved. |
 | `ask.row.autoApps` | Apps you open / When you open an app from home. |
+| `ask.row.autoMedia` | New screenshots and photos / Each new one, as you take it. Older pictures stay private. |
+| `ask.row.autoNearby` | Places near you / When you're near a kind of place, like a pharmacy. Hatch looks up your rough area on OpenStreetMap. |
+| `ask.row.notificationLog` | Your notifications / What every app told you in the last day, read by Claude when this runs. Kept on this phone. |
 | `ask.row.autoClaude` | Claude in the background / Change your apps on its own, up to 3 times a day. You can undo it. |
 | `ask.row.autoManage` | Your automations / See every app's automations, turn them on or off, and run them. |
 | `automations.title` | Automations |
@@ -1171,9 +1193,9 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `automations.setup.open` | Open |
 | `automations.manageNo` | Allow Automations to see your automations to use it. |
 | `automations.tryAgain` | Try again |
-| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names |
+| `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names / Allow photos, for rules on new screenshots |
 | `automations.run.*` | Didn't run: not {state} / Didn't run: waiting for your OK / Skipped: it just ran / Skipped: ran too often this hour / Missed: the phone was off / Turned off from the notification / {what it did} (run by hand) |
 | `automations.run.play.*` | Opened {app}. Couldn't start the song without notification access / Opened {app}. Can't tell if it played without notification access / Opened {app}, but it didn't start playing (a play step is only "played music" when Hatch saw it play) |
-| `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices) |
+| `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices, photos) |
 | `kit.needsAccess.allow` | Allow |
 | `toast.copied` | Copied |

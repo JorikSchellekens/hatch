@@ -14,6 +14,7 @@ function make(opts = {}) {
     now: () => ++t,
     onNotice: (n) => notices.push(n),
     onChange: (items) => changes.push(items),
+    timers: null,
     ...opts,
   });
   return { s, notices, changes, posts: () => notices.filter((n) => n.op === 'post') };
@@ -210,4 +211,73 @@ test('an app the turn removed gets no ready line and no notification; Remove fro
   s.observe(done('r4', 'notes'));
   s.observe({ type: 'appRemoved', appId: 'notes' });
   expect(states(s).notes).toBeUndefined();
+});
+
+test('the after-update fix is quiet: working on the icon only, then gone, with no ready, needs or notification', () => {
+  const { s, posts } = make();
+  s.observe({ ...started('u1', 'chat', 'Nearby Chat'), afterUpdate: true });
+  expect(s.list()).toMatchObject([{ appId: 'chat', state: 'working', unasked: true }]);
+  s.observe(done('u1', 'chat', '4a83a39'));
+  expect(states(s)).toEqual({});
+  s.observe({ ...started('u2', 'movies', 'Movies'), afterUpdate: true });
+  s.observe({ type: 'touching', requestId: 'u2', appId: 'home2', name: 'Other' });
+  expect(s.list().every((e) => e.unasked)).toBe(true);
+  s.observe({ type: 'error', requestId: 'u2', appId: 'movies', message: 'no' });
+  expect(states(s)).toEqual({});
+  s.observe({ ...started('u3', 'notes', 'Notes'), afterUpdate: true });
+  s.observe({ type: 'needs', requestId: 'u3', kind: 'limit' });
+  expect(states(s)).toEqual({});
+  expect(posts()).toEqual([]);
+  // A change the owner asked for still gets its ready line.
+  s.observe(started('r1', 'tip', 'Tip Splitter'));
+  s.observe(done('r1', 'tip'));
+  expect(states(s)).toEqual({ tip: 'ready' });
+});
+
+test('ready goes by itself after readyFor; needs you stays until seen or dismissed', () => {
+  let now = 0;
+  const notices = [];
+  const s = new AppStatus({ now: () => now, onNotice: (n) => notices.push(n), timers: null, readyFor: 1000 });
+  s.observe(started('r1', 'tip', 'Tip Splitter'));
+  s.observe(done('r1', 'tip'));
+  s.observe(started('r2', 'water', 'Water'));
+  s.observe({ type: 'error', requestId: 'r2', appId: 'water', message: 'no' });
+  now = 999;
+  expect(states(s)).toEqual({ tip: 'ready', water: 'needs:failed' });
+  now = 1000;
+  // Hidden from the list at once; the timer (here: expire()) drops it and its notification.
+  expect(states(s)).toEqual({ water: 'needs:failed' });
+  s.expire();
+  expect(notices.at(-1)).toEqual({ op: 'cancel', appId: 'tip' });
+  now = 10 ** 9;
+  s.expire();
+  expect(states(s)).toEqual({ water: 'needs:failed' });
+  // Swiped away in the bar (client sends seen).
+  s.seen('water');
+  expect(states(s)).toEqual({});
+});
+
+test('the expiry timer is armed for the oldest ready entry', () => {
+  let now = 0;
+  const set = [];
+  const s = new AppStatus({ now: () => now, timers: { set: (fn, ms) => (set.push(ms), { fn }), clear: () => {} }, readyFor: 5000 });
+  s.observe(started('r1', 'tip', 'Tip Splitter'));
+  now = 100;
+  s.observe(done('r1', 'tip'));
+  expect(set.at(-1)).toBe(5000);
+});
+
+test('restart: an old ready entry and an unasked working one are dropped', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'appstatus-'));
+  const file = path.join(dir, 's.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify([
+      { appId: 'old', name: 'Old', state: 'ready', isNew: false, why: null, removed: false, text: '', t: 0 },
+      { appId: 'fix', name: 'Fix', state: 'working', isNew: false, why: null, removed: false, text: '', t: 0, unasked: true },
+      { appId: 'mine', name: 'Mine', state: 'working', isNew: false, why: null, removed: false, text: '', t: 0 },
+    ])
+  );
+  const s = new AppStatus({ file, now: () => 10 ** 9, timers: null }).load();
+  expect(states(s)).toEqual({ mine: 'needs:interrupted' });
 });

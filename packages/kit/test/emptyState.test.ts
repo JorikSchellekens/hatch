@@ -14,8 +14,8 @@ test('every illustration shape lies inside the art box', () => {
     expect(s.x + s.w).toBeLessThanOrEqual(EMPTY_ART.box.w);
     expect(s.y + s.h).toBeLessThanOrEqual(EMPTY_ART.box.h);
   }
-  // The icon fits its disc.
-  expect(EMPTY_ART.icon).toBeLessThan(EMPTY_ART.disc.d);
+  // The icon fits its tile.
+  expect(EMPTY_ART.icon).toBeLessThan(EMPTY_ART.tile.w);
 });
 
 test('the art box clips, and the words are a separate block under it', () => {

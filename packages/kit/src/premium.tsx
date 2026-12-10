@@ -2,12 +2,13 @@
 // default"): a hero panel, stat cards, a grid and tiles for galleries, two small
 // charts, a progress ring and a list-enter animation. Every colour, size and
 // duration comes from the theme, so theme.json and dark mode keep working.
-// Documented in sdk/kit.d.ts and sdk/miniapp-CLAUDE.md ("Premium building blocks").
+// Documented in sdk/kit.d.ts and sdk/miniapp-CLAUDE.md ("@hatch/kit", "Design").
 import React from 'react';
 import { Image, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon as PaperIcon } from 'react-native-paper';
-import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg';
+import Animated, { useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import { playHaptic, type HapticName } from './extra';
 import { useTheme, type Theme } from './theme';
 import { Text } from './components';
 import { tagKind, useTag, type HatchSource } from './registry';
@@ -26,6 +27,7 @@ function toneColors(t: Theme, tone: Tone) {
 }
 
 const tabular = { fontVariant: ['tabular-nums' as const] };
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 /**
  * The top of a screen that has one number or one thing that matters most: a
@@ -45,16 +47,24 @@ export function Hero({
 }: { label?: string; value?: string | number; unit?: string; caption?: string; icon?: string; tone?: Tone; children?: React.ReactNode } & Layout & Src) {
   const t = useTheme();
   const k = toneColors(t, tone);
+  const glow = 'hero' + React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const tag = useTag('card', 'Hero', { label, value: value == null ? undefined : String(value) }, hatchSource, style ?? { borderRadius: t.radius.lg });
   return (
     <View ref={tag as any} collapsable={false} style={[{ backgroundColor: k.bg, borderRadius: t.radius.lg, padding: t.space.xl, gap: t.space.sm, overflow: 'hidden' }, style]}>
-      <View pointerEvents="none" style={{ position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -70, top: -90, backgroundColor: k.accent, opacity: t.dark ? 0.16 : 0.09 }} />
-      <View pointerEvents="none" style={{ position: 'absolute', width: 120, height: 120, borderRadius: 60, right: 40, top: 40, backgroundColor: k.accent, opacity: t.dark ? 0.1 : 0.06 }} />
+      <Svg pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} width="100%" height="100%">
+        <Defs>
+          <SvgGradient id={glow} x1="1" y1="0" x2="0.2" y2="1">
+            <Stop offset="0" stopColor={k.accent} stopOpacity={t.dark ? 0.32 : 0.2} />
+            <Stop offset="1" stopColor={k.accent} stopOpacity={0} />
+          </SvgGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${glow})`} />
+      </Svg>
       {label || icon ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           {icon ? <PaperIcon source={icon} size={18} color={k.fg} /> : null}
           {label ? (
-            <Text variant="label" style={{ color: k.fg, opacity: 0.8 }}>
+            <Text variant="label" style={{ color: k.fg, opacity: 0.75, letterSpacing: 0.4 }}>
               {label}
             </Text>
           ) : null}
@@ -62,11 +72,11 @@ export function Hero({
       ) : null}
       {value != null ? (
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.xs }}>
-          <Text variant="display" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ flexShrink: 1, color: k.fg, fontSize: t.type.display.fontSize * 1.5, lineHeight: t.type.display.lineHeight * 1.45, fontWeight: '500', letterSpacing: -1 }, tabular]}>
+          <Text variant="hero" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5} style={[{ flexShrink: 1, color: k.fg }, tabular]}>
             {value}
           </Text>
           {unit ? (
-            <Text variant="title" style={{ color: k.fg, opacity: 0.75 }}>
+            <Text variant="title" style={{ color: k.fg, opacity: 0.6 }}>
               {unit}
             </Text>
           ) : null}
@@ -101,25 +111,23 @@ export function StatCard({
   const bg = tone === 'neutral' ? t.colors.surfaceContainerLow : k.bg;
   const fg = tone === 'neutral' ? t.colors.onSurface : k.fg;
   const body = (
-    <View style={{ padding: t.space.lg, gap: t.space.xs, minHeight: 96 }}>
-      {icon ? (
-        <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: tone === 'neutral' ? t.colors.secondaryContainer : t.colors.surface, marginBottom: t.space.xs }}>
-          <PaperIcon source={icon} size={18} color={tone === 'neutral' ? t.colors.onSecondaryContainer : k.accent} />
-        </View>
-      ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 3 }}>
-        <Text variant="headline" style={[{ color: fg, fontWeight: '500' }, tabular]} numberOfLines={1}>
+    <View style={{ padding: t.space.lg, gap: t.space.xs, minHeight: 96, justifyContent: 'space-between' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
+        {icon ? <PaperIcon source={icon} size={16} color={tone === 'neutral' ? t.colors.primary : k.accent} /> : null}
+        <Text variant="label" style={{ flexShrink: 1, color: fg, opacity: 0.75 }} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+        <Text variant="display" style={[{ color: fg, fontWeight: '300', letterSpacing: -0.8 }, tabular]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
           {value}
         </Text>
         {unit ? (
-          <Text variant="label" style={{ color: fg, opacity: 0.7 }}>
+          <Text variant="label" style={{ color: fg, opacity: 0.6 }}>
             {unit}
           </Text>
         ) : null}
       </View>
-      <Text variant="label" style={{ color: fg, opacity: 0.75 }} numberOfLines={2}>
-        {label}
-      </Text>
       {caption ? (
         <Text variant="small" style={{ color: fg, opacity: 0.6 }} numberOfLines={2}>
           {caption}
@@ -250,7 +258,7 @@ export function BarChart({
     <View ref={tag as any} collapsable={false} style={[{ gap: t.space.sm }, style]} accessibilityLabel={data.map((d) => `${d.label} ${format ? format(d.value) : d.value}`).join(', ')}>
       <View style={{ height, flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
         {goal != null && w > 0 ? (
-          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: (goal / max) * height, borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: t.colors.outline }} />
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: (goal / max) * height, borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: t.colors.outlineVariant }} />
         ) : null}
         {data.map((d, i) => {
           const h = Math.max(6, (d.value / max) * height);
@@ -262,7 +270,7 @@ export function BarChart({
                   {format ? format(d.value) : String(d.value)}
                 </Text>
               ) : null}
-              <View style={{ width: '100%', maxWidth: 36, height: h, borderRadius: Math.min(10, h / 2), backgroundColor: on ? t.colors.primary : t.colors.secondaryContainer }} />
+              <View style={{ width: '100%', maxWidth: 36, height: h, borderRadius: Math.min(10, h / 2), backgroundColor: t.colors.primary, opacity: on ? 1 : 0.22 }} />
             </View>
           );
         })}
@@ -332,13 +340,18 @@ export function Ring({
   const r = (size - sw) / 2;
   const circ = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  const reduced = useReducedMotion();
+  const p = useSharedValue(reduced ? v : 0);
+  React.useEffect(() => {
+    p.value = reduced ? v : withSpring(v, t.motion.spring.spatial);
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arc = useAnimatedProps(() => ({ strokeDashoffset: circ * (1 - p.value), strokeOpacity: p.value > 0.001 ? 1 : 0 }));
+  const c = t.colors[color];
   return (
     <View ref={tag as any} collapsable={false} style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(v * 100) }}>
       <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
-        <Circle cx={size / 2} cy={size / 2} r={r} stroke={t.colors.surfaceContainerHighest} strokeWidth={sw} fill="none" />
-        {v > 0 ? (
-          <Circle cx={size / 2} cy={size / 2} r={r} stroke={t.colors[color]} strokeWidth={sw} fill="none" strokeLinecap="round" strokeDasharray={`${circ} ${circ}`} strokeDashoffset={circ * (1 - v)} />
-        ) : null}
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={c} strokeOpacity={0.16} strokeWidth={sw} fill="none" />
+        <AnimatedCircle cx={size / 2} cy={size / 2} r={r} stroke={c} strokeWidth={sw} fill="none" strokeLinecap="round" strokeDasharray={`${circ} ${circ}`} animatedProps={arc} />
       </Svg>
       <View style={{ alignItems: 'center', justifyContent: 'center', padding: sw * 1.5 }}>{children}</View>
     </View>
@@ -362,3 +375,46 @@ export function Appear({ index = 0, children, style }: { index?: number; childre
   const anim = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ translateY: (1 - p.value) * 8 }] }));
   return <Animated.View style={[anim, style]}>{children}</Animated.View>;
 }
+
+/**
+ * Makes anything a tactile control: it sinks a little on press (a spring) and
+ * plays a haptic (`tap` unless `haptic` says otherwise, `false` for none). For
+ * custom-drawn buttons, cards, dials and big numbers you tap.
+ */
+export function Press({
+  onPress,
+  onLongPress,
+  haptic = 'tap',
+  disabled,
+  accessibilityLabel,
+  children,
+  style,
+  hatchSource,
+}: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; accessibilityLabel?: string; children?: React.ReactNode } & Layout & Src) {
+  const t = useTheme();
+  const reduced = useReducedMotion();
+  const s = useSharedValue(1);
+  const tag = useTag('button', 'Press', { accessibilityLabel }, hatchSource, style);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+  const to = (v: number) => {
+    if (!reduced) s.value = withSpring(v, t.motion.spring.spatialFast);
+  };
+  return (
+    <Pressable
+      ref={tag as any}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPressIn={() => to(0.96)}
+      onPressOut={() => to(1)}
+      onPress={() => {
+        if (haptic) playHaptic(haptic);
+        onPress?.();
+      }}
+      onLongPress={onLongPress}
+    >
+      <Animated.View style={[anim, style]}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+tagKind(Press, 'button');

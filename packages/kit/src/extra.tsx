@@ -1,7 +1,8 @@
 // More kit components (SPEC 6.3), all on react-native-paper, themed by the
 // kit's ThemeProvider. Names and props are documented in sdk/kit.d.ts.
 import React from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { PanResponder, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import {
   ActivityIndicator,
   Avatar as PaperAvatar,
@@ -14,11 +15,9 @@ import {
   IconButton as PaperIconButton,
   Portal,
   ProgressBar,
-  SegmentedButtons as PaperSegmented,
   Snackbar,
   Switch as PaperSwitch,
 } from 'react-native-paper';
-import RNSlider from '@react-native-community/slider';
 import * as Haptics from 'expo-haptics';
 import { requireOptionalNativeModule } from 'expo';
 import { tokens } from './tokens';
@@ -133,7 +132,7 @@ export function Section({ title, children, style }: { title?: string; children?:
   return (
     <View style={[{ gap: t.space.sm, marginTop: t.space.md }, style]}>
       {title ? (
-        <Text variant="label" color="primary" style={{ marginLeft: t.space.xs }}>
+        <Text variant="label" color="onSurfaceVariant" style={{ marginLeft: t.space.xs, letterSpacing: 0.4 }}>
           {title}
         </Text>
       ) : null}
@@ -142,14 +141,20 @@ export function Section({ title, children, style }: { title?: string; children?:
   );
 }
 
+/** One shape of EmptyState's illustration, placed inside its clipped art box. */
+const artShape = (s: { x: number; y: number; w: number; h: number; r: number }, backgroundColor: string, opacity = 1): ViewStyle => ({
+  position: 'absolute', left: s.x, top: s.y, width: s.w, height: s.h, borderRadius: s.r, backgroundColor, opacity,
+});
+
 /**
- * What goes here and how to add the first one. With an `icon` it is drawn as a
- * small illustration: the icon on a tinted disc with two accent dots
- * (`plain` for just the icon).
+ * What goes here and how to add the first one. With an `icon` it draws a ghost
+ * of the content to come (a row with the icon on a tile and two text lines,
+ * faded rows around it); `art` replaces that with the app's own drawing (a
+ * preview of what the screen will show). `plain`: just the icon.
  */
-export function EmptyState({ icon, title, body, action, plain }: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean }) {
+export function EmptyState({ icon, title, body, action, plain, art: own }: { icon?: string; title: string; body?: string; action?: { label: string; onPress: () => void }; plain?: boolean; art?: React.ReactNode }) {
   const t = useTheme();
-  const art = icon && !plain;
+  const art = !!own || (!!icon && !plain);
   const A = EMPTY_ART;
   // Two stacked blocks, never overlapping: the illustration in its own clipped
   // box (every shape placed by explicit insets inside it), then the words in
@@ -157,14 +162,20 @@ export function EmptyState({ icon, title, body, action, plain }: { icon?: string
   // (owner report 2026-12-06: a line looked like strikethrough).
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center', padding: t.space.xl, paddingTop: art ? t.space.xxl : t.space.xl }}>
-      {art ? (
-        <View testID="hatch-empty-art" pointerEvents="none" style={{ width: A.box.w, height: A.box.h, overflow: 'hidden', marginBottom: t.space.lg }}>
-          <View style={{ position: 'absolute', left: A.halo.x, top: A.halo.y, width: A.halo.d, height: A.halo.d, borderRadius: A.halo.d / 2, backgroundColor: t.colors.primaryContainer, opacity: 0.55 }} />
-          <View style={{ position: 'absolute', left: A.disc.x, top: A.disc.y, width: A.disc.d, height: A.disc.d, borderRadius: A.disc.d / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primaryContainer }}>
+      {own ? (
+        <View testID="hatch-empty-art" pointerEvents="none" style={{ overflow: 'hidden', marginBottom: t.space.xl, alignSelf: 'stretch', alignItems: 'center' }}>
+          {own}
+        </View>
+      ) : art ? (
+        <View testID="hatch-empty-art" pointerEvents="none" style={{ width: A.box.w, height: A.box.h, overflow: 'hidden', marginBottom: t.space.xl }}>
+          <View style={artShape(A.back, t.colors.surfaceContainerHigh, 0.55)} />
+          <View style={artShape(A.row, t.colors.surfaceContainerHigh)} />
+          <View style={[artShape(A.tile, t.colors.primaryContainer), { alignItems: 'center', justifyContent: 'center' }]}>
             <PaperIcon source={icon} size={A.icon} color={t.colors.onPrimaryContainer} />
           </View>
-          <View style={{ position: 'absolute', left: A.dot1.x, top: A.dot1.y, width: A.dot1.d, height: A.dot1.d, borderRadius: A.dot1.d / 2, backgroundColor: t.colors.tertiaryContainer }} />
-          <View style={{ position: 'absolute', left: A.dot2.x, top: A.dot2.y, width: A.dot2.d, height: A.dot2.d, borderRadius: A.dot2.d / 2, backgroundColor: t.colors.secondary, opacity: 0.5 }} />
+          <View style={artShape(A.line1, t.colors.onSurfaceVariant, 0.22)} />
+          <View style={artShape(A.line2, t.colors.primary, 0.4)} />
+          <View style={artShape(A.under, t.colors.surfaceContainerHigh, 0.4)} />
         </View>
       ) : icon ? (
         <View style={{ marginBottom: t.space.sm }}>
@@ -172,20 +183,24 @@ export function EmptyState({ icon, title, body, action, plain }: { icon?: string
         </View>
       ) : null}
       <View testID="hatch-empty-text" style={{ alignSelf: 'stretch', alignItems: 'center', gap: t.space.sm }}>
-        <Text variant="title" style={{ textAlign: 'center' }}>
+        <Text variant="title" style={{ textAlign: 'center', fontWeight: '600', letterSpacing: -0.2 }}>
           {title}
         </Text>
         {body ? (
-          <Text color="onSurfaceVariant" style={{ textAlign: 'center' }}>
+          <Text color="onSurfaceVariant" style={{ textAlign: 'center', maxWidth: 320 }}>
             {body}
           </Text>
         ) : null}
-        {action ? <Button title={action.label} onPress={action.onPress} variant="tonal" style={{ marginTop: t.space.sm }} /> : null}
+        {action ? <Button title={action.label} onPress={action.onPress} style={{ marginTop: t.space.md }} /> : null}
       </View>
     </View>
   );
 }
 
+/**
+ * 2 to 5 choices of one thing: a soft track with a thumb in `primary` that
+ * springs to the chosen one (owner 2026-12-10: not Material's outlined row).
+ */
 export function SegmentedButtons<T extends string>({
   value,
   onValueChange,
@@ -196,20 +211,59 @@ export function SegmentedButtons<T extends string>({
   onValueChange: (v: T) => void;
   options: { value: T; label: string; icon?: string }[];
 } & Layout) {
+  const t = useTheme();
   const h = useHaptics();
+  const reduced = useReducedMotion();
+  const pad = 4;
+  const [w, setW] = React.useState(0);
+  const n = Math.max(1, options.length);
+  const seg = w > 0 ? (w - pad * 2) / n : 0;
+  const at = Math.max(0, options.findIndex((o) => o.value === value));
+  const x = useSharedValue(at * seg);
+  React.useEffect(() => {
+    x.value = reduced || !seg ? at * seg : withSpring(at * seg, tokens.motion.spring.spatial);
+  }, [at, seg]); // eslint-disable-line react-hooks/exhaustive-deps
+  const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
-    <PaperSegmented
-      value={value}
-      onValueChange={(v) => {
-        h.toggle();
-        onValueChange(v as T);
-      }}
-      buttons={options.map((o) => ({ value: o.value, label: o.label, icon: o.icon, style: { minHeight: tokens.touch.min, justifyContent: 'center' } }))}
-      style={style}
-    />
+    <View
+      accessibilityRole="tablist"
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={[{ flexDirection: 'row', padding: pad, borderRadius: t.radius.full, backgroundColor: t.colors.surfaceContainerHigh }, style]}
+    >
+      {seg > 0 ? (
+        <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: pad, top: pad, bottom: pad, width: seg, borderRadius: t.radius.full, backgroundColor: t.colors.primary }, thumb]} />
+      ) : null}
+      {options.map((o, i) => {
+        const on = i === at;
+        const fg = on && seg > 0 ? t.colors.onPrimary : on ? t.colors.primary : t.colors.onSurfaceVariant;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={o.label}
+            onPress={() => {
+              if (on) return;
+              h.toggle();
+              onValueChange(o.value);
+            }}
+            style={{ flex: 1, minHeight: tokens.touch.min - pad * 2 + 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, paddingHorizontal: t.space.sm }}
+          >
+            {o.icon ? <PaperIcon source={o.icon} size={18} color={fg} /> : null}
+            <Text variant="label" numberOfLines={1} style={{ color: fg, fontWeight: on ? '600' : '500' }}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
+/**
+ * A thick, tactile slider: the filled part in `primary`, the rest a tint of it,
+ * a pill handle. Ticks a haptic on each `step`. Drag or tap anywhere on it.
+ */
 export function Slider({
   value,
   onValueChange,
@@ -219,18 +273,62 @@ export function Slider({
   style,
 }: { value: number; onValueChange: (v: number) => void; min?: number; max?: number; step?: number } & Layout) {
   const t = useTheme();
+  const [w, setW] = React.useState(0);
+  const span = max - min || 1;
+  const frac = Math.max(0, Math.min(1, (value - min) / span));
+  const live = React.useRef({ w, min, max, step, span, onValueChange, last: value, x0: 0 });
+  live.current = { ...live.current, w, min, max, step, span, onValueChange };
+  const pick = (x: number) => {
+    const L = live.current;
+    if (L.w <= 0) return;
+    let v = L.min + Math.max(0, Math.min(1, x / L.w)) * L.span;
+    if (L.step > 0) v = L.min + Math.round((v - L.min) / L.step) * L.step;
+    v = Math.max(L.min, Math.min(L.max, v));
+    if (v === L.last) return;
+    if (L.step > 0) playHaptic('toggle');
+    L.last = v;
+    L.onValueChange(v);
+  };
+  const pan = React.useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > Math.abs(g.dy),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (e) => {
+          live.current.x0 = e.nativeEvent.locationX;
+          pick(live.current.x0);
+        },
+        onPanResponderMove: (_e, g) => pick(live.current.x0 + g.dx),
+      }),
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  React.useEffect(() => {
+    live.current.last = value;
+  }, [value]);
+  const track = 12;
+  const handle = { w: 10, h: 36 };
+  const nudge = (d: number) => onValueChange(Math.max(min, Math.min(max, value + d * (step || span / 20))));
   return (
-    <RNSlider
-      value={value}
-      onValueChange={onValueChange}
-      minimumValue={min}
-      maximumValue={max}
-      step={step}
-      minimumTrackTintColor={t.colors.primary}
-      maximumTrackTintColor={t.colors.surfaceContainerHighest}
-      thumbTintColor={t.colors.primary}
-      style={[{ height: tokens.touch.min }, style]}
-    />
+    <View
+      {...pan.panHandlers}
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      accessibilityRole="adjustable"
+      accessibilityValue={{ min, max, now: value }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => nudge(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+      style={[{ height: tokens.touch.min, justifyContent: 'center' }, style]}
+    >
+      <View pointerEvents="none" style={{ height: track, borderRadius: track / 2, backgroundColor: t.colors.primary + '29', overflow: 'hidden' }}>
+        <View style={{ width: `${frac * 100}%`, height: track, backgroundColor: t.colors.primary }} />
+      </View>
+      {w > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', left: Math.max(0, Math.min(w - handle.w, frac * w - handle.w / 2)), top: (tokens.touch.min - handle.h) / 2, width: handle.w, height: handle.h, borderRadius: handle.w / 2, backgroundColor: t.colors.primary, borderWidth: 2, borderColor: t.colors.surface }}
+        />
+      ) : null}
+    </View>
   );
 }
 

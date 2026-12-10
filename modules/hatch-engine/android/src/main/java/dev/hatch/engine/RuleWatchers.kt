@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioDeviceCallback
@@ -30,6 +31,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -45,6 +47,7 @@ import dev.hatch.launcher.Launcher
 import dev.hatch.runtime.GroupsEngine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.Instant
 
 /**
@@ -66,6 +69,10 @@ import java.time.Instant
  *    launcher, recents, a notification); without it, Launcher.launchObservers
  *    (apps opened from Hatch's home only). Hatch apps always come from there.
  *  - data: the data engine's change events (personal records); event: Rules.emit.
+ *  - media: a ContentObserver on MediaStore images (needs the photos
+ *    permission). Each new screenshot or camera photo is copied to
+ *    rules/media (private; the last MEDIA_KEEP, at most a day) so a claude
+ *    step can read it ({path}); {uri} is the picture itself.
  */
 object RuleWatchers {
   private const val TAG = Rules.TAG
@@ -109,7 +116,8 @@ object RuleWatchers {
     }
     watchWifi(ctx, "wifi" in types)
     watchBluetooth(ctx, "bluetooth" in types)
-    watchPlaces(ctx, list.any { r -> Rules.typeOf(r) == "place" || placeStates(r) } || "place" in types)
+    watchPlaces(ctx, list.any { r -> Rules.typeOf(r) == "place" || placeStates(r) } || "place" in types, Nearby.kindsOf(list))
+    watchMedia(ctx, "media" in types)
   }
 
   private fun placeStates(r: JSONObject): Boolean {
@@ -440,14 +448,21 @@ object RuleWatchers {
       ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
   @SuppressLint("MissingPermission")
-  private fun watchPlaces(ctx: Context, need: Boolean) {
+  private fun watchPlaces(ctx: Context, need: Boolean, kinds: List<String> = emptyList()) {
     val client = try { LocationServices.getGeofencingClient(ctx) } catch (e: Exception) { Log.w(TAG, "no Play services", e); return }
     val pi = placeIntent(ctx)
     try { client.removeGeofences(pi) } catch (_: Exception) {}
+    if (kinds.isEmpty()) Nearby.clear(ctx)
     if (!need) return
     if (!hasBackgroundLocation(ctx)) {
       Log.i(TAG, "places: background location not allowed yet")
       return
+    }
+    // Kinds of places (a pharmacy): look the area up first when the cache does not cover them, then arm again.
+    if (kinds.isNotEmpty()) {
+      where(ctx)?.let { (lat, lon) ->
+        Thread({ if (Nearby.refresh(ctx, kinds, lat, lon)) Rules.changed(ctx) }, "hatch-rules-nearby").start()
+      }
     }
     val list = places(ctx)
     val fences = (0 until list.length()).mapNotNull { i ->
@@ -461,8 +476,10 @@ object RuleWatchers {
         .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
         .build()
     }
-    if (fences.isEmpty()) return
-    val req = GeofencingRequest.Builder().setInitialTrigger(0).addGeofences(fences).build()
+    // Android allows 100 geofences per app; the saved places come first.
+    val all = (fences + Nearby.fences(ctx, kinds)).take(100)
+    if (all.isEmpty()) return
+    val req = GeofencingRequest.Builder().setInitialTrigger(0).addGeofences(all).build()
     try {
       client.addGeofences(req, pi).addOnFailureListener { e -> Log.w(TAG, "geofences refused", e) }
     } catch (e: SecurityException) {
@@ -481,7 +498,11 @@ object RuleWatchers {
       Geofence.GEOFENCE_TRANSITION_EXIT -> "leave"
       else -> return
     }
-    val names = ev.triggeringGeofences?.map { it.requestId.lowercase() } ?: return
+    val ids = ev.triggeringGeofences?.map { it.requestId } ?: return
+    val near = ids.filter { it.startsWith(Nearby.PREFIX) }
+    if (near.isNotEmpty()) onNearby(ctx, near, on, ev.triggeringLocation)
+    val names = ids.filter { !it.startsWith(Nearby.PREFIX) }.map { it.lowercase() }
+    if (names.isEmpty()) return
     Rules.updateState(ctx) { s ->
       val inside = (s.optJSONArray("inside") ?: JSONArray()).let { a -> (0 until a.length()).map { a.optString(it) }.toMutableSet() }
       if (on == "arrive") inside.addAll(names) else inside.removeAll(names.toSet())
@@ -491,6 +512,152 @@ object RuleWatchers {
     for (name in names) {
       Rules.signal(ctx, "place", mapOf("place" to name)) { t -> if (t.optString("place") == name && t.optString("on", "arrive") == on) emptyMap() else null }
     }
+  }
+
+  /** A kind of place (Nearby): the rules on that kind; leaving the move fence looks the new area up. */
+  private fun onNearby(ctx: Context, ids: List<String>, on: String, at: Location?) {
+    if (Rules.cache.isEmpty()) Rules.sync(ctx)
+    if (Nearby.MOVE_ID in ids) {
+      val kinds = Nearby.kindsOf(Rules.cache)
+      val (lat, lon) = at?.let { it.latitude to it.longitude } ?: where(ctx) ?: return
+      Thread({ if (Nearby.refresh(ctx, kinds, lat, lon)) Rules.changed(ctx) }, "hatch-rules-nearby").start()
+    }
+    for (id in ids) {
+      if (id == Nearby.MOVE_ID) continue
+      val (kind, name) = Nearby.describe(ctx, id) ?: continue
+      Rules.signal(ctx, "place", mapOf("place" to name, "kind" to kind)) { t -> if (t.optString("kind") == kind && t.optString("on", "arrive") == on) emptyMap() else null }
+    }
+  }
+
+  // ---- new pictures ----------------------------------------------------------------------------
+
+  private const val MEDIA_KEEP = 10
+  private const val MEDIA_MAX_BYTES = 20L * 1024 * 1024
+  private var mediaObserver: ContentObserver? = null
+  private val mediaHandler by lazy { Handler(HandlerThread("hatch-rules-media").apply { start() }.looper) }
+  private var mediaScan: Runnable? = null
+  /** The newest picture id already seen: pictures from before the watcher started never fire a rule. */
+  @Volatile private var mediaSeen = -1L
+
+  fun mediaDir(ctx: Context) = File(Rules.dir(ctx), "media").apply { mkdirs() }
+
+  private fun watchMedia(ctx: Context, need: Boolean) {
+    val cr = ctx.contentResolver
+    if (!need || !RuleAccess.has(ctx, "photos")) {
+      mediaObserver?.let { runCatching { cr.unregisterContentObserver(it) } }
+      mediaObserver = null
+      if (need) Log.i(TAG, "media: photos not allowed yet")
+      return
+    }
+    if (mediaObserver != null) return
+    val scan = Runnable { scanMedia(ctx) }
+    mediaScan = scan
+    mediaHandler.post { mediaSeen = newestMediaId(ctx) }
+    val obs = object : ContentObserver(mediaHandler) {
+      // A screenshot arrives as several changes (pending, then written): one scan after they settle.
+      override fun onChange(selfChange: Boolean) {
+        mediaHandler.removeCallbacks(scan)
+        mediaHandler.postDelayed(scan, 1500)
+      }
+    }
+    try {
+      cr.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, obs)
+      mediaObserver = obs
+    } catch (e: Exception) {
+      Log.w(TAG, "media: cannot watch pictures", e)
+    }
+  }
+
+  private fun newestMediaId(ctx: Context): Long = try {
+    ctx.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID), null, null, "${MediaStore.Images.Media._ID} DESC")?.use { c ->
+      if (c.moveToFirst()) c.getLong(0) else 0L
+    } ?: 0L
+  } catch (e: Exception) {
+    Log.w(TAG, "media: cannot read pictures", e)
+    0L
+  }
+
+  /** "screenshot", "photo" (the camera's folder) or null (a download, a saved meme). */
+  internal fun mediaKind(relativePath: String, bucket: String): String? {
+    val where = "$relativePath/$bucket".lowercase()
+    return when {
+      "screenshot" in where -> "screenshot"
+      where.startsWith("dcim/") || bucket.equals("Camera", ignoreCase = true) -> "photo"
+      else -> null
+    }
+  }
+
+  private fun scanMedia(ctx: Context) {
+    if (mediaSeen < 0) mediaSeen = newestMediaId(ctx)
+    val wanted = Rules.cache.filter { Rules.typeOf(it) == "media" }.map { it.optJSONObject("when")?.optString("kind", "screenshot") ?: "screenshot" }.toSet() +
+      (if (Subs.wants("media")) setOf("screenshot", "photo") else emptySet())
+    val cols = mutableListOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.MIME_TYPE)
+    if (Build.VERSION.SDK_INT >= 29) cols += listOf(MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.IS_PENDING)
+    val found = ArrayList<Triple<Long, String, Pair<String, String>>>() // id, kind, (name, mime)
+    try {
+      ctx.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cols.toTypedArray(),
+        "${MediaStore.Images.Media._ID} > ?", arrayOf(mediaSeen.toString()), "${MediaStore.Images.Media._ID} ASC",
+      )?.use { c ->
+        var seen = mediaSeen
+        while (c.moveToNext() && found.size < 5) {
+          val id = c.getLong(0)
+          // Still being written: look again on its next change, and nothing after it is skipped.
+          if (Build.VERSION.SDK_INT >= 29 && c.getInt(5) == 1) break
+          seen = id
+          val rel = if (Build.VERSION.SDK_INT >= 29) c.getString(4).orEmpty() else ""
+          val kind = mediaKind(rel, c.getString(2).orEmpty()) ?: continue
+          if (kind in wanted) found.add(Triple(id, kind, c.getString(1).orEmpty() to c.getString(3).orEmpty()))
+        }
+        mediaSeen = seen
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "media: scan failed", e)
+      return
+    }
+    if (found.isEmpty()) return
+    if (Rules.cache.isEmpty()) Rules.sync(ctx)
+    for ((id, kind, meta) in found) {
+      val uri = android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+      val copy = copyMedia(ctx, uri, id, meta.second) ?: continue
+      val vars = mapOf("path" to copy.path, "uri" to uri.toString(), "name" to meta.first, "kind" to kind)
+      Rules.signal(ctx, "media", vars) { t -> if (t.optString("kind", "screenshot") == kind) emptyMap() else null }
+    }
+  }
+
+  /** A private copy Claude can read; the oldest go (at most MEDIA_KEEP, none older than a day). */
+  private fun copyMedia(ctx: Context, uri: android.net.Uri, id: Long, mime: String): File? {
+    val dir = mediaDir(ctx)
+    val ext = when (mime) {
+      "image/png" -> "png"
+      "image/webp" -> "webp"
+      "image/gif" -> "gif"
+      else -> "jpg"
+    }
+    val out = File(dir, "$id.$ext")
+    try {
+      ctx.contentResolver.openInputStream(uri)?.use { input ->
+        out.outputStream().use { o ->
+          val buf = ByteArray(64 * 1024)
+          var total = 0L
+          while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MEDIA_MAX_BYTES) throw java.io.IOException("picture over 20 MB")
+            o.write(buf, 0, n)
+          }
+        }
+      } ?: return null
+    } catch (e: Exception) {
+      Log.w(TAG, "media: cannot copy $uri", e)
+      out.delete()
+      return null
+    }
+    val now = System.currentTimeMillis()
+    val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
+    files.forEachIndexed { i, f -> if (i >= MEDIA_KEEP || now - f.lastModified() > 86_400_000L) f.delete() }
+    return out
   }
 
   // ---- notifications, launches, data ----------------------------------------------------------

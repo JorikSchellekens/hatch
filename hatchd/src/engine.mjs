@@ -20,6 +20,8 @@ import * as theme from './theme.mjs';
 import { dataContext, getCatalog, importedContext } from './data.mjs';
 import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
 import * as rules from './rules.mjs';
+import { ruleAsk, notificationsBlock } from './ruleAsk.mjs';
+import { expiryProblem } from './expiry.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -51,9 +53,9 @@ const SUMMARY_ASK = '\n\n(When you change the app, end your reply with one line 
 // The Hatch agent (owner 2026-12-07): every request said on home is one turn here, in home's
 // session, and the agent decides what it is and does it. Nothing guesses before it.
 const PREMIUM =
-  `Make it premium: a finished, beautiful app someone would pay for, not a functional sketch. ` +
-  `First decide the product (who and when, the one main job, what the opening screen shows at a glance, the first run with no data), ` +
-  `then design it with "Design: premium by default" in CLAUDE.md. Check every screen against the premium checklist before you finish.`;
+  `Make it premium: a finished, beautiful app someone would pay for, not a stack of stock cards. ` +
+  `Decide the product and its one signature interaction or drawing at once (no weighing options), ` +
+  `then build it with "Design: premium by default" in CLAUDE.md and check it against the premium checklist and the Avoid list before you finish.`;
 const HATCH_NOTE = (taken) =>
   `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
   `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
@@ -598,6 +600,12 @@ export class Engine {
       const onlyTheme = !commit && themeCommit;
       // Rules this turn wrote that need a setting or a grant the phone lacks: the Done card asks (never silent).
       const allow = turn.auto ? [] : rules.turnNeeds(turn.rulesBefore);
+      // Another app's icon.svg changed in this turn ("make a new icon for X" said on home): its glyph too.
+      for (const x of extras) {
+        try {
+          refreshGlyph(apps.appDir(x), config.root);
+        } catch {}
+      }
       if (allow.length) rules.sync();
       this.emit({
         type: 'done',
@@ -894,7 +902,8 @@ export class Engine {
         `Look over the app you just made, as a demanding product designer would, before the person sees it.\n\n` +
         `${describeReport(test, 'Pictures of its screens')}\n` +
         (fs.existsSync(icon) ? `Its home screen icon, as Hatch draws it: ${icon} (read it too).\n` : '') +
-        `\nRead every picture. Check them against "The premium checklist" in CLAUDE.md. Then fix the three most visible problems, ` +
+        `\nRead every picture. Check them against "The premium checklist" and the Avoid list in CLAUDE.md. Then fix the three most visible problems ` +
+        `(a missing or timid signature, generic stock widgets, a weak hierarchy count first), ` +
         `in as few edits as you can (this pass is short: no new features, no rewrites). If it already meets the checklist, change nothing. ` +
         `Keep every action and saved key working. Reply with one short line for yourself, not for the person.`;
       const timeout = new Promise((_, reject) => {
@@ -1148,12 +1157,18 @@ export class Engine {
    * trailer so Changes shows it and Undo works. Resolves {commit, line} or
    * {skipped} / {error}.
    */
-  async ruleTask({ appId, prompt, rule, requestId }) {
+  async ruleTask({ appId, prompt, rule, requestId, answer = null, notifications = null }) {
     if (!apps.isApp(appId) || !rules.isLocalApp(appId)) return { skipped: 'not one of your apps' };
+    // "answer": Claude only reads and answers values for the rule's later steps (ruleAsk.mjs).
+    if (Array.isArray(answer) && answer.length) {
+      if (Date.now() < this.limitedUntil) return { error: 'usage limit' };
+      if (!rules.claudeTake({ app: appId, rule, ask: true }).ok) return { skipped: 'daily limit' };
+      return ruleAsk({ prompt, rule, fields: answer, notifications });
+    }
     const take = rules.claudeTake({ app: appId, rule });
     if (!take.ok) return { skipped: 'daily limit' };
     const claudeText =
-      `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}\n\n` +
+      `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}${notificationsBlock(notifications)}\n\n` +
       `Make only the change asked for. Never delete or reset the person's data. ` +
       `End your reply with one line "SUMMARY: <what changed, under 8 plain words>: <why>".`;
     const r = await this.improve({ appId, requestId, text: `Automation: ${rule}`, claudeText, taps: 0, landAs: 'rule', rule });
@@ -1338,7 +1353,10 @@ export class Engine {
 
   async #bundle(appId, extra = {}) {
     const seq = ++this.bundleSeq;
-    const { actions: decl, errors } = readDeclared(apps.readManifest(appId));
+    const manifest = apps.readManifest(appId);
+    const { actions: decl, errors: actionErrors } = readDeclared(manifest);
+    // app.json "expires" (expiry.mjs) is checked with the actions: a bad date fails the turn's checks.
+    const errors = [...actionErrors, ...(expiryProblem(manifest) ? [expiryProblem(manifest)] : [])];
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
     const r = await bundleApp(apps.appDir(appId), { verify: (code) => smokeCheck(code, declared), banner: `// hatch-bundle ${seq}` });
     this.lastSeq.set(appId, seq);

@@ -24,4 +24,6 @@ dependencies {
   implementation 'com.google.android.gms:play-services-nearby:19.3.0'
   // Groups catch-up job (SPEC 6.10); same version as hatch-engine.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
+  // JVM unit tests (src/test): ./gradlew :hatch-runtime:testDebugUnitTest
+  testImplementation 'junit:junit:4.13.2'
 }

@@ -174,6 +174,23 @@ test('app status: hello and appStatus fill it, visibility is told and sent again
   expect(sent()).toEqual([{ type: 'visible', appId: 'home', visible: true }]);
   client.appVisible('home', false);
   expect(sent().at(-1)).toEqual({ type: 'visible', appId: 'home', visible: false });
+
+  // Opened another way (the drawer) while hatchd was away: the line goes here at once, and hatchd hears seen later.
+  s.onmessage?.({ data: JSON.stringify({ type: 'appStatus', items: [{ ...ready, appId: 'movies' }, working] }) });
+  let changed = 0;
+  const off = client.onVisibleChange(() => changed++);
+  s.close(1006);
+  client.appVisible('movies', true);
+  expect(changed).toBe(1);
+  expect(client.getState().appStatus.map((e) => e.appId)).toEqual(['water']);
+  client.appVisible('movies', false);
+  off();
+  client.connectNow();
+  s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  s.onmessage?.({ data: JSON.stringify({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [] }) });
+  expect(sent()).toContainEqual({ type: 'seen', appId: 'movies' });
 });
 
 test('getting fixed: hello and updateFix fill it, a crash is sent once connected, Try again and Go back ask hatchd', async () => {

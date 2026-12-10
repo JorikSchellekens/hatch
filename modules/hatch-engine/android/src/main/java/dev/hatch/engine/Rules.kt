@@ -26,6 +26,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
+import dev.hatch.launcher.NotificationLog
 import dev.hatch.runtime.Foreground
 import dev.hatch.runtime.Grants
 import dev.hatch.runtime.GroupsEngine
@@ -214,10 +215,11 @@ object Rules {
     if (received) caps.add(Grants.AUTO)
     val t = r.optJSONObject("when") ?: JSONObject()
     when (t.optString("type")) {
-      "place" -> caps.add(Grants.AUTO_PLACE)
+      "place" -> caps.add(if (t.optString("kind").isNotEmpty()) Grants.AUTO_NEARBY else Grants.AUTO_PLACE)
       "appOpened" -> caps.add(Grants.AUTO_APPS)
       "notification" -> caps.add(Grants.NOTIFICATIONS_PREFIX + t.optString("package"))
       "calendar" -> caps.add(Grants.CALENDAR)
+      "media" -> caps.add(Grants.AUTO_MEDIA)
     }
     val ifs = r.optJSONArray("if") ?: JSONArray()
     for (i in 0 until ifs.length()) if (ifs.optJSONObject(i)?.optString("type") == "place") caps.add(Grants.AUTO_PLACE)
@@ -226,10 +228,22 @@ object Rules {
       val s = steps.optJSONObject(i) ?: continue
       val type = s.optString("type")
       if (type == "claude") caps.add(Grants.AUTO_CLAUDE)
+      if (type == "claude" && readsLog(s)) caps.add(Grants.NOTIFICATION_LOG)
       if (received && (type in setOf("dnd", "ringer", "volume", "torch", "play") || (type == "speak" && s.has("volume")))) caps.add(Grants.AUTO_PHONE)
       if (received && (type == "timer" || type == "alarm" || (type == "open" && s.has("package")))) caps.add(Grants.OPEN_APPS)
     }
     return caps.toList()
+  }
+
+  /** A claude step with "with": ["notifications"]: Claude gets the last day's notifications (NotificationLog). */
+  internal fun readsLog(s: JSONObject): Boolean {
+    val w = s.optJSONArray("with") ?: return false
+    return (0 until w.length()).any { w.optString(it) == "notifications" }
+  }
+
+  private fun usesLog(r: JSONObject): Boolean {
+    val steps = r.optJSONArray("do") ?: return false
+    return (0 until steps.length()).any { i -> steps.optJSONObject(i)?.let { it.optString("type") == "claude" && readsLog(it) } == true }
   }
 
   private fun instanceFor(ctx: Context, app: String) = if (isReceived(ctx, app)) Instances.RECEIVED_PREFIX + app else Instances.LOCAL
@@ -263,6 +277,9 @@ object Rules {
   fun sync(ctx: Context) {
     val list = enabled(ctx)
     cache = list
+    // The notification log runs only while a rule reads it, or an app reads some app's history.
+    NotificationLog.all = list.any { usesLog(it) }
+    if (!NotificationLog.all && NotificationLog.sources(ctx).isEmpty()) NotificationLog.clear(ctx)
     val types = (list.map { typeOf(it) } + Subs.types()).toSet()
     try {
       RuleWatchers.arm(ctx, list, types)
@@ -443,6 +460,8 @@ object Rules {
         res.put("type", s.optString("type"))
         if (!res.optBoolean("ok", true)) ok = false
         done.put(res)
+        // A claude answer said there is nothing for this rule (a screenshot that is not a ticket): the rest is skipped.
+        if (res.optBoolean("stop")) break
       }
       rec.put("steps", done).put("ok", ok)
     } catch (e: Exception) {
@@ -491,7 +510,11 @@ object Rules {
       }
       "claude" -> {
         if (received) return JSONObject().put("ok", false).put("error", "received")
-        RulePhone.claude(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars))
+        val answer = s.optJSONArray("answer")
+        // "with": ["notifications"]: the last day's notifications go with the prompt (the owner allowed notificationLog).
+        val notes = if (readsLog(s)) JSONArray(NotificationLog.read(ctx, System.currentTimeMillis() - NotificationLog.KEEP_MS).takeLast(500)) else null
+        if (answer != null && answer.length() > 0) RulePhone.answer(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars), answer, vars, notes)
+        else RulePhone.claude(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars), notes)
       }
       else -> JSONObject().put("ok", false).put("error", "unknown step")
     }

@@ -48,6 +48,9 @@ class HatchNotificationListener : NotificationListenerService() {
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     scheduleRecount()
     observers.forEach { runCatching { it(sbn, true) } }
+    // The rolling log (only while a rule or an app asked for it), off the main thread.
+    val ctx = applicationContext
+    logThread.execute { runCatching { NotificationLog.add(ctx, sbn) } }
   }
 
   override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -141,6 +144,7 @@ class HatchNotificationListener : NotificationListenerService() {
 
   companion object {
     private const val TAG = "HatchNotifications"
+    private val logThread = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile var instance: HatchNotificationListener? = null
     @Volatile var counts: Map<String, Int> = emptyMap()
     @Volatile var media: Map<String, Any?>? = null

@@ -32,6 +32,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -403,9 +404,10 @@ object RulePhone {
    * (at most 3 a day, counted there), committed so Changes shows it. The
    * notification says what changed, with Undo.
    */
-  suspend fun claude(ctx: Context, r: JSONObject, app: String, prompt: String): JSONObject {
+  suspend fun claude(ctx: Context, r: JSONObject, app: String, prompt: String, notes: JSONArray? = null): JSONObject {
     val requestId = "rule-${UUID.randomUUID()}"
     val msg = JSONObject().put("type", "ruleTask").put("requestId", requestId).put("appId", app).put("prompt", prompt).put("rule", r.optString("name"))
+    if (notes != null) msg.put("notifications", notes)
     val m = ask(ctx, msg, 60 * 60_000L) { it.optString("type") == "ruleTaskDone" && it.optString("requestId") == requestId }
       ?: return fail("engine not reachable").also { Rules.post(ctx, r, "Claude couldn't start, Hatch's engine is off") } // notify.auto.claudeOff
     val commit = m.optString("commit")
@@ -422,6 +424,24 @@ object RulePhone {
     if (skipped == "daily limit") Rules.post(ctx, r, "Skipped: Claude already ran 3 times today") // notify.auto.claudeLimit
     else Rules.post(ctx, r, "Claude couldn't change ${Rules.appName(app)} this time") // notify.auto.claudeFailed
     return fail(skipped.ifEmpty { m.optString("error", "failed") })
+  }
+
+  /**
+   * A rule's `claude` step with "answer": Claude only reads (the new picture
+   * at {path}, ...) and answers the named values; each goes into [vars] for
+   * the steps after it ({title}, {start}). No app changes, so no notification:
+   * the later steps say what happened. {skip: true} stops the rule's run.
+   */
+  suspend fun answer(ctx: Context, r: JSONObject, app: String, prompt: String, answer: JSONArray, vars: MutableMap<String, String>, notes: JSONArray? = null): JSONObject {
+    val requestId = "ask-${UUID.randomUUID()}"
+    val msg = JSONObject().put("type", "ruleTask").put("requestId", requestId).put("appId", app).put("prompt", prompt).put("rule", r.optString("name")).put("answer", answer)
+    if (notes != null) msg.put("notifications", notes)
+    val m = ask(ctx, msg, 10 * 60_000L) { it.optString("type") == "ruleTaskDone" && it.optString("requestId") == requestId }
+      ?: return fail("engine not reachable").put("stop", true).also { Rules.post(ctx, r, "Claude couldn't start, Hatch's engine is off") } // notify.auto.claudeOff
+    if (m.optBoolean("skip")) return ok().put("skip", true).put("stop", true)
+    val got = m.optJSONObject("answer") ?: return fail(m.optString("skipped").ifEmpty { m.optString("error", "no answer") }).put("stop", true)
+    for (k in got.keys()) vars[k] = got.optString(k)
+    return ok().put("answered", JSONArray(got.keys().asSequence().toList()))
   }
 
   /** Undo on a Claude notification: the app goes back to the revision before, as a new revision. */

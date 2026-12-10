@@ -27,6 +27,8 @@ export const S = {
   automation: 'Setting that up…', // bar.status.automation
   automationCheck: 'Checking…', // bar.status.automationCheck
   forgot: (name) => `Claude forgot what it learned in ${name}`, // sheet.forget.done (history card)
+  expiredTitle: (name) => `${name} is put away`, // notify.expired.title
+  expiredBody: 'Its time was up. Bring it back from Recently removed.', // notify.expired.body
   removed: (names) => `Removed ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}`, // bar.done.removed
   couldntRemove: (name) => `Couldn't remove ${name}`, // bar.done.couldntRemove
   stepLooked: 'Looked at your app', // sheet.step.looked

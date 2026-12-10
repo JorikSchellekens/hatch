@@ -195,3 +195,58 @@ test('acceptance: the Uber notification, a number pulled from the text', () => {
   expect(R.validateRule({ id: 'a', name: 'A', when: { type: 'notification', package: 'a.b', match: '([' }, do: [{ type: 'speak', text: 'x' }] }).errors[0]).toMatch(/regular expression/);
   expect(R.validateRule({ id: 'a', name: 'A', when: { type: 'notification', package: 'a.b', number: { op: '<', value: 1 } }, do: [{ type: 'speak', text: 'x' }] }).errors[0]).toMatch(/needs "match"/);
 });
+
+test('media trigger: new screenshots or photos, asked per app, needs photos access', () => {
+  const shot = R.validateRule({ id: 'gig', name: 'Gig poster', when: { type: 'media' }, do: [{ type: 'claude', prompt: 'Read {path}', answer: ['title', 'start', 'title'] }, { type: 'action', action: 'addGlass', params: { count: '{start}' } }] }, ctx);
+  expect(shot.errors).toBeUndefined();
+  expect(shot.rule.when).toEqual({ type: 'media', kind: 'screenshot' });
+  expect(shot.rule.do[0]).toEqual({ type: 'claude', prompt: 'Read {path}', answer: ['title', 'start'] });
+  expect(R.validateRule({ id: 'p', name: 'P', when: { type: 'media', kind: 'photo' }, do: [{ type: 'notify', body: 'x' }] }).rule.when.kind).toBe('photo');
+  expect(R.validateRule({ id: 'p', name: 'P', when: { type: 'media', kind: 'video' }, do: [{ type: 'notify', body: 'x' }] }).errors[0]).toMatch(/media "kind"/);
+  expect(R.capsOf(shot.rule)).toEqual(['auto:claude', 'auto:media']);
+  expect(R.accessOf(shot.rule)).toEqual(['notifications', 'photos']);
+  expect(R.whenLine(shot.rule.when)).toBe('when you take a screenshot');
+  expect(R.whenLine({ type: 'media', kind: 'photo' })).toBe('when you take a photo');
+});
+
+test('claude "answer": 1 to 6 value names, nothing else', () => {
+  const v = (answer) => R.validateRule({ id: 'a', name: 'A', when: { type: 'manual' }, do: [{ type: 'claude', prompt: 'x', answer }] }, ctx);
+  expect(v([]).errors[0]).toMatch(/answer/);
+  expect(v(['a', 'b', 'c', 'd', 'e', 'f', 'g']).errors[0]).toMatch(/answer/);
+  expect(v(['bad name']).errors[0]).toMatch(/answer/);
+  expect(v('title').errors[0]).toMatch(/answer/);
+  expect(v(['title']).rule.do[0].answer).toEqual(['title']);
+});
+
+test('claude "with": the last day\'s notifications, asked once, needs notification access; home can be the target', () => {
+  const brief = R.validateRule({ id: 'brief', name: 'Morning brief', when: { type: 'time', at: '7:30' }, do: [{ type: 'claude', app: 'home', with: ['notifications', 'notifications'], prompt: 'Put what needs me on my home screen' }] }, ctx);
+  expect(brief.errors).toBeUndefined();
+  expect(brief.rule.do[0]).toEqual({ type: 'claude', prompt: 'Put what needs me on my home screen', app: 'home', with: ['notifications'] });
+  expect(R.capsOf(brief.rule)).toEqual(['auto:claude', 'notificationLog']);
+  expect(R.accessOf(brief.rule)).toEqual(['notifications', 'notificationAccess', 'exactAlarm']);
+  const v = (w) => R.validateRule({ id: 'b', name: 'B', when: { type: 'manual' }, do: [{ type: 'claude', prompt: 'x', with: w }] }, ctx).errors?.[0] ?? '';
+  expect(v(['contacts'])).toMatch(/"with"/);
+  expect(v([])).toMatch(/"with"/);
+  expect(v('notifications')).toMatch(/"with"/);
+});
+
+test('place "kind": near any pharmacy, its own grant, background location', () => {
+  const pills = R.validateRule(
+    { id: 'pills', name: 'Pills', when: { type: 'place', kind: 'pharmacy' }, if: [{ type: 'data', app: 'agenda', collection: 'pills', since: '7d', measure: 'sum:left', op: '<', value: 5 }], do: [{ type: 'notify', body: 'Pick up pills at {place}' }] },
+    ctx
+  );
+  expect(pills.errors).toBeUndefined();
+  expect(pills.rule.when).toEqual({ type: 'place', kind: 'pharmacy', on: 'arrive' });
+  expect(R.capsOf(pills.rule)).toEqual(['auto:nearby']);
+  expect(R.accessOf(pills.rule)).toEqual(['notifications', 'backgroundLocation']);
+  expect(R.whenLine(pills.rule.when)).toBe("when you're near a pharmacy");
+  expect(R.whenLine({ type: 'place', kind: 'atm', on: 'leave' })).toBe('when you leave a cash machine');
+  expect(R.validateRule({ id: 'x', name: 'X', when: { type: 'place', kind: 'casino' }, do: [{ type: 'notify', body: 'x' }] }).errors[0]).toMatch(/kind/);
+});
+
+test('PLACE_KINDS mirror Nearby.kt KINDS', async () => {
+  const fs = await import('node:fs');
+  const kt = fs.readFileSync(new URL('../../modules/hatch-engine/android/src/main/java/dev/hatch/engine/Nearby.kt', import.meta.url), 'utf8');
+  const kinds = [...kt.matchAll(/^\s+"([a-z]+)" to listOf\(/gm)].map((m) => m[1]);
+  expect(kinds).toEqual(R.PLACE_KINDS);
+});

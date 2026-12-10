@@ -23,7 +23,7 @@ import java.io.File
  * Android settings (not Hatch's own per-app grants) that rules and cards need,
  * and that only the owner can switch on: notification access, usage access,
  * location, exact alarms, Do Not Disturb access, calendar, Bluetooth names,
- * posting notifications. Hatch never turns these on itself; open() shows the
+ * photos (new screenshots for media rules), posting notifications. Hatch never turns these on itself; open() shows the
  * owner the switch.
  *
  * The same kind names are used by hatch.automations.needs/has/openSettings,
@@ -34,7 +34,10 @@ import java.io.File
 object RuleAccess {
   private const val TAG = Rules.TAG
 
-  val KINDS = listOf("notifications", "notificationAccess", "usageAccess", "backgroundLocation", "location", "exactAlarm", "dndAccess", "calendar", "bluetooth")
+  val KINDS = listOf("notifications", "notificationAccess", "usageAccess", "backgroundLocation", "location", "exactAlarm", "dndAccess", "calendar", "bluetooth", "photos")
+
+  /** Reading every picture (not only picked ones): screenshots and photos as they are taken. */
+  val PHOTOS_PERMISSION: String get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
   private fun granted(ctx: Context, perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
@@ -56,6 +59,8 @@ object RuleAccess {
     "dndAccess" -> ctx.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
     "calendar" -> granted(ctx, Manifest.permission.READ_CALENDAR)
     "bluetooth" -> Build.VERSION.SDK_INT < 31 || granted(ctx, Manifest.permission.BLUETOOTH_CONNECT)
+    // "Selected photos only" (Android 14) does not see new screenshots: it counts as not allowed.
+    "photos" -> granted(ctx, PHOTOS_PERMISSION)
     else -> false
   }
 
@@ -74,6 +79,7 @@ object RuleAccess {
       "wifi", "sun" -> out.add("location")
       "calendar" -> out.add("calendar")
       "bluetooth" -> out.add("bluetooth")
+      "media" -> out.add("photos")
     }
     if (t.optString("type") in Rules.TIMED) out.add("exactAlarm")
     val ifs = r.optJSONArray("if") ?: JSONArray()
@@ -84,7 +90,11 @@ object RuleAccess {
     val steps = r.optJSONArray("do") ?: JSONArray()
     for (i in 0 until steps.length()) when (steps.optJSONObject(i)?.optString("type")) {
       // A notification, or "Tap to ..." when Hatch is not in front.
-      "notify", "open", "timer", "alarm", "claude" -> out.add("notifications")
+      "notify", "open", "timer", "alarm" -> out.add("notifications")
+      "claude" -> {
+        out.add("notifications")
+        if (Rules.readsLog(steps.optJSONObject(i)!!)) out.add("notificationAccess")
+      }
       // Starting a song and knowing it plays both need the music app's media session.
       "play" -> {
         out.add("notifications")
@@ -150,6 +160,7 @@ object RuleAccess {
       "dndAccess" -> open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
       "calendar" -> ask(Manifest.permission.READ_CALENDAR)
       "bluetooth" -> if (Build.VERSION.SDK_INT >= 31) ask(Manifest.permission.BLUETOOTH_CONNECT) else false
+      "photos" -> ask(PHOTOS_PERMISSION)
       else -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
     }
   }
