@@ -2005,3 +2005,5 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - Android icon generation uses its own queue, the recent-app sheet requests icons asynchronously, and icon sizes no longer evict each other. The app inventory reuses the manifest already read for each app when building its icon stamp. Home saves inventories only when the result changes.
 - `scripts/perf/android.py` records a handset trace and reports the full process tree, frame deadlines, memory, scoped native spans and trace data loss.
 - The first native candidate build caught ambiguous zero-argument Expo coroutine registrations and two receive paths still using the old spare function. The registrations now declare zero arguments explicitly. Both receive paths use the foreground-aware warm-up.
+
+- Virtual-display traces showed Home continuing to draw after the last swipe with a static sign-in prompt. The bar now runs its frame loop only for the wave, the completion sweep and usage-limit dots. Static prompts, errors and the typing field keep their existing presentation.

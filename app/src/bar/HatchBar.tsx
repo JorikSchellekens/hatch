@@ -746,7 +746,9 @@ export default function HatchBar({
     const id = setInterval(tick, 5000);
     return () => clearInterval(id);
   }, [visible, limitTurn?.requestId, limitTurn?.needs?.resetsAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  useWaveLoop(ctl, visible && (expanded || talk !== null));
+  const animates = view.kind === 'listening' || view.kind === 'working' || view.kind === 'choosing' ||
+    view.kind === 'done' || (view.kind === 'needs' && view.limit === true);
+  useWaveLoop(ctl, visible && animates);
 
   // Pill size: idle (wider with Undo in it), expanded, or two lines for a long error.
   const twoLine = (view.kind === 'error' || view.kind === 'done' || view.kind === 'note') && view.text.length > B.statusMaxChars;
