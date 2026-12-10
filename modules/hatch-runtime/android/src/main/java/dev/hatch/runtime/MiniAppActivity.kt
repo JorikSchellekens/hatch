@@ -170,7 +170,10 @@ class MiniAppActivity : ReactActivity() {
       // Same picture as last time (every onResume asks): nothing to draw or send.
       if (key == describedKey) return@execute
       describedKey = key
-      val icon = AppIcon.render(applicationContext, spec, size, dark)
+      // Each open is a new activity: reuse the picture from an earlier open of this app
+      // (recipe 2 blurs the mark's shadow, a software pass on every open before).
+      val iconKey = "$key|$size"
+      val icon = rendered.get(iconKey) ?: AppIcon.render(applicationContext, spec, size, dark).also { rendered.put(iconKey, it) }
       val primary = AppIcon.colors(spec, dark).first
       val desc = if (android.os.Build.VERSION.SDK_INT >= 37) builderWithIcon(spec.name, icon, primary) else null
       main.post {
@@ -204,6 +207,8 @@ class MiniAppActivity : ReactActivity() {
     private const val HOLD_CAP_MS = 1000L
     /** One background thread for Recents names and icons (app.json, glyph, bitmap). */
     private val describer = Executors.newSingleThreadExecutor { r -> Thread(r, "HatchTaskDesc").apply { isDaemon = true } }
+    /** Recents icons already drawn, by spec stamp, mode and size. Only used on [describer]. */
+    private val rendered = android.util.LruCache<String, Bitmap>(16)
     const val EXTRA_NAME = "dev.hatch.extra.NAME"
     const val EXTRA_COLOR = "dev.hatch.extra.COLOR"
     /** "typing": open the app's Hatch bar for typing ("Change it" from the home menu). */

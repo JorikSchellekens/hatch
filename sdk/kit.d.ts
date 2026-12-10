@@ -116,7 +116,7 @@ declare module '@hatch/kit' {
     size?: 'normal' | 'large';
     disabled?: boolean;
   } & Layout): React.JSX.Element;
-  /** The one floating main action, bottom right, kept clear of the Hatch bar. */
+  /** The one floating main action, bottom right, kept clear of the Hatch bar. Slides away while the person scrolls down and while a kit Dialog is open. */
   export function FAB(props: { icon: string; label?: string; onPress: () => void; accessibilityLabel?: string }): React.JSX.Element;
   export function IconButton(props: { icon: string; onPress: () => void; accessibilityLabel: string; variant?: 'standard' | 'tonal' | 'filled' }): React.JSX.Element;
   export function TextField(props: {

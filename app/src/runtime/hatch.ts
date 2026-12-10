@@ -15,7 +15,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
 import { onRelease } from './resources';
 import { createBleFor, createNetFor } from './hardware';
-import { createNearby, createShare } from './nearby';
+import { createNearby, createShare, isHatchLink } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { createLauncher, type Launcher } from './launcher';
 import { appRules } from '../../../packages/kit/src/rules';
@@ -98,7 +98,11 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
       if (on) await activateKeepAwakeAsync(`hatch:${appId}`);
       else deactivateKeepAwake(`hatch:${appId}`);
     },
-    openUrl: (url: string) => Linking.openURL(url),
+    // A Hatch link (an app or a group invite) opens Hatch's own receive flow, never the browser.
+    openUrl: async (url: string) => {
+      if (isHatchLink(url) && HatchShare.openLink(url)) return;
+      await Linking.openURL(url);
+    },
     share: (text: string) => Share.share({ message: text }),
     startIntent: (spec: {
       action?: string;
@@ -116,7 +120,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
 
   // Phone to phone (SPEC 7) and sending apps (SPEC 6.5); grants are checked natively.
   const nearby = createNearby(HatchNearby, appId);
-  const share = createShare(HatchShare);
+  const share = createShare(HatchShare, appId);
 
   // Phone data: Health Connect, calendar, contacts, photos, other apps' notifications.
   // Grants are checked natively and asked once per app.

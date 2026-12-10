@@ -9,6 +9,8 @@ import { detachApp } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
 import { makeJsxDevRuntime, type Track } from './jsxDev';
+import { gateClipboard } from './clipboard';
+import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 
 export type LoadedApp = {
   Component: React.ComponentType<any>;
@@ -102,6 +104,8 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: 
     const get = hostModules[name];
     if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
     if (denied?.has(name)) return (cache[name] = deniedModule(name, get() as Record<string, unknown>, opts?.dryRun));
+    // Reading what was copied asks the owner once per app (clipboard.ts); copying stays open.
+    if (name === 'expo-clipboard') return (cache[name] = gateClipboard(get() as Record<string, unknown>, () => HatchGrants.checkFor(appId, 'clipboard'), opts?.dryRun));
     // This app's own React and jsx-runtime tag its event handlers (guard.ts).
     if (name === 'react') return (cache[name] = guards.wrapReact(get()));
     if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));

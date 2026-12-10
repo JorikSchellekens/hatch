@@ -6,7 +6,8 @@
 import React from 'react';
 import { Image, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon as PaperIcon } from 'react-native-paper';
-import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { playHaptic, type HapticName } from './extra';
 import { useTheme, type Theme } from './theme';
@@ -24,6 +25,12 @@ function toneColors(t: Theme, tone: Tone) {
   if (tone === 'tertiary') return { bg: c.tertiaryContainer, fg: c.onTertiaryContainer, accent: c.tertiary };
   if (tone === 'neutral') return { bg: c.surfaceContainerHigh, fg: c.onSurface, accent: c.primary };
   return { bg: c.primaryContainer, fg: c.onPrimaryContainer, accent: c.primary };
+}
+
+/** `#rrggbb` at opacity `a` as `#rrggbbaa`; anything else (a theme.json override) gives no tint. */
+function withAlpha(c: string, a: number): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(c)) return 'transparent';
+  return c + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
 }
 
 const tabular = { fontVariant: ['tabular-nums' as const] };
@@ -47,19 +54,18 @@ export function Hero({
 }: { label?: string; value?: string | number; unit?: string; caption?: string; icon?: string; tone?: Tone; children?: React.ReactNode } & Layout & Src) {
   const t = useTheme();
   const k = toneColors(t, tone);
-  const glow = 'hero' + React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const tag = useTag('card', 'Hero', { label, value: value == null ? undefined : String(value) }, hatchSource, style ?? { borderRadius: t.radius.lg });
   return (
     <View ref={tag as any} collapsable={false} style={[{ backgroundColor: k.bg, borderRadius: t.radius.lg, padding: t.space.xl, gap: t.space.sm, overflow: 'hidden' }, style]}>
-      <Svg pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} width="100%" height="100%">
-        <Defs>
-          <SvgGradient id={glow} x1="1" y1="0" x2="0.2" y2="1">
-            <Stop offset="0" stopColor={k.accent} stopOpacity={t.dark ? 0.32 : 0.2} />
-            <Stop offset="1" stopColor={k.accent} stopOpacity={0} />
-          </SvgGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${glow})`} />
-      </Svg>
+      {/* A native gradient, not react-native-svg: on Android an Svg is drawn into a software
+          bitmap the size of the panel on the main thread, which landed in the first frame of every open. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[withAlpha(k.accent, t.dark ? 0.32 : 0.2), withAlpha(k.accent, 0)]}
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0.2, y: 1 }}
+        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
+      />
       {label || icon ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           {icon ? <PaperIcon source={icon} size={18} color={k.fg} /> : null}
@@ -341,8 +347,16 @@ export function Ring({
   const circ = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
   const reduced = useReducedMotion();
-  const p = useSharedValue(reduced ? v : 0);
+  // Opens at rest: the first value is drawn as it is, and only later changes spring.
+  // A fill-from-zero on mount ran through the open's clip reveal, and every frame of an
+  // animated Svg is a software redraw on Android's main thread plus a texture upload.
+  const p = useSharedValue(v);
+  const first = React.useRef(true);
   React.useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
     p.value = reduced ? v : withSpring(v, t.motion.spring.spatial);
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   const arc = useAnimatedProps(() => ({ strokeDashoffset: circ * (1 - p.value), strokeOpacity: p.value > 0.001 ? 1 : 0 }));

@@ -61,6 +61,11 @@ declare module 'hatch' {
      */
     notify(n: { title: string; body?: string; id?: string; open?: { group?: string; collection: string; id: string } }): Promise<boolean>;
     keepAwake(on: boolean): Promise<void>;
+    /**
+     * Opens a URL. A Hatch link (an app someone shared, https://hatch.mempoolsurfer.com/a/...,
+     * or a group invite, /j/...) opens Hatch's own "Sam shared Chores. Add it?" (or the
+     * join question): the person decides, the app starts locked, nothing is added silently.
+     */
     openUrl(url: string): Promise<void>;
     share(text: string): Promise<unknown>;
     startIntent(spec: { action?: string; data?: string; package?: string; extras?: Record<string, string | number | boolean> }): void;
@@ -688,7 +693,7 @@ declare module 'hatch' {
     on<E extends keyof NearbyEventMap>(event: E, fn: (e: NearbyEventMap[E]) => void): () => void;
   };
 
-  /** Sending apps to other people (used by the home screen). */
+  /** Sending apps to other people. Apps from other people cannot use any of it. */
   export type HatchShare = {
     /**
      * Shares one of your apps as a link through the share sheet (plain text, any chat app).
@@ -696,6 +701,16 @@ declare module 'hatch' {
      * and keeps getting your changes. Resolves "shared" once the share sheet opened.
      */
     shareLink(appId: string): Promise<'shared' | 'failed'>;
+    /**
+     * The same link as a string, with no share sheet: made on first use, the
+     * same link after that, served from this phone until Stop sharing. Anyone
+     * with it can add the app. Asks the owner once per calling app ("X wants to
+     * share your apps as links. Allow?"); "No" rejects with ERR_HATCH_NOT_ALLOWED.
+     * Packs the app each call: keep the link, do not call it on every render.
+     * hatch.device.openUrl(link) on another phone shows Hatch's own "Sam shared
+     * Chores. Add it?".
+     */
+    link(appId: string): Promise<string>;
     /** Shares one of your apps as a .hatch file through the share sheet. */
     shareFile(appId: string): Promise<void>;
     /** The app's active share link: [{ at }] (when it was made) while it is shared, else []. */

@@ -6,7 +6,7 @@ import React from 'react';
 import { Share, View } from 'react-native';
 import { Dialog as PaperDialog, Portal, TextInput } from 'react-native-paper';
 import { AppBar, Button, ListItem, Screen, Text } from './components';
-import { EmptyState } from './extra';
+import { EmptyState, useOverlayWhile } from './extra';
 import { useTheme } from './theme';
 import { useAppId } from './app';
 import { InviteQr, useGroups, useOpenTarget } from './dataHooks';
@@ -32,6 +32,7 @@ export function InviteButton({ groupId, variant = 'tonal', title = T.add }: { gr
   const t = useTheme();
   const appId = useAppId();
   const [open, setOpen] = React.useState(false);
+  useOverlayWhile(open);
   const [inv, setInv] = React.useState<{ link: string; qr: { path: string; size: number }; name: string } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const start = async () => {

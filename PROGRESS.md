@@ -1193,6 +1193,18 @@
   "Overnight".
 
 ## Done
+### Shelf gaps (2026-12-10, feat/app-links-api)
+- `hatch.share.link(appId)`: the share link as a string (same link Share sends, made or reused). New personal grant `shareLinks`, asked once per app, never for received apps.
+- `hatch.device.openUrl` on a Hatch link (/a/, /j/) starts ShareLinkActivity / JoinActivity explicitly, so the receive or join question opens even if Android would pick the browser.
+- expo-clipboard reads (`get*Async`) go through a personal grant `clipboard` (app/src/runtime/clipboard.ts); copying and `has*Async` stay open.
+- Kit FAB slides away while scrolling down and while a kit dialog is open (overlays.ts).
+- Hatch bar: the idle bar steps aside while an app's own field has the keyboard (it rode the keyboard and took taps above the keys).
+- Not done: a "shipped" flag on miniApps.list (owner: built-in apps count as yours). Sending an app to a group inside Hatch without links: design/SHARE_TO_GROUP.md (needs a packages/bare record type).
+- Icons for other phones: no new API; `miniApps.icon` file read as a base64 data URI (sdk/miniapp-CLAUDE.md). Its size per icon needs measuring on the S23.
+### Hatch updates reach a customised home again (2026-12-10, fix/home-update-merge, hatchd 0.8.16)
+- Phone: update 2fe4a5c7 (8cffc6e, the drawer search lifted into the shipped home) waited with "checks: The app could not be built:" and nothing after it. Two causes. (1) resolveUpdate kept only the first line of the check error, which is the heading. (2) The owner's own SearchField (end of drawer.tsx) and the shipped one (higher up) were both added outside any conflict, so the merge declared SearchField twice and esbuild refused it. The conflict turn was told to change nothing outside the markers, and a merge with conflicts got no fix turn. Reproduced with the 3 phone patches applied to the 78c714b home, merged with 8cffc6e.
+- Fix: bundleApp throws `file:line:col: what` lines (worklet plugin errors unwrapped, notes kept), never an empty message. Every failure reason is all its lines joined (checks.mjs failureLine), in hatchd.log, the app's log, the stamp (`reason`) and Changes (history.update.why, under the waiting note). The conflict turn is told to look for things the merge put in twice; failed checks after the conflict turn now also get one fix turn with the real error. The merge shows in the app's chat as one turn (fixing.merge.request, then Claude's lines or why it waits) and Claude's lines go to the app's log.
+- Tests: defaults.test.mjs (duplicate function through the real build; a failure never waits without a reason), harness 24 (fake Claude: conflict turn leaves the duplicate, fix turn gets the build error; unfixable waits with the reason in stamp, log, Changes and chat; fixable lands as one change).
 ### One search in the drawer (2026-12-10, fix/drawer-one-bar)
 - Kit `useHatchBarAside(on)`: while on, the Hatch bar's idle pill fades out (motion short) and takes no touches; typing, working, done, Undo and the sheet still show. Home calls it with `drawerOpen`, so the drawer's field is the only search on screen. A home that does not call it is unchanged.
 - ItemCell: a release more than SLOP from the press is never a tap (a fast swipe right after home restarted, build 248, opened the icon it started on). Why JS saw no move for those swipes is not known yet: needs a touch log on the S23.
@@ -1892,6 +1904,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - A2 (hatchd) reuses hatchd/bundler/bundle.mjs and externals.json.
 
 ## Known issues
+- Clipboard grant is a JS-level gate like GATED_MODULES: an app that reaches `globalThis.expo.modules.ExpoClipboard` directly skips it. A native check needs a patch to expo-clipboard.
 - A4, transitions: a third-party launcher cannot use Quickstep's window morph (icon to app and back,
   swipe-up-to-home animation into the icon). Opening uses ActivityOptions.makeScaleUpAnimation from
   the icon rect; going home uses the system's default animation. Recents stays the system's.
@@ -2044,6 +2057,14 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
 - `HatchImport`: home/vaping.puffs 25 and home/vaping.cravings 1 came over; the top-up added 0 because every old line was written by home (the home buttons). So the re-homing rule cannot tell a home button's records from home's own.
 - Wean Off was changed by Hatch (e42d50a) to copy them from home's records once; that needs the owner's data answer (asked).
 - Last night's after-update reply claimed "it keeps your logged puffs" without having seen them: fix replies must not promise data they did not check.
+
+## Open regression after build 241 (2026-12-10, branch perf/open-regression, not measured on the phone yet)
+- Build 249 opened apps with 7-27 % janky frames and p99 up to 129 ms (build 241: 8.6-8.8 %, p99 32-38 ms on Automations). Read of the open path since 84fe7d5; suspects, most likely first:
+  1. The drawer's search field (142cc80) is focused with the keyboard up whenever the drawer is open, so every open "from the drawer" now also hides the keyboard. The Hatch bars in the one React instance get keyboard events, and home's bar re-renders during the hold. This changes the measurement itself: compare opens from the home grid and from the drawer (TESTING.md "Open regression").
+  2. Kit components that animated on mount, during the clip reveal (cff4e4b): Ring filled from 0 with animated Svg props (on Android each Svg frame is a software redraw on the main thread plus a texture upload); SegmentedButtons slid its thumb in from the left after its first layout. Now Ring opens at its value and springs only on later changes; SegmentedButtons places the thumb at once and springs only on a new choice.
+  3. Hero's glow became a react-native-svg gradient: react-native-svg draws each Svg into a software bitmap the size of the view on the main thread, in the first frame. Now an expo-linear-gradient (a native shader).
+  4. Recents icon recipe 2 (blurred shadow) was rendered again on every open on the background describer thread. Off the main thread, so a small effect at most; now cached per app in memory.
+  5. App code: the new miniapp-CLAUDE.md "Design" asks for Svg signatures and springs. Apps rebuilt since then may animate on mount themselves. The doc now says: open at rest, spring on changes, move Svgs with an Animated.View transform.
 
 ## Open jank (2026-12-09, branch perf/open-jank, not measured on the phone yet)
 - Opening Budget had 5-9 janky frames (perfetto: empty first frame 54.9 ms, ~6 premount frames of 10-12 ms, one 39.6 ms mount+draw frame, all while the system clip reveal ran). MiniAppActivity now holds its first draw (OnPreDrawListener, like androidx SplashScreen) until MiniAppHost calls `HatchRuntime.contentReady` after its first screen commits, capped at 1 s, and logs `HatchOpen <id> held <ms> ms (content|cap)`. The Recents task description (app.json, glyph, icon bitmap) is built on a background thread instead of in onCreate and every onResume. Device numbers: TESTING.md "Opening an app without jank".

@@ -266,7 +266,7 @@ test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again 
   expect(read('layout.json')).toBe(LAYOUT);
   expect(sh('rev-parse', 'HEAD')).toBe(head);
   expect(sh('status', '--porcelain', '--', 'home/')).toBe('');
-  expect(D.waitingUpdate('home')).toEqual({ version: D.shippedVersion('home').version, conflicts: ['drawer.tsx'] });
+  expect(D.waitingUpdate('home')).toEqual({ version: D.shippedVersion('home').version, conflicts: ['drawer.tsx'], reason: 'the app could not be built' });
   expect(lines.length).toBe(1);
   expect(lines[0]).toContain('your version stays');
   // A restart does not try again on its own.
@@ -292,6 +292,49 @@ test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again 
   expect(done.result).toBe('updated');
   expect(read('drawer.tsx')).toBe(fixed);
   expect(D.waitingUpdate('home')).toBe(null);
+});
+
+test('both added the same function in different places: the clean merge does not build, and the reason is the real error', async () => {
+  // As on the owner's phone (2026-12-10): their Search at the end of drawer.tsx, Hatch's
+  // near the top. git merges both without a marker; the build fails on the second one.
+  const base = 'export function Drawer() {\n  return null;\n}\n';
+  const mine = `${base}\nfunction Search() {\n  return 'mine';\n}\n`;
+  const shippedDrawer = `function Search() {\n  return 'shipped';\n}\n\n${base.replace('return null', 'return Search()')}`;
+  fs.writeFileSync(path.join(home, 'drawer.tsx'), base);
+  await git.commitPaths(['home/drawer.tsx'], 'Hatch apps (drawer)');
+  const head = await ownerEdits(mine);
+  writeTree(path.join(shipped, 'home'), { 'drawer.tsx': shippedDrawer, 'index.tsx': "import { Drawer } from './drawer';\nexport default function Home() { return Drawer(); }\n" });
+  const v = appVersion(path.join(shipped, 'home'), null, null);
+  for (const [f, text] of Object.entries({ ...OLD, 'drawer.tsx': base })) v.known[f] = [...(v.known[f] || []), D.blobHash(Buffer.from(text))];
+  fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
+  const lines = [];
+  // No finish given: the default one builds the merge (no Claude).
+  const [r] = await D.updateAll({ log: (_id, l) => lines.push(l) });
+  expect(r.result).toBe('kept');
+  expect(r.conflicts).toEqual([]);
+  const why = /drawer\.tsx:\d+:9: The symbol "Search" has already been declared/;
+  expect(r.reason).toMatch(why);
+  expect(r.reason).not.toMatch(/built: *$/);
+  expect(lines[0]).toMatch(why);
+  expect(D.waitingUpdate('home').reason).toMatch(why);
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(sh('rev-parse', 'HEAD')).toBe(head);
+});
+
+test('a failure never waits without a reason', async () => {
+  await shipDrawer();
+  await ownerEdits('line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine\n');
+  const cut = await D.retryOne('home', { finish: async () => ({ ok: false, reason: 'checks: The app could not be built:' }) });
+  expect(cut.reason).toBe('checks: The app could not be built: (no details were given)');
+  const none = await D.retryOne('home', { finish: async () => ({ ok: false }) });
+  expect(none.reason).toBe('the checks did not pass (no reason was given)');
+  const thrown = await D.retryOne('home', {
+    finish: async () => {
+      throw new Error('');
+    },
+  });
+  expect(thrown.reason).toBe('the checks did not pass (no reason was given)');
+  expect(D.waitingUpdate('home').reason).toBe(thrown.reason);
 });
 
 test('owner-deleted app is not revived, waiting or not; an owner-deleted file stays deleted', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createNearby, createShare, type NearbyNativeLike } from '../nearby';
+import { createNearby, createShare, isHatchLink, type NearbyNativeLike } from '../nearby';
 import { gatedRequires } from '../gates';
 import { fromBase64, toBase64, utf8Decode } from '../bytes';
 
@@ -84,13 +84,25 @@ describe('hatch.nearby facade', () => {
       shareFile: async (id) => void seen.push(`file ${id}`),
       links: (id) => (id === 'notes' ? [{ at: 5 }] : []),
       manageLinks: async (id) => (seen.push(`manage ${id}`), 'stopped'),
-    });
+      link: async (caller, id) => (seen.push(`text ${caller} ${id}`), `https://hatch.mempoolsurfer.com/a/${id}#x`),
+      openLink: () => true,
+    }, 'shelf');
+    expect(await share.link('notes')).toBe('https://hatch.mempoolsurfer.com/a/notes#x');
     await share.shareFile('hello');
     expect(await share.shareLink('notes')).toBe('shared');
     expect(share.links('notes')).toEqual([{ at: 5 }]);
     expect(share.links('hello')).toEqual([]);
     expect(await share.manageLinks('notes')).toBe('stopped');
-    expect(seen).toEqual(['file hello', 'link notes', 'manage notes']);
+    expect(seen).toEqual(['text shelf notes', 'file hello', 'link notes', 'manage notes']);
+  });
+
+  test('Hatch links are told apart from other links', () => {
+    expect(isHatchLink('https://hatch.mempoolsurfer.com/a/abc#secret')).toBe(true);
+    expect(isHatchLink('https://hatch.mempoolsurfer.com/j/abc#x')).toBe(true);
+    expect(isHatchLink('https://hatch.mempoolsurfer.com/download/')).toBe(false);
+    expect(isHatchLink('http://hatch.mempoolsurfer.com/a/abc')).toBe(false);
+    expect(isHatchLink('https://hatch.mempoolsurfer.com.evil.example/a/abc')).toBe(false);
+    expect(isHatchLink('https://example.com/a/abc')).toBe(false);
   });
 });
 

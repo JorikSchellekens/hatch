@@ -30,6 +30,7 @@ import { bundleApp } from '../bundler/bundle.mjs';
 import { config, VERSION } from './config.mjs';
 import * as apps from './apps.mjs';
 import * as git from './git.mjs';
+import { failureLine } from './checks.mjs';
 import { appLog } from './selftest.mjs';
 import { S } from './strings.mjs';
 
@@ -266,7 +267,7 @@ export class AfterUpdate {
         } else {
           Object.assign(it, { state: 'failed', why: 'failed', status: null });
           it.canGoBack = await this.#canGoBack(id);
-          this.log(`after update: ${id} not fixed: ${String(r?.error || '').split('\n')[0].slice(0, 200)}`);
+          this.log(`after update: ${id} not fixed: ${failureLine(r?.error)}`);
         }
         this.#changed();
       });

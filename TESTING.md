@@ -60,6 +60,25 @@ icons went blank (only the "made with Hatch" dot left).
        in the first frame, none blank.
 6. [ ] If any icon is blank: note which, what you did just before, and run
        `adb shell run-as dev.hatch ls -R cache/app-icons | head -50`.
+## Shelf gaps: share links as text, Hatch links in apps, clipboard ask, FAB, keyboard (APK after feat/app-links-api)
+
+Not compiled with Gradle here (no build run); nothing has run on a phone yet.
+
+- [ ] 1. In a new app of yours: "show the share link of Chores". It asks "<App> wants to share
+  your apps as links. Allow?". Always: the link shows; asking again gives the same link.
+  No: the app says it could not, nothing is shared.
+- [ ] 2. On a second phone, an app calls `hatch.device.openUrl(link)` with that link: Hatch's
+  "Someone shared Chores. Add it?" opens (not Chrome). Add it: Chores installs locked.
+  Same for a group invite link (/j/): the join question opens.
+- [ ] 3. An app of yours reads the clipboard (Paste button): "<App> wants to read what you
+  copied. Allow?". No: nothing is read. Copy buttons (setStringAsync) never ask.
+- [ ] 4. An app with a kit FAB and a long list: scroll down, the FAB slides off to the right;
+  scroll up or reach the end, it comes back. Open Add someone (QR dialog): no FAB over it.
+- [ ] 5. Keyboard up on a kit text field (Group Switch name field): tap a button just above
+  the keys (around 540,1370 on the S23): the button presses, the bar does not open. The bar
+  pill is gone while that keyboard is up and back when it closes.
+
+---
 
 ## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
 
@@ -217,6 +236,51 @@ Look:
 - [ ] 2. Back from the app, the bar, swipe-up sheet and "Change it" (bar opens for typing)
       work as before. Recents shows the app's own name (and icon where One UI draws one).
 - [ ] 3. Opening an app that is already open (from Recents or home) is instant, as before.
+
+---
+
+## Open regression (APK after perf/open-regression)
+
+Build 249 opened Budget and Tip Splitter with 22-27 % janky frames, p99 93-129 ms (build 241:
+Automations 8.6-8.8 %, p99 32-38). Measure both apps, before (build 249) and after (this APK),
+from the home grid and from the drawer, so the drawer's focused search field (keyboard up)
+is separated from the kit changes. Put Budget and Tip Splitter on page one of home first.
+
+Per open (3 rounds per app, per place, per build; close the app from Recents between rounds):
+1. App code unchanged between builds: `adb shell ls -l /sdcard/Hatch/apps/budget/dist/app.js /sdcard/Hatch/apps/tip-splitter/dist/app.js` (note the times once per build).
+2. Find the icon: `adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E 'content-desc="(Budget|Tip Splitter)"' | grep -o 'bounds="[^"]*"'`. Tap the centre of the bounds with `adb shell input tap X Y`. From the drawer: open it first (`adb shell input swipe 540 2000 540 600 200`), wait 1 s, dump again, tap.
+3. `adb shell dumpsys gfxinfo dev.hatch reset`, then the tap, wait 3 s, then `adb shell dumpsys gfxinfo dev.hatch | grep -E "Total frames|Janky|99th|Slow UI|Slow bitmap|Slow issue draw"`.
+4. `adb logcat -d -s HatchOpen | tail -1` (the hold: "held N ms (content|cap)").
+Report per row: build, app, grid/drawer, frames, janky %, p99, slow UI thread, held ms.
+
+One trace per app on each build (from the grid), for the frames that are still late:
+```
+adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/open.pftrace <<'EOF2'
+buffers: { size_kb: 131072 fill_policy: RING_BUFFER }
+data_sources: { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch" ftrace_events: "sched/sched_waking"
+  ftrace_events: "power/cpu_frequency"
+  atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "input"
+  atrace_categories: "wm" atrace_categories: "am" atrace_categories: "dalvik"
+  atrace_categories: "res" atrace_apps: "dev.hatch" } } }
+data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources: { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+duration_ms: 8000
+EOF2
+```
+Start it, tap the icon within 2 s (`adb shell input tap X Y`), then
+`adb pull /data/misc/perfetto-traces/open.pftrace open-<app>-<build>.pftrace`. In
+ui.perfetto.dev, Query (SQL):
+```
+select a.ts, a.dur/1e6 ms, a.jank_type from actual_frame_timeline_slice a
+join process p using(upid) where p.name = 'dev.hatch' and a.jank_type != 'None' order by a.ts;
+select t.name thread, s.name, s.dur/1e6 ms from slice s join thread_track tt on s.track_id = tt.id
+join thread t using(utid) join process p using(upid) where p.name = 'dev.hatch'
+and (t.tid = p.pid or t.name = 'RenderThread') and s.dur > 4e6 order by s.dur desc limit 40;
+```
+What to look for in the late frames: `RNSVG`/`SvgView` draw or `Bitmap` uploads (Svg drawn in
+software), Reanimated `commit` or `layout` slices every frame (an animation through the shadow
+tree), `traversal` after the hold released, and keyboard or insets work in the drawer opens.
 
 ---
 

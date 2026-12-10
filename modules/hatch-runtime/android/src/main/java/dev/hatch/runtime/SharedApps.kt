@@ -176,6 +176,13 @@ object SharedApps {
     }
   }
 
+  /** hatch.share.link: the same link Share sends, as text (made or reused, and served from now on). */
+  suspend fun link(context: Context, appId: String): String {
+    if (!GroupsEngine.available(context)) throw expo.modules.kotlin.exception.CodedException("ERR_UNAVAILABLE", Copy.LINK_UNAVAILABLE, null)
+    return publish(context, appId, direct = true)
+      ?: throw expo.modules.kotlin.exception.CodedException("ERR_NO_BUNDLE", "$appId has no built bundle yet", null)
+  }
+
   // ---- receiver ----
 
   class NotAnApp(message: String) : Exception(message)

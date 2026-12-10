@@ -597,7 +597,11 @@ export default function HatchBar({
   // Working away (READY_PILL_AUDIT.md): the line lives inside the idle pill, so it never
   // covers the dock or the grid. Ready and working show for awayAnnounce, then a dot.
   // Stepped aside: only the plain idle pill fades; Undo, the sheet and every other state still show.
-  const asideNow = aside && view.kind === 'idle' && !undoFor && !sheet;
+  // The app's own text field has the keyboard (not the bar's): the idle bar steps aside too.
+  // Riding the keyboard, its pill (or the resting line's invisible touch area) sat over the
+  // app's content just above the keys and took taps meant for the app's buttons (owner, Shelf).
+  const appKeyboard = kb > 0 && !typing && !sheet;
+  const asideNow = (aside || appKeyboard) && view.kind === 'idle' && !undoFor && !sheet;
   const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden && !asideNow;
   const aw = awayFree && !resting ? awayShow(away, ANNOUNCED, front, Date.now()) : { show: away ? ('dot' as const) : ('none' as const), until: null };
   const lineOn = !!away && aw.show === 'line';
