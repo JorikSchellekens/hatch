@@ -23,6 +23,9 @@
   opened the drawer (that closed the bar mid-word). index.tsx keeps the two
   texts apart (`typed` and `barQuery`; `query = typed || barQuery`). The
   Hatch bar itself cannot be moved or focused from home, hence the field.
+- While the drawer is open, home calls `useHatchBarAside(drawerOpen)` (kit), so
+  the bar's idle "Ask Hatch" pill fades away and the drawer's field is the only
+  search on screen; the bar comes back when the drawer closes.
 - The drawer closes by dragging its handle, or dragging the list down once it
   is at its top (owner 2026-12-06). drawerPull.ts decides when a pull starts,
   drawerMotion.ts how it moves and settles; drawerGesture.test.ts in the Hatch

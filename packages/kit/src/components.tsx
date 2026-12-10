@@ -24,6 +24,7 @@ import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { useAppIdOrNull } from './app';
 import { reportScreen, reportScroll, reportTap } from './usage';
 import { hatchBarInset, screenBottom } from './barInset';
+import { holdBarAside } from './barAside';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
 type Src = { hatchSource?: HatchSource };
@@ -36,6 +37,16 @@ const HatchBarContext = React.createContext<{ hidden: boolean }>({ hidden: false
 export function HatchBarProvider({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
   const value = React.useMemo(() => ({ hidden }), [hidden]);
   return <HatchBarContext.Provider value={value}>{children}</HatchBarContext.Provider>;
+}
+
+/**
+ * While `on`, the Hatch bar's idle pill fades away (the app shows its own
+ * search, like home's drawer field). It comes back when `on` turns false or
+ * the component unmounts. Typing, working, done and Undo always show.
+ */
+export function useHatchBarAside(on: boolean): void {
+  const appId = useAppIdOrNull();
+  React.useEffect(() => (on && appId ? holdBarAside(appId) : undefined), [on, appId]);
 }
 
 /**

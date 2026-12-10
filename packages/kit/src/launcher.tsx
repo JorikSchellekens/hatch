@@ -731,6 +731,12 @@ export function ItemCell<T>({
         setPressed(false);
         const x = e.nativeEvent.pageX;
         const y = e.nativeEvent.pageY;
+        // A release far from the press is never a tap, even when no move reached JS
+        // (S23 build 248: fast swipes right after home restarted opened the icon they started on).
+        if (!st.long && !st.moved && (Math.abs(x - st.x0) > SLOP || Math.abs(y - st.y0) > SLOP)) {
+          st.moved = true;
+          if (Math.abs(y - st.y0) > Math.abs(x - st.x0) && hRef.current.onSwipe) st.swipe = true;
+        }
         if (st.drag) {
           lift(false);
           h.tap(); // drop

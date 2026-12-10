@@ -88,6 +88,8 @@ declare module '@hatch/kit' {
   export function AppBar(props: { title: string; onBack?: () => void; actions?: { icon: string; onPress: () => void; label: string }[] }): React.JSX.Element;
   /** Bottom space the Hatch bar needs (navigation inset + 64 dp; the inset only with "bar": "hidden"). */
   export function useHatchBarInset(): number;
+  /** While `on`, the Hatch bar's idle pill fades away (your own search is showing); back when off or unmounted. */
+  export function useHatchBarAside(on: boolean): void;
 
   // ---- content ------------------------------------------------------------
 

@@ -23,6 +23,7 @@ export {
   NumberField,
   Text,
   useHatchBarInset,
+  useHatchBarAside,
   HatchBarProvider,
 } from './components';
 export {

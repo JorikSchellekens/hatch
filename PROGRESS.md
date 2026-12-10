@@ -1193,6 +1193,9 @@
   "Overnight".
 
 ## Done
+### One search in the drawer (2026-12-10, fix/drawer-one-bar)
+- Kit `useHatchBarAside(on)`: while on, the Hatch bar's idle pill fades out (motion short) and takes no touches; typing, working, done, Undo and the sheet still show. Home calls it with `drawerOpen`, so the drawer's field is the only search on screen. A home that does not call it is unchanged.
+- ItemCell: a release more than SLOP from the press is never a tap (a fast swipe right after home restarted, build 248, opened the icon it started on). Why JS saw no move for those swipes is not known yet: needs a touch log on the S23.
 ### Logo: Crack ships everywhere (2026-12-06)
 - Owner picked direction 1, Crack (an egg whose crack is the Hatch wave, cap tipped open), from
   the 8 in design/logo/ (sheet in design/logo/png/). gen.py marks it CHOSEN and also writes

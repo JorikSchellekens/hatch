@@ -90,6 +90,9 @@ Look:
   up while the screen was off).
 - [ ] 11. TalkBack (optional): on the line, the actions menu has Dismiss.
 - [ ] 12. Clean swap (APK after fix/polish-1210). Watch the line shrink back after 10 s, and appear: the line's words fade out first, then "Ask Hatch" fades in (and the reverse); the two texts are never both readable on top of each other, even for a moment.
+## One search in the drawer (APK after fix/drawer-one-bar)
+- [ ] 1. Swipe up on home: the drawer opens with its field focused and the "Ask Hatch" pill fades away (nothing floats above the keyboard). Drag the list so the keyboard goes: still no pill at the bottom. Close the drawer: the pill fades back. Tap the bar on home and type an app name: the bar stays and the drawer filters as before. Inside any app the bar is unchanged.
+- [ ] 2. Right after an APK update restarts home, two quick swipe-ups starting on an icon (`adb shell input swipe 540 1500 540 400 250`, then `540 1750 540 600 300`): each opens the drawer and never opens the icon the swipe started on.
 ## Premium apps (APK after design/premium-apps, hatchd 0.8.12)
 
 Rules to compare against: sdk/miniapp-CLAUDE.md "Design: premium by default" (Avoid list and checklist).

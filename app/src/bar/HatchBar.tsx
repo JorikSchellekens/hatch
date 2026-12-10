@@ -59,6 +59,7 @@ import AwayDot from './AwayDot';
 import { awayLine, awayShow, isDismissFling } from './awayLine';
 import { allowNow, nextAllow, type AllowItem } from './allow';
 import { requireOptionalNativeModule } from 'expo';
+import { isBarAside, onBarAside } from '../../../packages/kit/src/barAside';
 import { doneSeen } from './doneSeen';
 import { useAppStatusSync } from './appStatusSync';
 import { opensChat } from './conversations';
@@ -179,6 +180,8 @@ export default function HatchBar({
   const { width, height } = useWindowDimensions();
   const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number; follow?: number } | null>(null);
   const [resting, setResting] = React.useState(false);
+  // The app (home's drawer search) asked the idle pill to step aside (kit useHatchBarAside).
+  const aside = React.useSyncExternalStore(onBarAside, () => isBarAside(appId ?? 'home'));
   const [touchedAt, setTouchedAt] = React.useState(0);
   const { st, turn } = useTurn(appId);
   useAppStatusSync();
@@ -573,7 +576,9 @@ export default function HatchBar({
   const limitTurn = turn?.phase === 'needs' && turn.needs?.kind === 'limit' ? turn : null;
   // Working away (READY_PILL_AUDIT.md): the line lives inside the idle pill, so it never
   // covers the dock or the grid. Ready and working show for awayAnnounce, then a dot.
-  const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden;
+  // Stepped aside: only the plain idle pill fades; Undo, the sheet and every other state still show.
+  const asideNow = aside && view.kind === 'idle' && !undoFor && !sheet;
+  const awayFree = view.kind === 'idle' && !undoFor && !sheet && !hidden && !asideNow;
   const aw = awayFree && !resting ? awayShow(away, ANNOUNCED, front, Date.now()) : { show: away ? ('dot' as const) : ('none' as const), until: null };
   const lineOn = !!away && aw.show === 'line';
   // The line just left: the idle label waits for it to fade out, so the two never overlap.
@@ -651,7 +656,7 @@ export default function HatchBar({
 
   // Resting (DESIGN 5.2a): inside an app, after restAfter ms idle and untouched.
   // An announced ready or working line keeps the pill awake until it settles; needs you lets it rest (the resting dot says it).
-  const canRest = appId !== null && !hidden && view.kind === 'idle' && !undoFor && !sheet && !limitTurn && !(lineOn && away?.tone !== 'needs');
+  const canRest = appId !== null && !hidden && !asideNow && view.kind === 'idle' && !undoFor && !sheet && !limitTurn && !(lineOn && away?.tone !== 'needs');
   React.useEffect(() => {
     if (!canRest) {
       setResting(false);
@@ -683,8 +688,12 @@ export default function HatchBar({
   React.useEffect(() => {
     rest.value = withTiming(resting ? 1 : 0, { duration: R.morph, easing: Easing.bezier(...M.easing.emphasized) });
   }, [resting, rest]);
+  const asideV = useSharedValue(0);
+  React.useEffect(() => {
+    asideV.value = withTiming(asideNow ? 1 : 0, { duration: M.duration.short, easing: Easing.bezier(...M.easing.standard) });
+  }, [asideNow, asideV]);
   const pillRest = useAnimatedStyle(() => ({
-    opacity: 1 - rest.value,
+    opacity: (1 - rest.value) * (1 - asideV.value),
     transform: [{ scaleX: 1 - rest.value * (1 - R.width / B.idleWidthApp) }, { scaleY: 1 - rest.value * 0.9 }],
   }));
   const lineRest = useAnimatedStyle(() => ({ opacity: rest.value }));
@@ -1043,7 +1052,8 @@ export default function HatchBar({
   // Enabled on the idle (or resting) bar and for the whole hold; the detector below never unmounts
   // mid-hold (it did once: the listening pill then ignored release and taps).
   // Working too (device 2026-12-07: a hold while a change ran did nothing): the hold queues the next request.
-  const panOn = view.kind === 'idle' || view.kind === 'working' || talk !== null;
+  // Stepped aside, the faded pill takes no touches (they reach the app under it).
+  const panOn = (view.kind === 'idle' && !asideNow) || view.kind === 'working' || talk !== null;
   const stopShown = view.kind === 'working' && !(view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action');
   const pan = usePanGesture({
     minDistance: 0,
@@ -1397,7 +1407,7 @@ export default function HatchBar({
         ) : null}
         {/* One detector for the idle pill, the resting line and the whole hold: it never unmounts mid-hold. */}
         <GestureDetector gesture={pan}>
-          <View collapsable={false} style={[styles.touch, resting ? restingZone : null]}>
+          <View collapsable={false} pointerEvents={asideNow ? 'none' : 'auto'} style={[styles.touch, resting ? restingZone : null]}>
             {showPill ? (
               <Animated.View
                 style={[

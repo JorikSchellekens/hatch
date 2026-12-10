@@ -25,6 +25,7 @@ import {
   launchItem,
   matchesQuery,
   searchSuggestion,
+  useHatchBarAside,
   useHatchBarInset,
   bootCache,
   iconsPending,
@@ -219,6 +220,9 @@ export default function Home() {
   const [typed, setTyped] = React.useState('');
   const query = typed || barQuery;
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  // One search on screen: while the drawer is open its field is the search, so
+  // the Hatch bar's idle pill fades away (typing in the bar still shows the bar).
+  useHatchBarAside(drawerOpen);
   // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
   // read it on the UI thread.
   const drawerP = useSharedValue(0);
