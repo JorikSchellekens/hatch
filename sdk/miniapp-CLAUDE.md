@@ -801,7 +801,10 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
 - **Motion that means something.** Values move to new values with the spatial
   spring (`theme.motion.spring.spatial` with Reanimated `withSpring`): the
   water rises, the dial settles, a new row `Appear`s. Nothing over 500 ms, no
-  motion for decoration, respect `useReducedMotion()`.
+  motion for decoration, respect `useReducedMotion()`. The first screen opens
+  at rest (the window is growing out of the icon then): spring on changes, not
+  on mount. Move an Svg with an `Animated.View` transform around it rather than
+  animated Svg props: on Android each Svg frame is redrawn on the main thread.
 - **Tactile.** Every custom control is wrapped in `<Press>` (sinks on press,
   plays `tap`). `done` when a goal is reached or something finishes, `toggle` on
   choices, `undo` on take-backs. Not on scrolling or typing.

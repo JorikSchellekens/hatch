@@ -220,8 +220,13 @@ export function SegmentedButtons<T extends string>({
   const seg = w > 0 ? (w - pad * 2) / n : 0;
   const at = Math.max(0, options.findIndex((o) => o.value === value));
   const x = useSharedValue(at * seg);
+  // Only a new choice springs. The first layout (seg 0 -> its width) places the thumb
+  // at once: it used to slide in from the left on every open, during the clip reveal.
+  const shown = React.useRef({ at, seg });
   React.useEffect(() => {
-    x.value = reduced || !seg ? at * seg : withSpring(at * seg, tokens.motion.spring.spatial);
+    const moved = shown.current.at !== at && shown.current.seg === seg && seg > 0;
+    shown.current = { at, seg };
+    x.value = moved && !reduced ? withSpring(at * seg, tokens.motion.spring.spatial) : at * seg;
   }, [at, seg]); // eslint-disable-line react-hooks/exhaustive-deps
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
