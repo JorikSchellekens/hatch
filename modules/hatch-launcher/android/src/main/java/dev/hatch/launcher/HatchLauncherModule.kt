@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Process
 import android.os.UserManager
@@ -41,6 +42,21 @@ class HatchLauncherModule : Module() {
   private fun copyHome(): HomeActivity =
     appContext.currentActivity as? HomeActivity
       ?: throw CodedException("ERR_APP_COPY_HOME", "Open app copies from Hatch home.", null)
+
+  /** One-time note the person accepted before their first copy (review fix 6), kept on this phone only. */
+  private fun copyPrefs() = context.getSharedPreferences("hatch_app_copies", Context.MODE_PRIVATE)
+
+  private fun copier(promise: Promise, op: String, args: Bundle, result: (Bundle) -> Any?) {
+    ApkCopyClient.call(context, op, args) { reply ->
+      val error = reply.getString("error")
+      if (error != null) promise.reject("ERR_APP_COPY", error, null)
+      else try {
+        promise.resolve(result(reply))
+      } catch (e: Exception) {
+        promise.reject("ERR_APP_COPY", e.message ?: "Couldn't finish that.", e)
+      }
+    }
+  }
 
   fun emit(name: String, body: Map<String, Any?>) = sendEvent(name, body)
 
@@ -73,12 +89,47 @@ class HatchLauncherModule : Module() {
     }
 
     // ---- apps ---------------------------------------------------------
-    AsyncFunction("listApps") { Launcher.listApps() }
+    AsyncFunction("listApps") { opts: Map<String, Any?>? -> Launcher.listApps(all = opts?.get("all") == true) }
 
-    AsyncFunction("beginAppCopy") { pkg: String, user: Double? -> ApkCopies.begin(copyHome(), pkg, user) }
-    AsyncFunction("discardAppCopy") { id: String -> ApkCopies.discard(copyHome(), id) }
-    AsyncFunction("buildAppCopy") { id: String -> ApkCopies.build(copyHome(), id) }
-    AsyncFunction("installAppCopy") { pkg: String -> ApkCopies.install(copyHome(), pkg) }.runOnQueue(Queues.MAIN)
+    // ---- app copies (ApkCopies; the work runs in ApkCopyService's process) ----
+    // Each step resolves later from the copier's reply, so a decode or build that takes
+    // minutes never holds Expo's queue for listApps or icons.
+    Function("appCopyAcknowledged") { copyPrefs().contains(ACK_KEY) }
+    Function("acknowledgeAppCopies") { copyPrefs().edit().putLong(ACK_KEY, System.currentTimeMillis()).apply() }
+    AsyncFunction("beginAppCopy") { pkg: String, user: Double?, request: String, promise: Promise ->
+      if (!copyPrefs().contains(ACK_KEY)) {
+        promise.reject("ERR_APP_COPY_ACK", "Read and accept the note about copies first.", null)
+        return@AsyncFunction
+      }
+      copier(promise, "begin", Bundle().apply {
+        putString("original", pkg)
+        user?.let { putDouble("serial", it) }
+        putString("request", request)
+      }) { it.getString("result") }
+    }
+    AsyncFunction("discardAppCopy") { id: String, promise: Promise ->
+      copier(promise, "discard", Bundle().apply { putString("id", id) }) { null }
+    }
+    AsyncFunction("buildAppCopy") { id: String, accept: String?, promise: Promise ->
+      copier(promise, "build", Bundle().apply { putString("id", id); putString("accept", accept) }) { r ->
+        val changes = r.getStringArrayList("changes")
+        if (changes != null) mapOf("ready" to false, "changes" to changes, "fingerprint" to r.getString("fingerprint"))
+        else mapOf("ready" to true)
+      }
+    }
+    AsyncFunction("installAppCopy") { pkg: String, promise: Promise ->
+      val label = runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrDefault("")
+      copier(promise, "install", Bundle().apply { putString("original", pkg); putString("label", label) }) { null }
+    }
+    AsyncFunction("revertAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "revert", Bundle().apply { putString("original", pkg) }) { r ->
+        Launcher.copiesChanged(listOf(pkg, r.getString("result").orEmpty()))
+        r.getString("result")
+      }
+    }
+    AsyncFunction("redoAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "redo", Bundle().apply { putString("original", pkg) }) { it.getStringArrayList("requests")?.toList() ?: emptyList<String>() }
+    }
     Function("takeAppCopyAssist") { (appContext.currentActivity as? HomeActivity)?.takeAppCopyAssist() }
     AsyncFunction("dictateAppCopy") { promise: Promise ->
       val activity = copyHome()
@@ -99,7 +150,9 @@ class HatchLauncherModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("icon") { pkg: String, opts: Map<String, Any?>? ->
-      IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+      // An active copy shows the original's icon (CopyCatalog), while the original is installed.
+      val shown = ApkCopies.catalog(context)[pkg]?.takeIf { it.active && Launcher.isInstalled(it.original) }?.original ?: pkg
+      IconCache.appIcon(context, shown, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
     }
 
     AsyncFunction("clearIconCache") { IconCache.clear(context) }
@@ -592,6 +645,7 @@ class HatchLauncherModule : Module() {
   companion object {
     private const val TAG = "HatchLauncher"
     private const val APP_COPY_SPEECH = 0x4811
+    private const val ACK_KEY = "acknowledged_at"
     const val REQ_HOME_ROLE = 0x4810
   }
 }

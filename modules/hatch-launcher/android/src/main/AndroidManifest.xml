@@ -8,8 +8,21 @@
   <!-- Work profile pause (allowed for the default launcher). -->
   <uses-permission android:name="android.permission.MODIFY_QUIET_MODE" tools:ignore="ProtectedPermissions" />
 
-  <!-- APKEditor can need more than the default heap to decode a single DEX. -->
-  <application android:largeHeap="true">
+  <application>
+    <!-- App copies (ApkCopies): APKEditor decodes, builds and signs in its own process, so a
+         long build never blocks home and running out of memory ends only this process.
+         android:largeHeap is an <application> setting in Android and would apply to every
+         Hatch process, the launcher included, so it is not set: this process has the
+         normal heap. Not exported: only Hatch binds it. -->
+    <service
+        android:name="dev.hatch.launcher.ApkCopyService"
+        android:exported="false"
+        android:process=":apkcopy" />
+    <!-- Android's answer to a copy install (explicit PendingIntent only). -->
+    <receiver
+        android:name="dev.hatch.launcher.ApkCopyInstallReceiver"
+        android:exported="false" />
+
     <!-- Notification dots and now playing (SPEC 3.1). -->
     <service
         android:name="dev.hatch.launcher.HatchNotificationListener"

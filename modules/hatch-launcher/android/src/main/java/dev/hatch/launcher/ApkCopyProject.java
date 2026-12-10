@@ -22,7 +22,7 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
-/** The APK toolchain. This code also runs on the JVM for the round-trip check. */
+/** The APK toolchain (APKEditor). Runs in the :apkcopy process (ApkCopyService); also runs on the JVM. */
 final class ApkCopyProject {
   private static final String ANDROID = "http://schemas.android.com/apk/res/android";
 
@@ -94,8 +94,14 @@ final class ApkCopyProject {
     manifest.setAttribute("package", copyId);
     rewriteReceiverPermission(manifest, original, copyId);
     rewriteComponents(manifest, original, copyId);
-    TransformerFactory.newInstance().newTransformer().transform(new DOMSource(xml),
-        new StreamResult(new File(project, "AndroidManifest.xml")));
+    // The label stays the original's: the copy stands in for the original (CopyCatalog).
+    Files.write(new File(project, "AndroidManifest.xml").toPath(), write(xml).getBytes(StandardCharsets.UTF_8));
+  }
+
+  static String write(Document xml) throws Exception {
+    java.io.StringWriter out = new java.io.StringWriter();
+    TransformerFactory.newInstance().newTransformer().transform(new DOMSource(xml), new StreamResult(out));
+    return out.toString();
   }
 
   private static void rewriteReceiverPermission(Element manifest, String original, String copyId) {

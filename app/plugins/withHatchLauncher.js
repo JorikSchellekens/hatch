@@ -43,9 +43,17 @@ function withHomeActivity(config) {
         'android:windowSoftInputMode': 'adjustNothing',
         'android:screenOrientation': 'portrait',
       },
+      // ASSIST (Hatch as the digital assistant) and EDIT_COPY (the Ask Hatch tab inside an
+      // app copy, ApkCopyHook.kt) are exported on purpose: any app can start them, so
+      // HomeActivity only opens the edit screen for the person to review. It never
+      // changes anything on its own.
       'intent-filter': [
         {
           action: [{ $: { 'android:name': 'android.intent.action.ASSIST' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+        },
+        {
+          action: [{ $: { 'android:name': 'dev.hatch.action.EDIT_COPY' } }],
           category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
         },
         {

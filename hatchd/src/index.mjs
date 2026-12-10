@@ -125,12 +125,7 @@ import { AppStatus } from './appStatus.mjs';
 import { AfterUpdate } from './afterUpdate.mjs';
 import { ExpiryClock, checkSet } from './expiry.mjs';
 import { S } from './strings.mjs';
-import { editApkCopy, serveApkCopyTools } from './apkCopy.mjs';
-
-if (process.argv[2] === '--apk-copy-tools') {
-  await serveApkCopyTools(process.argv[3]);
-  process.exit(0);
-}
+import { editApkCopy } from './apkCopy.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.

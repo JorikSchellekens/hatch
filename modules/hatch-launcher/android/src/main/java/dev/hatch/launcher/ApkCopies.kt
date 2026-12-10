@@ -1,14 +1,16 @@
 package dev.hatch.launcher
 
-import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Process
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import androidx.core.content.FileProvider
+import android.util.Log
 import com.android.apksig.ApkSigner
 import com.android.apksig.KeyConfig
 import java.io.File
@@ -19,58 +21,157 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.UUID
+import org.json.JSONArray
 
-/** Local APK projects owned by the launcher. Each original gets one resumable project. */
+/**
+ * App copies: an installed app decoded on the phone, changed by Claude, rebuilt,
+ * signed with a key only this phone has, and installed as a separate package
+ * that stands in for the original (CopyCatalog).
+ *
+ * Storage, all in noBackupFilesDir (never backed up, never under cacheDir, so
+ * no FileProvider can hand a copy out):
+ *   app-copies/<original>/copy-id        the copy's package, dev.hatch.copy.c<32 hex>
+ *                        /tree/          the decoded project, the one full copy
+ *                        /rev            which edit the tree is at
+ *                        /source         the original's lastUpdateTime when decoded
+ *                        /requests.json  what the person asked for, to redo after an update
+ *                        /copy.apk       the last build, until Android installed it
+ *                        /inactive       the person went back to the original
+ *                        /installed      the copy has been installed at least once
+ *                        /journal/       undo for a build in progress
+ *   app-copy-work/<job>/                 one edit: original, base, request, overlay/
+ * An edit never copies the tree: Claude's tools write only to the job's overlay
+ * (hatchd apkCopyTools.mjs) and a build applies the overlay to the tree with a
+ * journal, so a failed build or a killed process puts the tree back.
+ *
+ * Everything that writes runs in the :apkcopy process (ApkCopyService), one
+ * step at a time. The launcher process only reads ([catalog], [assistTarget]).
+ */
 internal object ApkCopies {
+  private const val TAG = "HatchAppCopies"
   private const val KEY_ALIAS = "hatch-app-copies"
-  private val packageName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-  private val copyName = Regex("dev\\.hatch\\.copy\\.c[0-9a-f]{32}")
+  private const val DAY_MS = 24L * 60 * 60 * 1000
+  val packageName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+  val copyName = Regex("dev\\.hatch\\.copy\\.c[0-9a-f]{32}")
   private val jobName = Regex("[0-9a-f]{32}")
 
+  fun projects(context: Context) = File(context.noBackupFilesDir, "app-copies")
+  private fun work(context: Context) = File(context.noBackupFilesDir, "app-copy-work")
+
+  // ---- reading (any process) -----------------------------------------------
+
+  data class Record(val original: String, val copyId: String, val dir: File)
+
+  fun records(context: Context): List<Record> =
+    projects(context).listFiles()?.filter { it.isDirectory && packageName.matches(it.name) && !copyName.matches(it.name) }
+      ?.mapNotNull { dir ->
+        val id = File(dir, "copy-id").takeIf { it.isFile }?.readText() ?: return@mapNotNull null
+        if (copyName.matches(id)) Record(dir.name, id, dir) else null
+      }.orEmpty()
+
+  @Volatile private var cached: Map<String, CopyCatalog.Copy>? = null
+
+  /** Copy package to what it stands in for. Cached until [invalidate] (apps changed, or a copy step ran). */
+  fun catalog(context: Context): Map<String, CopyCatalog.Copy> {
+    cached?.let { return it }
+    val pm = context.packageManager
+    val fresh = records(context).associate { r ->
+      val source = File(r.dir, "source").takeIf { it.isFile }?.readText()?.toLongOrNull()
+      val now = runCatching { pm.getPackageInfo(r.original, 0).lastUpdateTime }.getOrNull()
+      r.copyId to CopyCatalog.Copy(
+        original = r.original,
+        active = !File(r.dir, "inactive").exists(),
+        originalUpdated = source != null && now != null && now != source,
+      )
+    }
+    cached = fresh
+    return fresh
+  }
+
+  fun invalidate() {
+    cached = null
+  }
+
+  fun originalOf(context: Context, copy: String): String? = catalog(context)[copy]?.original
+
+  /** The original to edit for an assistant request or an Ask Hatch tap from [pkg] (an original or its copy). */
   fun assistTarget(context: Context, pkg: String, uid: Int): Map<String, Any?>? {
     if (!packageName.matches(pkg) || pkg == context.packageName) return null
     val pm = context.packageManager
     val app = pm.getApplicationInfo(pkg, 0)
     if ((uid >= 0 && uid != app.uid) ||
       app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) return null
-    val original = if (copyName.matches(pkg)) {
-      File(context.noBackupFilesDir, "app-copies").listFiles()
-        ?.firstOrNull { it.isDirectory && runCatching { copyId(it) == pkg }.getOrDefault(false) }?.name
-        ?: return null
-    } else pkg
-    return mapOf("pkg" to original, "name" to pm.getApplicationLabel(app).toString())
+    val original = if (copyName.matches(pkg)) originalOf(context, pkg) ?: return null else pkg
+    val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(original, 0)) }.getOrNull()
+      ?: pm.getApplicationLabel(app)
+    return mapOf("pkg" to original, "name" to label.toString())
   }
 
+  // ---- writing (the :apkcopy process only) ---------------------------------
+
+  private fun project(context: Context, original: String): File {
+    require(packageName.matches(original) && original != context.packageName && !copyName.matches(original)) {
+      "Choose an original Android app to copy."
+    }
+    return File(projects(context), original)
+  }
+
+  private fun job(context: Context, id: String): File {
+    require(jobName.matches(id)) { "This edit couldn't be opened." }
+    return File(work(context), id)
+  }
+
+  private fun tree(project: File) = File(project, "tree")
+
+  private fun rev(project: File): String = File(project, "rev").readText().also {
+    check(it == "base" || jobName.matches(it)) { "This app copy couldn't be opened." }
+  }
+
+  private fun copyId(project: File): String {
+    val file = File(project, "copy-id")
+    check(file.isFile) { "Open the app for editing first." }
+    return file.readText().also { check(copyName.matches(it)) { "This app copy couldn't be opened." } }
+  }
+
+  /** Decodes the original into tree/, once, refusing apps Hatch won't copy (CopyGuard). */
   private fun prepare(context: Context, original: String, serial: Double?): File {
     require(serial == null || serial == Launcher.userSerial(Process.myUserHandle()).toDouble()) {
       "Apps in another Android profile can't be copied."
     }
+    require(!CopyGuard.isMoneyApp(original)) { CopyGuard.MONEY }
     val project = project(context, original)
-    if (project.isDirectory) return project
+    Journal(project).rollback()
+    if (tree(project).isDirectory && File(project, "rev").isFile) return project
     val pm = context.packageManager
-    val info = pm.getPackageInfo(original, 0)
+    val info = pm.getPackageInfo(original, PackageManager.GET_PERMISSIONS)
     val app = requireNotNull(info.applicationInfo) { "This app isn't installed." }
     require(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
       "Android system apps can't be copied."
     }
+    @Suppress("DEPRECATION")
     require(info.sharedUserId == null) { "Apps that share an Android user ID can't be copied." }
+    val apks = listOf(File(app.sourceDir)) + app.splitSourceDirs.orEmpty().map(::File)
+    CopyGuard.refusal(original, info.requestedPermissions?.toList().orEmpty(), apks)?.let { throw IllegalArgumentException(it) }
 
-    val copyId = "dev.hatch.copy.c" + UUID.randomUUID().toString().replace("-", "")
-    val parent = requireNotNull(project.parentFile)
-    parent.mkdirs()
-    val staged = Files.createTempDirectory(parent.toPath(), ".preparing-").toFile()
+    project.mkdirs()
+    val idFile = File(project, "copy-id")
+    val copyId = if (idFile.isFile) copyId(project) else "dev.hatch.copy.c" + UUID.randomUUID().toString().replace("-", "")
+    val staged = Files.createTempDirectory(project.toPath(), ".preparing-").toFile()
     try {
-      val apk = snapshotApk(staged, app)
+      val apk = snapshotApk(staged, apks)
       check(pm.getPackageInfo(original, 0).lastUpdateTime == info.lastUpdateTime) {
         "The app updated while Hatch was copying it. Try again."
       }
-      val source = File(staged, "project")
+      val source = File(staged, "tree")
       ApkCopyProject.decode(apk, source)
       ApkCopyProject.setCopyIdentity(source, original, copyId)
-      File(staged, "copy-id").writeText(copyId)
-      File(staged, "current").writeText("project")
       apk.delete()
-      move(staged, project)
+      tree(project).deleteRecursively()
+      move(source, tree(project))
+      if (!idFile.isFile) write(idFile, copyId)
+      write(File(project, "source"), info.lastUpdateTime.toString())
+      write(File(project, "rev"), "base")
+      invalidate()
       return project
     } finally {
       staged.deleteRecursively()
@@ -78,16 +179,16 @@ internal object ApkCopies {
   }
 
   @Synchronized
-  fun begin(context: Context, original: String, serial: Double?): String {
+  fun begin(context: Context, original: String, serial: Double?, request: String): String {
+    prune(context)
     val project = prepare(context, original, serial)
-    val current = revision(project)
     val id = UUID.randomUUID().toString().replace("-", "")
     val job = job(context, id)
     check(job.mkdirs()) { "Couldn't make room for the change." }
     try {
-      File(project, current).copyRecursively(File(job, "project"), onError = { _, error -> throw error })
       File(job, "original").writeText(original)
-      File(job, "base").writeText(current)
+      File(job, "base").writeText(rev(project))
+      File(job, "request").writeText(request.take(4000))
       return id
     } catch (error: Exception) {
       job.deleteRecursively()
@@ -100,24 +201,55 @@ internal object ApkCopies {
     job(context, id).deleteRecursively()
   }
 
+  /**
+   * Builds the edit. When it changes the manifest in a way the person should
+   * see (ManifestDiff), returns the list and its fingerprint without building;
+   * the build goes ahead only when [accept] is that fingerprint.
+   */
   @Synchronized
-  fun build(context: Context, id: String) {
+  fun build(context: Context, id: String, accept: String?): Map<String, Any?> {
     val job = job(context, id)
     val original = File(job, "original").readText()
     val project = project(context, original)
+    val journal = Journal(project)
+    journal.rollback()
     val copyId = copyId(project)
-    val old = revision(project)
-    check(File(job, "base").readText() == old) { "A newer change is already ready. Ask again to build on it." }
+    val tree = tree(project)
+    check(File(job, "base").readText() == rev(project)) { "A newer change is already ready. Ask again to build on it." }
     check(File(job, "changed").isFile) { "No changes were made to the app." }
-    val output = output(context, copyId, id)
-    val dir = requireNotNull(output.parentFile).apply { mkdirs() }
-    val staged = Files.createTempDirectory(dir.toPath(), ".building-").toFile()
+    val overlay = File(job, "overlay")
+
+    val edited = File(overlay, "AndroidManifest.xml")
+    if (edited.isFile) {
+      val after = edited.readText()
+      val manifest = ManifestDiff.parse(after).documentElement
+      check(manifest.getAttribute("package") == copyId) { "Set the package in AndroidManifest.xml back to $copyId." }
+      check(CopyGuard.LICENSE_PERMISSION !in ManifestDiff.permissions(manifest)) { CopyGuard.CHECKS_COPIES }
+      val changes = ManifestDiff.changes(File(tree, "AndroidManifest.xml").readText(), after)
+      val fingerprint = ManifestDiff.fingerprint(changes)
+      if (changes.isNotEmpty() && accept != fingerprint) return mapOf("changes" to changes, "fingerprint" to fingerprint)
+    }
+
+    val staged = Files.createTempDirectory(project.toPath(), ".building-").toFile()
     try {
+      journal.begin()
+      val root = overlay.canonicalFile
+      overlay.walkTopDown().filter { it.isFile }.forEach { file ->
+        check(!Files.isSymbolicLink(file.toPath()) && file.canonicalPath.startsWith(root.path + File.separator)) {
+          "This edit has a file Hatch can't use."
+        }
+        journal.replace(file.relativeTo(overlay).path, file)
+      }
+      // Ask Hatch, put back at every build (ApkCopyHook).
+      journal.backup("AndroidManifest.xml")
+      val manifest = File(tree, "AndroidManifest.xml")
+      manifest.writeText(ApkCopyHook.inject(manifest.readText(), copyId))
+      ApkCopyHook.installSmali(tree, hookFiles(context))
+
       val raw = File(staged, "unsigned.apk")
       val signed = File(staged, "signed.apk")
-      ApkCopyProject.build(File(job, "project"), raw, copyId)
-      val signer = signer(copyId)
-      ApkSigner.Builder(listOf(signer))
+      ApkCopyProject.build(tree, raw, copyId)
+      ApkSigner.Builder(listOf(signer(copyId)))
         .setInputApk(raw)
         .setOutputApk(signed)
         .setMinSdkVersion(29)
@@ -129,81 +261,175 @@ internal object ApkCopies {
       check(context.packageManager.getPackageArchiveInfo(signed.path, 0)?.packageName == copyId) {
         "Android couldn't read the built copy."
       }
-      val next = File(project, id)
-      try {
-        move(signed, output)
-        move(File(job, "project"), next)
-        write(File(project, "current")) { it.writeText(id) }
-      } catch (error: Exception) {
-        output.delete()
-        next.deleteRecursively()
-        throw error
-      }
-      File(project, old).deleteRecursively()
-      output(context, copyId, old).delete()
+      move(signed, File(project, "copy.apk"))
+      write(File(project, "rev"), id)
+      val request = File(job, "request").takeIf { it.isFile }?.readText().orEmpty()
+      if (request.isNotBlank()) write(File(project, "requests.json"), JSONArray(requests(project) + request).toString())
+      File(project, "inactive").delete()
+      journal.commit()
+      job.deleteRecursively()
+      invalidate()
+      return mapOf("ready" to true)
+    } catch (error: Throwable) {
+      journal.rollback()
+      throw error
     } finally {
       staged.deleteRecursively()
     }
   }
 
-  fun install(activity: Activity, original: String) {
-    val project = project(activity, original)
+  /** Hands the last build to Android's installer. The answer goes to ApkCopyInstallReceiver. */
+  @Synchronized
+  fun install(context: Context, original: String, label: String) {
+    val project = project(context, original)
     val copyId = copyId(project)
-    val output = output(activity, copyId, revision(project))
-    check(output.isFile) { "Build your copy first." }
-    val uri = FileProvider.getUriForFile(activity, activity.packageName + ".SharingFileProvider", output)
-    activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(uri, "application/vnd.android.package-archive")
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    })
+    val apk = File(project, "copy.apk")
+    check(apk.isFile) { "Build your copy first." }
+    val installer = context.packageManager.packageInstaller
+    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+      setAppPackageName(copyId)
+      setSize(apk.length())
+      setInstallReason(PackageManager.INSTALL_REASON_USER)
+      // Not LOCAL_FILE: Android 13+ would put "restricted settings" on the copy.
+      if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
+    }
+    val sessionId = installer.createSession(params)
+    val session = installer.openSession(sessionId)
+    try {
+      session.openWrite("copy.apk", 0, apk.length()).use { out ->
+        apk.inputStream().use { it.copyTo(out, 1 shl 16) }
+        session.fsync(out)
+      }
+      val answer = Intent(context, ApkCopyInstallReceiver::class.java)
+        .setPackage(context.packageName)
+        .putExtra(ApkCopyInstallReceiver.EXTRA_ORIGINAL, original)
+        .putExtra(ApkCopyInstallReceiver.EXTRA_LABEL, label)
+      val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+      session.commit(PendingIntent.getBroadcast(context, sessionId, answer, flags).intentSender)
+      session.close()
+    } catch (error: Exception) {
+      runCatching { session.abandon() }
+      throw error
+    }
   }
 
-  private fun snapshotApk(staged: File, app: ApplicationInfo): File {
-    val base = File(app.sourceDir)
-    val splits = app.splitSourceDirs.orEmpty()
-    ApkCopyProject.checkArchive(base)
-    if (splits.isEmpty()) return base.copyTo(File(staged, "input.apk"))
-    val parts = File(staged, "parts").apply { mkdir() }
-    base.copyTo(File(parts, "base.apk"))
-    splits.forEachIndexed { index, path ->
-      val split = File(path)
-      ApkCopyProject.checkArchive(split)
-      split.copyTo(File(parts, "split-$index.apk"))
+  /** Android installed the copy: the build is no longer needed. */
+  @Synchronized
+  fun installed(context: Context, original: String) {
+    val project = project(context, original)
+    File(project, "copy.apk").delete()
+    if (File(project, "copy-id").isFile) File(project, "installed").createNewFile()
+    invalidate()
+  }
+
+  /**
+   * "Back to the original": the copy stops standing in for the original and the
+   * decoded project and builds are deleted. The small record stays until the
+   * copy is uninstalled, so a copy the person keeps installed stays out of the
+   * drawer. Returns the copy's package, for Android's uninstall prompt.
+   */
+  @Synchronized
+  fun revert(context: Context, original: String): String {
+    val project = project(context, original)
+    val copyId = copyId(project)
+    write(File(project, "inactive"), System.currentTimeMillis().toString())
+    dropBuilds(context, project, original)
+    invalidate()
+    return copyId
+  }
+
+  /**
+   * The original was updated: start the copy again from the new version, with
+   * the same package and key. Returns what the person asked for before, for
+   * Claude to make again.
+   */
+  @Synchronized
+  fun redo(context: Context, original: String): List<String> {
+    val project = project(context, original)
+    copyId(project)
+    val asked = requests(project)
+    dropBuilds(context, project, original)
+    File(project, "requests.json").delete()
+    invalidate()
+    return asked
+  }
+
+  /** The copy was uninstalled: forget it entirely. */
+  @Synchronized
+  fun forget(context: Context, copy: String) {
+    for (r in records(context)) if (r.copyId == copy) delete(context, r)
+    invalidate()
+  }
+
+  /**
+   * Keeps storage bounded: edits left behind for a day, copies uninstalled while
+   * Hatch was not running, and projects never installed for a week.
+   */
+  @Synchronized
+  fun prune(context: Context) {
+    val now = System.currentTimeMillis()
+    work(context).listFiles()?.forEach { if (now - it.lastModified() > DAY_MS) it.deleteRecursively() }
+    val pm = context.packageManager
+    for (r in records(context)) {
+      Journal(r.dir).rollback()
+      val installed = runCatching { pm.getPackageInfo(r.copyId, 0) }.isSuccess
+      val marker = File(r.dir, "installed")
+      val touched = maxOf(File(r.dir, "copy-id").lastModified(), File(r.dir, "rev").lastModified())
+      when {
+        installed -> if (!marker.exists()) marker.createNewFile()
+        marker.exists() -> delete(context, r)
+        now - touched > 7 * DAY_MS -> delete(context, r)
+      }
     }
+    invalidate()
+  }
+
+  private fun delete(context: Context, r: Record) {
+    dropBuilds(context, r.dir, r.original)
+    r.dir.deleteRecursively()
+    runCatching {
+      KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("$KEY_ALIAS:${r.copyId}")
+    }.onFailure { Log.w(TAG, "couldn't delete the key for ${r.copyId}", it) }
+  }
+
+  private fun dropBuilds(context: Context, project: File, original: String) {
+    Journal(project).rollback()
+    tree(project).deleteRecursively()
+    File(project, "copy.apk").delete()
+    File(project, "rev").delete()
+    File(project, "source").delete()
+    project.listFiles()?.filter { it.name.startsWith(".") }?.forEach { it.deleteRecursively() }
+    work(context).listFiles()?.forEach { job ->
+      if (runCatching { File(job, "original").readText() }.getOrNull() == original) job.deleteRecursively()
+    }
+  }
+
+  private fun requests(project: File): List<String> = runCatching {
+    val array = JSONArray(File(project, "requests.json").readText())
+    (0 until array.length()).map { array.getString(it) }
+  }.getOrDefault(emptyList())
+
+  private fun hookFiles(context: Context): Map<String, ByteArray> {
+    val names = context.assets.list("copyhook").orEmpty().filter { it.endsWith(".smali") }
+    check(names.isNotEmpty()) { "This Hatch build is missing its Ask Hatch tab." }
+    return names.associateWith { name -> context.assets.open("copyhook/$name").use { it.readBytes() } }
+  }
+
+  private fun snapshotApk(staged: File, apks: List<File>): File {
+    apks.forEach(ApkCopyProject::checkArchive)
+    if (apks.size == 1) return apks[0].copyTo(File(staged, "input.apk"))
+    val parts = File(staged, "parts").apply { mkdir() }
+    apks.forEachIndexed { index, apk -> apk.copyTo(File(parts, if (index == 0) "base.apk" else "split-$index.apk")) }
     val merged = File(staged, "input.apk")
     ApkCopyProject.merge(parts, merged)
     parts.deleteRecursively()
     return merged
   }
 
-  private fun project(context: Context, original: String): File {
-    require(packageName.matches(original) && original != context.packageName && !copyName.matches(original)) {
-      "Choose an original Android app to copy."
-    }
-    return File(context.noBackupFilesDir, "app-copies/$original")
-  }
-
-  private fun job(context: Context, id: String): File {
-    require(jobName.matches(id)) { "This edit couldn't be opened." }
-    return File(context.noBackupFilesDir, "app-copy-work/$id")
-  }
-
-  private fun revision(project: File): String = File(project, "current").readText().also {
-    check(it == "project" || jobName.matches(it)) { "This app copy couldn't be opened." }
-  }
-
-  private fun copyId(project: File): String {
-    val file = File(project, "copy-id")
-    check(file.isFile) { "Open the app for editing first." }
-    return file.readText().also { check(copyName.matches(it)) { "This app copy couldn't be opened." } }
-  }
-
-  private fun write(target: File, update: (File) -> Unit) {
-    val parent = requireNotNull(target.parentFile)
-    check(!target.isDirectory && parent.isDirectory) { "Choose a file in an existing folder." }
-    val temp = File.createTempFile(".edit-", null, parent)
+  private fun write(target: File, text: String) {
+    val temp = File.createTempFile(".edit-", null, requireNotNull(target.parentFile))
     try {
-      update(temp)
+      temp.writeText(text)
       move(temp, target)
     } finally {
       temp.delete()
@@ -213,9 +439,6 @@ internal object ApkCopies {
   private fun move(from: File, to: File) {
     Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
   }
-
-  private fun output(context: Context, copyId: String, revision: String): File =
-    File(context.cacheDir, "app-copies/$copyId/$revision.apk")
 
   private fun signer(copyId: String): ApkSigner.SignerConfig {
     val alias = "$KEY_ALIAS:$copyId"
@@ -232,5 +455,62 @@ internal object ApkCopies {
     val key = store.getKey(alias, null) as PrivateKey
     val cert = store.getCertificate(alias) as X509Certificate
     return ApkSigner.SignerConfig.Builder("Hatch Copy", KeyConfig.Jca(key), listOf(cert)).build()
+  }
+}
+
+/**
+ * Undo for one build: files the build replaced are saved under journal/old,
+ * files it added are listed in journal/created. [rollback] is safe to run again
+ * after a crash part way, and runs before anything else touches the project.
+ * Pure JVM code: unit tested in JournalTest.
+ */
+internal class Journal(project: File) {
+  private val dir = File(project, "journal")
+  private val old = File(dir, "old")
+  private val created = File(dir, "created")
+  private val tree = File(project, "tree")
+  private val added = HashSet<String>()
+
+  fun begin() {
+    dir.deleteRecursively()
+    check(old.mkdirs()) { "Couldn't make room for the change." }
+    created.writeText("")
+    added.clear()
+  }
+
+  /** Saves tree/[rel] before the build changes it (once per build). */
+  fun backup(rel: String) {
+    val target = File(tree, rel)
+    val saved = File(old, rel)
+    if (saved.exists() || rel in added) return
+    if (target.isFile) {
+      saved.parentFile?.mkdirs()
+      target.copyTo(saved)
+    } else {
+      added += rel
+      created.appendText(rel + "\n")
+    }
+  }
+
+  fun replace(rel: String, from: File) {
+    backup(rel)
+    val target = File(tree, rel)
+    target.parentFile?.mkdirs()
+    from.copyTo(target, overwrite = true)
+  }
+
+  fun rollback() {
+    if (!dir.exists()) return
+    if (created.isFile) created.readLines().filter { it.isNotEmpty() }.forEach { File(tree, it).delete() }
+    if (old.isDirectory) old.walkTopDown().filter { it.isFile }.forEach { saved ->
+      saved.copyTo(File(tree, saved.relativeTo(old).path), overwrite = true)
+    }
+    dir.deleteRecursively()
+    added.clear()
+  }
+
+  fun commit() {
+    dir.deleteRecursively()
+    added.clear()
   }
 }

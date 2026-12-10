@@ -314,7 +314,9 @@ object EngineV2 {
     "HATCH_ROOT" to HatchPaths.root.path,
     // Hatch's private storage for hatchd's own files Android reads too (automations.json, SPEC 6.9).
     "HATCH_PRIVATE" to File(files, "hatch").path,
+    // App copies (HatchLauncher ApkCopies.kt): edits in progress, and the decoded projects they read.
     "HATCH_APK_COPY_WORK" to File(app.noBackupFilesDir, "app-copy-work").path,
+    "HATCH_APK_COPY_PROJECTS" to File(app.noBackupFilesDir, "app-copies").path,
   ) + apkEnv()
 
   /**

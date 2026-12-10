@@ -114,7 +114,22 @@ object Launcher {
     return app.getSystemService(UserManager::class.java).getUserForSerialNumber(serial.toLong()) ?: Process.myUserHandle()
   }
 
-  fun listApps(): List<Map<String, Any?>> {
+  fun isInstalled(pkg: String): Boolean = runCatching { app.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
+  /**
+   * Every launchable app, for the drawer, home, the kit and bar search. App copies
+   * stand in for their originals (CopyCatalog); [all] (Settings) keeps every row.
+   */
+  fun listApps(all: Boolean = false): List<Map<String, Any?>> =
+    CopyCatalog.apply(rawApps(), runCatching { ApkCopies.catalog(app) }.getOrDefault(emptyMap()), all)
+
+  /** A copy started or stopped standing in for its original. */
+  fun copiesChanged(packages: List<String>) {
+    ApkCopies.invalidate()
+    emit("onAppsChanged", mapOf("reason" to "changed", "packages" to packages, "user" to userSerial(Process.myUserHandle())))
+  }
+
+  private fun rawApps(): List<Map<String, Any?>> {
     val la = app.getSystemService(LauncherApps::class.java)
     val um = app.getSystemService(UserManager::class.java)
     val me = Process.myUserHandle()
@@ -159,7 +174,12 @@ object Launcher {
   }
 
   private fun changed(reason: String, packages: Array<out String>, user: UserHandle) {
+    ApkCopies.invalidate()
     for (p in packages) IconCache.invalidate(app, p)
+    // An app copy uninstalled outside Hatch: its project goes too, and the original comes back.
+    if (reason == "removed") packages.filter { ApkCopies.copyName.matches(it) }.forEach { copy ->
+      ApkCopyClient.call(app, "forget", android.os.Bundle().apply { putString("copy", copy) }) {}
+    }
     emit("onAppsChanged", mapOf("reason" to reason, "packages" to packages.toList(), "user" to userSerial(user)))
   }
 

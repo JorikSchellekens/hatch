@@ -28,13 +28,27 @@ class HomeActivity : ReactActivity() {
 
   fun takeAppCopyAssist(): Map<String, Any?>? = pendingAssist.getAndSet(null)
 
+  /**
+   * Two ways in, both exported (withHatchLauncher.js):
+   * - ACTION_ASSIST: Hatch as the phone's digital assistant, over any app.
+   *   Android may omit the package if assist context is off.
+   * - dev.hatch.action.EDIT_COPY: the "Ask Hatch" tab inside a copy
+   *   (ApkCopyHook), with the copy's package.
+   * Any app can start either one, so both only open the edit screen for the
+   * person to review and type into; nothing is changed until they ask.
+   */
   private fun appCopyAssist(intent: Intent?) {
-    if (intent?.action != Intent.ACTION_ASSIST) return
-    // Android may omit the package if assist context is disabled. Open only a
-    // prompt for the user to review, even if another app invoked this activity.
+    val action = intent?.action
+    if (action != Intent.ACTION_ASSIST && action != ApkCopyHook.ACTION) return
     val target = runCatching {
-      val pkg = intent.getStringExtra(Intent.EXTRA_ASSIST_PACKAGE) ?: return@runCatching null
-      ApkCopies.assistTarget(this, pkg, intent.getIntExtra(Intent.EXTRA_ASSIST_UID, -1))
+      if (action == ApkCopyHook.ACTION) {
+        val pkg = intent.getStringExtra(ApkCopyHook.EXTRA_PACKAGE) ?: return@runCatching null
+        if (!ApkCopies.copyName.matches(pkg)) return@runCatching null
+        ApkCopies.assistTarget(this, pkg, -1)
+      } else {
+        val pkg = intent.getStringExtra(Intent.EXTRA_ASSIST_PACKAGE) ?: return@runCatching null
+        ApkCopies.assistTarget(this, pkg, intent.getIntExtra(Intent.EXTRA_ASSIST_UID, -1))
+      }
     }.getOrNull()
     pendingAssist.set(target ?: emptyMap())
     Launcher.emit("onAppCopyAssist", emptyMap())
@@ -67,6 +81,7 @@ class HomeActivity : ReactActivity() {
 
   override fun onResume() {
     super.onResume()
+    inFront = true
     current = WeakReference(this)
     Launcher.emit("onHomeShown", mapOf("t" to System.currentTimeMillis()))
   }
@@ -74,6 +89,7 @@ class HomeActivity : ReactActivity() {
   override fun onPause() {
     // Home left the front (an app opened over it, or another app): the engine's
     // "working away" notifications use this (hatchd appStatus.mjs).
+    inFront = false
     Launcher.emit("onHomeHidden", mapOf("t" to System.currentTimeMillis()))
     super.onPause()
   }
@@ -107,5 +123,7 @@ class HomeActivity : ReactActivity() {
 
   companion object {
     var current: WeakReference<HomeActivity>? = null
+    /** Resumed: an app copy's installer screen may open over it (ApkCopyInstallReceiver). */
+    @Volatile var inFront = false
   }
 }

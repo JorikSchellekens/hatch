@@ -27,7 +27,19 @@ export type InstalledApp = {
   installed: number;
   /** Hatch's own entry (the app list and settings). */
   hatch: boolean;
+  /** An app copy (ApkCopies.kt): the original's package. The row shows the original's label and key. */
+  copyOf?: string;
+  /** Changed with Hatch: the kit shows the Hatch dot. */
+  edited?: boolean;
+  /** False after "Back to the original" (rows only listed with { all: true }). */
+  active?: boolean;
+  /** The original was updated since the copy was made: offer to make the copy again. */
+  originalUpdated?: boolean;
+  /** With { all: true }: this original is hidden behind its copy. */
+  replacedBy?: string;
 };
+
+export type AppCopyBuild = { ready: true } | { ready: false; changes: string[]; fingerprint: string };
 
 export type IconOptions = {
   activity?: string;
@@ -113,11 +125,15 @@ type Events = {
 };
 
 declare class HatchLauncherNative extends NativeModule<Events> {
-  listApps(): Promise<InstalledApp[]>;
-  beginAppCopy(pkg: string, user: number | null): Promise<string>;
+  listApps(opts?: { all?: boolean } | null): Promise<InstalledApp[]>;
+  appCopyAcknowledged(): boolean;
+  acknowledgeAppCopies(): void;
+  beginAppCopy(pkg: string, user: number | null, request: string): Promise<string>;
   discardAppCopy(id: string): Promise<void>;
-  buildAppCopy(id: string): Promise<void>;
+  buildAppCopy(id: string, accept: string | null): Promise<AppCopyBuild>;
   installAppCopy(pkg: string): Promise<void>;
+  revertAppCopy(pkg: string): Promise<string>;
+  redoAppCopy(pkg: string): Promise<string[]>;
   takeAppCopyAssist(): { pkg?: string; name?: string } | null;
   dictateAppCopy(): Promise<string | null>;
   icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;

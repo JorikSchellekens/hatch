@@ -45,6 +45,8 @@ function withEngineBins(config) {
         stdio: ['ignore', 'ignore', 'inherit'],
       });
       fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/engine/tools.mjs'), path.join(out, 'tools.mjs'));
+      // The app-copy MCP tools run as their own small process next to hatchd.js (apkCopy.mjs).
+      fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/src/apkCopyTools.mjs'), path.join(out, 'apkCopyTools.mjs'));
       // The type pack next to hatchd.js: the typecheck before a change goes live (SPEC 4.4).
       execFileSync('node', [path.join(REPO_ROOT, 'hatchd/types/build-pack.mjs'), path.join(out, 'types.json')], {
         stdio: ['ignore', 'ignore', 'inherit'],
