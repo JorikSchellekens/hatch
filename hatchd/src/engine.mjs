@@ -20,6 +20,8 @@ import * as theme from './theme.mjs';
 import { dataContext, getCatalog, importedContext } from './data.mjs';
 import { listActions, matchAction, readDeclared, workingLine } from './actions.mjs';
 import * as rules from './rules.mjs';
+import { ruleAsk, notificationsBlock } from './ruleAsk.mjs';
+import { expiryProblem } from './expiry.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -1155,12 +1157,18 @@ export class Engine {
    * trailer so Changes shows it and Undo works. Resolves {commit, line} or
    * {skipped} / {error}.
    */
-  async ruleTask({ appId, prompt, rule, requestId }) {
+  async ruleTask({ appId, prompt, rule, requestId, answer = null, notifications = null }) {
     if (!apps.isApp(appId) || !rules.isLocalApp(appId)) return { skipped: 'not one of your apps' };
+    // "answer": Claude only reads and answers values for the rule's later steps (ruleAsk.mjs).
+    if (Array.isArray(answer) && answer.length) {
+      if (Date.now() < this.limitedUntil) return { error: 'usage limit' };
+      if (!rules.claudeTake({ app: appId, rule, ask: true }).ok) return { skipped: 'daily limit' };
+      return ruleAsk({ prompt, rule, fields: answer, notifications });
+    }
     const take = rules.claudeTake({ app: appId, rule });
     if (!take.ok) return { skipped: 'daily limit' };
     const claudeText =
-      `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}\n\n` +
+      `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}${notificationsBlock(notifications)}\n\n` +
       `Make only the change asked for. Never delete or reset the person's data. ` +
       `End your reply with one line "SUMMARY: <what changed, under 8 plain words>: <why>".`;
     const r = await this.improve({ appId, requestId, text: `Automation: ${rule}`, claudeText, taps: 0, landAs: 'rule', rule });

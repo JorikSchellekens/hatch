@@ -8,6 +8,48 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## What the site promises: screenshots, notification brief, near a pharmacy, apps that expire (APK after feat/site-capabilities)
+
+Kotlin compiled on the Mac (gradle compileDebugKotlin); none of this has run on a phone yet.
+Notification access, location all the time and Claude sign-in are needed.
+
+Screenshot to calendar (media trigger + claude "answer"):
+- [ ] 1. In the bar: "Whenever I screenshot a gig poster or train ticket, add it to my
+  calendar". Claude should write a rule `media {kind: screenshot}` -> `claude` with
+  `answer` (title, start, end...) -> an `action` of a calendar app (it may make one).
+  The Done card asks for photos (Android) and "New screenshots and photos" (Hatch).
+- [ ] 2. Screenshot a gig poster from the web. Within a minute an event is in the
+  calendar app. Automations' recent runs show the rule ok. Say how long it took.
+- [ ] 3. Screenshot something that is not an event (the home screen): the run log shows
+  the claude step ok with skip, no event, no notification.
+- [ ] 4. `adb shell run-as dev.hatch ls files/hatch/rules/media`: at most 10 pictures.
+- [ ] 5. Android 14: choose "Select photos" instead of "Allow all": Automations should
+  still say photos is needed (selected photos do not see new screenshots).
+
+Morning brief from notifications (claude "with": ["notifications"], target home):
+- [ ] 6. "At 7:30, scan my overnight notifications and put anything that actually needs me
+  on my home screen." The rule's claude step has `"app": "home"` and `"with":
+  ["notifications"]`; the ask says "Your notifications".
+- [ ] 7. Get a few notifications, then Run now in Automations. Home shows a short brief;
+  Changes on home has it with Undo. `adb shell run-as dev.hatch cat
+  files/hatch/notifications.jsonl | wc -l` is above 0; turn the rule off, wait for a sync
+  (open Automations): the file is gone.
+- [ ] 8. A mini-app with `hatch.notifications.history('com.whatsapp')`: first call asks
+  (as list does) and returns few; after more WhatsApp messages it returns them, newest first.
+
+Near a pharmacy (place `kind`):
+- [ ] 9. "When I'm near a pharmacy and my Pills app says I have fewer than 5 left, buzz me."
+  The rule is `place {kind: pharmacy}` with a `data` state on the Pills app; the ask is
+  "Places near you". `adb logcat -s HatchRules | grep nearby` shows "N places of pharmacy".
+- [ ] 10. Walk or drive past a pharmacy (within 120 m). Say if it buzzed, and how late.
+- [ ] 11. Travel more than 2.5 km: logcat shows a new lookup only when the grid cell changed.
+
+Apps that expire:
+- [ ] 12. "Make a live map for Saturday's pub crawl that self-destructs on Sunday." app.json
+  gets `"expires"`. To test now: "make it expire in 2 minutes". Within a minute after that
+  time it leaves the drawer and home, and a quiet note "<name> is put away" shows.
+- [ ] 13. Home's Recently removed: Bring back. It is back with its data and does not go
+  away again.
 ## The line above the bar: never stuck (APK after ux/ready-pill, hatchd 0.8.12)
 
 What changed (design/READY_PILL_AUDIT.md): the "X is ready  Open" line now sits inside the idle

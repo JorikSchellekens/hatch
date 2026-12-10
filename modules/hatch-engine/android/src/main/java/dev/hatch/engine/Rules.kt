@@ -26,6 +26,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
+import dev.hatch.launcher.NotificationLog
 import dev.hatch.runtime.Foreground
 import dev.hatch.runtime.Grants
 import dev.hatch.runtime.GroupsEngine
@@ -226,10 +227,22 @@ object Rules {
       val s = steps.optJSONObject(i) ?: continue
       val type = s.optString("type")
       if (type == "claude") caps.add(Grants.AUTO_CLAUDE)
+      if (type == "claude" && readsLog(s)) caps.add(Grants.NOTIFICATION_LOG)
       if (received && (type in setOf("dnd", "ringer", "volume", "torch", "play") || (type == "speak" && s.has("volume")))) caps.add(Grants.AUTO_PHONE)
       if (received && (type == "timer" || type == "alarm" || (type == "open" && s.has("package")))) caps.add(Grants.OPEN_APPS)
     }
     return caps.toList()
+  }
+
+  /** A claude step with "with": ["notifications"]: Claude gets the last day's notifications (NotificationLog). */
+  internal fun readsLog(s: JSONObject): Boolean {
+    val w = s.optJSONArray("with") ?: return false
+    return (0 until w.length()).any { w.optString(it) == "notifications" }
+  }
+
+  private fun usesLog(r: JSONObject): Boolean {
+    val steps = r.optJSONArray("do") ?: return false
+    return (0 until steps.length()).any { i -> steps.optJSONObject(i)?.let { it.optString("type") == "claude" && readsLog(it) } == true }
   }
 
   private fun instanceFor(ctx: Context, app: String) = if (isReceived(ctx, app)) Instances.RECEIVED_PREFIX + app else Instances.LOCAL
@@ -263,6 +276,9 @@ object Rules {
   fun sync(ctx: Context) {
     val list = enabled(ctx)
     cache = list
+    // The notification log runs only while a rule reads it, or an app reads some app's history.
+    NotificationLog.all = list.any { usesLog(it) }
+    if (!NotificationLog.all && NotificationLog.sources(ctx).isEmpty()) NotificationLog.clear(ctx)
     val types = (list.map { typeOf(it) } + Subs.types()).toSet()
     try {
       RuleWatchers.arm(ctx, list, types)
@@ -493,7 +509,11 @@ object Rules {
       }
       "claude" -> {
         if (received) return JSONObject().put("ok", false).put("error", "received")
-        RulePhone.claude(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars))
+        val answer = s.optJSONArray("answer")
+        // "with": ["notifications"]: the last day's notifications go with the prompt (the owner allowed notificationLog).
+        val notes = if (readsLog(s)) JSONArray(NotificationLog.read(ctx, System.currentTimeMillis() - NotificationLog.KEEP_MS).takeLast(500)) else null
+        if (answer != null && answer.length() > 0) RulePhone.answer(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars), answer, vars, notes)
+        else RulePhone.claude(ctx, r, s.optString("app").ifEmpty { app }, fill(s.optString("prompt"), vars), notes)
       }
       else -> JSONObject().put("ok", false).put("error", "unknown step")
     }

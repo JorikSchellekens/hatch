@@ -454,7 +454,15 @@ async function handle(ws, msg) {
       return send(ws, { type: 'rulesSync', changed: (rules.compile() && (rules.sync(), true)) || false });
     case 'ruleTask': {
       const r = await engine
-        .ruleTask({ appId: String(msg.appId || ''), prompt: String(msg.prompt || '').slice(0, 500), rule: String(msg.rule || '').slice(0, 60), requestId: msg.requestId || crypto.randomUUID() })
+        .ruleTask({
+          appId: String(msg.appId || ''),
+          prompt: String(msg.prompt || '').slice(0, 500),
+          rule: String(msg.rule || '').slice(0, 60),
+          requestId: msg.requestId || crypto.randomUUID(),
+          answer: Array.isArray(msg.answer) ? msg.answer.map(String).slice(0, 6) : null,
+          // A claude step "with": ["notifications"]: the last day's log, from Android (NotificationLog.kt).
+          notifications: Array.isArray(msg.notifications) ? msg.notifications.slice(-500) : null,
+        })
         .catch((e) => ({ error: String(e?.message || e) }));
       log('rule task', msg.appId, JSON.stringify(r));
       return send(ws, { type: 'ruleTaskDone', requestId: msg.requestId, ...r });

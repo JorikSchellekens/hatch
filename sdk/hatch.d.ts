@@ -137,19 +137,21 @@ declare module 'hatch' {
    * A rule: when an event happens (`when`), and every state in `if` holds, do the
    * steps in `do` (1 to 8), in Android, with no screen. The same shape as in rules.json.
    * Triggers: time {at "HH:MM", days?}, once {at "YYYY-MM-DDTHH:MM"}, interval {minutes >= 15},
-   * sun {event "sunrise"|"sunset", offset?}, place {place, on "arrive"|"leave"},
+   * sun {event "sunrise"|"sunset", offset?}, place {place, on "arrive"|"leave"} or {kind "pharmacy"|"cafe"|"station"|..., on} (near any one, OpenStreetMap),
    * wifi {on "connect"|"disconnect", ssid?}, bluetooth {on, device?}, charging {on: boolean},
    * battery {below}, screen {on "on"|"off"|"unlock"}, headphones {on "connect"|"disconnect"},
    * appOpened {package | app}, notification {package, contains?, match?, number? {op, value}, every?},
-   * calendar {on "start"|"end", before?, contains?}, data {collection}, event {name, app?}, manual.
+   * calendar {on "start"|"end", before?, contains?}, media {kind "screenshot"|"photo"}, data {collection}, event {name, app?}, manual.
    * States: time {from, to}, day {days}, place {place, at}, wifi {ssid?, on}, bluetooth {device?, on},
    * charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on},
    * data {collection, since, where?, measure "count"|"sum:<field>", op, value}.
    * Steps: action {action, app?, params?}, notify {body, title?, buttons?, open?}, write {collection, fields},
    * open {app | package}, speak {text, volume?}, play {query | uri, package?, volume?},
    * dnd {mode}, ringer {mode}, volume {stream, percent}, torch {on}, timer {minutes, label?},
-   * alarm {at, label?, days?}, emit {name, data?}, claude {prompt, app?}.
-   * Text may use {result} {title} {text} {n} {level} {ssid} {device} {place} {event}.
+   * alarm {at, label?, days?}, emit {name, data?}, claude {prompt, app?, answer?}.
+   * claude with answer ["title", "start"]: Claude only reads ({path}) and answers; later steps use {title} {start}.
+   * claude with ["notifications"] in "with": Claude also gets the last day's notifications (asked once).
+   * Text may use {result} {title} {text} {n} {level} {ssid} {device} {place} {event}, media: {path} {uri}.
    */
   export type RuleTrigger = { type: string; [k: string]: unknown };
   export type RuleState = { type: string; [k: string]: unknown };
@@ -876,6 +878,8 @@ declare module 'hatch' {
     isAllowed(source: string): boolean;
     /** Notifications from `source` (a package name) showing now, newest first. */
     list(source: string): Promise<PhoneNotification[]>;
+    /** What `source` said in the last day (newest first, gone ones too), kept on this phone from the first call. Asks like list. */
+    history(source: string, opts?: { since?: number }): Promise<PhoneNotification[]>;
     /**
      * New notifications from `source` as they arrive. Asks on first use. Returns
      * an unsubscribe function; Hatch also stops it when the app closes.

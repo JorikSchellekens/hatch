@@ -90,7 +90,11 @@ object RuleAccess {
     val steps = r.optJSONArray("do") ?: JSONArray()
     for (i in 0 until steps.length()) when (steps.optJSONObject(i)?.optString("type")) {
       // A notification, or "Tap to ..." when Hatch is not in front.
-      "notify", "open", "timer", "alarm", "claude" -> out.add("notifications")
+      "notify", "open", "timer", "alarm" -> out.add("notifications")
+      "claude" -> {
+        out.add("notifications")
+        if (Rules.readsLog(steps.optJSONObject(i)!!)) out.add("notificationAccess")
+      }
       // Starting a song and knowing it plays both need the music app's media session.
       "play" -> {
         out.add("notifications")

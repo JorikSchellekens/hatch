@@ -1,6 +1,22 @@
 # Hatch progress
 
 ## Status
+- 2026-12-10: What the site promises (branch feat/site-capabilities, hatchd 0.8.12). Four general
+  powers, each asked per app: (1) `media` trigger (new screenshot or camera photo, MediaStore
+  ContentObserver, Android photos permission + `auto:media`; `{path}` private copy, `{uri}`) and
+  claude `answer` (one Read-only `claude -p` with a JSON schema; values feed later steps; `skip`
+  ends the run; 20 a day apart from the 3 changes), so screenshot -> calendar is media -> claude
+  answer -> any app's action. (2) NotificationLog.kt (24 h, private, only while a rule `with`
+  notifications or an app's `hatch.notifications.history` asked; grant `notificationLog`); home
+  is always a valid claude target (rules.isLocalApp). (3) place `kind` (16 kinds, Nearby.kt:
+  Overpass for a snapped 0.05 degree cell + margin, 5 nearest per kind + a 2.5 km move fence;
+  overpass-api.de answered 502 "at capacity" once while measuring, so a mirror and a 30 min to
+  6 h backoff; grant `auto:nearby`). (4) app.json `expires` + `hatch.app.expire(at)`: hatchd's
+  ExpiryClock removes it like Remove from home (Bring back returns it without the expiry) and
+  posts a quiet note. Tests: rules, ruleAsk, expiry units; harness (answer, notifications into the
+  prompt, home target, setExpiry and expiry). Kotlin: local compileDebugKotlin only. Phone
+  checks: TESTING.md "What the site promises". Not verified: MediaStore timing, Overpass from the
+  phone, geofence latency, home's brief quality (all need the S23).
 - 2026-12-10: The line above the bar, never stuck (branch ux/ready-pill, hatchd 0.8.12; audit
   in design/READY_PILL_AUDIT.md). Build 241 kept "Nearby Chat is ready  Open" over the dock a
   day after the after-update pass fixed it. Causes: the after-update fix turn made ready lines

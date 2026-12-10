@@ -211,7 +211,9 @@ rules you did not make, and only change the ones you were asked to.
   `com.spotify.music` for Spotify), `dnd {mode "off"|"priority"|"alarms"|"silence"}`,
   `ringer {mode "normal"|"vibrate"|"silent"}`, `volume {stream, percent}`, `torch {on}`,
   `timer {minutes, label?}`, `alarm {at, label?, days?}`, `emit {name, data?}`,
-  `claude {prompt}` (Claude changes an app in the background, at most 3 a day; only when asked for).
+  `claude {prompt}` (Claude changes an app in the background, at most 3 a day; only when asked for);
+  with `"answer": ["title", "start"]` Claude only reads (a screenshot at `{path}`) and answers, and the later steps use `{title}` `{start}` (an action adds the event);
+  `"with": ["notifications"]` gives Claude the last day's notifications (e.g. a morning brief written onto `"app": "home"`).
 - Text in steps may use `{result}` (the last action's answer), and the event's values:
   `{title}` `{text}` `{n}` (notification), `{level}`, `{ssid}`, `{device}`, `{place}`, `{event}`.
 - **play**: `query` asks the music app to search and play. It starts and is checked only

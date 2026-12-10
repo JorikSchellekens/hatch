@@ -48,6 +48,7 @@ declare class HatchNotificationsNative extends NativeModule<NotificationEvents> 
   list(appId: string, pkg: string): Promise<any[]>;
   watch(appId: string, pkg: string): Promise<boolean>;
   unwatch(appId: string, pkg: string): boolean;
+  history(appId: string, pkg: string, since: number | null): Promise<any[]>;
 }
 
 // Optional: unit tests and older builds without the module get null, and the

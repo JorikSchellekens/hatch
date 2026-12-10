@@ -176,6 +176,8 @@ export type HatchNotifications = {
   isAllowed(source: string): boolean;
   /** Notifications from `source` (a package name) showing now, newest first. */
   list(source: string): Promise<PhoneNotification[]>;
+  /** What `source` said in the last day (newest first, gone ones too), kept on this phone from the first call. Asks like list. */
+  history(source: string, opts?: { since?: number }): Promise<PhoneNotification[]>;
   /**
    * New notifications from `source` as they arrive. Asks on first use. Returns
    * an unsubscribe function; Hatch also stops it when the app closes.
@@ -318,6 +320,7 @@ export function createPersonal(
     hasAccess: () => (n.notifications ? n.notifications.hasAccess() : false),
     isAllowed: (source) => (n.notifications ? n.notifications.isAllowed(appId, source) : false),
     list: (source) => need(n.notifications, 'notifications').list(appId, source),
+    history: (source, opts) => need(n.notifications, 'notifications').history(appId, source, opts?.since ?? null),
     on: (source, fn, opts) => {
       const native = need(n.notifications, 'notifications');
       let live = true;

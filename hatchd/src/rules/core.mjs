@@ -17,6 +17,17 @@ export const MAX_STEPS = 8;
 export const MAX_STATES = 5;
 export const MAX_RULES_PER_APP = 30;
 export const MAX_BUTTONS = 2;
+/** Values a claude step can be asked for ("answer"); each becomes {name} in the steps after it. */
+export const MAX_ANSWERS = 6;
+/**
+ * Kinds of places a place trigger can name instead of a saved place ("kind"):
+ * looked up on OpenStreetMap around the phone. Mirror: Nearby.kt KINDS.
+ */
+export const PLACE_KINDS = ['pharmacy', 'supermarket', 'convenience', 'bakery', 'cafe', 'restaurant', 'pub', 'gym', 'station', 'park', 'library', 'post', 'atm', 'fuel', 'hospital', 'doctor'];
+/** What a claude step can read besides its prompt ("with"). */
+export const CLAUDE_WITH = ['notifications'];
+/** New pictures a media trigger fires on. */
+export const MEDIA_KINDS = ['screenshot', 'photo'];
 /** Minutes between runs of one rule when it sets none and is not a time rule. */
 export const DEFAULT_COOLDOWN = 1;
 
@@ -411,7 +422,20 @@ function cleanStep(s, ctx, errors) {
       if (!prompt) return errors.push('claude needs "prompt": what to change, in plain words'), null;
       const app = s.app == null ? null : str(s.app, 64);
       if (app != null && (!APP_ID_RE.test(app) || (ctx.isLocalApp && app !== ctx.app && !ctx.isLocalApp(app)))) return errors.push('claude "app" must be one of the owner\'s app ids'), null;
-      return { type, prompt, ...(app && app !== ctx.app ? { app } : {}) };
+      // "answer": Claude only reads and answers these values (no app changes); the steps after it use {name}.
+      let answer = null;
+      if (s.answer != null) {
+        const list = Array.isArray(s.answer) ? s.answer : [];
+        if (!list.length || list.length > MAX_ANSWERS || !list.every((n) => typeof n === 'string' && FIELD_RE.test(n))) return errors.push(`claude "answer" is a list of 1 to ${MAX_ANSWERS} value names, like ["title", "start"]`), null;
+        answer = [...new Set(list)];
+      }
+      // "with": ["notifications"]: the last day's notifications go with the prompt (asked once: notificationLog).
+      let withList = null;
+      if (s.with != null) {
+        if (!Array.isArray(s.with) || !s.with.length || !s.with.every((w) => CLAUDE_WITH.includes(w))) return errors.push(`claude "with" is a list of: ${CLAUDE_WITH.join(', ')}`), null;
+        withList = [...new Set(s.with)];
+      }
+      return { type, prompt, ...(app && app !== ctx.app ? { app } : {}), ...(answer ? { answer } : {}), ...(withList ? { with: withList } : {}) };
     }
   }
   return null;
@@ -511,13 +535,15 @@ export function capsOf(rule, { received = false } = {}) {
   const caps = new Set();
   if (received) caps.add('auto');
   const t = rule?.when ?? {};
-  if (t.type === 'place') caps.add('auto:place');
+  if (t.type === 'place') caps.add(t.kind ? 'auto:nearby' : 'auto:place');
   if (t.type === 'appOpened') caps.add('auto:apps');
   if (t.type === 'notification') caps.add(`notifications:${t.package}`);
   if (t.type === 'calendar') caps.add('calendar');
+  if (t.type === 'media') caps.add('auto:media');
   for (const c of rule?.if ?? []) if (c.type === 'place') caps.add('auto:place');
   for (const s of rule?.do ?? []) {
     if (s.type === 'claude') caps.add('auto:claude');
+    if (s.type === 'claude' && s.with?.includes('notifications')) caps.add('notificationLog');
     if (received && (['dnd', 'ringer', 'volume', 'torch', 'play'].includes(s.type) || (s.type === 'speak' && s.volume != null))) caps.add('auto:phone');
     if (received && (s.type === 'timer' || s.type === 'alarm' || (s.type === 'open' && s.package))) caps.add('openApps');
   }
@@ -565,6 +591,8 @@ export function accessOf(rule) {
   for (const s of rule?.do ?? []) {
     // A notification, or "Tap to ..." when Hatch is not in front.
     if (['notify', 'open', 'timer', 'alarm', 'claude', 'play'].includes(s.type)) out.add('notifications');
+    // The notification log fills only with notification access.
+    if (s.type === 'claude' && s.with?.includes('notifications')) out.add('notificationAccess');
     // Starting a song and knowing it plays both need the music app's media session.
     if (s.type === 'play') out.add('notificationAccess');
     if (s.type === 'dnd' || s.type === 'ringer') out.add('dndAccess');

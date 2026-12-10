@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.service.notification.StatusBarNotification
 import dev.hatch.launcher.HatchNotificationListener
+import dev.hatch.launcher.NotificationLog
 import dev.hatch.runtime.Grants
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
@@ -56,6 +57,29 @@ class HatchNotificationsModule : Module() {
         throw CodedException("ERR_NOTIFICATIONS_ACCESS", "Android did not give Hatch the notifications: ${e.message}", e)
       }
       active.filter { it.packageName == pkg && !isSummary(it) }.sortedByDescending { it.postTime }.map { describe(ctx, it) }
+    }
+
+    /**
+     * What `pkg` said in the last day (newest first), from Hatch's private
+     * notification log. The log keeps a source from the first time an app
+     * allowed to read it asks, so the first call may return little.
+     */
+    AsyncFunction("history") Coroutine { appId: String, pkg: String, since: Double? ->
+      checkPkg(pkg)
+      Access.require(appContext, appId, Grants.NOTIFICATIONS_PREFIX + pkg)
+      NotificationLog.addSource(ctx, pkg)
+      NotificationLog.read(ctx, since?.toLong() ?: 0L, pkg).asReversed().map { j ->
+        mapOf(
+          "key" to j.optString("key"),
+          "package" to pkg,
+          "app" to j.optString("app", pkg),
+          "title" to j.optString("title").ifEmpty { null },
+          "text" to j.optString("text").ifEmpty { null },
+          "postedAt" to j.optLong("t").toDouble(),
+          "category" to null,
+          "ongoing" to false,
+        )
+      }
     }
 
     /** Start sending "notification" / "notificationRemoved" events from `pkg` to this app. */

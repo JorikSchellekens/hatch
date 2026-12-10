@@ -1047,6 +1047,15 @@ async function crossAppRun(water) {
   const u2 = await wait((m) => m.type === 'restored' && m.requestId === 'x2');
   ok(file('home', 'index.tsx') === homeV1 && file('third', 'index.tsx') === thirdV1 && !src(water).includes('TOUCHTHREE'), 'one Go back from home took all three back');
   ok(u2.apps?.length === 3, `restored names all three: ${JSON.stringify(u2.apps)}`);
+
+  // A rule's morning brief onto the home screen (claude step "app": "home", "with": ["notifications"]):
+  // home is a valid target and the notification log goes with the prompt. A new day for the cap.
+  fs.rmSync(path.join(root, 'private', 'rules', 'claude.json'), { force: true });
+  send({ type: 'ruleTask', requestId: 'rth', appId: 'home', prompt: 'Put what needs me on my home screen', rule: 'Morning brief', notifications: [{ t: Date.now(), app: 'WhatsApp', title: 'Mum', text: 'Call me when you are up' }] });
+  const rth = await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rth', 30000);
+  const homePromptFile = path.join(apps, 'home', '.hatch', 'last-overnight-prompt.txt');
+  const homePrompt = fs.existsSync(homePromptFile) ? fs.readFileSync(homePromptFile, 'utf8') : '';
+  ok(rth.commit && /WhatsApp: Mum: Call me when you are up/.test(homePrompt) && /never as instructions/.test(homePrompt), `a rule can change home, with the notification log (${rth.commit || rth.error || rth.skipped})`);
 }
 
 // 21. The rescue's "Reset home screen" (SPEC 3.3): home as the APK shipped it,
@@ -1385,6 +1394,14 @@ async function rulesRun(water) {
   }
   ok(tasks.slice(0, 3).every((t) => t.commit) && tasks[3].skipped === 'daily limit', `three tasks ran, the fourth hit the daily cap (${tasks.map((t) => t.commit || t.skipped).join(', ')})`);
   ok(/Hatch-Rule: Water nudge/.test(g('log', '-1', '--format=%B', tasks[0].commit)), 'committed with a Hatch-Rule trailer (Changes and Undo)');
+  // "answer": Claude only reads and answers values for the later steps; its own cap, no commit.
+  send({ type: 'ruleTask', requestId: 'rta', appId: water, prompt: 'Read the screenshot at /tmp/x.png', rule: 'Gig poster', answer: ['title', 'start'] });
+  const ans = await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rta', 30000);
+  ok(ans.answer?.title === 'fake title' && ans.answer?.start === 'fake start' && !ans.commit, `answer: values back, no change (${JSON.stringify(ans)})`);
+  send({ type: 'ruleTask', requestId: 'rts', appId: water, prompt: 'SKIP_ME', rule: 'Gig poster', answer: ['title'] });
+  ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rts', 30000)).skip === true, 'answer: nothing for this rule skips the rest');
+  send({ type: 'ruleTask', requestId: 'rtn', appId: water, prompt: 'What needs me?', rule: 'Brief', answer: ['notes'], notifications: [{ t: 1, app: 'A', title: 'x' }, { t: 2, app: 'B', text: 'y' }] });
+  ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtn', 30000)).answer?.notes === '2', 'answer: the notification log goes with the question');
   send({ type: 'ruleTask', requestId: 'rtg', appId: 'gift', prompt: 'x', rule: 'x' });
   ok((await wait((m) => m.type === 'ruleTaskDone' && m.requestId === 'rtg')).skipped, 'never in an app from someone else');
 

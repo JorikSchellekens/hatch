@@ -388,9 +388,13 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.allow.dndAccess` | Works once you allow Do Not Disturb access |
 | `bar.allow.calendar` | Works once you allow the calendar |
 | `bar.allow.bluetooth` | Works once you allow nearby devices |
+| `bar.allow.photos` | Works once you allow photos |
 | `bar.allow.grant` | Starts once you allow it |
 | `bar.allow.apps` | Starts once you allow it to see which apps you open |
 | `bar.allow.place` | Starts once you allow it to use your places |
+| `bar.allow.media` | Starts once you allow it to see new screenshots and photos |
+| `bar.allow.nearby` | Starts once you allow it to look up places near you |
+| `bar.allow.notificationLog` | Starts once you allow it to read your notifications |
 | `bar.allow.notificationsFrom` | Starts once you allow it to read {app} notifications |
 | `bar.undo` | Undo |
 | `bar.undone` | Undone. {name} is back how it was. |
@@ -1151,10 +1155,16 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `ask.thing.autoPhone` | your sound, Do Not Disturb and torch |
 | `ask.thing.autoPlace` | when you arrive or leave places |
 | `ask.thing.autoApps` | which apps you open |
+| `ask.thing.autoMedia` | your new screenshots and photos |
+| `ask.thing.autoNearby` | when you're near a kind of place |
+| `ask.thing.notificationLog` | your notifications from the last day |
 | `ask.thing.autoClaude` | Claude, in the background |
 | `ask.thing.autoManage` | all your automations |
 | `ask.row.autoPlace` | Places / When you arrive or leave a place you saved. |
 | `ask.row.autoApps` | Apps you open / When you open an app from home. |
+| `ask.row.autoMedia` | New screenshots and photos / Each new one, as you take it. Older pictures stay private. |
+| `ask.row.autoNearby` | Places near you / When you're near a kind of place, like a pharmacy. Hatch looks up your rough area on OpenStreetMap. |
+| `ask.row.notificationLog` | Your notifications / What every app told you in the last day, read by Claude when this runs. Kept on this phone. |
 | `ask.row.autoClaude` | Claude in the background / Change your apps on its own, up to 3 times a day. You can undo it. |
 | `ask.row.autoManage` | Your automations / See every app's automations, turn them on or off, and run them. |
 | `automations.title` | Automations |
