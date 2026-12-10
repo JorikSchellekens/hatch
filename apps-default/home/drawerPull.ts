@@ -73,3 +73,12 @@ export function listOffset(ui: number, js: number): number {
   'worklet';
   return Math.max(ui, js);
 }
+
+/**
+ * Whether the drawer fills its list (drawer.tsx `prepared`). Only an explicit
+ * false defers it: a customised index.tsx from before `prepared` existed never
+ * passes it (built-in updates merge per file), and its drawer must not stay empty.
+ */
+export function listFilled(prepared: boolean | undefined): boolean {
+  return prepared !== false;
+}

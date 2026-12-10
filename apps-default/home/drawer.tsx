@@ -22,7 +22,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { GestureDetector, GestureStateManager, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { Icon, ItemCell, Text, matchesQuery, useHaptics, useSwipeArea, useTheme, type ItemHandlers, type LauncherItem } from '@hatch/kit';
 import { dragProgress } from './drawerMotion';
-import { PULL_NEVER, PULL_START, justClosed, listOffset, pullAnchor, pullVerdict } from './drawerPull';
+import { PULL_NEVER, PULL_START, justClosed, listFilled, listOffset, pullAnchor, pullVerdict } from './drawerPull';
 import { estimatedOffset, scrubTouch, sectionFor } from './letterScrub';
 
 /** The list, with its scroll offset also read on the UI thread (useAnimatedScrollHandler). */
@@ -61,8 +61,12 @@ function chunk<T>(list: T[], n: number): T[][] {
 }
 
 export type HomeDrawerProps<T extends LauncherItem> = {
-  /** Fill the list after Home's first frame, or as soon as the drawer opens. */
-  prepared: boolean;
+  /**
+   * Fill the list after Home's first frame, or as soon as the drawer opens.
+   * Optional: a customised home whose index.tsx predates it (updates merge per
+   * file) leaves it out, and then the list is always filled.
+   */
+  prepared?: boolean;
   items: T[];
   /** Filter text (typed into the Hatch bar). */
   query: string;
@@ -93,7 +97,7 @@ export function HomeDrawer<T extends LauncherItem>(props: HomeDrawerProps<T>) {
   const { items, query, columns, renderItem, handlers, footer, emptyText, bottomInset, progress, height, onHandleDrag, onPullEnd, search } = props;
   const t = useTheme();
 
-  const prepared = props.prepared;
+  const prepared = listFilled(props.prepared);
   const sorted = React.useMemo(() => prepared ? [...items].sort((a, b) => compareLabels(a.label, b.label)) : [], [items, prepared]);
   const filtered = React.useMemo(() => {
     const q = query.trim().toLocaleLowerCase();

@@ -574,3 +574,18 @@ describe('the letter scrubber', () => {
     expect(estimatedOffset(12, 0)).toBe(0);
   });
 });
+
+// ---- the drawer list fills unless told to wait (apps-default/home/drawer.tsx prepared) ----
+// Built-in updates merge home per file, so a customised index.tsx from before
+// `prepared` reaches the new drawer.tsx without passing it: that drawer must fill.
+import { listFilled } from '../../../apps-default/home/drawerPull';
+
+describe('drawer prepared', () => {
+  test('an index.tsx that never passes prepared gets a filled list', () => {
+    expect(listFilled(undefined)).toBe(true);
+  });
+  test('shipped home: empty until prepared, then filled', () => {
+    expect(listFilled(false)).toBe(false);
+    expect(listFilled(true)).toBe(true);
+  });
+});
