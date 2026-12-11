@@ -18,8 +18,7 @@ const T = {
   uninstall: 'Uninstall', // home.menu.uninstall
   hide: 'Hide', // home.menu.hide
   changeIt: 'Change it', // home.menu.changeIt
-  editCopy: 'Edit a copy', // home.menu.editCopy
-  askHatch: 'Ask Hatch', // home.menu.askHatch
+  cantChange: (name: string) => `Hatch can't change ${name}`, // copy.refused.title
   redoCopy: 'Update your copy', // home.menu.redoCopy
   backToOriginal: 'Back to the original', // home.menu.backToOriginal
   history: 'History', // home.menu.history
@@ -50,7 +49,7 @@ export type MenuTarget =
   | { kind: 'widget'; widgetId: number; key: string; rect: Rect }
   | { kind: 'folder'; key: string; name: string; rect: Rect };
 
-type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null };
+type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null; /** A second, quieter line (why a row is off). */ detail?: string };
 
 /** The floating menu card, kept on screen next to `rect`. */
 /** Does the app have a live share link? (Received apps cannot be shared: no.) */
@@ -125,9 +124,16 @@ function MenuRow({ row }: { row: Row }) {
       })}
     >
       {row.image ? <Image source={{ uri: row.image }} style={{ width: 24, height: 24 }} /> : <Icon name={row.icon} size={22} color="onSurfaceVariant" />}
-      <Text style={{ flexShrink: 1 }} numberOfLines={2}>
-        {row.label}
-      </Text>
+      <View style={{ flexShrink: 1, paddingVertical: row.detail ? t.space.sm : 0 }}>
+        <Text style={{ flexShrink: 1 }} numberOfLines={2}>
+          {row.label}
+        </Text>
+        {row.detail ? (
+          <Text variant="small" color="onSurfaceVariant" numberOfLines={3}>
+            {row.detail}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -169,6 +175,23 @@ export function ItemMenu(props: {
     };
   }, [item?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Whether Hatch may change this Android app, asked as the menu opens (gap 8): a refused app
+  // shows "Hatch can't change X" with the reason, before anyone types.
+  const [refusal, setRefusal] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setRefusal(null);
+    if (!item || item.type !== 'app' || !L.appCopies.refusal || !props.canEditCopy(item.key)) return;
+    let live = true;
+    const pkg = props.copyOf(item.key)?.original ?? item.package;
+    L.appCopies.refusal(pkg).then(
+      (why) => live && setRefusal(why ?? null),
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [item?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const close = (fn?: () => void) => () => {
     onClose();
     fn?.();
@@ -186,20 +209,18 @@ export function ItemMenu(props: {
           onPress: close(() => L.apps.launchShortcut(s.package, s.id, { user: s.user, rect: target.rect })),
         });
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { activity: item.activity, user: item.user, rect: target.rect })) });
+      // One "Change it", as for Hatch apps (gap 6): the original and its copy alike.
       const copy = props.copyOf(item.key);
+      if (copy || props.canEditCopy(item.key)) {
+        const pkg = copy?.original ?? item.package;
+        if (refusal) rows.push({ icon: 'creation', label: T.cantChange(item.label), detail: refusal, onPress: () => {}, disabled: true });
+        else rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => props.onEditCopy({ pkg, name: item.label, user: item.user })) });
+      }
       if (copy) {
-        // The copy stands in for the original: edits go on from where it is.
-        rows.push({ icon: 'creation', label: T.askHatch, onPress: close(() => props.onEditCopy({
-          pkg: copy.original, name: item.label, user: item.user,
-        })) });
         if (copy.originalUpdated) {
           rows.push({ icon: 'update', label: T.redoCopy, onPress: close(() => props.onRedoCopy(copy.original, item.label, item.user)) });
         }
         rows.push({ icon: 'backup-restore', label: T.backToOriginal, onPress: close(() => props.onRevertCopy(copy.original, item.label, item.user)) });
-      } else if (props.canEditCopy(item.key)) {
-        rows.push({ icon: 'file-edit-outline', label: T.editCopy, onPress: close(() => props.onEditCopy({
-          pkg: item.package, name: item.label, user: item.user,
-        })) });
       }
       rows.push({ icon: 'delete-outline', label: T.uninstall, onPress: close(() => L.apps.uninstall(item.package, item.user)) });
       rows.push({ icon: 'eye-off-outline', label: T.hide, onPress: close(() => props.onHide(item.key, item.label)) });
