@@ -14,7 +14,7 @@
 //                                                   comes back as choice and is
 //                                                   broadcast as androidChoice)
 //   done   -> done {requestId, appId, name, commit, answer}
-//   error  -> error {requestId, appId, message, why}
+//   error  -> error {requestId, appId, message, why, retry}  (retry: a first copy failed)
 //   cancel (the bar's Stop) -> the Claude run is stopped, done {stopped: true}
 // A window that closes while it runs a turn has graceMs to come back (a
 // reconnect re-sends start); then the turn ends with "It stopped before it was
@@ -131,7 +131,8 @@ export class AndroidTurns {
     }
     this.live.delete(m.requestId);
     if (failed) {
-      this.broadcast({ type: 'error', requestId: t.requestId, appId: t.appId, name: t.name, message: clip(m.message, 300) || "That didn't work.", why: m.why === 'checks' ? 'checks' : null });
+      // retry: the app's first copy failed, so there is no copy to open: its line offers Try again.
+      this.broadcast({ type: 'error', requestId: t.requestId, appId: t.appId, name: t.name, message: clip(m.message, 300) || "That didn't work.", why: m.why === 'checks' ? 'checks' : null, ...(m.retry === true ? { retry: true } : null) });
       return;
     }
     const commit = typeof m.commit === 'string' && /^[0-9a-f]{6,64}$/.test(m.commit) ? m.commit : null;

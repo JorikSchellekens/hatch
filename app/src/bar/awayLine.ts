@@ -21,8 +21,13 @@ export type AwayLine = {
   appIds: string[];
   text: string;
   tone: 'working' | 'ready' | 'needs';
-  /** What a tap does: open the app, or (a new app that never worked) type the request again. */
+  /**
+   * What a tap does: open the app, or try the request again: a new app that never worked (the
+   * words go back in the bar), or an Android app whose first copy failed (it runs again).
+   */
   action: 'open' | 'retry';
+  /** The app's name, for a retry. */
+  name: string;
   actionLabel: string | null;
   /** For retry: the words asked last time. */
   retryText: string;
@@ -48,7 +53,7 @@ export function awayLine(items: AppStatusItem[], skip: (e: AppStatusItem) => boo
   else if (top.why === 'signin') text = S.awaySignIn(top.name);
   else if (top.why === 'limit') text = S.awayLimit(top.name);
   else text = S.awayFailed(top.name);
-  const retry = top.state === 'needs' && top.removed;
+  const retry = top.state === 'needs' && (top.removed || top.retry === true);
   return {
     appId: top.appId,
     appIds: group.map((e) => e.appId),
@@ -57,6 +62,7 @@ export function awayLine(items: AppStatusItem[], skip: (e: AppStatusItem) => boo
     action: retry ? 'retry' : 'open',
     // Several working: no single app to open.
     actionLabel: top.state === 'working' ? null : retry ? S.awayTryAgain : S.awayOpen,
+    name: top.name,
     retryText: retry ? top.text : '',
     key: `${top.state}|${group.map((e) => `${e.appId}:${e.t}`).sort().join(',')}`,
   };

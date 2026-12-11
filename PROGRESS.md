@@ -27,6 +27,22 @@
   visible, and gives it the theme's colours and COPY words. Home settings: the Hatch bubble
   row with a one-time explanation and the two permission rows. Not built or run here (swap
   over 8 GB, no Gradle): Kotlin unchecked by a compiler; phone checks in TESTING.md.
+- 2026-12-11: PR #2 fixes after the build 264 phone test (hatchd 0.8.24). Copies rename every
+  name Android gives one package (CopyIdentity: provider authorities literal or from a string
+  resource, permissions, permission groups, account types; manifest, values*, res/xml, smali
+  const-strings) and each build checks none is still the original's or another app's before
+  install. Measured on the Mac with AntennaPod 3.12.3: decode 14.5 s, identity pass 2.6 s
+  (mostly the 111 MB smali scan), the per-build pass 28 ms; the phone's times need measuring.
+  A failed first copy keeps its line with Try again (no Open); the copy no longer opens by
+  itself, so Done and Undo play as for Hatch apps, and opening it from its icon clears the
+  ready mark; the change sheet follows the keyboard; the "starts fresh" note is per app.
+  hatchd runs every git through git.mjs with safe.directory=* also in the environment
+  (GIT_CONFIG_COUNT), and the v2 engine sets it for all of hatchd ("dubious ownership" on a
+  built-in app update). Play Protect: no legitimate way found to skip its scan of a copy;
+  each copy is a new APK Google has never seen. Measures already in place: one key per
+  copy kept for its updates, PACKAGE_SOURCE_OTHER, updates without user action. Android
+  developer verification (Google, 2026) may require the "advanced flow" for copies signed
+  on the phone; needs checking on the S23 when it reaches the owner's region.
 - 2026-12-11: The engine starts once after an update (branch fix/engine-start, hatchd 0.8.21).
   Build 249 -> 258 on the S23: hatchd merged the built-in apps (a Claude turn for home) before it
   opened its socket, EngineV2 gave up after 60 s ("did not report ready"), the bar's reconnect

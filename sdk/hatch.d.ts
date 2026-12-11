@@ -559,9 +559,9 @@ declare module 'hatch' {
   export type HatchLauncher = {
     /** Personal copies of installed Android apps, changed by Claude. Only available on Hatch home. */
     appCopies: {
-      /** The one-time note about copies was accepted on this phone. */
-      acknowledged(): boolean;
-      acknowledge(): void;
+      /** The note before an app's first copy ("it starts fresh") was accepted for this app, or it has a copy already. */
+      acknowledged(pkg: string): boolean;
+      acknowledge(pkg: string): void;
       /** Why Hatch won't change this app (banking or payment, checks for copies, system app), or null. Ask before the person types. */
       refusal(pkg: string): Promise<string | null>;
       /**

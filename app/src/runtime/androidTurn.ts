@@ -11,8 +11,10 @@
 //   Getting {name} ready…         build and sign
 //   Fixing a small problem…       the build failed once: Claude repairs it
 //   Android asks once to install it   the first install (Android's confirm)
-// Then Android's answer ends the turn: Done (the app opens if home is in front),
-// or why not. That answer is kept natively (CopyInstallResults.kt), so the
+// Then Android's answer ends the turn: Done with Undo on the bar that asked, with
+// the same timing as for a Hatch app (the copy does not open by itself; its icon
+// opens it and clears the ready mark), or why not. A failed first copy has no
+// copy to open: its line offers Try again. That answer is kept natively (CopyInstallResults.kt), so the
 // turn still ends when Hatch restarted in between.
 import HatchLauncher, { type AppCopyInstallResult } from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
@@ -36,7 +38,7 @@ function native() {
   return HatchLauncher;
 }
 
-type Running = { pkg: string; name: string; text: string; summary: string; detached: boolean; stopped: boolean };
+type Running = { pkg: string; name: string; text: string; from: string | null; summary: string; detached: boolean; stopped: boolean };
 /** Turns this window runs, by requestId: re-claimed after a reconnect. */
 const running = new Map<string, Running>();
 /** Copy package -> original, from the last app list (to open an app's copy, and clear its line). */
@@ -115,7 +117,7 @@ function plain(error: unknown): string {
 export function changeAndroidApp(o: { pkg: string; name: string; text: string; user?: number; from?: string | null }): string {
   hook();
   const requestId = engine.startAndroidTurn(o.pkg, o.name, o.text, o.from ?? null, COPY_LINES.looking);
-  running.set(requestId, { pkg: o.pkg, name: o.name, text: o.text, summary: COPY_LINES.looking, detached: false, stopped: false });
+  running.set(requestId, { pkg: o.pkg, name: o.name, text: o.text, from: o.from ?? null, summary: COPY_LINES.looking, detached: false, stopped: false });
   void run(requestId, o);
   return requestId;
 }
@@ -123,9 +125,11 @@ export function changeAndroidApp(o: { pkg: string; name: string; text: string; u
 async function run(requestId: string, o: { pkg: string; name: string; text: string; user?: number }) {
   const N = native();
   let id: string | null = null;
+  // No copy yet: if this fails there is nothing to open, so its line offers Try again.
+  const first = !copyByOriginal.has(o.pkg);
   const end = (e: Parameters<typeof engine.androidEnd>[1]) => {
     running.delete(requestId);
-    engine.androidEnd(requestId, { pkg: o.pkg, name: o.name, ...e });
+    engine.androidEnd(requestId, { pkg: o.pkg, name: o.name, text: o.text, ...e, ...(e.error && first ? { retry: true } : null) });
   };
   try {
     const refused = await N.appCopyRefusal(o.pkg).catch(() => null);
@@ -163,9 +167,8 @@ async function run(requestId: string, o: { pkg: string; name: string; text: stri
     check(requestId);
     // The job id is the new version's name: Done gets Undo with it.
     const commit = id;
-    const installedBefore = copyByOriginal.has(o.pkg);
     answers.set(requestId, result.answer);
-    step(requestId, installedBefore ? COPY_LINES.building(o.name) : COPY_LINES.install, true);
+    step(requestId, first ? COPY_LINES.install : COPY_LINES.building(o.name), true);
     await N.installAppCopy(o.pkg, requestId, commit);
     // The turn ends with Android's answer (takeResults).
   } catch (error) {
@@ -183,6 +186,23 @@ async function run(requestId: string, o: { pkg: string; name: string; text: stri
 /** Claude's answer for a turn waiting on Android's installer, for its Done. */
 const answers = new Map<string, string>();
 
+/** How long a Done waits for its bar's window to come back to the front (Android's install screen covered it). */
+const FRONT_WAIT_MS = 3000;
+
+/** Resolves when `where` ("home" or an app id) is in front again, or after ms. */
+function inFront(where: string, ms: number): Promise<void> {
+  if (engine.isVisible(where)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    const off = engine.onVisibleChange(() => engine.isVisible(where) && done());
+    const timer = setTimeout(done, ms);
+  });
+}
+
 /** Android answered an install: end its turn. */
 function takeResults() {
   let list: AppCopyInstallResult[] = [];
@@ -194,7 +214,8 @@ function takeResults() {
   for (const r of list) {
     if (r.outcome === 'waiting' || !r.request) continue;
     const requestId = r.request;
-    const name = r.name ?? running.get(requestId)?.name ?? r.original;
+    const was = running.get(requestId);
+    const name = r.name ?? was?.name ?? r.original;
     running.delete(requestId);
     const answer = answers.get(requestId) ?? '';
     answers.delete(requestId);
@@ -203,13 +224,19 @@ function takeResults() {
         copyOfPkg.set(r.copy, r.original);
         copyByOriginal.set(r.original, r.copy);
       }
-      engine.androidEnd(requestId, { pkg: r.original, name, commit: r.commit, answer });
-      // The change is there: open it while the person is on home (needs the phone to verify how it feels).
-      try {
-        if (r.copy && native().homeInFront()) native().launch(r.copy, null);
-      } catch {}
+      // Done and Undo as for a Hatch app: on the bar that asked, when the person sees it. The first
+      // install's Android screen may still cover it for a moment; past that it is the ready mark's.
+      void inFront(was?.from ?? 'home', FRONT_WAIT_MS).then(() =>
+        engine.androidEnd(requestId, { pkg: r.original, name, text: was?.text, commit: r.commit, answer })
+      );
     } else {
-      engine.androidEnd(requestId, { pkg: r.original, name, error: r.outcome === 'cancelled' ? COPY_LINES.notInstalled : COPY_LINES.installFailed });
+      engine.androidEnd(requestId, {
+        pkg: r.original,
+        name,
+        text: was?.text,
+        error: r.outcome === 'cancelled' ? COPY_LINES.notInstalled : COPY_LINES.installFailed,
+        ...(r.first ? { retry: true } : null),
+      });
     }
   }
 }
@@ -221,7 +248,7 @@ function undo(turn: engine.Turn, doneText?: string): string | null {
   const name = turn.name ?? pkg;
   const undoing = 'Undoing…'; // bar.status.undoing
   const requestId = engine.startAndroidTurn(pkg, name, '', turn.from, undoing, { reverse: true, doneText: doneText ?? COPY_LINES.undone });
-  running.set(requestId, { pkg, name, text: '', summary: undoing, detached: false, stopped: false });
+  running.set(requestId, { pkg, name, text: '', from: turn.from, summary: undoing, detached: false, stopped: false });
   const fail = (error: string) => {
     running.delete(requestId);
     engine.androidEnd(requestId, { pkg, name, error });

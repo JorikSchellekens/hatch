@@ -729,6 +729,8 @@ export default function HatchBar({
     if (!away) return;
     h.tap();
     if (away.action === 'retry') {
+      // An Android app whose first copy failed: the change runs again, as Try again on a failed turn.
+      if (engine.isAndroidApp(away.appId) && engine.retryAndroidApp(away.appId, away.name, away.retryText)) return;
       // A new app that never worked has no icon: put the words back to try again.
       engine.dismissStatus(away.appId);
       setText(away.retryText);

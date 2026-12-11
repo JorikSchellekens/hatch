@@ -55,7 +55,7 @@ import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { iconFace, iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
-import { statusIdOf, useAppStatus, useAppStatuses } from './appStatus';
+import { statusIdOf, statusOpened, useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
@@ -328,6 +328,8 @@ export function launchItem(item: LauncherItem, rect?: Rect | null): boolean {
   if (!HatchLauncher) return false;
   switch (item.type) {
     case 'app':
+      // A changed Android app (its copy) opened: its ready or needs mark goes, as for Hatch apps.
+      statusOpened(statusIdOf(item));
       return HatchLauncher.launch(item.package, { activity: item.activity, user: item.user, rect: rect ?? null });
     case 'mini':
       return HatchLauncher.launchMiniApp(item.id, { name: item.label, color: item.color ?? undefined, rect: rect ?? null });

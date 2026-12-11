@@ -280,6 +280,10 @@ internal object ApkCopies {
       // Copies from before the bubble: the old injected Ask Hatch tab comes out.
       journal.backup("AndroidManifest.xml")
       OldAskHatchTab.remove(tree)
+      // Names only one app on the phone may have (provider authorities, permissions, account
+      // types) are the copy's own, also after Claude's edit; then checked before Android sees it.
+      CopyIdentity.apply(tree, original, copyId, false) { file -> journal.backup(file.relativeTo(tree).path) }
+      clash(context, tree, original, copyId)?.let { throw IllegalStateException(it) }
 
       val raw = File(staged, "unsigned.apk")
       val signed = File(staged, "signed.apk")
@@ -313,6 +317,25 @@ internal object ApkCopies {
     } finally {
       staged.deleteRecursively()
     }
+  }
+
+  /**
+   * The pre-install check: names in the copy that Android gives to one app only and that
+   * the original (or another app) already has. Null when the copy can go in next to them.
+   */
+  private fun clash(context: Context, tree: File, original: String, copyId: String): String? {
+    val names = CopyIdentity.declared(tree)
+    val taken = LinkedHashSet(CopyIdentity.stillOriginal(names, original))
+    val pm = context.packageManager
+    fun other(owner: String?) = owner != null && owner != copyId
+    for (a in names.authorities) if (other(runCatching { pm.resolveContentProvider(a, 0)?.packageName }.getOrNull())) taken += a
+    for (p in names.permissions) if (other(runCatching { pm.getPermissionInfo(p, 0).packageName }.getOrNull())) taken += p
+    for (g in names.permissionGroups) if (other(runCatching { pm.getPermissionGroupInfo(g, 0).packageName }.getOrNull())) taken += g
+    val accounts = runCatching { android.accounts.AccountManager.get(context).authenticatorTypes.toList() }.getOrDefault(emptyList())
+    for (t in names.accountTypes) if (accounts.any { it.type == t && other(it.packageName) }) taken += t
+    if (taken.isEmpty()) return null
+    Log.w(TAG, "copy of $original clashes on: $taken")
+    return "The copy still uses names Android lets only one app have: ${taken.joinToString(", ")}. Give each a name that starts with $copyId."
   }
 
   /** Hands the last build to Android's installer. The answer goes to ApkCopyInstallReceiver. */
