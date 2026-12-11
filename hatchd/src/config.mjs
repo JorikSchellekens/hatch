@@ -18,7 +18,10 @@ export function bundlerSafe(p) {
   return m && fs.existsSync('/sdcard') ? '/sdcard' + (m[1] || '') : p;
 }
 
-const root = bundlerSafe(process.env.HATCH_ROOT || '/sdcard/Hatch');
+// Read on every use, not once at import (root, apps, logs, tokenFile, claude, entry):
+// tests in one bun process each point HATCH_ROOT and the rest at their own temp folder before they import hatchd's modules
+// (gitLock.test and defaults.test shared the first one's repo, 2026-12-11).
+const rootNow = () => bundlerSafe(process.env.HATCH_ROOT || '/sdcard/Hatch');
 
 /**
  * The claude command prefix. On the Mac it is just ["claude"]. On the phone
@@ -38,18 +41,30 @@ function claudeCommand() {
 }
 
 export const config = {
-  root,
+  get root() {
+    return rootNow();
+  },
   // hatchd's own entry file (one bundled file on the phone): the checks and Claude's
   // check tool start it again with --check-app / --check-mcp. HATCHD_ENTRY: tests.
-  entry: process.env.HATCHD_ENTRY || process.argv[1],
-  apps: path.join(root, 'apps'),
-  logs: path.join(root, 'logs'),
+  get entry() {
+    return process.env.HATCHD_ENTRY || process.argv[1];
+  },
+  get apps() {
+    return path.join(rootNow(), 'apps');
+  },
+  get logs() {
+    return path.join(rootNow(), 'logs');
+  },
   // Written by termux/start.sh from the token Hatch passes in RUN_COMMAND. It sits
   // in Termux's private home, so other apps cannot read it (shared storage can be).
-  tokenFile: process.env.HATCH_TOKEN_FILE || path.join(os.homedir(), '.hatch', 'token'),
+  get tokenFile() {
+    return process.env.HATCH_TOKEN_FILE || path.join(os.homedir(), '.hatch', 'token');
+  },
   host: '127.0.0.1',
   port: Number(process.env.HATCH_PORT || 7457),
-  claude: claudeCommand(),
+  get claude() {
+    return claudeCommand();
+  },
   // The model for app turns. Hatch picks it explicitly rather than taking whatever
   // the CLI defaults to, so a CLI update cannot quietly change how apps are made.
   // 'opus' is Claude Code's alias for the latest Opus, which is also the CLI default
