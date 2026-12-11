@@ -91,7 +91,8 @@ function connect() {
       ws.on('message', (d) => {
         const m = JSON.parse(String(d));
         msgs.push(m);
-        if (m.type === 'hello') resolve();
+        // hatchd serves at once and does its start-up work after (built-in apps, rules): the phone acts once it is done.
+        if ((m.type === 'hello' && !m.startup) || (m.type === 'startup' && m.step === null)) resolve();
         onPhone(m);
         for (const w of [...waiters]) if (w.match(m)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(m));
       });

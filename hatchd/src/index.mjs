@@ -332,7 +332,7 @@ async function handle(ws, msg) {
         loggedIn: state.loggedIn,
         authMethod: state.authMethod,
         working: engine.working,
-        busy: engine.busy || otherWork() > 0 || !!state.nightly || !!(state.login && state.login.proc.exitCode === null),
+        busy: engine.busy || startup !== null || otherWork() > 0 || !!state.nightly || !!(state.login && state.login.proc.exitCode === null),
       });
     case 'prompt':
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
@@ -668,7 +668,42 @@ function sharedHome() {
     .catch((e) => log('shared home failed', e));
 }
 
+/**
+ * Start-up work that may take minutes after a Hatch update (built-in apps merged,
+ * possibly with a Claude turn; glyphs checked; rules migrated). It runs after the
+ * socket is open, so the phone connects at once; hello carries `startup` (the
+ * step running, or null) and every change is broadcast as {type:"startup"}.
+ */
+let startup = 'starting';
+function startupStep(step) {
+  startup = step;
+  broadcast({ type: 'startup', step });
+}
+async function startupWork() {
+  const t0 = Date.now();
+  startupStep('built-in apps');
+  await updateDefaults();
+  // A home screen the owner chose to try while the engine was not running.
+  startupStep('shared home');
+  await sharedHome();
+  // Rules (SPEC 6.9): the old automations move into the Automations app once; then every app's rules compile.
+  startupStep('rules');
+  await rules
+    .migrate((appId, message) => engine.queued(appId, () => git.commitPaths([`${appId}/rules.json`], message)))
+    .then((n) => n != null && log(`moved ${n} automations into the Automations app`))
+    .catch((e) => log('automations migration failed', e?.message || e));
+  rules.sync();
+  expiry.poke();
+  startupStep(null);
+  log(`start-up work done in ${Date.now() - t0} ms`);
+}
+
 async function main() {
+  // The v2 engine (EngineV2.kt) reads this as "alive and starting"; the heartbeat
+  // below tells it the process still makes progress until it reports ready.
+  console.log(`@@hatch:starting ${VERSION}`);
+  log(`hatchd ${VERSION} (${ENGINE} engine) starting`);
+  const heartbeat = setInterval(() => console.log('@@hatch:alive'), 5000);
   fs.mkdirSync(config.apps, { recursive: true });
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
@@ -678,16 +713,6 @@ async function main() {
   if (ended.length) log(`turns cut off by a restart: ${ended.map((e) => `${e.appId} ${e.commit ? `kept ${e.commit}` : e.removed ? 'removed' : 'thrown away'}`).join(', ')}`);
   // The first start of a new APK: note every app's commit before the built-in apps update (afterUpdate.mjs).
   const updated = await afterUpdate.detect().catch((e) => (log('after-update detect failed', e), false));
-  await updateDefaults();
-  // A home screen the owner chose to try while the engine was not running.
-  await sharedHome();
-  // Rules (SPEC 6.9): the old automations move into the Automations app once; then every app's rules compile.
-  await rules
-    .migrate((appId, message) => engine.queued(appId, () => git.commitPaths([`${appId}/rules.json`], message)))
-    .then((n) => n != null && log(`moved ${n} automations into the Automations app`))
-    .catch((e) => log('automations migration failed', e?.message || e));
-  rules.sync();
-  expiry.poke();
   const wss = new WebSocketServer({ host: config.host, port: config.port, maxPayload: 4 * 1024 * 1024 });
   wss.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
@@ -696,11 +721,15 @@ async function main() {
     }
     log('server error', e);
   });
-  wss.on('listening', () => {
-    log(`hatchd ${VERSION} (${ENGINE} engine) on ws://${config.host}:${config.port}, apps at ${config.apps}, claude: ${JSON.stringify(config.claude)}`);
-    // The v2 engine (EngineV2.kt) waits for this line before it reports "ready".
-    console.log('@@hatch:ready');
-  });
+  const listening = new Promise((resolve) =>
+    wss.on('listening', () => {
+      clearInterval(heartbeat);
+      log(`hatchd ${VERSION} (${ENGINE} engine) on ws://${config.host}:${config.port}, apps at ${config.apps}, claude: ${JSON.stringify(config.claude)}`);
+      // The v2 engine (EngineV2.kt) waits for this line before it reports "ready".
+      console.log('@@hatch:ready');
+      resolve();
+    })
+  );
   wss.on('connection', (ws) => {
     let authed = false;
     const authTimer = setTimeout(() => !authed && ws.close(4001, 'auth'), 5000);
@@ -719,7 +748,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message(), startup });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');
@@ -739,10 +768,12 @@ async function main() {
       status.dropWindow(ws);
     });
   });
-  // After the login check (a signed-out phone gets "Sign in" on the screen, not a failed turn), check every app.
+  await listening;
+  // After the start-up work and the login check (a signed-out phone gets "Sign in" on the screen, not a failed turn), check every app.
+  const work = startupWork().catch((e) => (startupStep(null), log('start-up work failed', e)));
   const login = checkLogin().catch((e) => log('login check failed', e));
   if (updated) {
-    login.finally(() =>
+    Promise.allSettled([work, login]).then(() =>
       afterUpdate.run().then(
         (results) => {
           log('after update:', JSON.stringify(results));
