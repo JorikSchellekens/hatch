@@ -174,12 +174,16 @@ object EngineV2 {
     EngineService.keep(app)
     synchronized(this) {
       if (running) return
-      val p = status["phase"]
-      if (p == "ready" && engineKind == "v2" && hatchd?.isAlive == true) return
       running = true
     }
     worker.execute {
       try {
+        // A hatchd that is alive is starting or serving: never a second one
+        // (HatchdStart). On the worker, so restart's stop runs first.
+        if (!HatchdStart.mayStart(running = hatchd?.isAlive == true)) {
+          Log.i(TAG, "start: hatchd is already running (${status["phase"]})")
+          return@execute
+        }
         run()
       } catch (e: Throwable) {
         Log.e(TAG, "engine start failed", e)
@@ -628,7 +632,16 @@ object EngineV2 {
     return if ((shared.isDirectory || shared.mkdirs()) && shared.canWrite()) File(shared, "hatchd.log") else File(engineDir, "hatchd.log")
   }
 
+  /**
+   * Starts hatchd and returns at once; its output thread reports ready, and a
+   * watch thread says "still starting" or stops a stuck one (HatchdStart).
+   * Worker thread only.
+   */
   private fun startHatchd() {
+    if (!HatchdStart.mayStart(running = hatchd?.isAlive == true)) {
+      Log.i(TAG, "startHatchd: one is already running")
+      return
+    }
     emit("starting")
     val t0 = System.currentTimeMillis()
     copyHatchd()
@@ -645,16 +658,21 @@ object EngineV2 {
     p.outputStream.close()
     hatchd = p
     try { pidFile.writeText(pidOf(p).toString()) } catch (_: Exception) {}
-    val ready = java.util.concurrent.CountDownLatch(1)
     val gotReady = java.util.concurrent.atomic.AtomicBoolean(false)
+    val lastLineAt = java.util.concurrent.atomic.AtomicLong(t0)
     var portBusy = false
     Thread({
       try {
         java.io.FileWriter(log, true).use { w ->
           w.write("=== hatchd (v2 engine) ${java.util.Date()} ===\n")
           p.inputStream.bufferedReader().forEachLine { line ->
+            lastLineAt.set(System.currentTimeMillis())
             when {
-              line == "@@hatch:ready" -> { gotReady.set(true); ready.countDown() }
+              line == "@@hatch:alive" -> {}
+              line == "@@hatch:ready" -> {
+                gotReady.set(true)
+                worker.execute { onReady(p, t0) }
+              }
               line == "@@hatch:wake:1" -> busy(true)
               line == "@@hatch:wake:0" -> busy(false)
               // hatchd changed the rules registry (SPEC 6.9): the app process re-arms.
@@ -673,19 +691,37 @@ object EngineV2 {
     }, "hatchd-out").start()
     Thread({
       val code = try { p.waitFor() } catch (_: InterruptedException) { -1 }
-      ready.countDown()
       onExit(p, code, portBusy)
     }, "hatchd-wait").start()
-    ready.await(60, TimeUnit.SECONDS)
-    if (hatchd === p && p.isAlive && gotReady.get()) {
-      timing("hatchdStart", System.currentTimeMillis() - t0)
-      writeState { it.put("engine", "v2").put("lastReady", System.currentTimeMillis()) }
-      emit("ready")
-    } else if (hatchd === p && !p.isAlive) {
-      // onExit decides (restart, Termux port handover, or failed).
-    } else if (hatchd === p) {
-      emit("failed", "start", "hatchd did not report ready in 60 s")
-    }
+    Thread({
+      var slowShown = false
+      while (true) {
+        try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+        if (gotReady.get() || hatchd !== p || !p.isAlive) break
+        val now = System.currentTimeMillis()
+        when (HatchdStart.verdict(now, t0, lastLineAt.get())) {
+          HatchdStart.Verdict.WAIT -> {}
+          HatchdStart.Verdict.SLOW -> if (!slowShown) {
+            slowShown = true
+            worker.execute { if (hatchd === p && !gotReady.get()) emit("starting", "slow", "hatchd is still starting") }
+          }
+          HatchdStart.Verdict.STUCK -> {
+            // onExit restarts it (at most 5 times in 5 minutes).
+            Log.w(TAG, "hatchd printed nothing for ${(now - lastLineAt.get()) / 1000} s while starting: stopping it")
+            p.destroyForcibly()
+            break
+          }
+        }
+      }
+    }, "hatchd-start").start()
+  }
+
+  /** Worker thread. */
+  private fun onReady(p: Process, t0: Long) {
+    if (hatchd !== p || !p.isAlive) return
+    timing("hatchdStart", System.currentTimeMillis() - t0)
+    writeState { it.put("engine", "v2").put("lastReady", System.currentTimeMillis()) }
+    emit("ready")
   }
 
   private fun pidOf(p: Process): Int = try {

@@ -244,3 +244,26 @@ test('the shipped samples: every good full icon passes, every weak one trips a n
   for (const f of fs.readdirSync(path.join(dir, 'full'))) expect([f, (await a.run(fs.readFileSync(path.join(dir, 'full', f), 'utf8'))).notes]).toEqual([f, []]);
   for (const f of fs.readdirSync(path.join(dir, 'weak'))) expect((await a.run(fs.readFileSync(path.join(dir, 'weak', f), 'utf8'))).notes.length).toBeGreaterThan(0);
 });
+
+test('built-in apps ship their checked icon in the APK (app/plugins/shippedIcons.js)', async () => {
+  const { shipIcon, ASSET_HATCH } = await import('../../app/plugins/shippedIcons.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-ship-icon-'));
+  try {
+    const svg = fs.readFileSync(path.join(import.meta.dir, '../../apps-default/swapshop/icon.svg'));
+    fs.writeFileSync(path.join(dir, 'icon.svg'), svg);
+    fs.writeFileSync(path.join(dir, 'app.json'), JSON.stringify({ name: 'Swapshop', color: '#D4573B' }));
+    const r = await shipIcon(dir);
+    expect(r.ok).toBe(true);
+    // Shipped as hatch-dot/ (the APK drops dot folders); DefaultApps.kt copies it to .hatch/.
+    expect(fs.existsSync(path.join(dir, '.hatch'))).toBe(false);
+    const j = JSON.parse(fs.readFileSync(path.join(dir, ASSET_HATCH, 'glyph.json'), 'utf8'));
+    // AppIcon.kt only draws it while src is the sha1 of the icon.svg bytes.
+    expect(j.src).toBe(require('node:crypto').createHash('sha1').update(svg).digest('hex'));
+    expect(j.paths.length).toBeGreaterThan(0);
+    // Only what the phone draws from: no preview.
+    expect(fs.readdirSync(path.join(dir, ASSET_HATCH))).toEqual(['glyph.json']);
+    expect(await shipIcon(fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-ship-none-')))).toBe(null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

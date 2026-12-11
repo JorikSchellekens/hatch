@@ -27,4 +27,6 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   // Overnight improvements (Nightly.kt) and rule runs (RuleWorker). Same version expo-background-task uses.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
+  // JVM unit tests (src/test): ./gradlew :hatch-engine:testDebugUnitTest
+  testImplementation 'junit:junit:4.13.2'
 }

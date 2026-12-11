@@ -20,6 +20,11 @@ object DefaultApps {
   private const val TAG = "HatchDefaults"
   private const val ASSET_ROOT = "apps-default"
   private const val VERSIONS = "apps-default-versions.json"
+  /**
+   * The app's checked icon (.hatch/glyph.json and its pictures, app/plugins/shippedIcons.js):
+   * the APK drops asset folders whose name starts with a dot, so it ships under this name.
+   */
+  private const val ASSET_HATCH = "hatch-dot"
 
   val shipped: File get() = File(HatchPaths.root, ".shipped")
 
@@ -87,6 +92,6 @@ object DefaultApps {
       return
     }
     dest.mkdirs()
-    for (child in children) copyAssetDir(context, "$assetPath/$child", File(dest, child))
+    for (child in children) copyAssetDir(context, "$assetPath/$child", File(dest, if (child == ASSET_HATCH) ".hatch" else child))
   }
 }

@@ -24,7 +24,29 @@ export function git(args, { cwd = config.apps, allowFail = false } = {}) {
   });
 }
 
-export async function ensureRepo() {
+/**
+ * Every write to a repo (add, commit, reset, checkout, clean, apply) runs inside
+ * withRepo, one at a time per repo. Turns, built-in app updates and rule commits
+ * run side by side since hatchd serves before its start-up work: without this one
+ * commit could take another's staged files (and its message).
+ */
+const repoLocks = new Map(); // cwd -> tail promise
+export function withRepo(fn, cwd = config.apps) {
+  const prev = repoLocks.get(cwd) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  repoLocks.set(cwd, tail);
+  tail.then(() => {
+    if (repoLocks.get(cwd) === tail) repoLocks.delete(cwd);
+  });
+  return run;
+}
+
+export function ensureRepo() {
+  return withRepo(ensureRepoNow);
+}
+
+async function ensureRepoNow() {
   fs.mkdirSync(config.apps, { recursive: true });
   if (!fs.existsSync(path.join(config.apps, '.git'))) {
     await git(['init', '-q']);
@@ -50,7 +72,11 @@ export async function ensureRepo() {
  * `leaveOut`: files under those paths that stay uncommitted (unchangedSince: what was already
  * uncommitted before a turn and the turn left as it was, such as home/layout.json).
  */
-export async function commitPaths(paths, message, { leaveOut = [] } = {}) {
+export function commitPaths(paths, message, opts = {}) {
+  return withRepo(() => commitPathsNow(paths, message, opts));
+}
+
+async function commitPathsNow(paths, message, { leaveOut = [] } = {}) {
   // One add per path: a path that matches nothing (never existed) must not
   // stop the others; deleted tracked files are staged as deletions.
   for (const p of paths) await git(['add', '-A', '--', p], { allowFail: true });
@@ -165,7 +191,11 @@ export async function hasCommits(appId) {
 }
 
 /** Throws away uncommitted changes to one app (used when a turn is stopped). */
-export async function discard(appId) {
+export function discard(appId) {
+  return withRepo(() => discardNow(appId));
+}
+
+async function discardNow(appId) {
   if (!(await hasCommits(appId))) {
     fs.rmSync(path.join(config.apps, appId), { recursive: true, force: true });
     return;
@@ -180,7 +210,11 @@ export async function discard(appId) {
  * Files added after that commit are removed. If the app did not exist at
  * `commit`, the folder is removed.
  */
-export async function restoreTo(appId, commit) {
+export function restoreTo(appId, commit) {
+  return withRepo(() => restoreToNow(appId, commit));
+}
+
+async function restoreToNow(appId, commit) {
   const rev = (await git(['rev-parse', '--verify', `${commit}^{commit}`])).stdout.trim();
   const tree = await git(['ls-tree', '-r', '--name-only', rev, '--', `${appId}/`]);
   const then = new Set(tree.stdout.split('\n').filter(Boolean));
@@ -276,7 +310,11 @@ export function appsChangedBetween(before, after) {
  * taken: committed files from HEAD, then the files that were uncommitted then.
  * Ignored files (.hatch/, dist/) stay. A folder that did not exist then is removed.
  */
-export async function revertToDirty(appId, before, existed = true) {
+export function revertToDirty(appId, before, existed = true) {
+  return withRepo(() => revertToDirtyNow(appId, before, existed));
+}
+
+async function revertToDirtyNow(appId, before, existed) {
   const dir = path.join(config.apps, appId);
   if (!existed) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -351,7 +389,11 @@ export async function commitsIn(appId, range) {
 }
 
 /** Undoes one commit's changes to appId/ only (a reverse patch). False when it no longer applies. */
-export async function reverseCommit(appId, commit) {
+export function reverseCommit(appId, commit) {
+  return withRepo(() => reverseCommitNow(appId, commit));
+}
+
+async function reverseCommitNow(appId, commit) {
   const d = await git(['diff', '--binary', `${commit}^`, commit, '--', `${appId}/`], { allowFail: true });
   if (!d.ok) return false;
   if (!d.stdout.trim()) return true;

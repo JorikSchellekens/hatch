@@ -27,8 +27,8 @@ import {
   useTheme,
 } from '@hatch/kit';
 import { AppFace, Awning, Busy, Check, EdgeLabel, Ghost, GetTag, Plank, Standing } from './art';
-import { COLLECTION, freshCount, recordId, gotFrom, peopleLine, planks, plural, rows, shelvable, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
-import { getApp, putUp, refresh, takeDown, upProblem } from './share';
+import { COLLECTION, freshCount, recordId, gotFrom, planks, plural, rows, shelvable, shopLine, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
+import { getApp, logProblem, putUp, refresh, takeDown, upProblem } from './share';
 
 /** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
 const COLOR = '#D4573B';
@@ -114,7 +114,7 @@ function ShopList({ groups, onPick }: { groups: GroupInfo[]; onPick: (id: string
           <View style={{ padding: t.space.lg, paddingTop: t.space.sm, gap: t.space.xs }}>
             <Text variant="title">{x.name}</Text>
             <Text variant="label" color="onSurfaceVariant">
-              {peopleLine(x.members)}. {groupStatus(x)}
+              {shopLine(x.members, groupStatus(x))}
             </Text>
           </View>
         </Press>
@@ -152,8 +152,8 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
     synced.current = key;
     for (const r of p.mine) {
       const a = apps.find((x) => x.id === r.app && x.origin === 'local');
-      if (!a) void takeDown(db, info.me, r.app).catch(() => {});
-      else void refresh(db, info.me, r, a, staleFields(r, a)).catch(() => {});
+      if (!a) void takeDown(db, info.me, r.app).catch((e) => logProblem('take down', r.app, e));
+      else void refresh(db, info.me, r, a, staleFields(r, a)).catch((e) => logProblem('refresh', r.app, e));
     }
   }, [ready, apps, p.mine]);
 
@@ -176,7 +176,7 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
       onChoose={() => setChoosing(true)}
       onGet={(r) => {
         setWaiting(true);
-        void Promise.resolve(getApp(r.link)).catch(() => {}).finally(reload);
+        void Promise.resolve(getApp(r.link)).catch((e) => logProblem('get', r.app, e)).finally(reload);
       }}
     />
   );
@@ -262,7 +262,7 @@ function ShopFront({
           )}
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.xs }}>
             <Text color="onSurfaceVariant" style={{ flexGrow: 1, flexShrink: 1, minWidth: 160 }}>
-              {friends === 0 ? 'They scan a QR code with Hatch and they are in.' : `${peopleLine(info.members.map((m) => ({ ...m, me: m.id === info.me })))}. ${status}.`}
+              {friends === 0 ? 'They scan a QR code with Hatch and they are in.' : `${shopLine(info.members.map((m) => ({ ...m, me: m.id === info.me })), status)}.`}
             </Text>
             <InviteButton groupId={info.id} variant={friends === 0 ? 'tonal' : 'text'} title="Add a friend" />
           </View>
@@ -376,6 +376,7 @@ function Chooser({ group, mine, apps, onDone }: { group: GroupInfo; mine: Shelve
         h.done();
       }
     } catch (e) {
+      logProblem(up.has(a.id) ? 'take down' : 'put up', a.id, e);
       h.error();
       setProblem(upProblem(e, a.name));
     } finally {

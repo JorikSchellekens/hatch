@@ -36,7 +36,27 @@ export type Member = { id: string; name: string; me: boolean };
 export const COLLECTION = 'shelf';
 export const SELF = 'swapshop';
 
-export const recordId = (owner: string, app: string) => `${owner}_${app}`;
+/**
+ * A record id the data engine takes (packages/bare/src/scope.js ID_RE: 1 to 64 of
+ * A-Z a-z 0-9 _ -). Member ids are 64 hex (a device key), so the owner's whole id
+ * does not fit: its first 16 hex, then the app id, or for an app id that is long
+ * or has a dot, its first 30 characters and a hash of the whole id. The record
+ * still names its owner and app in full; planks checks the id against them.
+ */
+export function recordId(owner: string, app: string): string {
+  const who = owner.slice(0, 16);
+  const plain = /^[A-Za-z0-9_-]+$/.test(app) && app.length <= 47;
+  return `${who}_${plain ? app : `${app.slice(0, 30).replace(/[^A-Za-z0-9_-]/g, '-')}-${fnv(app)}`}`;
+}
+
+/** 16 hex of two FNV-1a 32-bit hashes of `s` (different offsets). */
+function fnv(s: string): string {
+  const one = (h: number) => {
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+    return h.toString(16).padStart(8, '0');
+  };
+  return one(0x811c9dc5) + one(0x01000193);
+}
 
 /**
  * The link's id: the 16 hex after /a/ in https://hatch.mempoolsurfer.com/a/<id>#...
@@ -117,6 +137,15 @@ export function peopleLine(members: Member[]): string {
   const others = members.filter((m) => !m.me).map((m) => m.name);
   if (!others.length) return 'Just you';
   return [...others, 'you'].reduce((s, n, i, xs) => (i === 0 ? n : i === xs.length - 1 ? `${s} and ${n}` : `${s}, ${n}`), '');
+}
+
+/**
+ * The line under a shop's name: who is in it, then how it is doing. On your own
+ * the status already says "Just you so far", so the people part is left out.
+ */
+export function shopLine(members: Member[], status: string): string {
+  if (!members.some((m) => !m.me)) return status;
+  return status ? `${peopleLine(members)}. ${status}` : peopleLine(members);
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

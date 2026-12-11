@@ -91,7 +91,8 @@ function connect() {
       ws.on('message', (d) => {
         const m = JSON.parse(String(d));
         msgs.push(m);
-        if (m.type === 'hello') resolve();
+        // hatchd serves at once and does its start-up work after (built-in apps, rules): the phone acts once it is done.
+        if ((m.type === 'hello' && !m.startup) || (m.type === 'startup' && m.step === null)) resolve();
         onPhone(m);
         for (const w of [...waiters]) if (w.match(m)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(m));
       });
@@ -213,7 +214,13 @@ async function busyStatus() {
 
 async function fakeRun() {
   grantsChecks();
-  ok((await busyStatus()) === false, 'status: not busy before any change');
+  // A first start is a new build: its after-update check of every app runs first (afterUpdate.mjs).
+  let idleFirst = false;
+  for (let i = 0; i < 100 && !idleFirst; i++) {
+    idleFirst = (await busyStatus()) === false;
+    if (!idleFirst) await new Promise((r) => setTimeout(r, 100));
+  }
+  ok(idleFirst, 'status: not busy before any change');
   // 1. A new app from home (the Hatch agent makes ../<id>/, owner 2026-12-07) is born, opens on its first bundle and commits.
   const aId = rid();
   send({ type: 'prompt', appId: null, text: 'make me a counter', requestId: aId });
