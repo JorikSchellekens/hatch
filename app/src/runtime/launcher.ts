@@ -103,6 +103,7 @@ export function createLauncher() {
     appCopies: {
       acknowledged: () => native().appCopyAcknowledged(),
       acknowledge: () => native().acknowledgeAppCopies(),
+      refusal: (pkg: string) => native().appCopyRefusal(pkg),
       edit: async (
         pkg: string,
         text: string,

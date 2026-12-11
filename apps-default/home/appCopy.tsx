@@ -30,6 +30,15 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
   // What the change adds to the app (ManifestDiff.kt), waiting for the person's answer.
   const [review, setReview] = React.useState<{ changes: string[]; answer: (yes: boolean) => void } | null>(null);
   const running = React.useRef(false);
+  // Guardrails first, before anyone types (phone test 2026-12-11: Revolut was refused only after submit).
+  // undefined: still checking; null: Hatch may change it; text: why not.
+  const [refused, setRefused] = React.useState<string | null | undefined>(undefined);
+  React.useEffect(() => {
+    let live = true;
+    (projects.refusal ? projects.refusal(target.pkg) : Promise.resolve(null))
+      .then((why) => live && setRefused(why ?? null), () => live && setRefused(null));
+    return () => { live = false; };
+  }, [target.pkg]);
 
   const confirm = (changes: string[]) =>
     new Promise<boolean>((resolve) => setReview({ changes, answer: (yes) => { setReview(null); resolve(yes); } }));
@@ -90,6 +99,7 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
         <AppBar title={target.name} onBack={busy ? undefined : close} />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.lg, gap: t.space.md }}>
           <Text variant="headline">Change your copy</Text>
+          {refused ? <Text accessibilityLiveRegion="polite" style={{ color: t.colors.attention }}>{refused}</Text> : null}
           <Text>Claude reads the files it needs and Hatch builds your copy on this phone. Your copy takes the app’s place on home; the original stays installed.</Text>
           {!noted ? (
             <View style={{ gap: t.space.sm }}>
@@ -104,7 +114,7 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
             value={prompt}
             onChangeText={setPrompt}
             maxLength={4000}
-            editable={!busy && !speaking}
+            editable={!busy && !speaking && !refused}
             multiline
             style={[styles.prompt, {
               backgroundColor: t.colors.surfaceContainer,
@@ -114,7 +124,7 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
             }]}
           />
           <Button title="Speak" variant="tonal" icon="microphone-outline" disabled={busy || speaking} onPress={() => void speak()} />
-          <Button title="Make the change" disabled={!noted || busy || speaking || !prompt.trim()} onPress={() => void edit()} />
+          <Button title="Make the change" disabled={refused !== null || !noted || busy || speaking || !prompt.trim()} onPress={() => void edit()} />
           {review ? (
             <View accessibilityLiveRegion="polite" style={{ gap: t.space.sm, padding: t.space.md, borderRadius: t.radius.sm, backgroundColor: t.colors.surfaceContainer }}>
               <Text variant="title">This change lets your copy:</Text>

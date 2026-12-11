@@ -111,6 +111,10 @@ class HatchLauncherModule : Module() {
         putString("request", request)
       }) { it.getString("result") }
     }
+    // Why Hatch won't change this app (CopyGuard), or null: asked when the menu opens, before anyone types.
+    AsyncFunction("appCopyRefusal") Coroutine { pkg: String ->
+      withContext(Dispatchers.IO) { runCatching { ApkCopies.refusal(context, pkg) }.getOrNull() }
+    }
     AsyncFunction("discardAppCopy") { id: String, promise: Promise ->
       copier(promise, "discard", Bundle().apply { putString("id", id) }) { null }
     }

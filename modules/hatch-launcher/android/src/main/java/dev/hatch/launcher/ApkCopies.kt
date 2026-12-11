@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.os.UserManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
@@ -133,25 +134,56 @@ internal object ApkCopies {
     return file.readText().also { check(copyName.matches(it)) { "This app copy couldn't be opened." } }
   }
 
+  /**
+   * Why Hatch won't change this app, or null when it may (CopyGuard and the
+   * Android limits below). Read-only, so the launcher can ask when the menu
+   * opens, before anyone types; cached per package and version. Uses only
+   * [context], never the Launcher singleton: this also runs in the :apkcopy
+   * process, where Launcher is never set up (ApkCopyProcessTest).
+   */
+  fun refusal(context: Context, original: String): String? {
+    if (CopyGuard.isMoneyApp(original)) return CopyGuard.MONEY
+    val pm = context.packageManager
+    val info = try {
+      pm.getPackageInfo(original, PackageManager.GET_PERMISSIONS)
+    } catch (e: PackageManager.NameNotFoundException) {
+      return "This app isn't installed."
+    }
+    val key = "$original@${info.lastUpdateTime}"
+    refusals[key]?.let { return it.ifEmpty { null } }
+    val app = info.applicationInfo ?: return "This app isn't installed."
+    @Suppress("DEPRECATION") val shared = info.sharedUserId
+    val why = when {
+      app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 -> "Android system apps can't be copied."
+      shared != null -> "Apps that share an Android user ID can't be copied."
+      else -> CopyGuard.refusal(original, info.requestedPermissions?.toList().orEmpty(), apks(app))
+    }
+    refusals[key] = why.orEmpty()
+    return why
+  }
+
+  private val refusals = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+  private fun apks(app: ApplicationInfo) = listOf(File(app.sourceDir)) + app.splitSourceDirs.orEmpty().map(::File)
+
+  /** This Android profile's serial, from [context] (not Launcher: see [refusal]). */
+  private fun mySerial(context: Context): Long =
+    context.getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
+
   /** Decodes the original into tree/, once, refusing apps Hatch won't copy (CopyGuard). */
   private fun prepare(context: Context, original: String, serial: Double?): File {
-    require(serial == null || serial == Launcher.userSerial(Process.myUserHandle()).toDouble()) {
+    require(serial == null || serial == mySerial(context).toDouble()) {
       "Apps in another Android profile can't be copied."
     }
-    require(!CopyGuard.isMoneyApp(original)) { CopyGuard.MONEY }
+    // Every guardrail first, before any work (owner, 2026-12-11: Revolut showed a generic failure).
+    refusal(context, original)?.let { throw IllegalArgumentException(it) }
     val project = project(context, original)
     Journal(project).rollback()
     if (tree(project).isDirectory && File(project, "rev").isFile) return project
     val pm = context.packageManager
     val info = pm.getPackageInfo(original, PackageManager.GET_PERMISSIONS)
     val app = requireNotNull(info.applicationInfo) { "This app isn't installed." }
-    require(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-      "Android system apps can't be copied."
-    }
-    @Suppress("DEPRECATION")
-    require(info.sharedUserId == null) { "Apps that share an Android user ID can't be copied." }
-    val apks = listOf(File(app.sourceDir)) + app.splitSourceDirs.orEmpty().map(::File)
-    CopyGuard.refusal(original, info.requestedPermissions?.toList().orEmpty(), apks)?.let { throw IllegalArgumentException(it) }
+    val apks = apks(app)
 
     project.mkdirs()
     val idFile = File(project, "copy-id")

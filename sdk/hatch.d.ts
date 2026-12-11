@@ -562,6 +562,8 @@ declare module 'hatch' {
       /** The one-time note about copies was accepted on this phone. */
       acknowledged(): boolean;
       acknowledge(): void;
+      /** Why Hatch won't change this app (banking or payment, checks for copies, system app), or null. Ask before the person types. */
+      refusal(pkg: string): Promise<string | null>;
       /**
        * Asks Claude to make the change and builds the copy. When the change adds
        * permissions or components (manifest), `confirm` gets the plain list and

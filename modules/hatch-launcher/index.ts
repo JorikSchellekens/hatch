@@ -128,6 +128,8 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   listApps(opts?: { all?: boolean } | null): Promise<InstalledApp[]>;
   appCopyAcknowledged(): boolean;
   acknowledgeAppCopies(): void;
+  /** Why Hatch won't change this app (banking, copy checks, system app), or null. */
+  appCopyRefusal(pkg: string): Promise<string | null>;
   beginAppCopy(pkg: string, user: number | null, request: string): Promise<string>;
   discardAppCopy(id: string): Promise<void>;
   buildAppCopy(id: string, accept: string | null): Promise<AppCopyBuild>;
