@@ -119,4 +119,13 @@ export function peopleLine(members: Member[]): string {
   return [...others, 'you'].reduce((s, n, i, xs) => (i === 0 ? n : i === xs.length - 1 ? `${s} and ${n}` : `${s}, ${n}`), '');
 }
 
+/**
+ * The line under a shop's name: who is in it, then how it is doing. On your own
+ * the status already says "Just you so far", so the people part is left out.
+ */
+export function shopLine(members: Member[], status: string): string {
+  if (!members.some((m) => !m.me)) return status;
+  return status ? `${peopleLine(members)}. ${status}` : peopleLine(members);
+}
+
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

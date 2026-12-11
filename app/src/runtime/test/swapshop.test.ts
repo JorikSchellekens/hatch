@@ -1,7 +1,7 @@
 // Swapshop's rules (apps-default/swapshop/logic.ts): got-it by link identity, who shows on
 // which plank, what can go up.
 import { expect, test } from 'bun:test';
-import { gotFrom, peopleLine, planks, shareIdOf, shelvable, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
+import { gotFrom, peopleLine, planks, shopLine, shareIdOf, shelvable, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
 
 const link = (id: string) => `https://hatch.mempoolsurfer.com/a/${id}#eyJ2IjoxfQ`;
 const A = 'a1b2c3d4e5f60718';
@@ -56,4 +56,10 @@ test('records follow the app; names of people read naturally', () => {
   expect(staleFields(rec('me', 'a', link(A)), app('a'))).toBe(null);
   expect(peopleLine(members)).toBe('Sam, Alex and you');
   expect(peopleLine([members[0]])).toBe('Just you');
+});
+
+test('a shop card says "just you" once', () => {
+  const me = members.find((m) => m.me)!;
+  expect(shopLine([me], 'Just you so far')).toBe('Just you so far');
+  expect(shopLine(members, '2 of 3 here now')).toBe('Sam, Alex and you. 2 of 3 here now');
 });

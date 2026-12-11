@@ -27,7 +27,7 @@ import {
   useTheme,
 } from '@hatch/kit';
 import { AppFace, Awning, Busy, Check, EdgeLabel, Ghost, GetTag, Plank, Standing } from './art';
-import { COLLECTION, freshCount, recordId, gotFrom, peopleLine, planks, plural, rows, shelvable, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
+import { COLLECTION, freshCount, recordId, gotFrom, planks, plural, rows, shelvable, shopLine, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
 import { getApp, putUp, refresh, takeDown, upProblem } from './share';
 
 /** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
@@ -114,7 +114,7 @@ function ShopList({ groups, onPick }: { groups: GroupInfo[]; onPick: (id: string
           <View style={{ padding: t.space.lg, paddingTop: t.space.sm, gap: t.space.xs }}>
             <Text variant="title">{x.name}</Text>
             <Text variant="label" color="onSurfaceVariant">
-              {peopleLine(x.members)}. {groupStatus(x)}
+              {shopLine(x.members, groupStatus(x))}
             </Text>
           </View>
         </Press>
@@ -262,7 +262,7 @@ function ShopFront({
           )}
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.xs }}>
             <Text color="onSurfaceVariant" style={{ flexGrow: 1, flexShrink: 1, minWidth: 160 }}>
-              {friends === 0 ? 'They scan a QR code with Hatch and they are in.' : `${peopleLine(info.members.map((m) => ({ ...m, me: m.id === info.me })))}. ${status}.`}
+              {friends === 0 ? 'They scan a QR code with Hatch and they are in.' : `${shopLine(info.members.map((m) => ({ ...m, me: m.id === info.me })), status)}.`}
             </Text>
             <InviteButton groupId={info.id} variant={friends === 0 ? 'tonal' : 'text'} title="Add a friend" />
           </View>
