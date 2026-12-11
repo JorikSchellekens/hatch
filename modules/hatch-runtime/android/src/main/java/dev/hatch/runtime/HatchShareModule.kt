@@ -1,6 +1,7 @@
 package dev.hatch.runtime
 
 import android.content.Context
+import android.util.Log
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -9,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Share (a link) and Share as file (SPEC 6.5). Local instances only. */
+private const val TAG = "HatchShare"
+
 class HatchShareModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
@@ -45,11 +48,17 @@ class HatchShareModule : Module() {
      * per app, never given to received apps).
      */
     AsyncFunction("link") Coroutine { callerId: String, appId: String ->
-      requireLocal(appId)
-      if (!Grants.checkFor(Instances.idOf(appContext.reactContext), callerId, Grants.SHARE_LINKS)) {
-        throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to share apps as links", null)
+      try {
+        requireLocal(appId)
+        if (!Grants.checkFor(Instances.idOf(appContext.reactContext), callerId, Grants.SHARE_LINKS)) {
+          throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to share apps as links", null)
+        }
+        SharedApps.link(context, appId).also { Log.i(TAG, "link for $appId (asked by $callerId)") }
+      } catch (e: Exception) {
+        // Never silent: the app shows its own line, logcat has the cause.
+        Log.w(TAG, "link for $appId (asked by $callerId) failed", e)
+        throw e
       }
-      SharedApps.link(context, appId)
     }
 
     /**

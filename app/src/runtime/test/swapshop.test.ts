@@ -1,7 +1,8 @@
 // Swapshop's rules (apps-default/swapshop/logic.ts): got-it by link identity, who shows on
 // which plank, what can go up.
 import { expect, test } from 'bun:test';
-import { gotFrom, peopleLine, planks, shopLine, shareIdOf, shelvable, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
+import { ID_RE } from '../../../../packages/bare/src/scope.js';
+import { gotFrom, peopleLine, planks, recordId, shopLine, shareIdOf, shelvable, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
 
 const link = (id: string) => `https://hatch.mempoolsurfer.com/a/${id}#eyJ2IjoxfQ`;
 const A = 'a1b2c3d4e5f60718';
@@ -62,4 +63,15 @@ test('a shop card says "just you" once', () => {
   const me = members.find((m) => m.me)!;
   expect(shopLine([me], 'Just you so far')).toBe('Just you so far');
   expect(shopLine(members, '2 of 3 here now')).toBe('Sam, Alex and you. 2 of 3 here now');
+});
+
+test('record ids fit the data engine with real member ids (64 hex): put up failed on build 258', () => {
+  const me = 'f'.repeat(64);
+  const ids = ['automations', 'pomodoro', 'a'.repeat(64), 'my.app', 'my-app', 'x'.repeat(47), 'x'.repeat(48)].map((a) => recordId(me, a));
+  for (const id of ids) expect(ID_RE.test(id)).toBe(true);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(recordId(me, 'pomodoro')).toBe(`${'f'.repeat(16)}_pomodoro`);
+  // planks still finds your own record under the new id.
+  const mine = { id: recordId(me, 'chores'), app: 'chores', name: 'Chores', color: null, icon: null, link: link(A), owner: me, by: me };
+  expect(planks([mine], [{ id: me, name: 'Jo', me: true }], []).mine.map((r) => r.app)).toEqual(['chores']);
 });

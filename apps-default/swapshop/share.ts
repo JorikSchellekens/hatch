@@ -64,10 +64,20 @@ export async function refresh(db: Db, me: string, r: Shelved, app: LocalApp, fie
 /** Opens Hatch's own "Add it?" for an app on a friend's plank. */
 export const getApp = (link: string) => hatch.device.openUrl(link);
 
-/** A calm line for what went wrong putting an app up. */
+/** Writes what went wrong to the app's log (logcat), with Hatch's code, so a failure is never silent. */
+export function logProblem(what: string, appId: string, e: unknown): void {
+  const err = e as { code?: string; message?: string } | null;
+  hatch.app.log('problem', what, appId, err?.code ?? 'no code', err?.message ?? String(e));
+}
+
+/** A plain line for what went wrong putting an app up (or taking it down), with the reason. */
 export function upProblem(e: unknown, name: string): string {
-  const code = (e as { code?: string } | null)?.code;
+  const err = e as { code?: string; message?: string } | null;
+  const code = err?.code;
   if (code === 'ERR_HATCH_NOT_ALLOWED') return 'Swapshop needs your OK to share your apps. Open Swapshop again and Hatch asks once more.';
   if (code === 'ERR_NO_BUNDLE') return `${name} is still being made. Try again once it opens.`;
-  return `Could not put ${name} up. Try again in a moment.`;
+  if (code === 'TOO_BIG') return `${name} is too big to put up.`;
+  if (code === 'NOT_YET') return `Still joining this shop. Try again in a moment.`;
+  const why = String(err?.message ?? '').trim();
+  return why ? `Could not put ${name} up: ${why}` : `Could not put ${name} up. Try again in a moment.`;
 }

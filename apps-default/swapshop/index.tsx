@@ -28,7 +28,7 @@ import {
 } from '@hatch/kit';
 import { AppFace, Awning, Busy, Check, EdgeLabel, Ghost, GetTag, Plank, Standing } from './art';
 import { COLLECTION, freshCount, recordId, gotFrom, planks, plural, rows, shelvable, shopLine, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
-import { getApp, putUp, refresh, takeDown, upProblem } from './share';
+import { getApp, logProblem, putUp, refresh, takeDown, upProblem } from './share';
 
 /** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
 const COLOR = '#D4573B';
@@ -152,8 +152,8 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
     synced.current = key;
     for (const r of p.mine) {
       const a = apps.find((x) => x.id === r.app && x.origin === 'local');
-      if (!a) void takeDown(db, info.me, r.app).catch(() => {});
-      else void refresh(db, info.me, r, a, staleFields(r, a)).catch(() => {});
+      if (!a) void takeDown(db, info.me, r.app).catch((e) => logProblem('take down', r.app, e));
+      else void refresh(db, info.me, r, a, staleFields(r, a)).catch((e) => logProblem('refresh', r.app, e));
     }
   }, [ready, apps, p.mine]);
 
@@ -176,7 +176,7 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
       onChoose={() => setChoosing(true)}
       onGet={(r) => {
         setWaiting(true);
-        void Promise.resolve(getApp(r.link)).catch(() => {}).finally(reload);
+        void Promise.resolve(getApp(r.link)).catch((e) => logProblem('get', r.app, e)).finally(reload);
       }}
     />
   );
@@ -376,6 +376,7 @@ function Chooser({ group, mine, apps, onDone }: { group: GroupInfo; mine: Shelve
         h.done();
       }
     } catch (e) {
+      logProblem(up.has(a.id) ? 'take down' : 'put up', a.id, e);
       h.error();
       setProblem(upProblem(e, a.name));
     } finally {
