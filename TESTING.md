@@ -8,7 +8,7 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
-## App copies (PR #2 with review fixes, hatchd 0.8.18)
+## App copies (PR #2 with review fixes, hatchd 0.8.19)
 
 Test app: AntennaPod 3.13.0 from F-Droid (open source, no Play licence checks).
 Install it first: `adb install antennapod.apk` from
@@ -101,6 +101,20 @@ Perfetto recorded 7 app-deadline misses across 98 Home frames. The slowest frame
 3. Scroll quickly, use the letter scrubber, type a search and press Enter. On a personalized Home that focuses search while swiping, check that it still does so.
 4. [ ] Landing PR #1 on main (hatchd 0.8.16). On the owner's personalised Home, after the built-in update merges: open the drawer right after a fresh start and again warm. The list is filled (never empty, also if your index.tsx does not pass `prepared`), the search field has the cursor, the keyboard comes up once with no flicker or hide-and-show, and the Ask Hatch pill is gone while the drawer is open. Record one Perfetto trace of this sequence and compare app-deadline misses with the table in PROGRESS.md.
 5. [ ] Icons after the merge: home, drawer, the bar's Recent list and Shelf show every mini-app icon; delete a mini-app, force-stop Hatch, open home: `adb shell run-as dev.hatch ls cache/app-icons` has no folder for it and no flat `<id>-<key>.png` files.
+## Swapshop, the friends' app store (APK after feat/swapshop)
+
+Not built with Gradle here; rendered on the Mac only (research/premium/swapshop/). Needs two phones.
+
+- [ ] 1. Swapshop is in the drawer after the update; the old Shelf app is still there, unchanged.
+- [ ] 2. Open a shop ("The flat"), Add a friend, the second phone scans the QR and joins.
+- [ ] 3. Put your apps up: tap Chores and one app you made. Hatch asks "Swapshop wants to share your apps
+  as links" once. Each app drops onto your plank. Take one down: it leaves.
+- [ ] 4. Second phone: your plank shows those apps with Get. Tap one: Hatch's "Add it?" opens. Add it,
+  come back: the Get tag turns into a check within a few seconds. Tap it: the app opens.
+- [ ] 5. Android Back: from the chooser to the shop, from the shop to the list of shops, then out.
+  With Swapshop open in Recents, Back in another app still works normally there.
+- [ ] 6. Rename an app you put up ("call it Brew"): the friend's plank shows the new name after sync.
+- [ ] 7. `adb logcat | grep "icon "` or logs/swapshop.log: note the icon sizes ("icon chores 144 N").
 
 ---
 

@@ -37,7 +37,7 @@ const mem = (() => {
       const col = store.get(k);
       const changed = () => emit({ type: 'change', scope: a.scope ?? 'personal', ns: a.scope && a.scope !== 'personal' ? '_' : ns ?? appId, collection: a.c });
       switch (m) {
-        case 'put': col.set(a.id, { v: a.v, at: a.at, by: a.by || 'me' }); changed(); return shape(a.id, col.get(a.id));
+        case 'put': col.set(a.id, { v: a.v, at: a.at, by: a.by || globalThis.__HATCH_BY || 'me' }); changed(); return shape(a.id, col.get(a.id));
         case 'update': { const o = col.get(a.id); if (!o) return null; col.set(a.id, { ...o, v: { ...o.v, ...a.v } }); changed(); return shape(a.id, col.get(a.id)); }
         case 'del': { const ok = col.delete(a.id); if (ok) changed(); return ok; }
         case 'get': return col.has(a.id) ? shape(a.id, col.get(a.id)) : null;

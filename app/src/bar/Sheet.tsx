@@ -24,7 +24,7 @@ import { cardText, focusFor, placeCrop, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
-import { useEngine } from '../engine/useEngine';
+import { useEngineSlice } from '../engine/useEngine';
 import { S } from '../strings';
 import { useHatchUi } from '../ui/useHatchUi';
 import { clearUsage, setRecording } from '../runtime/usage';
@@ -95,7 +95,6 @@ export default function Sheet({
   const ui = useHatchUi();
   const insets = useSafeAreaInsets();
   const { height, width: winW } = useWindowDimensions();
-  const st = useEngine();
   const [mode, setMode] = React.useState<SheetMode>(initialMode);
   // A conversation opened from the home list: its app, and the window of the app's chat it covers.
   const [focus, setFocus] = React.useState<{ appId: string; name: string } | null>(null);
@@ -126,7 +125,7 @@ export default function Sheet({
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  const live = appId ? st.turns.find((x) => x.appId === appId && x.phase === 'working') ?? null : null;
+  const live = useEngineSlice((s) => (appId ? s.turns.find((x) => x.appId === appId && x.phase === 'working') ?? null : null), [appId], Object.is);
 
   // Answers from an earlier view (another conversation, another mode) are dropped.
   const gen = React.useRef(0);

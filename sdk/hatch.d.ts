@@ -509,6 +509,12 @@ declare module 'hatch' {
     noUpdates: boolean;
     /** Changes whenever the generated icon would (app.json, icon.svg, home/ui.json icons). */
     iconStamp: string | null;
+    /**
+     * Added from a share link: that link's id (the 16 hex after /a/ in
+     * https://hatch.mempoolsurfer.com/a/<id>#...), else null. Tells "I already
+     * have the app behind this link" without comparing names.
+     */
+    shareId: string | null;
   };
 
   export type WallpaperColors = {

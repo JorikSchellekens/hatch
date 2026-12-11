@@ -158,7 +158,7 @@ describe('fresh install detection', () => {
   });
 
   test('shipped apps do not count as the owner\'s', () => {
-    expect(ownAppCount(['home', 'automations', 'trip-split', 'chores', 'shopping-list', 'group-chat'])).toBe(0);
+    expect(ownAppCount(['home', 'automations', 'swapshop', 'trip-split', 'chores', 'shopping-list', 'group-chat'])).toBe(0);
     expect(ownAppCount(['home', 'water'])).toBe(1);
     expect(ownAppCount(null)).toBeNull();
   });

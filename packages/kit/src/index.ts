@@ -56,6 +56,7 @@ export { toBase64, fromBase64 } from './bytes';
 // The one data layer (SPEC 6.6): records in the personal scope or a group.
 export { useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget, InviteQr } from './dataHooks';
 export { InviteButton, GroupStart, GroupSwitch } from './groupUi';
+export { useBack } from './back';
 export type { ScopeOpts } from './dataHooks';
 export { data, groups, qrPath, groupStatus, newId } from './records';
 // Hatch's own screens: the owner's devices (home settings).

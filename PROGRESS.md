@@ -93,7 +93,7 @@
   on screen. The prompt has a Speak button using Android's speech UI.
   Hatch mini-apps use their own bar. Android assistant and speech input
   still need physical phone checks (TESTING.md).
-- 2026-12-10: App copies, review fixes before landing (PR #2, hatchd 0.8.18). The APK
+- 2026-12-10: App copies, review fixes before landing (PR #2, hatchd 0.8.19). The APK
   toolchain runs in ApkCopyService (":apkcopy" process, its own thread; the module resolves
   promises from its replies), so listApps and icons never wait behind a build and an
   out-of-memory ends only the copier. android:largeHeap is app-wide in Android, so it is
@@ -1286,6 +1286,12 @@
   "Overnight".
 
 ## Done
+### Swapshop: the friends' app store ships built in (2026-12-10, feat/swapshop)
+- New built-in app `apps-default/swapshop` (rebuild of the owner's phone-made "Shelf"; different id, Shelf untouched). One group per shop; each person opts apps in to their plank; friends tap Get, which opens Hatch's own "Add it?" (`device.openUrl`). Putting up uses `hatch.share.link`; icons go in the record as data URIs (144 px, 96 px over 24,000 base64 chars). Mac-rendered 144 px tiles were 18,500 to 22,300 chars; phone sizes are logged ("icon <id> <px> <chars>") and need measuring on the S23.
+- "Got it" by link identity: `miniApps.list()` entries now carry `shareId` (the /a/ id of the link a received app came from).
+- Kit `useBack(fn)`: Android Back runs `fn` for the app in front only (one React instance hears Back for every open local app), and not while a kit dialog is open. GroupSwitch uses it: Back from a group goes to the group list. Swapshop uses it for chooser -> shop -> shops.
+- Registered in `bundle:defaults` and SHIPPED_APPS, so DefaultApps.kt installs it on phones that lack it. Seam for design/SHARE_TO_GROUP.md in swapshop/share.ts putUp.
+- Render fixtures: research/premium/render/fixtures/swapshop-*; pictures in research/premium/swapshop/.
 ### Shelf gaps (2026-12-10, feat/app-links-api)
 - `hatch.share.link(appId)`: the share link as a string (same link Share sends, made or reused). New personal grant `shareLinks`, asked once per app, never for received apps.
 - `hatch.device.openUrl` on a Hatch link (/a/, /j/) starts ShareLinkActivity / JoinActivity explicitly, so the receive or join question opens even if Android would pick the browser.

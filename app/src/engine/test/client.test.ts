@@ -391,3 +391,49 @@ test('a turn that ends as a chat is only an answer: no commit, so no Undo (build
   s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id2, appId: 'home', style: 'dispatch', commit: 'abc1234' }) });
   expect(client.getState().turns.find((x) => x.requestId === id2)!.commit).toBe('abc1234');
 });
+
+// How often a Hatch bar re-renders during one turn (engine/select.ts). Before
+// slices every bar read the whole state, so each message of a turn re-rendered
+// every bar in the instance: home and each open app window.
+test('a turn in one app re-renders only the bars that show it', async () => {
+  const { barSlice, barSliceEqual, sliceGetter } = await import('../select');
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  const deliver = (m: object) => s.onmessage?.({ data: JSON.stringify(m) });
+  deliver({ type: 'hello', ok: true, version: client.HATCHD_VERSION, turns: [], appStatus: [] });
+
+  const bars: Record<string, string | null> = { home: null, notes: 'notes', chores: 'chores' };
+  const renders: Record<string, number> = { home: 0, notes: 0, chores: 0 };
+  let notified = 0;
+  const offs = [client.subscribe(() => notified++)];
+  for (const [name, appId] of Object.entries(bars)) {
+    const get = sliceGetter(client.getState, (st) => barSlice(st, appId), barSliceEqual);
+    let seen = get();
+    offs.push(
+      client.subscribe(() => {
+        const next = get();
+        if (next !== seen) renders[name]++;
+        seen = next;
+      })
+    );
+  }
+
+  // One turn on notes, as hatchd streams it: 20 tool steps with text between.
+  const requestId = 'slice-r1';
+  deliver({ type: 'started', requestId, appId: 'notes', name: 'Notes', summary: 'Thinking' });
+  deliver({ type: 'appStatus', items: [{ appId: 'notes', state: 'working', t: 1 }] });
+  for (let i = 0; i < 20; i++) {
+    deliver({ type: 'text', requestId, delta: `step ${i}` });
+    deliver({ type: 'tool', requestId, appId: 'notes', summary: `Editing ${i}`, step: 'Edit', steps: [] });
+  }
+  deliver({ type: 'done', requestId, appId: 'notes', commit: 'abc', answer: 'Done' });
+  deliver({ type: 'appStatus', items: [{ appId: 'notes', state: 'ready', t: 2 }] });
+  offs.forEach((off) => off());
+
+  // Measured 2026-12-10: 44 notifications. Before, each bar re-rendered 44 times.
+  expect(notified).toBe(44);
+  // notes shows the turn: every step. home and chores: only the two appStatus changes (away line).
+  expect(renders).toEqual({ home: 2, notes: 44, chores: 2 });
+});

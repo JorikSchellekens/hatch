@@ -293,6 +293,28 @@ export function groupConversations(lines, { appId, name }) {
  * most 200. busy: app ids with a turn running or waiting now; the newest
  * conversation of such an app is running.
  */
+/**
+ * groupConversations of one app's chat.jsonl, parsed again only when the file
+ * changed (size or mtime). Opening the sheet asks for every app's list; each
+ * read parsed every line of every chat on hatchd's one thread (Mac, 20 apps
+ * with 7.6 MB of chat: 27 ms per request, 0.4 ms when unchanged).
+ * Copies, so a caller can mark one running.
+ */
+const grouped = new Map();
+function groupedChat(id, name) {
+  let stat = null;
+  try {
+    stat = fs.statSync(path.join(hatchDir(id), 'chat.jsonl'));
+  } catch {}
+  const key = stat ? `${stat.size}:${stat.mtimeMs}:${name}` : null;
+  let hit = grouped.get(id);
+  if (!hit || hit.key !== key) {
+    hit = { key, list: key ? groupConversations(readChat(id, 20000), { appId: id, name }) : [] };
+    grouped.set(id, hit);
+  }
+  return hit.list.map((c) => ({ ...c }));
+}
+
 export function conversations({ now = Date.now(), busy = new Set(), appId = null, all = false } = {}) {
   let ids = [];
   try {
@@ -306,7 +328,7 @@ export function conversations({ now = Date.now(), busy = new Set(), appId = null
     const m = readManifest(id) || {};
     // An app from someone else: its chat is not the owner's conversation.
     if (m.origin === 'received') continue;
-    const list = groupConversations(readChat(id, 20000), { appId: id, name: id === 'home' ? S.homeName : m.name || id });
+    const list = groupedChat(id, id === 'home' ? S.homeName : m.name || id);
     if (busy.has(id) && list.length) {
       const sid = currentSid(id);
       const mine = list.find((c) => c.sid && c.sid === sid);

@@ -107,7 +107,7 @@ test('refreshStaleGlyphs checks built-in apps that arrived without glyph.json, o
 
 test('the shipped icon.svg files pass the checks', () => {
   const repo = path.resolve(import.meta.dir, '../..');
-  for (const f of ['apps-default/automations', 'examples/trip-split', 'examples/chores', 'examples/shopping-list', 'examples/group-chat']) {
+  for (const f of ['apps-default/automations', 'apps-default/swapshop', 'examples/trip-split', 'examples/chores', 'examples/shopping-list', 'examples/group-chat']) {
     expect([f, measure(parseGlyph(fs.readFileSync(path.join(repo, f, 'icon.svg'), 'utf8'))).problems]).toEqual([f, []]);
   }
 });
