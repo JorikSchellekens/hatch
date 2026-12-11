@@ -51,9 +51,18 @@ final class ApkCopyProject {
         "-o", output.getPath(), "-validate-modules", "-clean-meta");
   }
 
+  /**
+   * Smali through "jf" (the smali/baksmali library in the jar), not "internal": decoding
+   * AntennaPod 3.13.0 (16 MB) needed about 311 MiB of Java heap with "internal" and about
+   * 78 MiB with "jf" (JVM, -XX:+UseSerialGC, smallest -Xmx that worked, 2026-12-11). The
+   * copier's heap is 256 MiB on the S23 (the large-heap request is refused), so "internal"
+   * could not decode it there. Both give the same 8427 classes after a rebuild.
+   */
+  static final String DEX_LIB = "jf";
+
   static void decode(File input, File project) throws IOException {
     run("This app couldn't be opened for editing.", "d", "-i", input.getPath(),
-        "-o", project.getPath(), "-t", "xml", "-dex-lib", "internal", "-load-dex", "1");
+        "-o", project.getPath(), "-t", "xml", "-dex-lib", DEX_LIB, "-load-dex", "1");
   }
 
   static void build(File project, File apk, String copyId) throws Exception {
@@ -68,7 +77,7 @@ final class ApkCopyProject {
     options.inputFile = project;
     options.outputFile = apk;
     options.type = "xml";
-    options.dexLib = "internal";
+    options.dexLib = DEX_LIB;
     options.noCache = true;
     options.extractNativeLibs = "true";
     try {
