@@ -3,8 +3,8 @@
 //   libraries, from build/engine-bins (scripts/engine/fetch-bins.sh). Android only lets
 //   an app execute files from nativeLibraryDir, so they must be extracted on install
 //   (useLegacyPackaging) and must not be stripped.
-// - assets/engine-v2/hatchd: hatchd as one file built with `bun build`, plus tools.mjs and
-//   types.json (the type pack for the typecheck, SPEC 4.4).
+// - assets/engine-v2/hatchd: hatchd as one file built with `bun build`, plus tools.mjs,
+//   types.json (the type pack for the typecheck, SPEC 4.4) and resvg.wasm (icons).
 // - Auto Backup rules: only shared prefs are included, so Claude's sign-in and sessions
 //   (files/home), the engine (files/engine, about 400 MB) and the hatchd token never go
 //   to Google backup (SPEC 13).
@@ -45,6 +45,8 @@ function withEngineBins(config) {
         stdio: ['ignore', 'ignore', 'inherit'],
       });
       fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/engine/tools.mjs'), path.join(out, 'tools.mjs'));
+      // resvg (WebAssembly), next to hatchd.js: hatchd draws full icons and glyph masks with it (hatchd/src/iconart.mjs).
+      fs.copyFileSync(require.resolve('@resvg/resvg-wasm/index_bg.wasm', { paths: [path.join(REPO_ROOT, 'hatchd')] }), path.join(out, 'resvg.wasm'));
       // The type pack next to hatchd.js: the typecheck before a change goes live (SPEC 4.4).
       execFileSync('node', [path.join(REPO_ROOT, 'hatchd/types/build-pack.mjs'), path.join(out, 'types.json')], {
         stdio: ['ignore', 'ignore', 'inherit'],

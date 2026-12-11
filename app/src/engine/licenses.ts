@@ -22,6 +22,7 @@ const TERMUX_RECIPES = 'https://github.com/termux/termux-packages/tree/master/pa
 export const ENGINE_COMPONENTS: EngineComponent[] = [
   { name: 'Bun', version: '1.4.5', licence: 'MIT; includes JavaScriptCore (WebKit), LGPL-2.1', source: 'https://github.com/oven-sh/bun/tree/bun-v1.4.5 and https://github.com/oven-sh/WebKit', binary: 'Official Android build (bun-linux-aarch64-android.zip)' },
   { name: 'esbuild', version: '0.28.2', licence: 'MIT', source: 'https://github.com/evanw/esbuild/tree/v0.28.2', binary: 'npm @esbuild/android-arm64' },
+  { name: 'resvg (WebAssembly build)', version: '2.6.2', licence: 'MPL-2.0', source: 'https://github.com/yisibl/resvg-js/tree/v2.6.2 and https://github.com/linebender/resvg', binary: 'npm @resvg/resvg-wasm (index_bg.wasm, unchanged)' },
   { name: 'musl (dynamic loader, patched)', version: '1.2.5', licence: 'MIT', source: 'https://musl.libc.org/releases/musl-1.2.5.tar.gz plus Hatch\'s patch (research/v2-runtime/musl-claude-exe)', binary: 'Built by Hatch' },
   { name: 'Git', version: '2.56.1', licence: 'GPL-2.0-only', source: `https://mirrors.edge.kernel.org/pub/software/scm/git/ and ${TERMUX_RECIPES}/git`, binary: 'Termux package git 2.56.1-1' },
   { name: 'GNU Bash', version: '5.3.20', licence: 'GPL-3.0-or-later', source: `https://ftp.gnu.org/gnu/bash/ and ${TERMUX_RECIPES}/bash`, binary: 'Termux package bash 5.3.20' },

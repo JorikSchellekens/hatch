@@ -13,6 +13,11 @@ esbuild 0.28.2
   Source: https://github.com/evanw/esbuild/tree/v0.28.2
   Binary: npm @esbuild/android-arm64
 
+resvg (WebAssembly build) 2.6.2
+  Licence: MPL-2.0
+  Source: https://github.com/yisibl/resvg-js/tree/v2.6.2 and https://github.com/linebender/resvg
+  Binary: npm @resvg/resvg-wasm (index_bg.wasm, unchanged)
+
 musl (dynamic loader, patched) 1.2.5
   Licence: MIT
   Source: https://musl.libc.org/releases/musl-1.2.5.tar.gz plus Hatch's patch (research/v2-runtime/musl-claude-exe)

@@ -456,6 +456,16 @@ change: `home/ui.json` `icons` (SPEC 3.4).
   (light) / 30 (dark), glyph in the same hue at tone 30 / 90, no gradient or shadow.
 - Themed icons on: background `primaryContainer`, foreground
   `onPrimaryContainer`, like every other themed icon.
+- **Full icons** (owner 2026-12-11): an `icon.svg` with its own colours (a
+  gradient, two or more paints, or one paint other than black or white) is the
+  whole icon. hatchd renders it with resvg to `.hatch/icon-full.png` (512 px);
+  the phone scales it into the adaptive icon's visible 72 units and the system
+  mask shapes it, the same in light and dark. A colourless glyph that needs more
+  than filled shapes (strokes, text, transforms) is rendered by hatchd to a mask
+  (`.hatch/glyph-mask.png`) and drawn as the mark. Only an icon that cannot render
+  (does not parse, scripts, `<image>`, outside links, over 200 KB) falls back to
+  the symbol; size, coverage and 48 px legibility are notes to Claude
+  (`hatchd/src/iconart.mjs`, evidence `research/premium/free-icons/`).
 - `icons.glyphs` `false` ignores every app's own drawing (symbols only).
 
 `miniapp-CLAUDE.md` ("The icon") tells Claude to draw `icon.svg`, pick a
