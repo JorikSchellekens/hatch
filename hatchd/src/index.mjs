@@ -771,6 +771,8 @@ async function main() {
   await listening;
   // After the start-up work and the login check (a signed-out phone gets "Sign in" on the screen, not a failed turn), check every app.
   const work = startupWork().catch((e) => (startupStep(null), log('start-up work failed', e)));
+  // Turns asked before it is done wait for it (engine.holdTurnsUntil).
+  engine.holdTurnsUntil(work);
   const login = checkLogin().catch((e) => log('login check failed', e));
   if (updated) {
     Promise.allSettled([work, login]).then(() =>

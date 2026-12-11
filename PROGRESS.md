@@ -14,6 +14,11 @@
   Mac, `node hatchd/test/start-time.mjs [--merge]` (fake claude): ready 1691 ms -> 545 ms
   (plain), 5189 ms -> 640 ms (merge); the work itself still takes 1.7 s / 4.9 s, after ready.
   Kotlin: HatchdStartTest written, not run here (swap full); needs measuring on the S23.
+  Serving early opened a race (a turn's commit took the rules migration's staged files): every
+  repo write in git.mjs now runs one at a time (withRepo), and turns asked during the start-up
+  work wait for it outside the app queues (engine.holdTurnsUntil, "Next in line"). Tests:
+  gitLock.test.mjs (16 commits at once), startup-race.mjs (a turn during home's merge); both
+  fail without the fix.
 - 2026-12-10: What the site promises (branch feat/site-capabilities, hatchd 0.8.15). Four general
   powers, each asked per app: (1) `media` trigger (new screenshot or camera photo, MediaStore
   ContentObserver, Android photos permission + `auto:media`; `{path}` private copy, `{uri}`) and

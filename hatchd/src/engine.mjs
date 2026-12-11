@@ -118,6 +118,7 @@ export class Engine {
     this.emit = emit; // (msg) => void, broadcasts to clients
     this.pool = new WarmPool();
     this.appQueues = new Map(); // appId -> tail promise
+    this.startupHold = null; // holdTurnsUntil
     this.reserved = new Set(); // new app ids picked but not on disk yet
     this.working = 0;
     this.waiters = [];
@@ -209,7 +210,7 @@ export class Engine {
    * update. Hatch's self-update never installs while this is true (SPEC 10).
    */
   get busy() {
-    return this.working > 0 || this.waiters.length > 0 || this.appQueues.size > 0;
+    return this.working > 0 || this.waiters.length > 0 || this.appQueues.size > 0 || this.startupHold !== null;
   }
 
   /** index.mjs: how to reach a client that runs self-tests (SPEC 4.4). */
@@ -250,7 +251,27 @@ export class Engine {
     return run;
   }
 
+  /**
+   * hatchd serves before its start-up work (index.mjs startupWork: built-in apps
+   * merged, shared home, rules). Turns asked meanwhile wait for all of it, outside
+   * the app queues (that work runs in them), so a turn never interleaves with a
+   * merge on its app or on an app it touches.
+   */
+  holdTurnsUntil(work) {
+    const hold = Promise.resolve(work)
+      .catch(() => {})
+      .then(() => {
+        if (this.startupHold === hold) this.startupHold = null;
+      });
+    this.startupHold = hold;
+    return hold;
+  }
+
   #enqueue(appId, requestId, job) {
+    if (this.startupHold) {
+      this.emit({ type: 'tool', requestId, summary: S.queued, queued: true });
+      return this.startupHold.then(() => this.#enqueue(appId, requestId, job));
+    }
     const prev = this.appQueues.get(appId) || Promise.resolve();
     const busy = this.appQueues.has(appId);
     if (busy) this.emit({ type: 'tool', requestId, summary: S.queued, queued: true });

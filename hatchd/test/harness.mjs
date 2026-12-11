@@ -214,7 +214,13 @@ async function busyStatus() {
 
 async function fakeRun() {
   grantsChecks();
-  ok((await busyStatus()) === false, 'status: not busy before any change');
+  // A first start is a new build: its after-update check of every app runs first (afterUpdate.mjs).
+  let idleFirst = false;
+  for (let i = 0; i < 100 && !idleFirst; i++) {
+    idleFirst = (await busyStatus()) === false;
+    if (!idleFirst) await new Promise((r) => setTimeout(r, 100));
+  }
+  ok(idleFirst, 'status: not busy before any change');
   // 1. A new app from home (the Hatch agent makes ../<id>/, owner 2026-12-07) is born, opens on its first bundle and commits.
   const aId = rid();
   send({ type: 'prompt', appId: null, text: 'make me a counter', requestId: aId });
