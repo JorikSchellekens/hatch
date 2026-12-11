@@ -19,7 +19,6 @@ import javax.xml.transform.stream.StreamResult;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 /** The APK toolchain (APKEditor). Runs in the :apkcopy process (ApkCopyService); also runs on the JVM. */
@@ -101,42 +100,17 @@ final class ApkCopyProject {
     }
     rejectSharedUser(manifest);
     manifest.setAttribute("package", copyId);
-    rewriteReceiverPermission(manifest, original, copyId);
     rewriteComponents(manifest, original, copyId);
     // The label stays the original's: the copy stands in for the original (CopyCatalog).
     Files.write(new File(project, "AndroidManifest.xml").toPath(), write(xml).getBytes(StandardCharsets.UTF_8));
+    // Authorities, permissions and account types (manifest, resources, code): the copy's own.
+    CopyIdentity.apply(project, original, copyId, true, file -> {});
   }
 
   static String write(Document xml) throws Exception {
     java.io.StringWriter out = new java.io.StringWriter();
     TransformerFactory.newInstance().newTransformer().transform(new DOMSource(xml), new StreamResult(out));
     return out.toString();
-  }
-
-  private static void rewriteReceiverPermission(Element manifest, String original, String copyId) {
-    // AndroidX derives this private permission from Context.getPackageName().
-    // Keep its signature protection and scope the declaration and lookup to this copy.
-    String suffix = ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION";
-    String oldName = original + suffix;
-    NodeList declarations = manifest.getElementsByTagName("permission");
-    boolean ownsPermission = false;
-    for (int i = 0; i < declarations.getLength(); i++) {
-      Element declaration = (Element) declarations.item(i);
-      if (declaration.getParentNode() == manifest && oldName.equals(declaration.getAttributeNS(ANDROID, "name"))) {
-        ownsPermission = true;
-        break;
-      }
-    }
-    if (!ownsPermission) return;
-    for (Node node = manifest.getFirstChild(); node != null; node = node.getNextSibling()) {
-      if (!(node instanceof Element)) continue;
-      Element element = (Element) node;
-      String tag = element.getTagName();
-      if ((tag.equals("permission") || tag.equals("uses-permission") || tag.equals("uses-permission-sdk-23")) &&
-          oldName.equals(element.getAttributeNS(ANDROID, "name"))) {
-        setAndroid(element, "name", copyId + suffix);
-      }
-    }
   }
 
   private static void rewriteComponents(Element parent, String original, String copyId) {
@@ -157,7 +131,6 @@ final class ApkCopyProject {
           break;
         case "provider":
           qualify(element, original, "name");
-          rewriteAuthorities(element, original, copyId);
           break;
         case "service":
         case "receiver":
@@ -183,17 +156,6 @@ final class ApkCopyProject {
         setAndroid(element, attr, original + "." + value);
       }
     }
-  }
-
-  private static void rewriteAuthorities(Element provider, String original, String copyId) {
-    if (!provider.hasAttributeNS(ANDROID, "authorities")) return;
-    String[] values = provider.getAttributeNS(ANDROID, "authorities").split(";", -1);
-    for (int i = 0; i < values.length; i++) {
-      if (values[i].equals(original) || values[i].startsWith(original + ".")) {
-        values[i] = copyId + values[i].substring(original.length());
-      }
-    }
-    setAndroid(provider, "authorities", String.join(";", values));
   }
 
   private static void setAndroid(Element element, String attr, String value) {
