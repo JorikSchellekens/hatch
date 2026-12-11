@@ -789,6 +789,20 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `home.menu.shortcuts` | Shortcuts |
 | `home.menu.appInfo` | App info |
 | `home.menu.editCopy` | Edit a copy |
+| `home.menu.askHatch` | Ask Hatch |
+| `home.menu.redoCopy` | Update your copy |
+| `home.menu.backToOriginal` | Back to the original |
+| `home.copy.note` | You’re making a copy for yourself. Some apps don’t allow this; Hatch refuses apps that check for copies. |
+| `home.copy.reverted` | Back to the original {name}. Android asks whether to remove your copy. |
+| `home.copy.redo` | {name} was updated. Make these changes again: (the earlier requests, one per line) |
+| `copy.ready.title` | Your copy of {name} is ready to install |
+| `copy.ready.body` | Tap to install it. |
+| `copy.failed.title` | Your copy of {name} couldn’t be installed |
+| `copy.failed.body` | Open Hatch and ask again. |
+| `copy.channel` | App copies |
+| `settings.copies` | App copies |
+| `settings.copies.active` | Your copy is in use. Tap to go back to the original. |
+| `settings.copies.inactive` | Not in use. Tap to remove it. |
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |

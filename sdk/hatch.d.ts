@@ -439,6 +439,16 @@ declare module 'hatch' {
     installed: number;
     /** Hatch's own app list and settings. */
     hatch: boolean;
+    /** An app copy made with Hatch: the original's package. It stands in for the original (same label and key). */
+    copyOf?: string;
+    /** Changed with Hatch: draw the Hatch dot. */
+    edited?: boolean;
+    /** False after "Back to the original" (only listed with { all: true }). */
+    active?: boolean;
+    /** The original was updated since the copy was made. */
+    originalUpdated?: boolean;
+    /** With { all: true }: this original is hidden behind its copy. */
+    replacedBy?: string;
   };
 
   export type IconOptions = {
@@ -541,19 +551,37 @@ declare module 'hatch' {
     | 'layoutChanged' | 'miniAppsChanged' | 'query';
 
   export type HatchLauncher = {
-    /** Local projects made from installed Android APKs. Only available on Hatch home. */
+    /** Personal copies of installed Android apps, changed by Claude. Only available on Hatch home. */
     appCopies: {
-      /** Asks Claude to make the change and prepares the copy for Android's installer. */
-      edit(pkg: string, text: string, user?: number, progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void): Promise<{ answer: string; ready: boolean }>;
-      /** Opens the Android installer for the built copy. */
+      /** The one-time note about copies was accepted on this phone. */
+      acknowledged(): boolean;
+      acknowledge(): void;
+      /**
+       * Asks Claude to make the change and builds the copy. When the change adds
+       * permissions or components (manifest), `confirm` gets the plain list and
+       * must resolve true before anything is built.
+       */
+      edit(
+        pkg: string,
+        text: string,
+        user?: number,
+        progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void,
+        confirm?: (changes: string[]) => Promise<boolean>,
+      ): Promise<{ answer: string; ready: boolean; declined?: boolean }>;
+      /** Hands the built copy to Android's installer (a notification when home is not in front). */
       install(pkg: string): Promise<void>;
+      /** "Back to the original": the copy stops standing in; resolves to its package, for uninstall. */
+      revert(pkg: string): Promise<string>;
+      /** The original was updated: start the copy again; resolves to the earlier requests. */
+      redo(pkg: string): Promise<string[]>;
       /** The current-app request from Android's assistant shortcut. Empty when Android omitted the app. */
       takeAssist(): { pkg?: string; name?: string } | null;
       /** Open the phone's speech input. Resolves to null when it is cancelled. */
       dictate(): Promise<string | null>;
     };
     apps: {
-      list(): Promise<InstalledApp[]>;
+      /** Copies stand in for their originals; { all: true } lists every app (Settings). */
+      list(opts?: { all?: boolean }): Promise<InstalledApp[]>;
       /** A cached PNG file URI, or null if the app is gone. */
       icon(pkg: string, opts?: IconOptions): Promise<string | null>;
       /** Opens the app, growing it out of `rect`. */

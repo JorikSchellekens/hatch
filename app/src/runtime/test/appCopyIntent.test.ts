@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { appCopyIntent } from '../../../../apps-default/home/appCopyIntent';
+import { appCopyIntent, canEditCopy } from '../../../../apps-default/home/appCopyIntent';
 
 const notes = { package: 'example.notes', label: 'Notes', user: 0, work: false, system: false, hatch: false };
 
@@ -17,4 +17,11 @@ test('normal prompts, ambiguous app names and unsupported copies stay out of APK
   expect(appCopyIntent('edit Notes', [notes, { ...notes, package: 'other.notes' }], [])).toBeNull();
   expect(appCopyIntent('edit Notes', [{ ...notes, work: true }], [])).toBeNull();
   expect(appCopyIntent('edit Notes', [{ ...notes, system: true }], [])).toBeNull();
+});
+
+test('a copy standing in for its original is edited through the original', () => {
+  const copy = { ...notes, package: 'dev.hatch.copy.c0123456789abcdef0123456789abcdef', copyOf: notes.package };
+  expect(appCopyIntent('edit Notes to add folders', [copy], [])).toEqual({ pkg: notes.package, name: 'Notes', user: 0, prompt: 'add folders' });
+  expect(canEditCopy(copy)).toBe(true);
+  expect(canEditCopy({ ...notes, package: 'dev.hatch.copy.c0123456789abcdef0123456789abcdef' })).toBe(false);
 });

@@ -90,34 +90,53 @@ async function automationItems() {
 export function createLauncher() {
   return {
     appCopies: {
-      edit: async (pkg: string, text: string, user?: number, progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void) => {
+      acknowledged: () => native().appCopyAcknowledged(),
+      acknowledge: () => native().acknowledgeAppCopies(),
+      edit: async (
+        pkg: string,
+        text: string,
+        user?: number,
+        progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void,
+        confirm?: (changes: string[]) => Promise<boolean>,
+      ) => {
         if (hatchEngine.status().engine !== 'v2') throw new Error('App copies need Hatch’s built-in engine.');
         progress?.('opening');
-        const id = await native().beginAppCopy(pkg, user ?? null);
+        const id = await native().beginAppCopy(pkg, user ?? null, text);
+        // A manifest change the person must see first (ManifestDiff.kt): built only after a yes.
+        const build = async () => {
+          const first = await native().buildAppCopy(id, null);
+          if (first.ready) return true;
+          if (!confirm || !(await confirm(first.changes))) return false;
+          progress?.('building');
+          return (await native().buildAppCopy(id, first.fingerprint)).ready;
+        };
         try {
           progress?.('editing');
           let result = await engine.editApkCopy(id, text);
           if (!result.changed) return { answer: result.answer, ready: false };
           progress?.('building');
+          let built: boolean;
           try {
-            await native().buildAppCopy(id);
+            built = await build();
           } catch (error) {
             progress?.('repairing');
             result = await engine.editApkCopy(id, text, error instanceof Error ? error.message : 'The app build failed.');
             progress?.('building');
-            await native().buildAppCopy(id);
+            built = await build();
           }
-          return { answer: result.answer, ready: true };
+          return built ? { answer: result.answer, ready: true } : { answer: result.answer, ready: false, declined: true };
         } finally {
           await native().discardAppCopy(id).catch(() => {});
         }
       },
       install: (pkg: string) => native().installAppCopy(pkg),
+      revert: (pkg: string) => native().revertAppCopy(pkg),
+      redo: (pkg: string) => native().redoAppCopy(pkg),
       takeAssist: () => native().takeAppCopyAssist(),
       dictate: () => native().dictateAppCopy(),
     },
     apps: {
-      list: () => native().listApps(),
+      list: (opts?: { all?: boolean }) => native().listApps(opts ?? null),
       icon: (pkg: string, opts?: Parameters<NonNullable<typeof HatchLauncher>['icon']>[1]) => native().icon(pkg, opts ?? null),
       launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => native().launch(pkg, opts ?? null),
       shortcuts: (pkg: string, opts?: { user?: number; size?: number; shape?: string }) => native().shortcuts(pkg, opts ?? null),

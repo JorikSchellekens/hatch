@@ -76,12 +76,15 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [licences, setLicences] = React.useState(false);
   const [overnight, setOvernight] = React.useState<boolean | null>(null);
   const [autos, setAutos] = React.useState<Automation[] | null>(null);
+  // Every app, copies and the originals behind them included (apps.list({ all: true })).
+  const [copies, setCopies] = React.useState<InstalledApp[]>([]);
 
   React.useEffect(() => {
     if (!open) return;
     L.iconPacks.list().then(setPacks, () => {});
     L.miniApps.improveOvernight().then(setOvernight, () => {});
     L.miniApps.automations().then(setAutos, () => {});
+    L.apps.list({ all: true }).then((all) => setCopies(all.filter((a) => a.copyOf && !a.work)), () => {});
     // Back from a Settings screen: read the switches again.
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
@@ -120,6 +123,27 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               onPress={() => L.system.openSettings('android.settings.MANAGE_DEFAULT_APPS_SETTINGS')}
             />
           </Section>
+
+          {copies.length ? (
+            <Section>
+              <Text variant="title">App copies</Text>{/* settings.copies */}
+              {copies.map((c) => (
+                <ListItem
+                  key={c.key}
+                  title={apps.find((a) => a.package === c.copyOf)?.label ?? c.label}
+                  supporting={c.active === false
+                    ? 'Not in use. Tap to remove it.' // settings.copies.inactive
+                    : 'Your copy is in use. Tap to go back to the original.'} // settings.copies.active
+                  onPress={() => {
+                    const done = () => L.apps.uninstall(c.package, c.user);
+                    if (c.active === false) done();
+                    else L.appCopies.revert(c.copyOf!).then(done, () => {});
+                    setCopies((list) => list.filter((x) => x.key !== c.key));
+                  }}
+                />
+              ))}
+            </Section>
+          ) : null}
 
           {overnight !== null ? (
             <Section>

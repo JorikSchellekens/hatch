@@ -66,6 +66,7 @@ import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion'
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
 import { AppCopy } from './appCopy';
 import { appCopyIntent, canEditCopy, type CopyTarget } from './appCopyIntent';
+import { moveShortcuts, shortcutPackages } from './copyShortcuts';
 import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
 
@@ -255,7 +256,7 @@ export default function Home() {
     (r: IconRef): Resolved | null => {
       if (r.type === 'app') {
         const a = appByKey.get(r.key);
-        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work } : null;
+        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited } : null;
       }
       if (r.type === 'mini') {
         const m = miniById.get(r.id);
@@ -286,7 +287,7 @@ export default function Home() {
   const drawerItems = React.useMemo<Resolved[]>(() => {
     const hidden = new Set(layout?.hidden ?? []);
     const out: Resolved[] = [];
-    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work });
+    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited });
     for (const m of minis ?? []) out.push({ type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready, iconStamp: m.iconStamp ?? undefined });
     return out;
   }, [apps, minis, layout?.hidden]);
@@ -447,6 +448,62 @@ export default function Home() {
     const offShown = L.on('homeShown', takeAssist);
     takeAssist();
     return () => { off(); offShown(); };
+  }, []);
+
+  // An app copy stands in for its original: pinned shortcuts of the original move to the
+  // copy when it has the same shortcut, and back when the copy steps aside.
+  const copyPairs = React.useRef(new Map<string, string>()); // copy package -> original
+  React.useEffect(() => {
+    if (!apps || !layout) return;
+    const now = new Map<string, string>();
+    for (const a of apps) if (a.copyOf && a.active !== false) now.set(a.package, a.copyOf);
+    const pinned = shortcutPackages(layout);
+    const moves: { from: string; to: string }[] = [];
+    for (const [copy, original] of now) if (pinned.has(original)) moves.push({ from: original, to: copy });
+    for (const [copy, original] of copyPairs.current) if (!now.has(copy) && pinned.has(copy)) moves.push({ from: copy, to: original });
+    copyPairs.current = now;
+    if (!moves.length) return;
+    let live = true;
+    (async () => {
+      for (const { from, to } of moves) {
+        const theirs = await L.apps.shortcuts(to).catch(() => []);
+        const ids = new Set(theirs.map((x) => x.id));
+        if (!live || !ids.size) continue;
+        setLayout((l) => {
+          const { layout: next, moved } = moveShortcuts(l, from, to, (id) => ids.has(id));
+          for (const m of moved) {
+            L.apps.pinShortcut(to, m.shortcutId, true, m.user);
+            L.apps.pinShortcut(from, m.shortcutId, false, m.user);
+          }
+          return next;
+        });
+      }
+    })();
+    return () => { live = false; };
+  }, [apps]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** "Back to the original": the copy steps aside, then Android offers to uninstall it. */
+  const revertCopy = React.useCallback(async (original: string, name: string, user?: number) => {
+    try {
+      const copy = await L.appCopies.revert(original);
+      setToast(`Back to the original ${name}. Android asks whether to remove your copy.`); // home.copy.reverted
+      L.apps.uninstall(copy, user);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Couldn’t go back to the original.');
+    }
+  }, []);
+
+  /** The original was updated: make the copy again from it, with the same requests for the person to review. */
+  const redoCopy = React.useCallback(async (original: string, name: string, user?: number) => {
+    try {
+      const asked = await L.appCopies.redo(original);
+      const prompt = asked.length
+        ? `${name} was updated. Make these changes again:\n${asked.map((a) => `- ${a}`).join('\n')}` // home.copy.redo
+        : '';
+      setCopyTarget({ pkg: original, name, user, prompt });
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Couldn’t update your copy.');
+    }
   }, []);
 
   // ---- home button and back ---------------------------------------------
@@ -1040,6 +1097,12 @@ export default function Home() {
           return !!app && canEditCopy(app);
         }}
         onEditCopy={setCopyTarget}
+        copyOf={(key) => {
+          const app = appByKey.get(key);
+          return app?.copyOf ? { original: app.copyOf, originalUpdated: app.originalUpdated === true } : null;
+        }}
+        onRedoCopy={(original, name, user) => void redoCopy(original, name, user)}
+        onRevertCopy={(original, name, user) => void revertCopy(original, name, user)}
       />
       {copyTarget ? <AppCopy key={copyTarget.pkg} target={copyTarget} onClose={() => setCopyTarget(null)} /> : null}
       <EditMenu

@@ -19,6 +19,9 @@ const T = {
   hide: 'Hide', // home.menu.hide
   changeIt: 'Change it', // home.menu.changeIt
   editCopy: 'Edit a copy', // home.menu.editCopy
+  askHatch: 'Ask Hatch', // home.menu.askHatch
+  redoCopy: 'Update your copy', // home.menu.redoCopy
+  backToOriginal: 'Back to the original', // home.menu.backToOriginal
   history: 'History', // home.menu.history
   permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
@@ -142,6 +145,10 @@ export function ItemMenu(props: {
   onToast: (msg: string) => void;
   canEditCopy: (key: string) => boolean;
   onEditCopy: (target: CopyTarget) => void;
+  /** For an app copy's row: the original it stands in for, and whether that was updated since. */
+  copyOf: (key: string) => { original: string; originalUpdated: boolean } | null;
+  onRedoCopy: (original: string, name: string, user?: number) => void;
+  onRevertCopy: (original: string, name: string, user?: number) => void;
 }) {
   const { target, onClose } = props;
   const h = useHaptics();
@@ -179,7 +186,17 @@ export function ItemMenu(props: {
           onPress: close(() => L.apps.launchShortcut(s.package, s.id, { user: s.user, rect: target.rect })),
         });
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { activity: item.activity, user: item.user, rect: target.rect })) });
-      if (props.canEditCopy(item.key)) {
+      const copy = props.copyOf(item.key);
+      if (copy) {
+        // The copy stands in for the original: edits go on from where it is.
+        rows.push({ icon: 'creation', label: T.askHatch, onPress: close(() => props.onEditCopy({
+          pkg: copy.original, name: item.label, user: item.user,
+        })) });
+        if (copy.originalUpdated) {
+          rows.push({ icon: 'update', label: T.redoCopy, onPress: close(() => props.onRedoCopy(copy.original, item.label, item.user)) });
+        }
+        rows.push({ icon: 'backup-restore', label: T.backToOriginal, onPress: close(() => props.onRevertCopy(copy.original, item.label, item.user)) });
+      } else if (props.canEditCopy(item.key)) {
         rows.push({ icon: 'file-edit-outline', label: T.editCopy, onPress: close(() => props.onEditCopy({
           pkg: item.package, name: item.label, user: item.user,
         })) });

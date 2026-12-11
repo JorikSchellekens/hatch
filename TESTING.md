@@ -8,6 +8,66 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## App copies (PR #2 with review fixes, hatchd 0.8.18)
+
+Test app: AntennaPod 3.13.0 from F-Droid (open source, no Play licence checks).
+Install it first: `adb install antennapod.apk` from
+https://f-droid.org/repo/de.danoeh.antennapod_3130095.apk, open it once, subscribe to
+one podcast. Hatch must be the default home, signed in to Claude, built-in engine.
+Keep `adb logcat -s HatchAppCopies` running.
+
+1. **First copy and the note.** Hold AntennaPod on home, tap **Edit a copy**. The note
+   "You’re making a copy for yourself. Some apps don’t allow this; Hatch refuses apps
+   that check for copies." shows with **I understand**; **Make the change** stays
+   disabled until it is tapped. Ask: "Change the Subscriptions title to My shows".
+   While it runs, go back to home and open the drawer: icons and the app list load at
+   once (nothing waits for the copy). Logcat shows `copier heap limit X MiB -> Y MiB`:
+   note both numbers. `adb shell ps -A | grep apkcopy` shows `dev.hatch:apkcopy`.
+2. **Manifest review.** Ask for a change that needs a new permission: "Add a button
+   that takes a photo for the episode notes". If Claude adds the camera permission, the
+   screen lists "use the camera (android.permission.CAMERA)" with **Build it** and
+   **Don’t build**. Tap **Don’t build**: "Nothing was built". Ask again and tap
+   **Build it**: the build goes on. (If Claude solves it without a permission, nothing
+   is listed: note that.)
+3. **Install.** Stay on the Hatch screen: Android's installer opens; confirm. Then
+   repeat a change and switch to another app while it builds: a notification "Your
+   copy of AntennaPod is ready to install" appears; tapping it opens the installer.
+4. **The copy replaces the original.** After install: the drawer shows one AntennaPod,
+   with the Hatch dot, in the same home cell, folder or dock slot as before; search
+   "AntennaPod" in the drawer and in the Hatch bar finds one. Tapping it opens the copy
+   (the change is there). `adb shell pm list packages dev.hatch.copy` lists the copy;
+   the original is still installed. Home settings, **App copies**, lists it.
+5. **Ask Hatch inside the copy.** In the copy, an "Ask Hatch" tab sits on the right
+   edge of every screen. Drag it up and down: it moves and stays there after reopening
+   the copy. Tap it: Hatch opens the edit screen for AntennaPod. Long-press the copy's
+   icon on home: **Ask Hatch**, **Back to the original** and Uninstall are there; no
+   share row.
+6. **Second edit updates in place.** Ask for a second change from the Ask Hatch tab.
+   Android offers an update (not a new app); both changes are present; the copy's
+   subscriptions and settings are kept. `adb shell run-as dev.hatch du -sh
+   no_backup/app-copies no_backup/app-copy-work`: one tree for AntennaPod, no leftover
+   work folder after the build.
+7. **Back to the original.** Long-press the copy, **Back to the original**. Hatch says
+   so and Android asks to uninstall the copy. Accept: the original AntennaPod is back
+   in the same cell without the dot, and `run-as dev.hatch ls no_backup/app-copies` no
+   longer lists de.danoeh.antennapod. Repeat once and cancel the uninstall: the original
+   shows, the copy is hidden from the drawer and listed in settings as "Not in use".
+8. **Uninstall outside Hatch.** Make a copy again, then `adb uninstall <copy package>`:
+   the original comes back on home, and the project folder is gone.
+9. **Refusals.** Try **Edit a copy** on an app that checks Play licences (any paid Play
+   app, or one with Play Integrity, for example a game from the Play Store): "This app
+   checks whether it's a copy, so Hatch won't copy it." Try a banking app: "Hatch doesn't
+   copy banking or payment apps." Nothing is decoded (no folder in no_backup/app-copies).
+10. **Original updated.** With a copy installed, update the original (`adb install -r`
+    a newer F-Droid AntennaPod): the copy's menu shows **Update your copy**; it opens
+    the edit screen with the earlier requests listed for review.
+
+On the Mac: `bun run check` (hatchd tools, intents, shortcut moves) and in
+app/android `./gradlew :hatch-launcher:testDebugUnitTest` (JVM tests; set
+`HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk` for the full decode/hook/build round trip).
+
+---
+
 ## Phone-wide performance
 
 Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.
@@ -339,36 +399,6 @@ The conversation sheet:
 - [x] 22. The tour's rescue page says "Swipe up on the bar to see every change and conversation."
 
 Build 238 on the S23 Ultra, checked over adb (2026-12-09): 6, 15 to 21 pass on the device (17: the dialog asks first; cancelled, nothing forgotten). 22 is checked in app/src/onboarding/strings.ts, not on the device. 1 to 5, 7 to 14 need a voice or a failure set up, still to do. Seen: after a long-press, tapping elsewhere in the sheet does not clear the selection (only a tap on the same text does), and the copy menu covers the turn picture.
-
-## Ask Hatch to edit an Android app copy
-
-Use an APK you own with a normal launcher activity, XML resources, and DEX
-code. Sign in to Claude with the built-in engine, then hold the app's icon
-and choose **Edit a copy**.
-
-1. Ask for a visible change, such as a new title or a different button
-   label. Android's installer should open when the copy is ready. Confirm
-   the install and check the change in the copy and the old title in the
-   original.
-2. Ask for another change from the same original icon. Confirm that
-   Android offers an update to the copy and that both changes are present.
-3. Cancel an install and use **Install copy** on the Hatch screen to reopen
-   the installer. The installed copy should stay at its previous version
-   until the update is accepted.
-4. Try an app with splits and report whether it decodes, installs and
-   opens. Try a system app and confirm that Hatch refuses the copy.
-5. Hold the Hatch bar on home and say "Edit Notes to add folders", with
-   Notes replaced by the app's name. Check that the right app and request
-   appear for review. Repeat by typing the request. Open a Hatch mini-app
-   and say "Add a button" to its own bar. That remains a mini-app edit.
-6. In Hatch Home settings, open **Use Hatch as your assistant** and choose
-   Hatch as the Android digital assistant. Launch the test app and invoke
-   the Android assistant shortcut. Check that the copy prompt is named
-   for the open app. Tap **Speak**, say the change, and confirm the text
-   appears before any edit starts. Repeat from an installed copy.
-
-On the Mac, run `bun test hatchd/test/apkCopy.test.mjs` to check project
-file access and edits.
 
 ## Automations tell the truth (APK after fix/automations-truth, hatchd 0.8.6)
 

@@ -7,6 +7,9 @@ import type { CopyTarget } from './appCopyIntent';
 
 const projects = hatch.launcher.appCopies;
 
+// The one-time note, accepted once per phone (review fix 6). COPY: home.copy.note
+export const COPY_NOTE = 'You’re making a copy for yourself. Some apps don’t allow this; Hatch refuses apps that check for copies.';
+
 const status = {
   opening: 'Opening the app for editing…',
   editing: 'Making your changes…',
@@ -23,7 +26,13 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
   const [busy, setBusy] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const [speaking, setSpeaking] = React.useState(false);
+  const [noted, setNoted] = React.useState(() => projects.acknowledged());
+  // What the change adds to the app (ManifestDiff.kt), waiting for the person's answer.
+  const [review, setReview] = React.useState<{ changes: string[]; answer: (yes: boolean) => void } | null>(null);
   const running = React.useRef(false);
+
+  const confirm = (changes: string[]) =>
+    new Promise<boolean>((resolve) => setReview({ changes, answer: (yes) => { setReview(null); resolve(yes); } }));
 
   function close() {
     if (!running.current) onClose();
@@ -45,9 +54,11 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
     setReady(false);
     setAnswer('');
     try {
-      const result = await projects.edit(target.pkg, request, target.user, (step) => setMessage(status[step]));
+      const result = await projects.edit(target.pkg, request, target.user, (step) => setMessage(status[step]), confirm);
       setAnswer(result.answer);
-      setMessage(result.ready ? 'Your copy is ready to install.' : 'No changes were made.');
+      setMessage(result.ready
+        ? 'Your copy is ready to install.'
+        : result.declined ? 'Nothing was built. Your copy stays as it was.' : 'No changes were made.');
       if (result.ready) {
         setPrompt('');
         setReady(true);
@@ -78,8 +89,14 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
       <View style={[styles.fill, { backgroundColor: t.colors.surface, paddingBottom: insets.bottom }]}>
         <AppBar title={target.name} onBack={busy ? undefined : close} />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.lg, gap: t.space.md }}>
-          <Text variant="headline">Edit a separate copy</Text>
-          <Text>Use this for apps you own or have permission to modify. Claude will read the files it needs and Hatch will build a separate app on this phone.</Text>
+          <Text variant="headline">Change your copy</Text>
+          <Text>Claude reads the files it needs and Hatch builds your copy on this phone. Your copy takes the app’s place on home; the original stays installed.</Text>
+          {!noted ? (
+            <View style={{ gap: t.space.sm }}>
+              <Text>{COPY_NOTE}</Text>
+              <Button title="I understand" variant="tonal" onPress={() => { projects.acknowledge(); setNoted(true); }} />
+            </View>
+          ) : null}
           <TextInput
             accessibilityLabel="What would you like to change?"
             placeholder="What would you like to change?"
@@ -97,7 +114,16 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
             }]}
           />
           <Button title="Speak" variant="tonal" icon="microphone-outline" disabled={busy || speaking} onPress={() => void speak()} />
-          <Button title="Make the change" disabled={busy || speaking || !prompt.trim()} onPress={() => void edit()} />
+          <Button title="Make the change" disabled={!noted || busy || speaking || !prompt.trim()} onPress={() => void edit()} />
+          {review ? (
+            <View accessibilityLiveRegion="polite" style={{ gap: t.space.sm, padding: t.space.md, borderRadius: t.radius.sm, backgroundColor: t.colors.surfaceContainer }}>
+              <Text variant="title">This change lets your copy:</Text>
+              {review.changes.map((line) => <Text key={line}>{`\u2022 ${line}`}</Text>)}
+              <Text>Build it with these?</Text>
+              <Button title="Build it" onPress={() => review.answer(true)} />
+              <Button title="Don’t build" variant="tonal" onPress={() => review.answer(false)} />
+            </View>
+          ) : null}
           {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
           {answer ? <Text>{answer}</Text> : null}
           {ready ? <Button title="Install copy" variant="tonal" disabled={busy} onPress={() => void install()} /> : null}

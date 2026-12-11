@@ -66,7 +66,7 @@ export type { Rect };
 
 /** Anything that can sit in a grid cell, the dock, a folder or the drawer. */
 export type LauncherItem =
-  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
+  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean }
   | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
   | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
@@ -567,7 +567,8 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   }, [uri, onImage, retry]);
   const ref = innerRef;
   const imageRef = React.useRef<ViewRef>(null);
-  const showBadge = badge ?? item.type === 'mini';
+  // The Hatch dot: mini-apps, and app copies changed with Hatch.
+  const showBadge = badge ?? (item.type === 'mini' || (item.type === 'app' && item.edited === true));
   const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
   const miniId = item.type === 'mini' ? item.id : null;
   const makingState = useMaking(miniId);

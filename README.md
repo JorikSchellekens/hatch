@@ -40,12 +40,15 @@ which the Play Store does not allow.
 - **Ask in the bar:** typed or held to talk. The app appears on your home screen.
 - **Change by asking:** every change is a card in Changes with a picture and a
   short line. Go back to any earlier version, or remove one change.
-- **Edit an Android app copy (experimental):** hold a supported Android app's icon, tap
-  **Edit a copy**, and describe the change. Hatch opens and rebuilds the APK
-  on your phone, and Claude makes the edits. Android asks before installing
-  the separately signed copy. Use it for apps you own or have permission to
-  modify. You can also say "Edit Notes to add folders" in the Hatch bar.
-  Set Hatch as the Android digital assistant to start from an app that's open.
+- **Change an Android app (experimental):** hold an installed app's icon, tap
+  **Edit a copy**, and describe the change. Hatch decodes the app on your
+  phone, Claude makes the edits, and Hatch builds a personal copy signed with
+  a key only your phone has. The copy takes the app's place in the drawer,
+  on home and in search, with a Hatch dot; **Back to the original** undoes
+  it. Inside the copy, the **Ask Hatch** tab on the screen edge asks for the
+  next change. Hatch shows any new permission or component before it builds,
+  and refuses banking and payment apps and apps that check for copies.
+  You can also say "Edit Notes to add folders" in the Hatch bar.
 - **The home screen is an app too:** reshape it, and Hatch's own bar, by asking.
 - **Actions:** "add a glass" from the bar, without opening the app, with Undo.
 - **Automations:** "every day at 9, tell me how many glasses I've had".

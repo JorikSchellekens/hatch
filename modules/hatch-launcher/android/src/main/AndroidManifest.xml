@@ -12,8 +12,8 @@
     <!-- App copies (ApkCopies): APKEditor decodes, builds and signs in its own process, so a
          long build never blocks home and running out of memory ends only this process.
          android:largeHeap is an <application> setting in Android and would apply to every
-         Hatch process, the launcher included, so it is not set: this process has the
-         normal heap. Not exported: only Hatch binds it. -->
+         Hatch process, the launcher included, so it is not set; ApkCopyService asks for the
+         large heap for its own process only. Not exported: only Hatch binds it. -->
     <service
         android:name="dev.hatch.launcher.ApkCopyService"
         android:exported="false"

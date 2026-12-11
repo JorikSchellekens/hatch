@@ -93,6 +93,30 @@
   on screen. The prompt has a Speak button using Android's speech UI.
   Hatch mini-apps use their own bar. Android assistant and speech input
   still need physical phone checks (TESTING.md).
+- 2026-12-10: App copies, review fixes before landing (PR #2, hatchd 0.8.18). The APK
+  toolchain runs in ApkCopyService (":apkcopy" process, its own thread; the module resolves
+  promises from its replies), so listApps and icons never wait behind a build and an
+  out-of-memory ends only the copier. android:largeHeap is app-wide in Android, so it is
+  gone from the manifest; the copier process asks for the large heap itself
+  (VMRuntime.clearGrowthLimit, logged as "copier heap limit"): needs measuring on the S23
+  with AntennaPod, which needed more than 256 MiB on a Pixel 7. Builds use the
+  application context; install is a PackageInstaller session whose confirm screen opens
+  over home or as a "ready to install" notification. A manifest change (new permission,
+  exported or new component, provider, receiver, service, sharedUserId, looser settings)
+  is listed in plain words and built only after a yes (ManifestDiff). Hatch refuses
+  CHECK_LICENSE, LVL, Play Integrity, SafetyNet and PairIP apps and banking/payment
+  packages (CopyGuard), asks for a one-time note, and the prompt no longer says the owner
+  is authorized. Edits are overlays applied to the one decoded tree with a journal;
+  projects go when the copy is uninstalled, on Back to the original, or a week after a
+  build never installed. Every build injects the Ask Hatch hook (prebuilt smali in
+  modules/hatch-launcher/copyhook, rebuilt with its build.sh) in a new classesN with a
+  provider and <queries>; Claude's tools refuse dev/hatch/copyhook. listApps lets an active
+  copy stand in for its original (CopyCatalog: original's key and label, Hatch dot), and
+  pinned shortcuts of the original move to the copy when it has them. Checked on the Mac:
+  JVM tests for ManifestDiff, CopyGuard, CopyCatalog, ApkCopyHook and Journal, and an
+  AntennaPod 3.13.0 round trip (decode, identity, camera permission listed, hook, build:
+  the hook lands in classes2.dex). Not done: widgets of the original stay bound to the
+  original (they keep working, it is still installed); the phone checks are in TESTING.md.
 - Android app copies: hold an installed app and choose Edit a copy. The owner
   describes the change and Claude edits the decompiled resources and Smali
   through a file tool scoped to that attempt. The built-in engine, APKEditor

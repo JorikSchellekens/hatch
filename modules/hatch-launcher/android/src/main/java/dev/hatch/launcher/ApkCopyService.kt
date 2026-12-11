@@ -28,6 +28,7 @@ class ApkCopyService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    largeHeap()
     thread = HandlerThread("apk-copy").apply { start() }
     messenger = Messenger(Handler(thread.looper) { msg -> handle(msg); true })
   }
@@ -71,6 +72,25 @@ class ApkCopyService : Service() {
     } catch (e: Exception) {
       Log.w(TAG, "the launcher went away", e)
     }
+  }
+
+  /**
+   * android:largeHeap is app-wide, so it is not set (the launcher stays on the normal
+   * heap). This process alone asks for the large heap the way Android does for
+   * largeHeap apps (VMRuntime.clearGrowthLimit). AntennaPod's decode needed more than
+   * the standard 256 MiB on a Pixel 7. If Android refuses, the copier keeps the normal
+   * heap and a too-big app fails with a plain out-of-memory message.
+   */
+  private fun largeHeap() {
+    val before = Runtime.getRuntime().maxMemory()
+    try {
+      val vm = Class.forName("dalvik.system.VMRuntime")
+      val runtime = vm.getDeclaredMethod("getRuntime").invoke(null)
+      vm.getDeclaredMethod("clearGrowthLimit").invoke(runtime)
+    } catch (e: Throwable) {
+      Log.w(TAG, "large heap unavailable", e)
+    }
+    Log.i(TAG, "copier heap limit ${before shr 20} MiB -> ${Runtime.getRuntime().maxMemory() shr 20} MiB")
   }
 
   private fun need(args: Bundle, key: String) = requireNotNull(args.getString(key)) { "Missing $key" }
