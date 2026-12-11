@@ -80,7 +80,7 @@ function Body({ pkg, name, mode }: { pkg: string; name: string; mode: Mode }) {
       if (hatchEngine.status().engine !== 'v2') return { kind: 'refused', why: S.bubbleNeedsEngine } as Stage;
       const why = await HatchLauncher?.appCopyRefusal(pkg).catch(() => null);
       if (why) return { kind: 'refused', why } as Stage;
-      return (HatchLauncher?.appCopyAcknowledged() ? { kind: 'bar' } : { kind: 'note' }) as Stage;
+      return (HatchLauncher?.appCopyAcknowledged(pkg) ? { kind: 'bar' } : { kind: 'note' }) as Stage;
     })().then((next) => live && setStage(next));
     return () => {
       live = false;
@@ -110,7 +110,7 @@ function Body({ pkg, name, mode }: { pkg: string; name: string; mode: Mode }) {
           <Button
             title={S.copyFirstOk}
             onPress={() => {
-              HatchLauncher?.acknowledgeAppCopies();
+              HatchLauncher?.acknowledgeAppCopy(pkg);
               setStage({ kind: 'bar' });
             }}
           />
