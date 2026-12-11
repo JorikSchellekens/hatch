@@ -21,7 +21,7 @@ test('git refuses the repo without the setting (the test sees what the phone see
   process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
   let refused = '';
   try {
-    execFileSync('git', ['status'], { cwd: apps, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+    execFileSync('git', ['status'], { cwd: apps, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
   } catch (e) {
     refused = String(e.stderr);
   }
