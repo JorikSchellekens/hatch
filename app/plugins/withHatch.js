@@ -13,6 +13,7 @@ const {
 } = require('expo/config-plugins');
 
 const { appVersion } = require('./shippedVersions');
+const { shipIcon } = require('./shippedIcons');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -214,6 +215,8 @@ function withDefaultApps(config) {
           filter: (p) => !p.includes(`${path.sep}node_modules`) && !p.includes(`${path.sep}.hatch`),
         });
         versions[id] = appVersion(path.join(dest, id), REPO_ROOT, rel);
+        // Its icon checked now, so it is right on the first draw (shippedIcons.js).
+        await shipIcon(path.join(dest, id));
       }
       fs.writeFileSync(path.join(path.dirname(dest), 'apps-default-versions.json'), JSON.stringify(versions));
       return cfg;

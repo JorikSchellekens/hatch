@@ -53,7 +53,7 @@ import { useHaptics } from './extra';
 import { velocityTracker } from './velocity';
 import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
-import { iconRetry } from './iconRetry';
+import { iconFace, iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
 import { useAppStatus, useAppStatuses } from './appStatus';
 
@@ -190,6 +190,8 @@ function getIconEntry(key: string): IconEntry {
 
 /** Icon images that have been drawn once this run (Fresco has them in memory). */
 const loadedUris = new Set<string>();
+/** Icon images that failed to load (they stop holding the first frame). */
+const failedUris = new Set<string>();
 /** Icons whose image failed to load ask native again (a few times per key). */
 const retries = iconRetry();
 /** Icons on screen still waiting for their URI or their image. */
@@ -552,19 +554,22 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   // First full frame: this icon is pending until its URI is known and its image is drawn.
   const [, imageDrawn] = React.useReducer((x: number) => x + 1, 0);
   const token = React.useRef({}).current;
-  const pending = holdsFirstFrame && (!fetched || (uri != null && !loadedUris.has(uri)));
+  const pending = holdsFirstFrame && (!fetched || (uri != null && !loadedUris.has(uri) && !failedUris.has(uri)));
   React.useEffect(() => setIconPending(token, pending), [token, pending]);
   React.useEffect(() => () => setIconPending(token, false), [token]);
   const onImage = React.useCallback(() => {
-    if (uri) loadedUris.add(uri);
-    if (holdsFirstFrame) imageDrawn();
-  }, [uri, holdsFirstFrame]);
-  // The file behind the URI is gone or unreadable: count it as drawn (for the
-  // first frame) and fetch it again rather than stay blank.
+    if (!uri || loadedUris.has(uri)) return;
+    loadedUris.add(uri);
+    imageDrawn();
+  }, [uri]);
+  // The file behind the URI is gone or unreadable: no longer holds the first
+  // frame, and is fetched again; the fallback stays under it meanwhile.
+  const [, imageFailed] = React.useReducer((x: number) => x + 1, 0);
   const onImageError = React.useCallback(() => {
-    onImage();
+    if (uri) failedUris.add(uri);
+    imageFailed();
     if (uri) retry(uri);
-  }, [uri, onImage, retry]);
+  }, [uri, retry]);
   const ref = innerRef;
   const imageRef = React.useRef<ViewRef>(null);
   const showBadge = badge ?? item.type === 'mini';
@@ -619,21 +624,31 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
     };
   }, [miniId, measureRect]);
 
-  let image: React.ReactNode;
-  if (uri) image = <Image source={{ uri }} style={{ width: size, height: size }} fadeDuration={0} onLoad={onImage} onError={onImageError} />;
-  else if (item.type === 'mini') {
+  // Never blank (phone 2026-12-11): the fallback is drawn until the picture has
+  // loaded, and stays when it cannot load, so a slow or missing file shows the tile.
+  let fallback: React.ReactNode;
+  if (item.type === 'mini') {
     // Until the generated icon arrives: the same letter tile (DESIGN 8).
     const base = item.color ?? tokens.seed;
     const bg = toneOf(base, t.dark ? tokens.icon.darkBgTone : tokens.icon.lightBgTone);
     const fg = toneOf(base, t.dark ? tokens.icon.darkFgTone : tokens.icon.lightFgTone);
-    image = (
+    fallback = (
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: fg, fontSize: size * tokens.icon.letterScale * 1.4, fontWeight: tokens.icon.letterWeight }}>
           {item.label.trim().charAt(0).toUpperCase()}
         </Text>
       </View>
     );
-  } else image = <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: 0.6 }} />;
+  } else fallback = <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: 0.6 }} />;
+  const face = iconFace(uri, uri != null && loadedUris.has(uri));
+  const image = (
+    <>
+      {face.fallback ? fallback : null}
+      {face.image ? (
+        <Image source={{ uri: uri! }} style={[{ width: size, height: size }, face.fallback && styles.over]} fadeDuration={0} onLoad={onImage} onError={onImageError} />
+      ) : null}
+    </>
+  );
 
   return (
     <Reanimated.View
@@ -1533,6 +1548,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   icon: { alignItems: 'center' },
+  over: { position: 'absolute', left: 0, top: 0 },
   label: { textAlign: 'center' },
   dot: { borderWidth: 0 },
   dotCount: { minWidth: 16, height: 16, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
