@@ -168,7 +168,7 @@ jobs:
       # compiled the Kotlin and Java.
       - name: App copy unit tests
         working-directory: app/android
-        run: ./gradlew :hatch-launcher:testReleaseUnitTest --console=plain --max-workers=2 --build-cache
+        run: ./gradlew :hatch-launcher:testDebugUnitTest --console=plain --max-workers=2 --build-cache
 
       - name: Remove release keystore
         if: always()
