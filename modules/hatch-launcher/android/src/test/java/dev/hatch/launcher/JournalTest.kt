@@ -41,4 +41,26 @@ class JournalTest {
     Journal(project).rollback()
     assertEquals("new", strings.readText())
   }
+
+  /** Undo of the last change (ApkCopies.undo): keep() holds what it replaced, a rollback of that puts it back. */
+  @Test fun keptChangeCanBeUndone() {
+    val project = tmp.newFolder("project")
+    val strings = File(project, "tree/strings.xml").apply { parentFile.mkdirs(); writeText("old") }
+    val edit = tmp.newFile("edit.xml").apply { writeText("new") }
+    val extra = tmp.newFile("extra.xml").apply { writeText("added") }
+    val journal = Journal(project)
+    journal.begin()
+    journal.replace("strings.xml", edit)
+    journal.replace("extra.xml", extra)
+    journal.keep(File(project, "undo"), "base")
+    assertFalse(File(project, "journal").exists())
+    // A later failed build's rollback does not touch the kept change.
+    Journal(project).rollback()
+    assertEquals("new", strings.readText())
+    assertEquals("base", File(project, "undo/rev").readText())
+    Journal(project, "undo").rollback()
+    assertEquals("old", strings.readText())
+    assertFalse(File(project, "tree/extra.xml").exists())
+    assertFalse(File(project, "undo").exists())
+  }
 }

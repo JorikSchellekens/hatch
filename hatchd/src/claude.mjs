@@ -218,7 +218,7 @@ export class WarmPool {
 }
 
 /** One-shot claude call (classification, auth status). Resolves {code, stdout, stderr}. */
-export function claudeOnce(cwd, args, { input, timeoutMs = 60000 } = {}) {
+export function claudeOnce(cwd, args, { input, timeoutMs = 60000, signal } = {}) {
   const { cmd, args: argv, spawnCwd } = claudeArgv(cwd, args);
   return new Promise((resolve) => {
     const p = spawn(cmd, argv, { cwd: spawnCwd, env: claudeEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -227,6 +227,11 @@ export function claudeOnce(cwd, args, { input, timeoutMs = 60000 } = {}) {
     p.stdout.on('data', (d) => (stdout += d));
     p.stderr.on('data', (d) => (stderr += d));
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    // Stop: the run ends now (androidTurns.mjs cancel).
+    if (signal) {
+      if (signal.aborted) p.kill('SIGKILL');
+      else signal.addEventListener('abort', () => p.kill('SIGKILL'), { once: true });
+    }
     p.on('error', (e) => {
       clearTimeout(timer);
       resolve({ code: -1, stdout, stderr: String(e) });

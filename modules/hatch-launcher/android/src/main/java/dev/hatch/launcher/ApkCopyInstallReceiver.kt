@@ -16,8 +16,12 @@ import android.util.Log
  * Android's answer to installing a copy (ApkCopies.install; explicit
  * PendingIntent only, not exported). When Android wants the person to confirm:
  * if Hatch home is in front, its installer screen opens now; otherwise a
- * notification "Your copy of X is ready to install" opens it later. A Claude
+ * notification "X is ready / Tap to install it." opens it later. A Claude
  * turn can take minutes, so the person has often moved on by then.
+ *
+ * Every answer is also kept ([CopyInstallResults]) and told to the launcher
+ * (onAppCopyInstall): the window that asked ends the change's turn with it
+ * (Done, or why not), even when Hatch restarted in between.
  */
 class ApkCopyInstallReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -25,6 +29,18 @@ class ApkCopyInstallReceiver : BroadcastReceiver() {
     val original = intent.getStringExtra(EXTRA_ORIGINAL) ?: return
     val label = intent.getStringExtra(EXTRA_LABEL)?.takeIf { it.isNotBlank() } ?: "your app"
     val nm = context.getSystemService(NotificationManager::class.java)
+    CopyInstallResults.outcome(status)?.let { outcome ->
+      CopyInstallResults.add(context, CopyInstallResults.Result(
+        original = original,
+        outcome = outcome,
+        copy = intent.getStringExtra(EXTRA_COPY),
+        request = intent.getStringExtra(EXTRA_REQUEST),
+        commit = intent.getStringExtra(EXTRA_COMMIT),
+        name = label,
+        first = intent.getBooleanExtra(EXTRA_FIRST, false),
+      ))
+      Launcher.emit("onAppCopyInstall", mapOf("original" to original))
+    }
     when (status) {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         val confirm = if (Build.VERSION.SDK_INT >= 33) {
@@ -41,7 +57,7 @@ class ApkCopyInstallReceiver : BroadcastReceiver() {
             Log.w(TAG, "couldn't open the installer", e)
           }
         }
-        post(context, original, "Your copy of $label is ready to install", "Tap to install it.", confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) // copy.ready.title, copy.ready.body
+        post(context, original, "$label is ready", "Tap to install it.", confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) // copy.ready.title, copy.ready.body
       }
       PackageInstaller.STATUS_SUCCESS -> {
         nm?.cancel(TAG, original.hashCode())
@@ -50,7 +66,7 @@ class ApkCopyInstallReceiver : BroadcastReceiver() {
       PackageInstaller.STATUS_FAILURE_ABORTED -> nm?.cancel(TAG, original.hashCode())
       else -> {
         Log.w(TAG, "install of the $original copy failed: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
-        post(context, original, "Your copy of $label couldn't be installed", "Open Hatch and ask again.", null) // copy.failed.title, copy.failed.body
+        // The change's turn ends as needs you (bar.away.failed, Try again); no second notification here.
       }
     }
   }
@@ -82,5 +98,9 @@ class ApkCopyInstallReceiver : BroadcastReceiver() {
     private const val CHANNEL = "app-copies"
     const val EXTRA_ORIGINAL = "dev.hatch.extra.COPY_ORIGINAL"
     const val EXTRA_LABEL = "dev.hatch.extra.COPY_LABEL"
+    const val EXTRA_COPY = "dev.hatch.extra.COPY_PACKAGE"
+    const val EXTRA_REQUEST = "dev.hatch.extra.COPY_REQUEST"
+    const val EXTRA_COMMIT = "dev.hatch.extra.COPY_COMMIT"
+    const val EXTRA_FIRST = "dev.hatch.extra.COPY_FIRST"
   }
 }

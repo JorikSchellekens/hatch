@@ -55,7 +55,7 @@ import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
-import { useAppStatus, useAppStatuses } from './appStatus';
+import { statusIdOf, useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
@@ -66,7 +66,7 @@ export type { Rect };
 
 /** Anything that can sit in a grid cell, the dock, a folder or the drawer. */
 export type LauncherItem =
-  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean }
+  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean; /** An app copy: the original it stands in for (its ring and status follow the original). */ copyOf?: string }
   | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
   | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
@@ -134,7 +134,8 @@ function hookIconEvents() {
 function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> & { pack: string | null }, themed: string): string {
   switch (item.type) {
     case 'app':
-      return `app|${item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
+      // A copy draws the original's icon (IconCache): the same key, so the tile never reloads when the copy takes over.
+      return `app|${item.copyOf ?? item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
     case 'mini':
       return `mini|${item.id}|${look.size}|${item.label}|${item.color ?? ''}|${item.iconStamp ?? ''}`;
     case 'shortcut':
@@ -571,8 +572,10 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   const showBadge = badge ?? (item.type === 'mini' || (item.type === 'app' && item.edited === true));
   const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
   const miniId = item.type === 'mini' ? item.id : null;
-  const makingState = useMaking(miniId);
-  const status = useAppStatus(miniId);
+  // Mini-apps by id; Android apps by "android:<original>" while Hatch changes them (hatchd androidTurns.mjs).
+  const statusId = statusIdOf(item);
+  const makingState = useMaking(statusId);
+  const status = useAppStatus(statusId);
   const bornAt = useBorn(miniId);
 
   // Press feedback (0.96) and drag lift (1.1) on the spatialFast spring, on the UI thread.
@@ -653,12 +656,12 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
       }
     >
       <View ref={imageRef} collapsable={false} style={{ width: size, height: size }} onLayout={measureRect}>
-        {miniId ? <MakingRing id={miniId} size={size} /> : null}
+        {statusId ? <MakingRing id={statusId} size={size} /> : null}
         <Reanimated.View style={imageStyle}>
           {image}
           <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
           {showBadge ? <MadeBadge size={size} /> : null}
-          {miniId ? <StatusMark id={miniId} size={size} /> : null}
+          {statusId ? <StatusMark id={statusId} size={size} /> : null}
         </Reanimated.View>
       </View>
       {label ? (

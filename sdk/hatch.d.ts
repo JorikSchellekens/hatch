@@ -565,17 +565,11 @@ declare module 'hatch' {
       /** Why Hatch won't change this app (banking or payment, checks for copies, system app), or null. Ask before the person types. */
       refusal(pkg: string): Promise<string | null>;
       /**
-       * Asks Claude to make the change and builds the copy. When the change adds
-       * permissions or components (manifest), `confirm` gets the plain list and
-       * must resolve true before anything is built.
+       * Changes the app (an ordinary Android app; its copy once there is one) as a normal
+       * turn: the Hatch bar shows it working, asks when the change adds permissions, and
+       * ends in Done with Undo, or says why not. Returns at once (the turn's id).
        */
-      edit(
-        pkg: string,
-        text: string,
-        user?: number,
-        progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void,
-        confirm?: (changes: string[]) => Promise<boolean>,
-      ): Promise<{ answer: string; ready: boolean; declined?: boolean }>;
+      change(pkg: string, name: string, text: string, user?: number): string;
       /** Hands the built copy to Android's installer (a notification when home is not in front). */
       install(pkg: string): Promise<void>;
       /** "Back to the original": the copy stops standing in; resolves to its package, for uninstall. */

@@ -93,7 +93,7 @@ export {
 export { bootCache } from './bootCache';
 export { setMaking, getMaking, useMaking, markBorn, useBorn, registerIconRect, iconRect, onIconRect, requestRemeasure } from './making';
 export type { MakingState, IconRect } from './making';
-export { setAppStatus, useAppStatus, useAppStatuses, getAppStatus, statusSummary, APP_STATUS_LOOK } from './appStatus';
+export { setAppStatus, useAppStatus, useAppStatuses, getAppStatus, statusSummary, statusIdOf, APP_STATUS_LOOK } from './appStatus';
 export type { AppStatusItem, AppStatusState, AppStatusLook } from './appStatus';
 export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';
 export { searchSuggestion } from './searchSuggestion';

@@ -788,17 +788,26 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 |---|---|
 | `home.menu.shortcuts` | Shortcuts |
 | `home.menu.appInfo` | App info |
-| `home.menu.editCopy` | Edit a copy |
-| `home.menu.askHatch` | Ask Hatch |
 | `home.menu.redoCopy` | Update your copy |
 | `home.menu.backToOriginal` | Back to the original |
-| `home.copy.note` | You’re making a copy for yourself. Some apps don’t allow this; Hatch refuses apps that check for copies. |
 | `home.copy.reverted` | Back to the original {name}. Android asks whether to remove your copy. |
 | `home.copy.redo` | {name} was updated. Make these changes again: (the earlier requests, one per line) |
-| `copy.ready.title` | Your copy of {name} is ready to install |
+| `copy.refused.title` | Hatch can't change {name} (a menu row, off, with the reason below it) |
+| `copy.first.title` | Changing {name} |
+| `copy.first.body` | Hatch makes your own version of {name} on this phone. It starts fresh, so you'll sign in again. Android asks once to install it. The original stays, and you can go back to it any time. |
+| `copy.first.ok` | Change it |
+| `bar.status.copyBuild` | Getting {name} ready… |
+| `bar.status.fixing` | Fixing a small problem… |
+| `copy.install` | Android asks once to install it |
+| `copy.asks.title` | This change lets {name}: {list} |
+| `copy.asks.yes` | Allow and change |
+| `copy.asks.no` | Don't change |
+| `bar.error.notInstalled` | Android didn't install it. Your app is as it was. |
+| `bar.error.installFailed` | Android couldn't install it. Your app is as it was. |
+| `bar.error.undoFirst` | This was the first change. To undo it, hold {name} and choose Back to the original. |
+| `copy.voice.unavailable` | Voice input is unavailable. You can type here. |
+| `copy.ready.title` | {name} is ready (first install only; Android's confirm opens from it) |
 | `copy.ready.body` | Tap to install it. |
-| `copy.failed.title` | Your copy of {name} couldn’t be installed |
-| `copy.failed.body` | Open Hatch and ask again. |
 | `copy.channel` | App copies |
 | `settings.copies` | App copies |
 | `settings.copies.active` | Your copy is in use. Tap to go back to the original. |

@@ -70,7 +70,7 @@ class HatchLauncherModule : Module() {
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
       "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
-      "onWidgetsRestored", "onAppCopyAssist",
+      "onWidgetsRestored", "onAppCopyAssist", "onAppCopyInstall",
     )
 
     OnCreate {
@@ -125,10 +125,23 @@ class HatchLauncherModule : Module() {
         else mapOf("ready" to true)
       }
     }
-    AsyncFunction("installAppCopy") { pkg: String, promise: Promise ->
+    AsyncFunction("installAppCopy") { pkg: String, request: String?, commit: String?, promise: Promise ->
       val label = runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrDefault("")
-      copier(promise, "install", Bundle().apply { putString("original", pkg); putString("label", label) }) { null }
+      copier(promise, "install", Bundle().apply {
+        putString("original", pkg)
+        putString("label", label)
+        request?.let { putString("request", it) }
+        commit?.let { putString("commit", it) }
+      }) { null }
     }
+    // Undo of the last change: stages the version before it. False: the first change (go back to the original instead).
+    AsyncFunction("undoAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "undo", Bundle().apply { putString("original", pkg) }) { it.getBoolean("result") }
+    }
+    // Android's answers to installs not taken yet (CopyInstallResults), oldest first.
+    Function("takeAppCopyResults") { CopyInstallResults.take(context).map(CopyInstallResults::toMap) }
+    // Home is in front (an installed change may open the app at once).
+    Function("homeInFront") { HomeActivity.inFront }
     AsyncFunction("revertAppCopy") { pkg: String, promise: Promise ->
       copier(promise, "revert", Bundle().apply { putString("original", pkg) }) { r ->
         Launcher.copiesChanged(listOf(pkg, r.getString("result").orEmpty()))

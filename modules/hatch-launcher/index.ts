@@ -39,6 +39,16 @@ export type InstalledApp = {
   replacedBy?: string;
 };
 
+export type AppCopyInstallResult = {
+  original: string;
+  outcome: 'installed' | 'waiting' | 'cancelled' | 'failed';
+  copy: string | null;
+  request: string | null;
+  commit: string | null;
+  name: string | null;
+  first: boolean;
+};
+
 export type AppCopyBuild = { ready: true } | { ready: false; changes: string[]; fingerprint: string };
 
 export type IconOptions = {
@@ -116,6 +126,7 @@ type Events = {
   onHomeBack(e: { t: number }): void;
   onHomeShown(e: { t: number }): void;
   onAppCopyAssist(e: Record<string, never>): void;
+  onAppCopyInstall(e: { original: string }): void;
   /** Home left the front (HomeActivity paused). */
   onHomeHidden(e: { t: number }): void;
   onPinRequest(e: PinRequest): void;
@@ -133,7 +144,12 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   beginAppCopy(pkg: string, user: number | null, request: string): Promise<string>;
   discardAppCopy(id: string): Promise<void>;
   buildAppCopy(id: string, accept: string | null): Promise<AppCopyBuild>;
-  installAppCopy(pkg: string): Promise<void>;
+  installAppCopy(pkg: string, request?: string | null, commit?: string | null): Promise<void>;
+  /** Stages the version before the last change for installAppCopy. False: it was the first change. */
+  undoAppCopy(pkg: string): Promise<boolean>;
+  /** Android's answers to installs not taken yet (CopyInstallResults.kt). */
+  takeAppCopyResults(): AppCopyInstallResult[];
+  homeInFront(): boolean;
   revertAppCopy(pkg: string): Promise<string>;
   redoAppCopy(pkg: string): Promise<string[]>;
   takeAppCopyAssist(): { pkg?: string; name?: string } | null;

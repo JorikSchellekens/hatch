@@ -328,7 +328,7 @@ declare module '@hatch/kit' {
 
   /** Anything that sits in a grid cell, the dock, a folder or the drawer. */
   export type LauncherItem =
-    | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean }
+    | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean; /** An app copy: the original it stands in for (its ring and status follow the original). */ copyOf?: string }
     | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
     | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
@@ -422,6 +422,8 @@ declare module '@hatch/kit' {
     items: AppStatusItem[],
     skip?: (e: AppStatusItem) => boolean
   ): { top: AppStatusItem; others: number; working: number } | null;
+  /** The status id an icon shows: a mini-app's id, or "android:<original package>" for an Android app (its copy too). */
+  export function statusIdOf(item: { type: string; id?: string; package?: string; copyOf?: string }): string | null;
   /** Asks every icon on screen to measure itself again (after scrolling). */
   export function requestRemeasure(): void;
 

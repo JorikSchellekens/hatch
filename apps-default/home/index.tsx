@@ -64,7 +64,7 @@ import { Glance } from './glance';
 import { HomeDrawer } from './drawer';
 import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
-import { AppCopy } from './appCopy';
+import { AppCopy, startCopyChange } from './appCopy';
 import { appCopyIntent, canEditCopy, type CopyTarget } from './appCopyIntent';
 import { moveShortcuts, shortcutPackages } from './copyShortcuts';
 import { WidgetPicker } from './widgets';
@@ -256,7 +256,7 @@ export default function Home() {
     (r: IconRef): Resolved | null => {
       if (r.type === 'app') {
         const a = appByKey.get(r.key);
-        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited } : null;
+        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited, copyOf: a.copyOf } : null;
       }
       if (r.type === 'mini') {
         const m = miniById.get(r.id);
@@ -287,7 +287,7 @@ export default function Home() {
   const drawerItems = React.useMemo<Resolved[]>(() => {
     const hidden = new Set(layout?.hidden ?? []);
     const out: Resolved[] = [];
-    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited });
+    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited, copyOf: a.copyOf });
     for (const m of minis ?? []) out.push({ type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready, iconStamp: m.iconStamp ?? undefined });
     return out;
   }, [apps, minis, layout?.hidden]);
@@ -415,7 +415,8 @@ export default function Home() {
       L.search.onSubmit((text, input) => {
         const copy = appCopyIntent(text, apps ?? [], (minis ?? []).map((app) => app.name));
         if (copy) {
-          setCopyTarget(copy);
+          // The words are there: the change starts as a turn in the bar at once (no sheet to wait on).
+          void startCopyChange(copy).then((r) => r === 'ask' && setCopyTarget(copy));
           animateDrawer(false);
           return true;
         }

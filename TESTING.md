@@ -62,6 +62,43 @@ Keep `adb logcat -s HatchAppCopies` running.
     a newer F-Droid AntennaPod): the copy's menu shows **Update your copy**; it opens
     the edit screen with the earlier requests listed for review.
 
+### Changes to Android apps as turns (feat/pr2-progress)
+
+11. **Refused before typing.** Hold Revolut (or any banking app): the menu shows
+    "Hatch can't change Revolut" with "Hatch doesn't copy banking or payment apps." under
+    it, greyed. Nothing to type.
+12. **First change.** Hold AntennaPod, **Change it**: the note "Changing AntennaPod / Hatch
+    makes your own version..." with **Change it**. Then "What should change?". Type
+    "Change the Subscriptions title to My shows", send: the sheet closes at once and
+    home is free. The bar's Working pill rolls "Looking at your app…", "Making changes…",
+    "Getting AntennaPod ready…", "Android asks once to install it". AntennaPod's tile
+    (home, drawer, drawer search) keeps its icon and label with the turning ring the
+    whole time. Open another app meanwhile: the away line "Changing AntennaPod…" shows in
+    its bar. `adb logcat -s HatchAppCopies` shows no `UninitializedPropertyAccessException`.
+13. **Install and Done.** Confirm Android's installer: the bar says Done (with Claude's one
+    line), the tile becomes the copy (same icon, Hatch dot) without a blank frame or a
+    second AntennaPod, and the copy opens by itself if home was in front (note whether it
+    did and how it felt). Leave before confirming: "AntennaPod is ready" in the away line
+    and the ready dot on the tile; opening the app clears both.
+14. **Permissions asked in the bar.** "Add a button that takes a photo for the episode
+    notes": if Claude adds the camera permission, the bar asks "This change lets
+    AntennaPod: use the camera..." with **Allow and change** / **Don't change**. Don't
+    change: "Stopped. Your app is as it was."
+15. **Stop.** Ask a change, open the sheet, Stop: "Stopped. Your app is as it was.", the
+    ring closes, `run-as dev.hatch ls no_backup/app-copy-work` is empty within a minute.
+16. **Second change: silent update.** Ask a second change. Note whether Android asks to
+    confirm the update (it should not on Android 12+ when Hatch installed the copy:
+    `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`). This needs the phone to verify.
+17. **Undo.** Tap Undo on the second change's Done: "Undoing…", then "Undone"; the first
+    change is still there, the second is gone, data kept. Undo on the first change: the bar
+    says to use Back to the original.
+18. **Failure and Try again.** Turn off Wi-Fi mid-change: the bar shows the failure with Try
+    again; the tile's ring stops, the original stays; Try again runs it again.
+19. **Hatch killed mid-change.** `adb shell am force-stop dev.hatch` during "Getting
+    AntennaPod ready…", reopen home: within ~20 s the tile shows needs you and the away line
+    "AntennaPod stopped halfway". During "Android asks once to install it" instead: the
+    installer's answer still ends it (Done or why not) after Hatch is back.
+
 On the Mac: `bun run check` (hatchd tools, intents, shortcut moves) and in
 app/android `./gradlew :hatch-launcher:testDebugUnitTest` (JVM tests; set
 `HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk` for the full decode/hook/build round trip).

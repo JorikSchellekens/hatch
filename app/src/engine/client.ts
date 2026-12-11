@@ -192,7 +192,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.20';
+export const HATCHD_VERSION = '0.8.21';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -352,6 +352,8 @@ function endCutOffTurns(m: { boot?: string; turns?: { requestId: string }[]; end
   const waiting = new Set(queue.map((q: any) => q?.requestId).filter(Boolean));
   for (const t of state.turns) {
     if (t.phase !== 'working' || t.kind === 'action' || running.has(t.requestId) || waiting.has(t.requestId)) continue;
+    // A change to an Android app this window runs: it goes on here and is claimed again (runtime/androidTurn.ts).
+    if (isAndroidApp(t.appId) && !t.remote) continue;
     const e = ended.get(t.requestId);
     if (e?.commit) {
       updateTurn(t.requestId, { phase: 'done', fixing: false, commit: e.commit, appId: e.appId ?? t.appId });
@@ -744,6 +746,7 @@ export function ask(text: string, from: string | null, pick?: 'new' | 'home', re
  */
 export function retryTurn(turn: Turn): string {
   dismiss(turn.requestId);
+  if (isAndroidApp(turn.appId) && androidHandlers) return androidHandlers.retry(turn) ?? turn.requestId;
   if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null);
   return ask(turn.text, turn.from);
 }
@@ -791,10 +794,10 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
   });
 }
 
-export async function editApkCopy(id: string, text: string, buildError?: string) {
+export async function editApkCopy(id: string, text: string, buildError?: string, turn?: string) {
   const requestId = `${id}:${buildError ? 'repair' : 'edit'}`;
   const result = await request<{ answer?: string; changed?: boolean; error?: string }>(
-    { type: 'editApkCopy', id, text, requestId, buildError },
+    { type: 'editApkCopy', id, text, requestId, buildError, turn },
     (m) => m.type === 'apkCopyEdited' && m.requestId === requestId,
     210_000,
   );
@@ -923,9 +926,75 @@ export function cancel(requestId: string) {
   send({ type: 'cancel', requestId });
 }
 
+// ---- changes to ordinary Android apps (hatchd androidTurns.mjs) ------------
+// The window that asked runs the job (runtime/androidTurn.ts) and reports each
+// step; hatchd turns them into the same messages as any turn, so the bar,
+// the sheet, Stop, Done, the away line and the icon ring work as for Hatch apps.
+
+export const ANDROID_PREFIX = 'android:';
+export const androidAppId = (pkg: string) => `${ANDROID_PREFIX}${pkg}`;
+export const isAndroidApp = (appId: string | null | undefined): appId is string => typeof appId === 'string' && appId.startsWith(ANDROID_PREFIX);
+export const androidPackage = (appId: string) => appId.slice(ANDROID_PREFIX.length);
+
+type AndroidHandlers = {
+  /** Try again: the same request again. */
+  retry(turn: Turn): string | null;
+  /** Undo: put back the version before this change. Null when there is none. */
+  undo(turn: Turn, doneText?: string): string | null;
+};
+let androidHandlers: AndroidHandlers | null = null;
+/** Installed by the window that can run Android app changes (home). */
+export function setAndroidHandlers(h: AndroidHandlers | null) {
+  androidHandlers = h;
+}
+export function canUndoAndroid(): boolean {
+  return androidHandlers !== null;
+}
+
+/** A change to an Android app starts: the bar of `from` (null: home) shows it like any turn. */
+export function startAndroidTurn(pkg: string, name: string, text: string, from: string | null, summary: string, opts?: { reverse?: boolean; doneText?: string }): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, text, from), appId: androidAppId(pkg), name, status: summary, ...(opts?.reverse ? { kind: 'undo' as const, reverse: true, doneText: opts.doneText ?? null } : null) });
+  send({ type: 'androidTurn', op: 'start', requestId, pkg, name, text, summary });
+  return requestId;
+}
+
+/** Re-sent after a reconnect, so hatchd knows this window still runs it. */
+export function reclaimAndroidTurn(requestId: string, pkg: string, name: string, text: string, summary: string) {
+  send({ type: 'androidTurn', op: 'start', requestId, pkg, name, text, summary });
+}
+
+export function androidStep(requestId: string, summary: string, detached = false) {
+  send({ type: 'androidTurn', op: 'step', requestId, summary, ...(detached ? { detached: true } : null) });
+}
+
+export function androidChoose(requestId: string, question: string, options: { pick: string; label: string }[]) {
+  send({ type: 'androidTurn', op: 'choose', requestId, question, options });
+}
+
+export function androidEnd(requestId: string, end: { pkg?: string; name?: string; commit?: string | null; answer?: string; error?: string; why?: 'checks' | null; stopped?: boolean }) {
+  if (end.error) send({ type: 'androidTurn', op: 'error', requestId, pkg: end.pkg, name: end.name, message: end.error, why: end.why ?? null });
+  else send({ type: 'androidTurn', op: 'done', requestId, pkg: end.pkg, name: end.name, commit: end.commit ?? null, answer: end.answer ?? '', stopped: end.stopped === true });
+}
+
+/** A chip of the bar's question: an Android change's question goes back to the window running it. */
+export function choose(turn: Turn, pick: string) {
+  if (isAndroidApp(turn.appId)) {
+    updateTurn(turn.requestId, { phase: 'working', choose: null });
+    send({ type: 'androidTurn', op: 'choice', requestId: turn.requestId, pick });
+    return;
+  }
+  ask(turn.text, null, pick as 'new' | 'home', turn.requestId);
+}
+
 /** Undo = restore the app to the commit before this turn's commit. Runs as a reverse turn. */
 export function undo(turn: Turn, doneText?: string): string | null {
   if (turn.kind === 'action') return undoAction(turn, doneText);
+  if (isAndroidApp(turn.appId)) {
+    if (!turn.commit || !androidHandlers) return null;
+    dismiss(turn.requestId);
+    return androidHandlers.undo(turn, doneText);
+  }
   if (!turn.appId || !turn.commit) return null;
   dismiss(turn.requestId);
   return restoreTo(turn.appId, `${turn.commit}^`, { from: turn.remote ? turn.appId : turn.from, kind: 'undo', doneText });

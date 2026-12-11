@@ -54,7 +54,8 @@ class ApkCopyService : Service() {
           out.putBoolean("ready", r["ready"] == true)
         }
         "discard" -> ApkCopies.discard(this, need(args, "id"))
-        "install" -> ApkCopies.install(this, need(args, "original"), args.getString("label").orEmpty())
+        "install" -> ApkCopies.install(this, need(args, "original"), args.getString("label").orEmpty(), args.getString("request"), args.getString("commit"))
+        "undo" -> out.putBoolean("result", ApkCopies.undo(this, need(args, "original")))
         "installed" -> ApkCopies.installed(this, need(args, "original"))
         "revert" -> out.putString("result", ApkCopies.revert(this, need(args, "original")))
         "redo" -> out.putStringArrayList("requests", ArrayList(ApkCopies.redo(this, need(args, "original"))))

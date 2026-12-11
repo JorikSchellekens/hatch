@@ -37,6 +37,11 @@ import org.json.JSONArray
  *                        /source         the original's lastUpdateTime when decoded
  *                        /requests.json  what the person asked for, to redo after an update
  *                        /copy.apk       the last build, until Android installed it
+ *                        /current.apk    the version installed now (kept for Undo's sake)
+ *                        /previous.apk   the version before the last change: Undo reinstalls it
+ *                        /undo/          the files the last change replaced (old/, created,
+ *                                        rev): Undo puts them back in tree/
+ *                        /undoing        the build in copy.apk is an Undo
  *                        /inactive       the person went back to the original
  *                        /installed      the copy has been installed at least once
  *                        /journal/       undo for a build in progress
@@ -298,7 +303,9 @@ internal object ApkCopies {
       val request = File(job, "request").takeIf { it.isFile }?.readText().orEmpty()
       if (request.isNotBlank()) write(File(project, "requests.json"), JSONArray(requests(project) + request).toString())
       File(project, "inactive").delete()
-      journal.commit()
+      File(project, "undoing").delete()
+      // What this change replaced stays, so Undo can put it back (one change deep).
+      journal.keep(File(project, "undo"), File(job, "base").readText())
       job.deleteRecursively()
       invalidate()
       return mapOf("ready" to true)
@@ -312,11 +319,12 @@ internal object ApkCopies {
 
   /** Hands the last build to Android's installer. The answer goes to ApkCopyInstallReceiver. */
   @Synchronized
-  fun install(context: Context, original: String, label: String) {
+  fun install(context: Context, original: String, label: String, request: String? = null, commit: String? = null) {
     val project = project(context, original)
     val copyId = copyId(project)
     val apk = File(project, "copy.apk")
     check(apk.isFile) { "Build your copy first." }
+    val update = runCatching { context.packageManager.getPackageInfo(copyId, 0) }.isSuccess
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
       setAppPackageName(copyId)
@@ -324,6 +332,10 @@ internal object ApkCopies {
       setInstallReason(PackageManager.INSTALL_REASON_USER)
       // Not LOCAL_FILE: Android 13+ would put "restricted settings" on the copy.
       if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
+      // Every change after the first: Hatch installed the copy, so Android may update it without
+      // asking again (UPDATE_PACKAGES_WITHOUT_USER_ACTION; Android 12+). Android still asks when
+      // its conditions are not met (the copy's target SDK, among others): needs the phone to verify.
+      if (update && Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
     }
     val sessionId = installer.createSession(params)
     val session = installer.openSession(sessionId)
@@ -336,6 +348,12 @@ internal object ApkCopies {
         .setPackage(context.packageName)
         .putExtra(ApkCopyInstallReceiver.EXTRA_ORIGINAL, original)
         .putExtra(ApkCopyInstallReceiver.EXTRA_LABEL, label)
+        .putExtra(ApkCopyInstallReceiver.EXTRA_COPY, copyId)
+        .putExtra(ApkCopyInstallReceiver.EXTRA_FIRST, !update)
+        .apply {
+          if (request != null) putExtra(ApkCopyInstallReceiver.EXTRA_REQUEST, request)
+          if (commit != null) putExtra(ApkCopyInstallReceiver.EXTRA_COMMIT, commit)
+        }
       val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
       session.commit(PendingIntent.getBroadcast(context, sessionId, answer, flags).intentSender)
       session.close()
@@ -349,9 +367,46 @@ internal object ApkCopies {
   @Synchronized
   fun installed(context: Context, original: String) {
     val project = project(context, original)
-    File(project, "copy.apk").delete()
+    val built = File(project, "copy.apk")
+    val current = File(project, "current.apk")
+    val previous = File(project, "previous.apk")
+    if (built.isFile) {
+      if (File(project, "undoing").exists()) {
+        // Undo installed the version before: it is current again, and there is nothing further back.
+        previous.delete()
+        File(project, "undoing").delete()
+      } else if (current.isFile) {
+        move(current, previous)
+      }
+      move(built, current)
+    }
     if (File(project, "copy-id").isFile) File(project, "installed").createNewFile()
     invalidate()
+  }
+
+  /**
+   * Undo of the last change: its files go back into tree/ and the version
+   * before it is staged as copy.apk for [install]. Returns false when there is
+   * nothing to go back to but the original (the first change): the caller
+   * offers "Back to the original" instead.
+   */
+  @Synchronized
+  fun undo(context: Context, original: String): Boolean {
+    val project = project(context, original)
+    copyId(project)
+    val undo = File(project, "undo")
+    val previous = File(project, "previous.apk")
+    if (!undo.isDirectory || !previous.isFile) return false
+    Journal(project).rollback()
+    val before = File(undo, "rev").takeIf { it.isFile }?.readText()
+    Journal(project, "undo").rollback()
+    if (before != null) write(File(project, "rev"), before)
+    val asked = requests(project)
+    if (asked.isNotEmpty()) write(File(project, "requests.json"), JSONArray(asked.dropLast(1)).toString())
+    previous.copyTo(File(project, "copy.apk"), overwrite = true)
+    File(project, "undoing").createNewFile()
+    invalidate()
+    return true
   }
 
   /**
@@ -428,6 +483,10 @@ internal object ApkCopies {
     Journal(project).rollback()
     tree(project).deleteRecursively()
     File(project, "copy.apk").delete()
+    File(project, "current.apk").delete()
+    File(project, "previous.apk").delete()
+    File(project, "undoing").delete()
+    File(project, "undo").deleteRecursively()
     File(project, "rev").delete()
     File(project, "source").delete()
     project.listFiles()?.filter { it.name.startsWith(".") }?.forEach { it.deleteRecursively() }
@@ -496,8 +555,8 @@ internal object ApkCopies {
  * after a crash part way, and runs before anything else touches the project.
  * Pure JVM code: unit tested in JournalTest.
  */
-internal class Journal(project: File) {
-  private val dir = File(project, "journal")
+internal class Journal(project: File, name: String = "journal") {
+  private val dir = File(project, name)
   private val old = File(dir, "old")
   private val created = File(dir, "created")
   private val tree = File(project, "tree")
@@ -543,6 +602,14 @@ internal class Journal(project: File) {
 
   fun commit() {
     dir.deleteRecursively()
+    added.clear()
+  }
+
+  /** Commits, keeping what the build replaced in [to] (with the rev it replaced), for Undo. */
+  fun keep(to: File, revBefore: String) {
+    to.deleteRecursively()
+    check(dir.renameTo(to)) { "Couldn't keep the last change." }
+    File(to, "rev").writeText(revBefore)
     added.clear()
   }
 }

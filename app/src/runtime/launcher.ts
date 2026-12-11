@@ -12,6 +12,7 @@ import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
+import { changeAndroidApp, hook as hookAndroidTurns, originalOf, rememberApps } from './androidTurn';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
 import { appRules } from '../../../packages/kit/src/rules';
 
@@ -99,58 +100,40 @@ async function automationItems() {
 }
 
 export function createLauncher() {
+  // Changes to Android apps run as turns in this instance (Android's install answers, Stop, Undo).
+  hookAndroidTurns();
   return {
     appCopies: {
       acknowledged: () => native().appCopyAcknowledged(),
       acknowledge: () => native().acknowledgeAppCopies(),
       refusal: (pkg: string) => native().appCopyRefusal(pkg),
-      edit: async (
-        pkg: string,
-        text: string,
-        user?: number,
-        progress?: (step: 'opening' | 'editing' | 'building' | 'repairing') => void,
-        confirm?: (changes: string[]) => Promise<boolean>,
-      ) => {
+      /**
+       * Changes an ordinary Android app (its copy) as a normal turn: the bar shows it, home is
+       * never blocked (runtime/androidTurn.ts). Returns the turn's requestId at once.
+       */
+      change: (pkg: string, name: string, text: string, user?: number) => {
         if (hatchEngine.status().engine !== 'v2') throw new Error('App copies need Hatch’s built-in engine.');
-        progress?.('opening');
-        const id = await native().beginAppCopy(pkg, user ?? null, text);
-        // A manifest change the person must see first (ManifestDiff.kt): built only after a yes.
-        const build = async () => {
-          const first = await native().buildAppCopy(id, null);
-          if (first.ready) return true;
-          if (!confirm || !(await confirm(first.changes))) return false;
-          progress?.('building');
-          return (await native().buildAppCopy(id, first.fingerprint)).ready;
-        };
-        try {
-          progress?.('editing');
-          let result = await engine.editApkCopy(id, text);
-          if (!result.changed) return { answer: result.answer, ready: false };
-          progress?.('building');
-          let built: boolean;
-          try {
-            built = await build();
-          } catch (error) {
-            progress?.('repairing');
-            result = await engine.editApkCopy(id, text, error instanceof Error ? error.message : 'The app build failed.');
-            progress?.('building');
-            built = await build();
-          }
-          return built ? { answer: result.answer, ready: true } : { answer: result.answer, ready: false, declined: true };
-        } finally {
-          await native().discardAppCopy(id).catch(() => {});
-        }
+        return changeAndroidApp({ pkg: originalOf(pkg), name, text, user, from: null });
       },
-      install: (pkg: string) => native().installAppCopy(pkg),
+      install: (pkg: string) => native().installAppCopy(pkg, null, null),
       revert: (pkg: string) => native().revertAppCopy(pkg),
       redo: (pkg: string) => native().redoAppCopy(pkg),
       takeAssist: () => native().takeAppCopyAssist(),
       dictate: () => native().dictateAppCopy(),
     },
     apps: {
-      list: (opts?: { all?: boolean }) => native().listApps(opts ?? null),
+      list: async (opts?: { all?: boolean }) => {
+        const rows = await native().listApps(opts ?? null);
+        if (!opts?.all) rememberApps(rows);
+        return rows;
+      },
       icon: (pkg: string, opts?: Parameters<NonNullable<typeof HatchLauncher>['icon']>[1]) => native().icon(pkg, opts ?? null),
-      launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => native().launch(pkg, opts ?? null),
+      launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => {
+        // Opened by any route: a changed Android app's ready or needs line goes, as for Hatch apps.
+        const id = engine.androidAppId(originalOf(pkg));
+        if (engine.getState().appStatus.some((e) => e.appId === id && e.state !== 'working')) engine.dismissStatus(id);
+        return native().launch(pkg, opts ?? null);
+      },
       shortcuts: (pkg: string, opts?: { user?: number; size?: number; shape?: string }) => native().shortcuts(pkg, opts ?? null),
       launchShortcut: (pkg: string, id: string, opts?: { user?: number; rect?: Rect | null }) => native().launchShortcut(pkg, id, opts ?? null),
       pinShortcut: (pkg: string, id: string, pinned: boolean, user?: number) => native().pinShortcut(pkg, id, pinned, user ?? null),

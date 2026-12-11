@@ -85,6 +85,8 @@
 //   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
 //                                         clears its ready or needs line, appStatus.mjs)
 //   {type:"seen", appId}               (the owner dismissed the app's ready or needs line in the bar)
+//   {type:"androidTurn", op, requestId, ...}  a change to an ordinary Android app, run by the window
+//                                      that asked, reported as a normal turn (androidTurns.mjs)
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
@@ -126,6 +128,7 @@ import { AfterUpdate } from './afterUpdate.mjs';
 import { ExpiryClock, checkSet } from './expiry.mjs';
 import { S } from './strings.mjs';
 import { editApkCopy } from './apkCopy.mjs';
+import { AndroidTurns, isAndroidApp } from './androidTurns.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -177,12 +180,20 @@ const broadcast = (msg) => {
 // Apps being worked on, ready, or needing the owner, for when they moved away (appStatus.mjs).
 const status = new AppStatus({
   file: path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'app-status.json'),
-  exists: (id) => apps.isApp(id),
+  exists: (id) => isAndroidApp(id) || apps.isApp(id),
   notify: () => statusNotify(),
   onChange: (items) => broadcast({ type: 'appStatus', items }),
   // The v2 engine (EngineV2.kt) reads these lines and posts or cancels the Android notification.
   onNotice: (n) => console.log(`@@hatch:notice ${JSON.stringify(n)}`),
 }).load();
+
+// Changes to ordinary Android apps run as turns too (androidTurns.mjs): every window and AppStatus hear them.
+const androidTurns = new AndroidTurns({
+  broadcast: (m) => {
+    broadcast(m);
+    status.observe(m);
+  },
+});
 
 /** home/ui.json status.notify: the owner can turn the notifications off by asking (default on). */
 function statusNotify() {
@@ -347,7 +358,9 @@ async function handle(ws, msg) {
       engine.prompt(msg, (m) => (m.type === 'action' ? send(ws, m) : broadcast(m))).catch((e) => log('prompt failed', e));
       return;
     case 'cancel':
-      return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
+      return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: androidTurns.cancel(msg.requestId) || engine.cancel(msg.requestId) });
+    case 'androidTurn':
+      return androidTurns.handle(ws, msg);
     case 'editApkCopy': {
       const { requestId } = msg;
       const reply = (body) => send(ws, { type: 'apkCopyEdited', requestId, ...body });
@@ -356,8 +369,11 @@ async function handle(ws, msg) {
         return reply({ error: 'Sign in to Claude in Hatch first.' });
       }
       const release = holdWake();
+      // Stop in the bar ends the Claude run of the turn it belongs to (msg.turn).
+      const abort = new AbortController();
+      if (typeof msg.turn === 'string') androidTurns.attach(msg.turn, abort);
       try {
-        return reply(await editApkCopy(msg));
+        return reply(await editApkCopy({ ...msg, signal: abort.signal }));
       } catch (error) {
         return reply({ error: error.code ? 'This app edit is unavailable.' : error.message });
       } finally {
@@ -736,7 +752,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message() });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: [...engine.liveTurns(), ...androidTurns.list()], ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message() });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');
@@ -754,6 +770,7 @@ async function main() {
       clients.delete(ws);
       runners.delete(ws);
       status.dropWindow(ws);
+      androidTurns.dropWindow(ws);
     });
   });
   // After the login check (a signed-out phone gets "Sign in" on the screen, not a failed turn), check every app.

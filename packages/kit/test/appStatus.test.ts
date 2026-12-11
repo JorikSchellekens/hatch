@@ -40,3 +40,13 @@ test('work nobody asked for is never the line', () => {
   expect(statusSummary(items)).toEqual({ top: items[0], others: 0, working: 0 });
   expect(statusSummary([items[1]])).toBeNull();
 });
+
+test('statusIdOf: mini-apps by id; Android apps by their original package, copy or not, so the ring stays on one tile', async () => {
+  const { statusIdOf } = await import('../src/appStatus');
+  expect(statusIdOf({ type: 'mini', id: 'tip' })).toBe('tip');
+  // Before the copy exists: the original's row.
+  expect(statusIdOf({ type: 'app', package: 'de.danoeh.antennapod' })).toBe('android:de.danoeh.antennapod');
+  // After install the copy's row stands in for it (CopyCatalog): the same id.
+  expect(statusIdOf({ type: 'app', package: 'dev.hatch.copy.c0123', copyOf: 'de.danoeh.antennapod' })).toBe('android:de.danoeh.antennapod');
+  expect(statusIdOf({ type: 'shortcut', package: 'x.y' })).toBe(null);
+});

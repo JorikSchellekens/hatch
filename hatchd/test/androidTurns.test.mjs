@@ -1,0 +1,111 @@
+// Changes to ordinary Android apps as normal turns (hatchd/src/androidTurns.mjs),
+// and what AppStatus makes of them. `bun test hatchd/test/androidTurns.test.mjs`.
+import { expect, test } from 'bun:test';
+import { AndroidTurns, androidAppId, isAndroidApp } from '../src/androidTurns.mjs';
+import { AppStatus } from '../src/appStatus.mjs';
+
+const PKG = 'de.danoeh.antennapod';
+const APP = 'android:de.danoeh.antennapod';
+
+function make() {
+  const sent = [];
+  let t = 1000;
+  const status = new AppStatus({ now: () => ++t, timers: null, exists: (id) => isAndroidApp(id) });
+  const turns = new AndroidTurns({
+    broadcast: (m) => {
+      sent.push(m);
+      status.observe(m);
+    },
+    timers: null,
+  });
+  const states = () => Object.fromEntries(status.list().map((e) => [e.appId, e.why ? `${e.state}:${e.why}` : e.state]));
+  return { turns, status, sent, states, types: () => sent.map((m) => m.type) };
+}
+
+const start = (extra = {}) => ({ type: 'androidTurn', op: 'start', requestId: 'r1', pkg: PKG, name: 'AntennaPod', text: 'rename the tab', summary: 'Looking at your app…', ...extra });
+
+test('ids', () => {
+  expect(androidAppId(PKG)).toBe(APP);
+  expect(isAndroidApp(APP)).toBe(true);
+  expect(isAndroidApp('android:../x')).toBe(false);
+  expect(isAndroidApp('notes')).toBe(false);
+});
+
+test('a change runs as a turn: started, its steps, done; the icon works then is ready', () => {
+  const { turns, sent, states, types } = make();
+  turns.handle('w1', start());
+  expect(sent[0]).toEqual({ type: 'started', requestId: 'r1', appId: APP, name: 'AntennaPod', text: 'rename the tab', summary: 'Looking at your app…', isNew: false });
+  expect(states()).toEqual({ [APP]: 'working' });
+  expect(turns.list()).toEqual([{ requestId: 'r1', appId: APP, name: 'AntennaPod', text: 'rename the tab', summary: 'Looking at your app…', isNew: false }]);
+  turns.handle('w1', { type: 'androidTurn', op: 'step', requestId: 'r1', summary: 'Getting AntennaPod ready…' });
+  // The same line again is not news.
+  turns.handle('w1', { type: 'androidTurn', op: 'step', requestId: 'r1', summary: 'Getting AntennaPod ready…' });
+  turns.handle('w1', { type: 'androidTurn', op: 'step', requestId: 'r1', summary: 'Android asks once to install it', detached: true });
+  expect(types()).toEqual(['started', 'tool', 'tool']);
+  turns.handle(null, { type: 'androidTurn', op: 'done', requestId: 'r1', commit: 'abc123def', answer: 'Renamed it.' });
+  expect(sent.at(-1)).toEqual({ type: 'done', requestId: 'r1', appId: APP, name: 'AntennaPod', commit: 'abc123def', answer: 'Renamed it.', stopped: false });
+  expect(states()).toEqual({ [APP]: 'ready' });
+  expect(turns.list()).toEqual([]);
+});
+
+test('the change adds permissions: the bar asks, the answer goes to every window, the turn works on', () => {
+  const { turns, sent } = make();
+  turns.handle('w1', start());
+  turns.handle('w1', { type: 'androidTurn', op: 'choose', requestId: 'r1', question: 'This change lets AntennaPod: use the camera', options: [{ pick: 'yes', label: 'Allow and change' }, { pick: 'no', label: "Don't change" }] });
+  expect(sent.at(-1)).toMatchObject({ type: 'choose', requestId: 'r1', appId: APP, options: [{ pick: 'yes' }, { pick: 'no' }] });
+  turns.handle('w2', { type: 'androidTurn', op: 'choice', requestId: 'r1', pick: 'yes' });
+  expect(sent.slice(-2).map((m) => m.type)).toEqual(['androidChoice', 'started']);
+  expect(sent.at(-2)).toEqual({ type: 'androidChoice', requestId: 'r1', pick: 'yes' });
+});
+
+test('a failure is needs you with the plain reason; Stop ends the Claude run and leaves nothing', () => {
+  const { turns, sent, states } = make();
+  turns.handle('w1', start());
+  turns.handle('w1', { type: 'androidTurn', op: 'error', requestId: 'r1', message: "Hatch doesn't change banking or payment apps" });
+  expect(sent.at(-1)).toMatchObject({ type: 'error', requestId: 'r1', appId: APP, message: "Hatch doesn't change banking or payment apps" });
+  expect(states()).toEqual({ [APP]: 'needs:failed' });
+
+  turns.handle('w1', start({ requestId: 'r2' }));
+  let aborted = false;
+  turns.attach('r2', { abort: () => (aborted = true) });
+  expect(turns.cancel('r2')).toBe(true);
+  expect(aborted).toBe(true);
+  expect(sent.at(-1)).toEqual({ type: 'done', requestId: 'r2', appId: APP, name: 'AntennaPod', commit: null, stopped: true });
+  expect(states()).toEqual({});
+  expect(turns.cancel('r2')).toBe(false);
+});
+
+test('the window running it closes: a reconnect claims it back; otherwise it stopped halfway; waiting for the installer is nobody\'s', () => {
+  const { turns, sent, states } = make();
+  turns.handle('w1', start());
+  turns.dropWindow('w1');
+  turns.handle('w2', start());
+  turns.interruptOrphans();
+  expect(states()).toEqual({ [APP]: 'working' });
+  expect(sent.filter((m) => m.type === 'started').length).toBe(1);
+  turns.dropWindow('w2');
+  turns.interruptOrphans();
+  expect(sent.at(-1)).toMatchObject({ type: 'error', requestId: 'r1', message: 'It stopped before it was done. Your app is as it was.' });
+  expect(states()).toEqual({ [APP]: 'needs:failed' });
+
+  turns.handle('w3', start({ requestId: 'r3' }));
+  turns.handle('w3', { type: 'androidTurn', op: 'step', requestId: 'r3', summary: 'Android asks once to install it', detached: true });
+  turns.dropWindow('w3');
+  turns.interruptOrphans();
+  expect(turns.has('r3')).toBe(true);
+});
+
+test('done for a turn hatchd no longer knows (it restarted while Android installed): it still ends as ready', () => {
+  const { turns, states, types } = make();
+  turns.handle(null, { type: 'androidTurn', op: 'done', requestId: 'r9', pkg: PKG, name: 'AntennaPod', commit: 'abcdef12' });
+  expect(types()).toEqual(['started', 'done']);
+  expect(states()).toEqual({ [APP]: 'ready' });
+});
+
+test('bad ids and packages are ignored', () => {
+  const { turns, sent } = make();
+  turns.handle('w1', start({ requestId: '../../x y' }));
+  turns.handle('w1', start({ pkg: 'nodots' }));
+  turns.handle('w1', { type: 'androidTurn', op: 'step', requestId: 'nope', summary: 'x' });
+  expect(sent).toEqual([]);
+});

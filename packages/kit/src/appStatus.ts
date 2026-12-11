@@ -78,6 +78,18 @@ export function getAppStatus(id: string): AppStatusItem | null {
   return byId.get(id) ?? null;
 }
 
+/**
+ * The status id an icon shows: a mini-app's own id; for an ordinary Android
+ * app, "android:<package>" of the original (a copy's row carries copyOf), so
+ * the ring stays on the same tile when the copy takes the original's place
+ * (hatchd androidTurns.mjs).
+ */
+export function statusIdOf(item: { type: string; id?: string; package?: string; copyOf?: string }): string | null {
+  if (item.type === 'mini') return item.id ?? null;
+  if (item.type === 'app' && item.package) return `android:${item.copyOf ?? item.package}`;
+  return null;
+}
+
 const RANK: Record<AppStatusState, number> = { needs: 0, ready: 1, working: 2 };
 
 /**

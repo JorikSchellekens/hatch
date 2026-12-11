@@ -39,7 +39,7 @@ Hatch handles the build and Android installer. Finish with a brief description o
 
 const editing = new Set();
 
-export async function editApkCopy({ id, text, buildError }) {
+export async function editApkCopy({ id, text, buildError, signal }) {
   const job = jobDir(id);
   const prompt = typeof text === 'string' ? text.trim().slice(0, 4000) : '';
   if (!prompt || editing.has(id)) throw new Error('This edit is already running or has no request.');
@@ -58,7 +58,8 @@ export async function editApkCopy({ id, text, buildError }) {
     : prompt;
   editing.add(id);
   try {
-    const run = await claudeOnce(job, args, { input, timeoutMs: 180000 });
+    const run = await claudeOnce(job, args, { input, timeoutMs: 180000, signal });
+    if (signal?.aborted) throw new Error('Stopped.');
     let report;
     try { report = JSON.parse(run.stdout); } catch {}
     if (run.code !== 0 || report?.is_error || typeof report?.result !== 'string') {

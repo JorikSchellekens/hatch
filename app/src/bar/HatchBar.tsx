@@ -44,6 +44,7 @@ import { restScrim, withAlpha } from './restScrim';
 import { LinearGradient } from 'expo-linear-gradient';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
+import { openAndroidApp } from '../runtime/androidTurn';
 import { openTarget, type OpenTarget } from '../runtime/openIntent';
 import { installDataReport } from '../runtime/dataReport';
 import { installActions } from '../runtime/actionHost';
@@ -703,6 +704,11 @@ export default function HatchBar({
       engine.dismissStatus(away.appId);
       setText(away.retryText);
       openTyping();
+      return;
+    }
+    // A changed Android app opens itself (its copy), and its line goes, as for Hatch apps.
+    if (engine.isAndroidApp(away.appId)) {
+      openAndroidApp(away.appId);
       return;
     }
     try {
@@ -1428,7 +1434,7 @@ export default function HatchBar({
         {view.kind === 'choosing' ? (
           <View style={[styles.row, { gap: t.space.sm, marginBottom: B.chipsGap }]}>
             {view.options.map((o) => (
-              <Chip key={o.pick} label={o.label} onPress={() => engine.ask(view.turn.text, null, o.pick as 'new' | 'home', view.turn.requestId)} />
+              <Chip key={o.pick} label={o.label} onPress={() => engine.choose(view.turn, o.pick)} />
             ))}
           </View>
         ) : null}
