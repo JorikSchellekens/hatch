@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.8.21';
+export const VERSION = '0.8.23';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -39,6 +39,9 @@ function claudeCommand() {
 
 export const config = {
   root,
+  // hatchd's own entry file (one bundled file on the phone): the checks and Claude's
+  // check tool start it again with --check-app / --check-mcp. HATCHD_ENTRY: tests.
+  entry: process.env.HATCHD_ENTRY || process.argv[1],
   apps: path.join(root, 'apps'),
   logs: path.join(root, 'logs'),
   // Written by termux/start.sh from the token Hatch passes in RUN_COMMAND. It sits

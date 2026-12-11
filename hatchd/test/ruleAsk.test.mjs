@@ -23,8 +23,8 @@ test('answers: Read only, in the private media folder, values cleaned for the la
   expect(fs.existsSync(seen.cwd)).toBe(true);
   const at = (flag) => seen.args[seen.args.indexOf(flag) + 1];
   expect(at('--tools')).toBe('Read');
-  expect(at('--allowedTools')).toBe('Read');
-  expect(at('--add-dir')).toBe(seen.cwd);
+  expect(at('--permission-mode')).toBe('dontAsk');
+  expect(JSON.parse(at('--settings')).permissions.allow.every((r) => r.startsWith('Read(//'))).toBe(true);
   expect(seen.args).not.toContain('--dangerously-skip-permissions');
   const schema = JSON.parse(at('--json-schema'));
   expect(Object.keys(schema.properties).sort()).toEqual(['end', 'skip', 'start', 'title']);

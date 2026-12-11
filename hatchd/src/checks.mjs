@@ -5,6 +5,7 @@
 // pack takes a few hundred MB (Mac: 300 to 600 MB RSS, 2026-12-06) that hatchd
 // should not keep.
 import { spawn } from 'node:child_process';
+import { config } from './config.mjs';
 
 const TIMEOUT_MS = Number(process.env.HATCH_CHECK_TIMEOUT_MS || 180000);
 
@@ -26,14 +27,14 @@ export async function runCheckAppCli(dir) {
  * Resolves {typecheck, worklets, ms} (each {ok, text} or {skipped}), or
  * {error} when the child could not run. Never rejects.
  */
-export function staticChecks(appDir) {
+export function staticChecks(appDir, { entry = config.entry } = {}) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let out = '';
     let err = '';
     let p;
     try {
-      p = spawn(process.execPath, [process.argv[1], '--check-app', appDir], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      p = spawn(process.execPath, [entry, '--check-app', appDir], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     } catch (e) {
       return resolve({ error: String(e?.message || e) });
     }

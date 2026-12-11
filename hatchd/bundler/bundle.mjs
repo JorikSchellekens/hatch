@@ -153,7 +153,7 @@ function buildError(e, appDir, cwd) {
  * broken edit never replaces a working bundle (SPEC 6.2). `verify(code)` may
  * return {ok:false, error} to reject a bundle that built but is not usable.
  */
-export async function bundleApp(appDir, { minify = false, verify, banner } = {}) {
+export async function bundleApp(appDir, { minify = false, verify, banner, dryRun = false } = {}) {
   const t0 = Date.now();
   const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
   const entry = path.join(appDir, manifest.entry || 'index.tsx');
@@ -211,6 +211,8 @@ export async function bundleApp(appDir, { minify = false, verify, banner } = {})
   }
   // The app's own worker (app.json "worker"), for Hatch's Bare process.
   const worker = manifest.worker ? await buildWorker(appDir, manifest.worker, { cwd, minify }) : null;
+  // dryRun (Claude's hatch check tool): build and check, but write nothing, so nothing goes live.
+  if (dryRun) return { ms: Date.now() - t0, bytes: Buffer.byteLength(code), workletFiles: stats.workletFiles, workerBytes: worker ? Buffer.byteLength(worker) : 0 };
   const distDir = path.join(appDir, 'dist');
   fs.mkdirSync(distDir, { recursive: true });
   if (worker) {

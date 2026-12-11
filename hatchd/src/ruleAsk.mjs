@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeOnce } from './claude.mjs';
+import { claudeOnce, readOnlyPolicy } from './claude.mjs';
 import { turnModel } from './config.mjs';
 
 const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
@@ -80,7 +80,7 @@ export async function ruleAsk({ prompt, rule, fields, notifications = null, run 
     `(dates and times as YYYY-MM-DDTHH:MM in the phone's local time). If there is nothing for this automation to do, answer {"skip": true}.\n\n` +
     `${prompt}${notificationsBlock(notifications)}`;
   const { model } = turnModel();
-  const args = ['-p', ...(model ? ['--model', model] : []), '--output-format', 'json', '--json-schema', JSON.stringify(answerSchema(names)), '--tools', 'Read', '--allowedTools', 'Read', '--add-dir', dir, '--no-session-persistence', text];
+  const args = ['-p', ...(model ? ['--model', model] : []), '--output-format', 'json', '--json-schema', JSON.stringify(answerSchema(names)), ...readOnlyPolicy(dir), '--no-session-persistence', text];
   try {
     const r = await run(dir, args, { timeoutMs: ASK_TIMEOUT_MS });
     const j = JSON.parse(r.stdout);

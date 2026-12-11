@@ -129,6 +129,9 @@ import { S } from './strings.mjs';
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
 if (process.argv[2] === '--check-app') await runCheckAppCli(process.argv[3]);
+// `hatchd --check-mcp <dir>`: Claude's hatch check tool (checkTool.mjs), a stdio
+// MCP server the claude CLI starts for one turn's app folder. It never returns.
+if (process.argv[2] === '--check-mcp') await (await import('./checkTool.mjs')).serveCheckTool(process.argv[3]);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Which engine runs this hatchd: "v2" (inside Hatch, set by EngineV2.kt) or "termux".

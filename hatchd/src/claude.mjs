@@ -1,11 +1,107 @@
 // The claude CLI, driven headless (SPEC 4.1, 4.2). Flags verified against
-// Claude Code 2.1.337 on 2026-12-05 (see PROGRESS.md):
+// Claude Code 2.1.337 (see PROGRESS.md):
 //   claude -p --input-format stream-json --output-format stream-json --verbose
-//          (--session-id <uuid> | --resume <uuid>) --dangerously-skip-permissions
+//          (--session-id <uuid> | --resume <uuid>) <turnPolicy(): the walls>
 // One warm process per app reads user messages (one JSON line each) from
 // stdin and answers each with a stream of events ending in a "result" event.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { config, claudeArgv, claudeEnv, turnModel } from './config.mjs';
+
+// ---- the walls (design/BLANK_SLATE.md, disagreement 1) ----------------------------------------
+// Claude runs as the same Linux user that owns the grants, the person key, the
+// engine token and the Claude sign-in, so what a turn may touch is set here by
+// the CLI's own permission rules, which the CLI enforces whatever the model was
+// told (hatchd/test/walls.test.mjs runs a fooled model against the real CLI):
+// - no shell and no web: the only tools are Read, Edit, Write, Glob, Grep and
+//   Hatch's check tool (checkTool.mjs), so no command can run;
+// - dontAsk: anything not allowed below is refused as a tool error Claude sees,
+//   never a prompt, so a headless turn cannot hang on one;
+// - --setting-sources '': no settings file on disk can widen this;
+// - writes only to the apps tree (an app from someone else: its own folder) and
+//   theme.json; reads only in Hatch's folder; never Hatch's private storage
+//   (grants, person key), the engine token, the Claude sign-in or settings, git
+//   internals, any app's .hatch/ or the engine's own code.
+// What this cannot stop: a bug in the CLI's rules. The strong wall is a second
+// Linux user for Claude (the maintainer APK, BLANK_SLATE Phase 1 bet 1).
+
+/** Every spelling of a path the CLI might compare: as given, resolved, and /sdcard vs /storage/emulated/0. */
+function spellings(p) {
+  const out = new Set([path.resolve(p)]);
+  try {
+    out.add(fs.realpathSync(p));
+  } catch {}
+  for (const q of [...out]) {
+    const m = /^\/sdcard(\/.*)?$/.exec(q);
+    if (m) out.add('/storage/emulated/0' + (m[1] || ''));
+    const n = /^\/storage\/emulated\/0(\/.*)?$/.exec(q);
+    if (n) out.add('/sdcard' + (n[1] || ''));
+  }
+  return [...out];
+}
+
+/** Permission rules for absolute paths ("//" + the path, gitignore-style patterns). */
+const rule = (tool, p, tail = '') => spellings(p).map((q) => `${tool}(/${q}${tail})`);
+
+/** The tools a turn has; Bash, WebFetch, WebSearch, agents and the rest are not offered at all. */
+export const TURN_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
+export const CHECK_TOOL_NAME = 'mcp__hatch__check';
+
+/** The CLI arguments that set what one app's turn may do. */
+export function turnPolicy({ appId, dir, received = false }) {
+  const root = config.root;
+  const apps = config.apps;
+  const priv = process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch');
+  const home = os.homedir();
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const engineCode = config.entry ? path.dirname(path.resolve(config.entry)) : null;
+  const allow = [
+    CHECK_TOOL_NAME,
+    // Reads: Hatch's folder (the apps, sdk types, logs, theme, shipped home). An app
+    // from someone else reads only its folder and what CLAUDE.md sends it to.
+    ...(received
+      ? [
+          ...rule('Read', dir, '/**'),
+          ...rule('Read', path.join(apps, 'CLAUDE.md')),
+          ...rule('Read', path.join(apps, 'PREFERENCES.md')),
+          ...rule('Read', path.join(root, 'theme.json')),
+          ...rule('Read', path.join(root, 'sdk'), '/**'),
+          ...rule('Read', path.join(config.logs, `${appId}.log`)),
+        ]
+      : rule('Read', root, '/**')),
+    // Writes: the owner's apps (a request may change several, SPEC "Changing other
+    // apps"), or only its own folder for an app from someone else; plus the two
+    // shared files the system prompt names.
+    ...(received ? rule('Edit', dir, '/**') : rule('Edit', apps, '/**')),
+    ...rule('Edit', path.join(apps, 'PREFERENCES.md')),
+    ...rule('Edit', path.join(root, 'theme.json')),
+  ];
+  const secret = [priv, config.tokenFile, path.join(claudeDir, '.credentials.json'), path.join(home, '.claude.json')];
+  const deny = [
+    'Bash', 'WebFetch', 'WebSearch',
+    ...secret.flatMap((p) => [...rule('Read', p), ...rule('Edit', p), ...rule('Read', p, '/**'), ...rule('Edit', p, '/**')]),
+    // Settings Claude could widen its own permissions with, at any level.
+    ...rule('Edit', claudeDir, '/settings*.json'),
+    ...rule('Edit', root, '/**/.claude/**'),
+    // git internals (a hook runs as hatchd at the next commit) and Hatch's own files in every app.
+    ...rule('Edit', root, '/**/.git/**'),
+    ...rule('Edit', apps, '/**/.hatch/**'),
+    ...(engineCode ? rule('Edit', engineCode, '/**') : []),
+  ];
+  const settings = { permissions: { allow, deny, defaultMode: 'dontAsk' } };
+  const mcp = { mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [config.entry, '--check-mcp', dir] } } };
+  return [
+    '--permission-mode', 'dontAsk',
+    '--tools', TURN_TOOLS.join(','),
+    '--setting-sources', '',
+    '--settings', JSON.stringify(settings),
+    '--strict-mcp-config',
+    '--mcp-config', JSON.stringify(mcp),
+    ...(received ? [] : ['--add-dir', root]),
+  ];
+}
 
 const SYSTEM_APPEND = (appId, { received = false } = {}) =>
   `You are building and changing the Hatch mini-app "${appId}". Your working directory is its folder. ` +
@@ -44,6 +140,16 @@ export function interpret(m) {
   return out;
 }
 
+/**
+ * The walls for a one-shot call that may only read one folder (a rule's background
+ * question reads the pictures in rules/media; its prompt carries notification text
+ * anyone can send, so it is the most exposed call hatchd makes).
+ */
+export function readOnlyPolicy(dir) {
+  const settings = { permissions: { allow: rule('Read', dir, '/**'), deny: ['Bash', 'WebFetch', 'WebSearch'], defaultMode: 'dontAsk' } };
+  return ['--permission-mode', 'dontAsk', '--tools', 'Read', '--setting-sources', '', '--settings', JSON.stringify(settings), '--strict-mcp-config'];
+}
+
 /** A warm streaming claude process for one app. */
 export class ClaudeProcess {
   constructor({ appId, dir, sessionId, resume, received = false }) {
@@ -72,7 +178,7 @@ export class ClaudeProcess {
       '--output-format', 'stream-json',
       '--verbose',
       this.resume ? '--resume' : '--session-id', this.sessionId,
-      '--dangerously-skip-permissions',
+      ...turnPolicy({ appId: this.appId, dir: this.dir, received: this.received }),
       '--append-system-prompt', SYSTEM_APPEND(this.appId, { received: this.received }),
     ];
     const { model, effort } = turnModel();

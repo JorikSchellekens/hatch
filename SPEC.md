@@ -300,8 +300,10 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 - **Warm sessions:** for the app on screen and up to 2 recently used ones, hatchd keeps a live process open in streaming mode:
 
   ```
-  claude -p --input-format stream-json --output-format stream-json --verbose --resume <uuid> --dangerously-skip-permissions
+  claude -p --input-format stream-json --output-format stream-json --verbose --resume <uuid> <the walls>
   ```
+
+  The walls (hatchd/src/claude.mjs `turnPolicy`, tested by hatchd/test/walls.test.mjs against the real CLI): never `--dangerously-skip-permissions`. `--permission-mode dontAsk` (anything not allowed is a tool error, never a prompt), `--tools Read,Edit,Write,Glob,Grep` (no shell, no web), `--setting-sources ''`, and `--settings` rules: writes only to `apps/` (an app from someone else: its own folder), `PREFERENCES.md` and `theme.json`; reads only in Hatch's folder; denied always: Hatch's private storage (grants, person key), the engine token, the Claude sign-in and settings, any `.claude/`, `.git/` or app `.hatch/`, the engine's code. Checks during a turn go through the MCP tool `mcp__hatch__check` (`hatchd --check-mcp <dir>`, a dry run that writes nothing).
 
   Follow-up prompts are written to its stdin, so there's no start-up cost per edit. Idle processes close after 10 minutes. If streaming input isn't supported, fall back to one `claude -p --resume` process per turn.
 - **Long histories:** Claude Code compacts them on its own.

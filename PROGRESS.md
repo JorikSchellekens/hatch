@@ -1211,6 +1211,12 @@
   "Overnight".
 
 ## Done
+### Walls hold against a fooled Claude (2026-12-11, fix/walls, hatchd 0.8.23)
+- design/BLANK_SLATE.md disagreement 1: Claude ran with `--dangerously-skip-permissions` and Bash as the user that owns the grants and the person key. hatchd/test/walls.test.mjs runs the real CLI (2.1.337 pinned, and 2.1.345) against a local fake Messages API playing a fooled model, with a fake key and a fresh HOME (no login used). Before: it wrote a grants file (Write and Bash), the grants mirror, project and user settings and a git hook, read the person key, the engine token and the Claude sign-in, wrote engine.json, HOME and the engine's code, and curled a local server. After: all refused as tool errors, no hang; own-app write/read/edit, PREFERENCES.md, theme.json, another own app, sdk types, ../CLAUDE.md, Glob, auto memory and the check tool still work; an app from someone else cannot read or write other apps. ../CLAUDE.md is still loaded with `--setting-sources ''`.
+- Rule questions (ruleAsk, notification text in the prompt) had `--allowedTools Read` (any file): now `readOnlyPolicy`, reads only rules/media; tested live too.
+- New MCP tool `mcp__hatch__check` (hatchd/src/checkTool.mjs, `hatchd --check-mcp <dir>`): dry-run bundle + smoke, typecheck, UI-thread rule; writes nothing.
+- Mac, CLI 2.1.337 with a fake API, 8 cold turns each of Write+Read+Edit: 8/8 both, medians 1201/1300 ms before vs 1725/1023 ms after (noise larger than any difference). Harness 311/311 and review 14/14 before and after.
+- Not stopped by this: a bug in the CLI's rules; Claude writing auto memory that later turns read. The strong wall is a second Linux user (maintainer APK).
 ### Swapshop: the friends' app store ships built in (2026-12-10, feat/swapshop)
 - New built-in app `apps-default/swapshop` (rebuild of the owner's phone-made "Shelf"; different id, Shelf untouched). One group per shop; each person opts apps in to their plank; friends tap Get, which opens Hatch's own "Add it?" (`device.openUrl`). Putting up uses `hatch.share.link`; icons go in the record as data URIs (144 px, 96 px over 24,000 base64 chars). Mac-rendered 144 px tiles were 18,500 to 22,300 chars; phone sizes are logged ("icon <id> <px> <chars>") and need measuring on the S23.
 - "Got it" by link identity: `miniApps.list()` entries now carry `shareId` (the /a/ id of the link a received app came from).
@@ -1880,6 +1886,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- Walls (hatchd 0.8.23): a real turn on the phone with the new flags (CLI 2.1.337 linux-arm64-musl): that turns still succeed without Bash, that `/sdcard` vs `/storage/emulated/0` paths match the rules, the extra start time of the `hatchd --check-mcp` process per warm Claude, and how long `mcp__hatch__check` takes.
 - Groups: hole punching between two phones on mobile data (CGNAT) and phone to Mac; reconnect
   after a Wi-Fi to mobile switch; throughput phone to phone; that addons load from
   nativeLibraryDir with LD_LIBRARY_PATH; RSS of the groups process and of a worker; time from
