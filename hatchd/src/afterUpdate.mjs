@@ -23,7 +23,6 @@
 //   and Rescue.
 // - message(): {type:"updateFix", ...}, broadcast on every change and sent
 //   in hello, which the screens subscribe to (live status line included).
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundleApp } from '../bundler/bundle.mjs';
@@ -374,10 +373,9 @@ export class AfterUpdate {
   }
 }
 
-function blobAt(commit, file) {
-  return new Promise((resolve) =>
-    execFile('git', ['-c', 'safe.directory=*', 'show', `${commit}:${file}`], { cwd: config.apps, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout))
-  );
+async function blobAt(commit, file) {
+  const r = await git.git(['show', `${commit}:${file}`], { allowFail: true, buffer: true });
+  return r.ok ? r.stdout : null;
 }
 
 /** What Claude is told about a failed check. */

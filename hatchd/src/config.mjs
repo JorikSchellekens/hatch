@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.8.22';
+export const VERSION = '0.8.24';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -80,6 +80,17 @@ export function turnModel() {
 }
 
 /** Environment for every claude child: no paid-API fallbacks (SPEC 4.1). */
+/**
+ * `env` with safe.directory=* as environment config (GIT_CONFIG_COUNT: command scope, like
+ * -c), so git trusts Hatch's repos whoever owns them, also in the git a git starts and the
+ * git Claude runs. Unchanged when it is there already.
+ */
+export function gitSafeEnv(env) {
+  const n = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10) || 0;
+  for (let i = 0; i < n; i++) if (env[`GIT_CONFIG_KEY_${i}`] === 'safe.directory' && env[`GIT_CONFIG_VALUE_${i}`] === '*') return env;
+  return { ...env, GIT_CONFIG_COUNT: String(n + 1), [`GIT_CONFIG_KEY_${n}`]: 'safe.directory', [`GIT_CONFIG_VALUE_${n}`]: '*' };
+}
+
 export function claudeEnv() {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -91,7 +102,7 @@ export function claudeEnv() {
   // Claude Code's auto memory stays on (owner 2026-12-08: memory across apps is useful). It sits
   // at the git root, <root>/apps, so all apps share one (measured 2026-12-08); Forget everything
   // leaves it alone.
-  return env;
+  return gitSafeEnv(env);
 }
 
 /** Full argv for a claude invocation in `cwd`. */

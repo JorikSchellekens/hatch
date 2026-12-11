@@ -306,6 +306,12 @@ object EngineV2 {
     "GIT_EXEC_PATH" to binDir.path,
     "GIT_TEMPLATE_DIR" to File(engineDir, "git-templates").path,
     "GIT_CONFIG_NOSYSTEM" to "1",
+    // Every git under hatchd (its own, the ones git starts, Claude's) trusts Hatch's repos whoever
+    // owns their files: "dubious ownership" stopped a built-in app update (build 264). hatchd's
+    // git wrapper adds the same (hatchd config.mjs gitSafeEnv).
+    "GIT_CONFIG_COUNT" to "1",
+    "GIT_CONFIG_KEY_0" to "safe.directory",
+    "GIT_CONFIG_VALUE_0" to "*",
     "ESBUILD_BINARY_PATH" to File(binDir, "esbuild").path,
     "HATCH_RESOLV_CONF" to resolvConf.path,
     "HATCH_CLAUDE_BIN" to claudeBin.path,

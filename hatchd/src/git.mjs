@@ -1,24 +1,32 @@
-// One git repo at <root>/apps (SPEC 4.3). Every call passes
-// safe.directory=* because /sdcard is owned by another uid on Android.
+// One git repo at <root>/apps (SPEC 4.3). Every git hatchd runs goes through
+// git() below: the repo is owned by another uid on Android (/sdcard, or files an
+// older engine wrote), and git refuses such a repo ("dubious ownership") unless
+// safe.directory says otherwise. It is passed twice: -c for this git, and as
+// environment config (gitSafeEnv) for every git that one starts in turn.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from './config.mjs';
+import { config, gitSafeEnv } from './config.mjs';
 
 const IGNORE = '.hatch/\ndist/\nnode_modules/\n';
 
-export function git(args, { cwd = config.apps, allowFail = false } = {}) {
+/**
+ * Runs git. Resolves {ok, code, stdout, stderr}; rejects on failure unless allowFail.
+ * buffer: stdout as a Buffer (file contents), not text.
+ */
+export function git(args, { cwd = config.apps, allowFail = false, buffer = false } = {}) {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
       ['-c', 'safe.directory=*', '-c', 'core.fileMode=false', ...args],
-      { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      { cwd, maxBuffer: 16 * 1024 * 1024, encoding: buffer ? 'buffer' : 'utf8', env: gitSafeEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0' }) },
       (err, stdout, stderr) => {
         if (err && !allowFail) {
-          err.message = `git ${args[0]}: ${(stderr || err.message).trim()}`;
+          err.message = `git ${args[0]}: ${(String(stderr) || err.message).trim()}`;
           return reject(err);
         }
-        resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) });
+        const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+        resolve({ ok: !err, code, stdout: buffer ? stdout : String(stdout), stderr: String(stderr) });
       }
     );
   });

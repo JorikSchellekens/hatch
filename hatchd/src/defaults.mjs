@@ -34,7 +34,6 @@
 //   waits (stamp `waiting`), and Changes offers to try again. The owner's
 //   changes are never lost: an app they deleted stays deleted, a file they
 //   deleted stays deleted, their own files stay.
-import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -360,10 +359,8 @@ async function findBase(id, f, known) {
   if (!shippedHashes.length) return null;
   for (const h of await blobsInHistory(id, f)) {
     if (!shippedHashes.includes(h)) continue;
-    const r = await new Promise((resolve) =>
-      execFile('git', ['-c', 'safe.directory=*', 'cat-file', 'blob', h], { cwd: config.apps, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout))
-    );
-    if (r) return r;
+    const r = await git.git(['cat-file', 'blob', h], { allowFail: true, buffer: true });
+    if (r.ok) return r.stdout;
   }
   return null;
 }
@@ -375,16 +372,13 @@ function mergeText(dir, ours, base, theirs) {
   fs.writeFileSync(o, ours);
   fs.writeFileSync(b, base);
   fs.writeFileSync(t, theirs);
-  const args = ['-c', 'safe.directory=*', 'merge-file', '-p', '--diff3', ...MERGE_LABELS.flatMap((l) => ['-L', l]), o, b, t];
-  return new Promise((resolve, reject) =>
-    execFile('git', args, { cwd: dir, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      fs.rmSync(dir, { recursive: true, force: true });
-      const code = err ? err.code : 0;
-      // Exit code = number of conflicts (capped at 127); negative or other errors are real failures.
-      if (typeof code === 'number' && code >= 0 && code < 128) return resolve({ text: stdout, conflicts: code });
-      reject(new Error(`git merge-file: ${String(stderr || err?.message).trim()}`));
-    })
-  );
+  const args = ['merge-file', '-p', '--diff3', ...MERGE_LABELS.flatMap((l) => ['-L', l]), o, b, t];
+  return git.git(args, { cwd: dir, allowFail: true, buffer: true }).then((r) => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    // Exit code = number of conflicts (capped at 127); negative or other errors are real failures.
+    if (r.code >= 0 && r.code < 128) return { text: r.stdout, conflicts: r.code };
+    throw new Error(`git merge-file: ${r.stderr.trim() || `exit ${r.code}`}`);
+  });
 }
 
 const isPlainObject = (x) => x && typeof x === 'object' && !Array.isArray(x);
