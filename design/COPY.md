@@ -424,7 +424,7 @@ as the person named it.
 | `bar.away.signin` | Sign in to finish {name} |
 | `bar.away.limit` | {name} is waiting for Claude |
 | `bar.away.open` | Open |
-| `bar.away.tryAgain` | Try again (puts the words back in the bar) |
+| `bar.away.tryAgain` | Try again (a new app: puts the words back in the bar; an Android app whose first copy failed: runs the change again) |
 | `bar.away.a11yOpen` | {line}. Open it |
 | `bar.away.dismiss` | Dismiss (accessibility action; a sideways or downward swipe on the pill does the same) |
 

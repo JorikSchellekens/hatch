@@ -14,6 +14,7 @@ import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
 import { changeAndroidApp, hook as hookAndroidTurns, originalOf, rememberApps } from './androidTurn';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
+import { statusOpened } from '../../../packages/kit/src/appStatus';
 import { appRules } from '../../../packages/kit/src/rules';
 
 export type MiniApp = {
@@ -104,8 +105,8 @@ export function createLauncher() {
   hookAndroidTurns();
   return {
     appCopies: {
-      acknowledged: () => native().appCopyAcknowledged(),
-      acknowledge: () => native().acknowledgeAppCopies(),
+      acknowledged: (pkg: string) => native().appCopyAcknowledged(pkg),
+      acknowledge: (pkg: string) => native().acknowledgeAppCopy(pkg),
       refusal: (pkg: string) => native().appCopyRefusal(pkg),
       /**
        * Changes an ordinary Android app (its copy) as a normal turn: the bar shows it, home is
@@ -130,8 +131,7 @@ export function createLauncher() {
       icon: (pkg: string, opts?: Parameters<NonNullable<typeof HatchLauncher>['icon']>[1]) => native().icon(pkg, opts ?? null),
       launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => {
         // Opened by any route: a changed Android app's ready or needs line goes, as for Hatch apps.
-        const id = engine.androidAppId(originalOf(pkg));
-        if (engine.getState().appStatus.some((e) => e.appId === id && e.state !== 'working')) engine.dismissStatus(id);
+        statusOpened(engine.androidAppId(originalOf(pkg)));
         return native().launch(pkg, opts ?? null);
       },
       shortcuts: (pkg: string, opts?: { user?: number; size?: number; shape?: string }) => native().shortcuts(pkg, opts ?? null),

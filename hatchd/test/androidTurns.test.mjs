@@ -109,3 +109,18 @@ test('bad ids and packages are ignored', () => {
   turns.handle('w1', { type: 'androidTurn', op: 'step', requestId: 'nope', summary: 'x' });
   expect(sent).toEqual([]);
 });
+
+test('a first copy that failed: its line offers Try again, and stays (nothing to open)', () => {
+  const { turns, sent, status } = make();
+  turns.handle('w1', start());
+  turns.handle('w1', { type: 'androidTurn', op: 'error', requestId: 'r1', message: "Android couldn't install it. Your app is as it was.", retry: true });
+  expect(sent.at(-1)).toMatchObject({ type: 'error', appId: APP, retry: true });
+  expect(status.get(APP)).toMatchObject({ state: 'needs', why: 'failed', retry: true, text: 'rename the tab' });
+  // Trying again starts fresh: no retry left over.
+  turns.handle('w1', start({ requestId: 'r2' }));
+  expect(status.get(APP)?.retry).toBeUndefined();
+  // A later change that fails is an ordinary failure (the copy is there to open).
+  turns.handle('w1', { type: 'androidTurn', op: 'error', requestId: 'r2', message: 'no' });
+  expect(sent.at(-1).retry).toBeUndefined();
+  expect(status.get(APP)?.retry).toBeUndefined();
+});

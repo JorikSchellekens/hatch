@@ -49,6 +49,8 @@ class HatchLauncherModule : Module() {
 
   /** One-time note the person accepted before their first copy (review fix 6), kept on this phone only. */
   private fun copyPrefs() = context.getSharedPreferences("hatch_app_copies", Context.MODE_PRIVATE)
+  private fun acknowledged(pkg: String) =
+    copyPrefs().contains(ACK_PREFIX + pkg) || ApkCopies.records(context).any { it.original == pkg || it.copyId == pkg }
 
   private fun copier(promise: Promise, op: String, args: Bundle, result: (Bundle) -> Any?) {
     ApkCopyClient.call(context, op, args) { reply ->
@@ -98,10 +100,13 @@ class HatchLauncherModule : Module() {
     // ---- app copies (ApkCopies; the work runs in ApkCopyService's process) ----
     // Each step resolves later from the copier's reply, so a decode or build that takes
     // minutes never holds Expo's queue for listApps or icons.
-    Function("appCopyAcknowledged") { copyPrefs().contains(ACK_KEY) }
-    Function("acknowledgeAppCopies") { copyPrefs().edit().putLong(ACK_KEY, System.currentTimeMillis()).apply() }
+    // The "starts fresh" note: once per app, before its first copy, until the person accepts it
+    // (per app, not once per phone: build 264 never showed it, a one-time flag from build 260 had
+    // already been set). An app that has a copy already is past its first copy.
+    Function("appCopyAcknowledged") { pkg: String -> acknowledged(pkg) }
+    Function("acknowledgeAppCopy") { pkg: String -> copyPrefs().edit().putLong(ACK_PREFIX + pkg, System.currentTimeMillis()).apply() }
     AsyncFunction("beginAppCopy") { pkg: String, user: Double?, request: String, promise: Promise ->
-      if (!copyPrefs().contains(ACK_KEY)) {
+      if (!acknowledged(pkg)) {
         promise.reject("ERR_APP_COPY_ACK", "Read and accept the note about copies first.", null)
         return@AsyncFunction
       }
@@ -675,7 +680,7 @@ class HatchLauncherModule : Module() {
   companion object {
     private const val TAG = "HatchLauncher"
     private const val APP_COPY_SPEECH = 0x4811
-    private const val ACK_KEY = "acknowledged_at"
+    private const val ACK_PREFIX = "acknowledged:"
     private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     const val REQ_HOME_ROLE = 0x4810
   }

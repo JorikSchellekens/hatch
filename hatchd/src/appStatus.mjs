@@ -218,7 +218,7 @@ export class AppStatus {
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
         if (e.unasked || (this.onScreen(appId) && !m.removed)) return this.#drop(appId);
-        this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed });
+        this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed, ...(m.retry ? { retry: true } : null) });
         return;
       }
       case 'restored':

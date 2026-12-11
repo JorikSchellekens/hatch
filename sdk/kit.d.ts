@@ -408,11 +408,17 @@ declare module '@hatch/kit' {
     t: number;
     /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
     unasked?: boolean;
+    /** An Android app's first copy failed: no copy to open, so its line offers Try again. */
+    retry?: boolean;
   };
   export type AppStatusLook = { working: 'ring' | 'none'; ready: 'dot' | 'ring' | 'none'; bar: boolean; notify: boolean };
   export const APP_STATUS_LOOK: AppStatusLook;
   /** Host only (the Hatch bar keeps it up to date). */
   export function setAppStatus(items: AppStatusItem[], look?: AppStatusLook): void;
+  /** Host only: called when an icon opens an app with a ready or needs mark. */
+  export function setStatusOpened(fn: ((id: string) => void) | null): void;
+  /** An icon opened the app behind this status id (launchItem does it): its ready or needs mark goes. */
+  export function statusOpened(id: string | null): void;
   /** One app's state (working, ready until opened or 12 hours, needs you until opened), or null. */
   export function useAppStatus(id: string | null | undefined): AppStatusItem | null;
   export function useAppStatuses(): { items: AppStatusItem[]; look: AppStatusLook };

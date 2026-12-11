@@ -95,3 +95,8 @@ test('a sideways or downward slide past the cancel distance dismisses; up or sho
   expect(isDismissFling(70, 70, 64)).toBe(false);
   expect(isDismissFling(0, -70, 64)).toBe(false);
 });
+
+test('an Android app whose first copy failed: Try again (no copy to open), with the words and name to run again', () => {
+  const line = awayLine([item('android:de.danoeh.antennapod', 'AntennaPod', 'needs', 1, { why: 'failed', retry: true, text: 'make play bigger' })], none);
+  expect(line).toMatchObject({ text: "AntennaPod: that change didn't work", action: 'retry', actionLabel: 'Try again', retryText: 'make play bigger', name: 'AntennaPod' });
+});

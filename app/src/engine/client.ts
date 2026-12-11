@@ -938,7 +938,7 @@ export const androidPackage = (appId: string) => appId.slice(ANDROID_PREFIX.leng
 
 type AndroidHandlers = {
   /** Try again: the same request again. */
-  retry(turn: Turn): string | null;
+  retry(turn: Pick<Turn, 'appId' | 'name' | 'text' | 'from'>): string | null;
   /** Undo: put back the version before this change. Null when there is none. */
   undo(turn: Turn, doneText?: string): string | null;
 };
@@ -947,6 +947,16 @@ let androidHandlers: AndroidHandlers | null = null;
 export function setAndroidHandlers(h: AndroidHandlers | null) {
   androidHandlers = h;
 }
+/**
+ * Try again from a failed first copy's line (no copy to open): the words asked last time,
+ * as a new turn shown on home's bar. Null when this window can't run it.
+ */
+export function retryAndroidApp(appId: string, name: string, text: string): string | null {
+  if (!isAndroidApp(appId) || !androidHandlers || !text.trim()) return null;
+  dismissStatus(appId);
+  return androidHandlers.retry({ appId, name, text, from: null });
+}
+
 export function canUndoAndroid(): boolean {
   return androidHandlers !== null;
 }
@@ -972,9 +982,10 @@ export function androidChoose(requestId: string, question: string, options: { pi
   send({ type: 'androidTurn', op: 'choose', requestId, question, options });
 }
 
-export function androidEnd(requestId: string, end: { pkg?: string; name?: string; commit?: string | null; answer?: string; error?: string; why?: 'checks' | null; stopped?: boolean }) {
-  if (end.error) send({ type: 'androidTurn', op: 'error', requestId, pkg: end.pkg, name: end.name, message: end.error, why: end.why ?? null });
-  else send({ type: 'androidTurn', op: 'done', requestId, pkg: end.pkg, name: end.name, commit: end.commit ?? null, answer: end.answer ?? '', stopped: end.stopped === true });
+/** retry: a first copy failed (no copy to open); its line offers Try again instead of Open. */
+export function androidEnd(requestId: string, end: { pkg?: string; name?: string; text?: string; commit?: string | null; answer?: string; error?: string; why?: 'checks' | null; stopped?: boolean; retry?: boolean }) {
+  if (end.error) send({ type: 'androidTurn', op: 'error', requestId, pkg: end.pkg, name: end.name, text: end.text, message: end.error, why: end.why ?? null, ...(end.retry ? { retry: true } : null) });
+  else send({ type: 'androidTurn', op: 'done', requestId, pkg: end.pkg, name: end.name, text: end.text, commit: end.commit ?? null, answer: end.answer ?? '', stopped: end.stopped === true });
 }
 
 /** A chip of the bar's question: an Android change's question goes back to the window running it. */

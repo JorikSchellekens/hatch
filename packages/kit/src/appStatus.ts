@@ -27,6 +27,11 @@ export type AppStatusItem = {
   t: number;
   /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
   unasked?: boolean;
+  /**
+   * The first copy of an Android app failed: there is no copy to open, so the line offers
+   * Try again (not Open), and opening the original does not clear it.
+   */
+  retry?: boolean;
 };
 
 /** home/ui.json "status": how it looks. Hatch fills in defaults and checks every value. */
@@ -88,6 +93,24 @@ export function statusIdOf(item: { type: string; id?: string; package?: string; 
   if (item.type === 'mini') return item.id ?? null;
   if (item.type === 'app' && item.package) return `android:${item.copyOf ?? item.package}`;
   return null;
+}
+
+let onOpened: ((id: string) => void) | null = null;
+
+/** Host only: an app with a ready or needs mark was opened from an icon (tell hatchd it was seen). */
+export function setStatusOpened(fn: ((id: string) => void) | null): void {
+  onOpened = fn;
+}
+
+/**
+ * An icon opened the app behind `id` (statusIdOf): its ready or needs mark goes, as when
+ * a Hatch app's window shows. Android apps have no Hatch window to say so. A failed first
+ * copy stays (its line is Try again; opening the original is not seeing it).
+ */
+export function statusOpened(id: string | null): void {
+  const e = id ? byId.get(id) : null;
+  if (!e || e.state === 'working' || e.retry) return;
+  onOpened?.(e.appId);
 }
 
 const RANK: Record<AppStatusState, number> = { needs: 0, ready: 1, working: 2 };

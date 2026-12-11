@@ -137,8 +137,9 @@ type Events = {
 
 declare class HatchLauncherNative extends NativeModule<Events> {
   listApps(opts?: { all?: boolean } | null): Promise<InstalledApp[]>;
-  appCopyAcknowledged(): boolean;
-  acknowledgeAppCopies(): void;
+  /** The person accepted the "starts fresh" note for this app (or it has a copy already). */
+  appCopyAcknowledged(pkg: string): boolean;
+  acknowledgeAppCopy(pkg: string): void;
   /** Why Hatch won't change this app (banking, copy checks, system app), or null. */
   appCopyRefusal(pkg: string): Promise<string | null>;
   beginAppCopy(pkg: string, user: number | null, request: string): Promise<string>;

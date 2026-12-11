@@ -5,10 +5,11 @@
 // permissions, and ends in Done with Undo; the icon carries the ring.
 // - Hatch won't change some apps (banking, apps that check for copies): that
 //   shows the moment the sheet opens, before anyone types.
-// - The first change on this phone shows one honest note first: the app's own
-//   version starts fresh, Android asks once, the original stays.
+// - The first change to each app shows one honest note first, until it is
+//   accepted: the app's own version starts fresh, Android asks once, the
+//   original stays.
 import React from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton, Text, useTheme } from '@hatch/kit';
 import hatch from 'hatch';
@@ -36,7 +37,7 @@ export const T = {
  */
 export async function startCopyChange(target: CopyTarget): Promise<'started' | 'ask'> {
   const text = target.prompt?.trim();
-  if (!text || !projects.change || !projects.acknowledged()) return 'ask';
+  if (!text || !projects.change || !projects.acknowledged(target.pkg)) return 'ask';
   const refused = await projects.refusal?.(target.pkg).catch(() => null);
   if (refused) return 'ask';
   projects.change(target.pkg, target.name, text, target.user);
@@ -47,9 +48,17 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = React.useState(target.prompt ?? '');
-  const [noted, setNoted] = React.useState(() => projects.acknowledged());
+  const [noted, setNoted] = React.useState(() => projects.acknowledged(target.pkg));
   const [note, setNote] = React.useState<string | null>(null);
   const [speaking, setSpeaking] = React.useState(false);
+  // Above the keyboard. Not KeyboardAvoidingView: in this Modal over home (edge to edge) it left
+  // the sheet under the keys (phone test, build 264). As the Hatch bar does: the keyboard's
+  // height, plus the navigation bar Android leaves out of it, minus what the window already
+  // shrank by for it.
+  const kb = useKeyboardHeight(insets.bottom);
+  const [tallest, setTallest] = React.useState(0);
+  const [height, setHeight] = React.useState(0);
+  const lift = kb > 0 ? Math.max(0, kb - Math.max(0, tallest - height)) : 0;
   // Guardrails first, before anyone types (phone test 2026-12-11: Revolut was refused only after submit).
   // undefined: still checking; null: Hatch may change it; text: why not.
   const [refused, setRefused] = React.useState<string | null | undefined>(undefined);
@@ -105,7 +114,7 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
           title={T.firstOk}
           disabled={refused === undefined}
           onPress={() => {
-            projects.acknowledge();
+            projects.acknowledge(target.pkg);
             setNoted(true);
           }}
         />
@@ -143,22 +152,51 @@ export function AppCopy({ target, onClose }: { target: CopyTarget; onClose: () =
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel={T.close} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={onClose} />
-      <KeyboardAvoidingView behavior="padding" style={styles.bottom} pointerEvents="box-none">
+      <View
+        style={styles.bottom}
+        pointerEvents="box-none"
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          setHeight(h);
+          setTallest((m) => Math.max(m, h));
+        }}
+      >
         <View
           style={{
             backgroundColor: t.colors.surfaceContainerHigh,
             borderTopLeftRadius: t.radius.lg,
             borderTopRightRadius: t.radius.lg,
             padding: t.space.lg,
-            paddingBottom: insets.bottom + t.space.lg,
+            paddingBottom: (lift > 0 ? 0 : insets.bottom) + t.space.lg,
+            marginBottom: lift,
             gap: t.space.md,
           }}
         >
           {body}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
+}
+
+/** The keyboard's height (0 when hidden); Android reports it without the navigation bar under it. */
+function useKeyboardHeight(navBar: number): number {
+  const [kb, setKb] = React.useState(0);
+  const nav = React.useRef(navBar);
+  nav.current = Platform.OS === 'android' ? navBar : 0;
+  React.useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height + nav.current));
+    const change = Keyboard.addListener('keyboardDidChangeFrame', (e) => {
+      if (e.endCoordinates.height > 0) setKb(e.endCoordinates.height + nav.current);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKb(0));
+    return () => {
+      show.remove();
+      change.remove();
+      hide.remove();
+    };
+  }, []);
+  return kb;
 }
 
 const styles = StyleSheet.create({
