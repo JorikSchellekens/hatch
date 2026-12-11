@@ -576,9 +576,9 @@ function updateDefaults() {
       run: (id, job) => engine.queued(id, job),
       finish: (args) => engine.resolveUpdate(args),
     })
-    .then((results) => {
+    .then(async (results) => {
       // Built-in apps come without .hatch/glyph.json: check their icon.svg once (DESIGN 8).
-      const icons = refreshStaleGlyphs(config.apps, config.root);
+      const icons = await refreshStaleGlyphs(config.apps, config.root);
       if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });

@@ -3,6 +3,7 @@ package dev.hatch.runtime
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -54,15 +56,30 @@ import kotlin.math.sqrt
  * size and centred by its bounds; else the Material Symbol; else the letter.
  * The tile is the same in light and dark mode (dark is 4 tones lower), like
  * any other app's icon. `icons.style` "flat" is the earlier look above.
+ *
+ * Free icons (owner 2026-12-11): icon.svg can be anything. hatchd decides from the
+ * file (hatchd/src/iconart.mjs iconMode) and renders what the phone cannot:
+ * - glyph, plain filled shapes: `paths`, drawn here as above;
+ * - glyph with strokes, text, transforms...: `mask` (.hatch/glyph-mask.png, white
+ *   on clear, 24 units across) and its ink `bounds`, drawn as the mark;
+ * - full (its own colours): `image` (.hatch/icon-full.png, 512 px), the whole
+ *   icon. Here it only gets the system's icon shape (AdaptiveIconDrawable), the
+ *   same in light and dark like any other app's icon.
  */
 object AppIcon {
   data class GlyphPath(val path: Path, val opacity: Float)
   data class Style(val tile: Boolean, val gradient: Float, val depth: Float, val glyphs: Boolean) {
     val key get() = "$tile|$gradient|$depth|$glyphs"
   }
-  data class Spec(val name: String, val icon: String?, val color: String?, val glyph: List<GlyphPath>? = null, val glyphSrc: String? = null, val style: Style = DEFAULT_STYLE) {
-    /** Everything that changes the picture, for caches. */
-    val stamp get() = "r$RECIPE|$name|$icon|$color|${glyphSrc ?: ""}|${style.key}"
+  /** The app's own icon from .hatch/glyph.json: exactly one of paths, mask (with bounds) or art. */
+  data class Own(val src: String, val paths: List<GlyphPath>? = null, val mask: File? = null, val bounds: RectF? = null, val art: File? = null) {
+    val kind get() = if (art != null) "full" else if (mask != null) "mask" else "paths"
+  }
+  data class Spec(val name: String, val icon: String?, val color: String?, val own: Own? = null, val style: Style = DEFAULT_STYLE) {
+    val glyph get() = own?.paths
+    val glyphSrc get() = own?.src
+    /** Everything that changes the picture, for caches (the svg's sha1 changes with any redraw). */
+    val stamp get() = "r$RECIPE|$name|$icon|$color|${own?.let { "${it.kind}:${it.src}" } ?: ""}|${style.key}"
   }
 
   /** Bump when the tile's picture changes, so cached PNGs are drawn again. */
@@ -94,10 +111,11 @@ object AppIcon {
   }
 
   /**
-   * The app's own glyph: .hatch/glyph.json written by hatchd after it checked
-   * icon.svg. Only while it passed and still describes the icon.svg on disk.
+   * The app's own icon: .hatch/glyph.json written by hatchd after it checked
+   * icon.svg. Only while it passed and still describes the icon.svg on disk, and
+   * the picture it names is there.
    */
-  fun glyph(id: String): Pair<String, List<GlyphPath>>? {
+  fun glyph(id: String): Own? {
     val dir = HatchPaths.appDir(id)
     val svg = File(dir, "icon.svg")
     val json = File(dir, ".hatch/glyph.json")
@@ -107,6 +125,13 @@ object AppIcon {
       if (!j.optBoolean("ok")) return null
       val sha = MessageDigest.getInstance("SHA-1").digest(svg.readBytes()).joinToString("") { "%02x".format(it) }
       if (j.optString("src") != sha) return null
+      // Only hatchd's own file names, inside .hatch/.
+      fun picture(key: String): File? = j.optString(key).takeIf { Regex("[a-z-]+\\.png").matches(it) }?.let { File(dir, ".hatch/$it") }?.takeIf { it.isFile }
+      if (j.optString("mode") == "full") return picture("image")?.let { Own(sha, art = it) }
+      if (j.has("mask")) {
+        val b = j.getJSONArray("bounds")
+        return picture("mask")?.let { Own(sha, mask = it, bounds = RectF(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())) }
+      }
       val arr = j.getJSONArray("paths")
       val out = (0 until arr.length()).map { i ->
         val p = arr.getJSONObject(i)
@@ -114,7 +139,7 @@ object AppIcon {
         if (p.optBoolean("evenOdd")) path.fillType = Path.FillType.EVEN_ODD
         GlyphPath(path, p.optDouble("opacity", 1.0).toFloat().coerceIn(0.25f, 1f))
       }
-      if (out.isEmpty()) null else sha to out
+      if (out.isEmpty()) null else Own(sha, paths = out)
     } catch (_: Exception) {
       null
     }
@@ -157,13 +182,11 @@ object AppIcon {
     if (manifest == null) return Spec(fallbackName ?: id, null, fallbackColor, style = st)
     return try {
       val j = JSONObject(manifest)
-      val g = if (st.glyphs) glyph(id) else null
       Spec(
         j.optString("name").ifBlank { fallbackName ?: id },
         j.optString("icon").ifBlank { null },
         j.optString("color").ifBlank { fallbackColor },
-        g?.second,
-        g?.first,
+        if (st.glyphs) glyph(id) else null,
         st,
       )
     } catch (_: Exception) {
@@ -199,8 +222,36 @@ object AppIcon {
     )
   }
 
-  fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap =
-    if (spec.style.tile) renderTile(ctx, spec, size, dark) else renderFlat(ctx, spec, size, dark)
+  fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap {
+    spec.own?.art?.let { art -> renderFull(ctx, art, size)?.let { return it } }
+    // A full icon whose picture cannot be read draws the house tile with the symbol.
+    val s = if (spec.own?.art != null) spec.copy(own = null) else spec
+    return if (s.style.tile) renderTile(ctx, s, size, dark) else renderFlat(ctx, s, size, dark)
+  }
+
+  /**
+   * A full icon: hatchd's 512 px picture of icon.svg fills the visible 72 units of
+   * the adaptive icon, and the system's shape masks it. Halved step by step, then
+   * filtered to `size`, so fine lines do not alias at small sizes.
+   */
+  private fun renderFull(ctx: Context, art: File, size: Int): Bitmap? {
+    var bmp = BitmapFactory.decodeFile(art.path) ?: return null
+    while (bmp.width / 2 >= size) {
+      val half = Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true)
+      bmp.recycle()
+      bmp = half
+    }
+    val layer = (size * 108f / 72f).toInt()
+    val inset = (layer - size) / 2f
+    val bg = Bitmap.createBitmap(layer, layer, Bitmap.Config.ARGB_8888)
+    Canvas(bg).drawBitmap(bmp, null, RectF(inset, inset, inset + size, inset + size), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    bmp.recycle()
+    val adaptive = AdaptiveIconDrawable(BitmapDrawable(ctx.resources, bg), ColorDrawable(Color.TRANSPARENT))
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    adaptive.setBounds(0, 0, size, size)
+    adaptive.draw(Canvas(out))
+    return out
+  }
 
   private fun renderTile(ctx: Context, spec: Spec, size: Int, dark: Boolean): Bitmap {
     val k = tileColors(spec, dark)
@@ -244,8 +295,37 @@ object AppIcon {
     return out
   }
 
-  /** The glyph centred in a `layer`-sized canvas: own drawing, Material Symbol, or letter. */
+  /** The glyph centred in a `layer`-sized canvas: own drawing (paths or mask), Material Symbol, or letter. */
   private fun drawGlyph(ctx: Context, c: Canvas, p: Paint, spec: Spec, size: Int, layer: Int, glyphScale: Float, fit: Boolean = false) {
+    val mask = spec.own?.mask?.let { BitmapFactory.decodeFile(it.path) }
+    val mb = spec.own?.bounds
+    if (mask != null && mb != null) {
+      // Same placement as the paths below, from hatchd's ink bounds (glyph.mjs fitBounds).
+      val s: Float
+      val cx: Float
+      val cy: Float
+      if (fit) {
+        val w = max(1f, mb.width())
+        val h = max(1f, mb.height())
+        s = size * min(0.44f / sqrt(w * h), 0.56f / max(w, h))
+        cx = mb.centerX()
+        cy = mb.centerY()
+      } else {
+        s = size * glyphScale / 24f
+        cx = 12f
+        cy = 12f
+      }
+      val left = layer / 2f - cx * s
+      val top = layer / 2f - cy * s
+      val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(p.color, PorterDuff.Mode.SRC_IN)
+        alpha = p.alpha
+      }
+      c.drawBitmap(mask, null, RectF(left, top, left + 24f * s, top + 24f * s), mp)
+      mask.recycle()
+      return
+    }
+    mask?.recycle()
     val own = spec.glyph
     if (own != null) {
       c.save()

@@ -1,27 +1,42 @@
-// An app's own icon glyph (SPEC 6.1, DESIGN 8): Claude draws `icon.svg` in the app
-// folder, a 24 x 24 glyph made of paths (and circles, ellipses, rects). hatchd checks
-// it here after every turn and writes the result for the phone:
+// An app's own icon (SPEC 6.1, DESIGN 8): Claude draws `icon.svg` in the app folder.
+// It can be anything (owner 2026-12-11). The file decides the kind (iconart.mjs iconMode):
 //
-//   .hatch/glyph.json   {src, paths:[{d, opacity, evenOdd}], ok, problems, coverage, legible}
-//   .hatch/icon.png     a 192 px preview of the icon in the house style, for Claude to look at
+//   glyph  one ink, no colours (the default, the easy path): Hatch draws it in white
+//          on the app's gradient tile, sized and centred for it
+//   full   its own colours or gradients: the SVG is the whole icon; the phone only
+//          applies the system's icon shape
+//
+// hatchd checks it after every turn and writes the result for the phone:
+//
+//   .hatch/glyph.json      {src, mode, ok, problems, notes, ...}
+//                          glyph: paths:[{d, opacity, evenOdd}] (drawn natively), or
+//                                 mask + bounds when it needs resvg (strokes, text, ...)
+//                          full:  image (icon-full.png)
+//   .hatch/glyph-mask.png  the glyph as white on clear, 256 px for its 24-unit box
+//   .hatch/icon-full.png   a full icon at 512 px
+//   .hatch/icon.png        a 192 px preview of the icon as the phone draws it, for Claude
 //
 // `d` is normalized to absolute M, L, C and Z in 24-unit space, so the native side
 // (AppIcon.kt) needs no SVG parser. `src` is the sha1 of icon.svg: the phone only
-// draws the glyph while it matches, so an Undo that brings back an older icon.svg
-// never shows a stale glyph. A glyph that fails a check is not drawn: the icon
-// falls back to app.json `icon` (a Material Symbol), then the first letter.
+// draws the icon while it matches, so an Undo that brings back an older icon.svg
+// never shows a stale one. Only an icon that cannot render (iconart.mjs sanitize:
+// does not parse, scripts, pictures, links outside the file, over 200 KB) is not
+// drawn: the icon falls back to app.json `icon` (a Material Symbol), then the
+// first letter. Everything else (coverage, small-size legibility, corners) is a
+// note for Claude, and the icon is drawn as it is.
 //
-// "Validated at small size": the glyph is rasterized at 96 px, then averaged down to
-// 24 px (about its size on the home screen at 1x). It must cover a sensible part of
-// its box and most of its ink must land in pixels that are at least half covered,
-// which hairlines and fine detail do not.
+// "Validated at small size": a glyph is rasterized at 96 px, then averaged down to
+// 24 px (about its size on the home screen at 1x). Notes when it covers too little
+// or too much of its box, or most of its ink lands in pixels less than half
+// covered (hairlines and fine detail). A full icon is judged at 48 px (fullAdvice).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { ART, fullAdvice, iconMode, loadRenderer, maskSquircle, parses, renderSquare, rendererError, sanitize } from './iconart.mjs';
 
+/** Advice for a glyph, never a refusal. */
 export const LIMITS = {
-  maxBytes: 12000,
   maxShapes: 16,
   /** Ink as a share of the 24 x 24 box (measured on Material Symbols: 12 % to 45 %). */
   coverage: [0.06, 0.6],
@@ -166,19 +181,25 @@ function rectPath(x, y, w, h, rx, ry) {
  * icon.svg text to normalized shapes in 24-unit space. Throws with a plain
  * reason (shown to Claude) when the file is not a glyph Hatch can draw.
  */
+const native = (msg) => Object.assign(new Error(msg), { native: true });
+
+/**
+ * icon.svg text to normalized shapes in 24-unit space, for the phone to draw
+ * natively. Throws when the glyph needs more than plain filled shapes
+ * (`e.native`: then resvg draws it as a mask instead) or draws nothing.
+ */
 export function parseGlyph(svg) {
   const text = String(svg);
-  if (text.length > LIMITS.maxBytes) throw new Error(`icon.svg is ${text.length} bytes; keep it under ${LIMITS.maxBytes}`);
   const root = /<svg\b[^>]*>/i.exec(text);
   if (!root) throw new Error('icon.svg has no <svg> element');
   const vb = (attr(root[0], 'viewBox') || '0 0 24 24').trim().split(/[\s,]+/).map(Number);
-  if (vb.length !== 4 || vb.some((v) => !Number.isFinite(v)) || vb[2] <= 0 || Math.abs(vb[2] - vb[3]) > 1e-6) throw new Error('icon.svg needs a square viewBox, like "0 0 24 24"');
+  if (vb.length !== 4 || vb.some((v) => !Number.isFinite(v)) || vb[2] <= 0 || Math.abs(vb[2] - vb[3]) > 1e-6) throw native('icon.svg needs a square viewBox, like "0 0 24 24"');
   const scale = 24 / vb[2];
   const body = text.slice(root.index + root[0].length);
   const banned = /<(image|text|use|foreignObject|script|style|filter|mask|clipPath|pattern|linearGradient|radialGradient|polygon|polyline|line)\b/i.exec(body);
-  if (banned) throw new Error(`icon.svg uses <${banned[1]}>: use only <path>, <circle>, <ellipse> and <rect>, filled (no strokes, gradients or text)`);
-  if (/\btransform\s*=/.test(body)) throw new Error('icon.svg uses transform: write the coordinates directly');
-  if (/\bstroke\s*=\s*["'](?!none)/i.test(body) || /stroke-width/i.test(body)) throw new Error('icon.svg uses strokes: draw filled shapes (outline a line by drawing it as a thin filled shape)');
+  if (banned) throw native(`icon.svg uses <${banned[1]}>: use only <path>, <circle>, <ellipse> and <rect>, filled (no strokes, gradients or text)`);
+  if (/\btransform\s*=/.test(body)) throw native('icon.svg uses transform: write the coordinates directly');
+  if (/\bstroke\s*=\s*["'](?!none)/i.test(body) || /stroke-width/i.test(body)) throw native('icon.svg uses strokes: draw filled shapes (outline a line by drawing it as a thin filled shape)');
   const shapes = [];
   for (const m of body.matchAll(/<(path|circle|ellipse|rect)\b[^>]*>/gi)) {
     const tag = m[0];
@@ -197,14 +218,13 @@ export function parseGlyph(svg) {
     try {
       segs = parsePathData(d);
     } catch (e) {
-      throw new Error(`icon.svg path data does not parse: ${e.message}`);
+      throw native(`icon.svg path data does not parse: ${e.message}`);
     }
     const tx = (v, k) => (v - vb[k]) * scale;
     const out = segs.map((s) => ({ type: s.type, pts: s.pts.map((v, j) => +tx(v, j % 2).toFixed(3)) }));
     shapes.push({ segs: out, opacity, evenOdd });
   }
-  if (!shapes.length) throw new Error('icon.svg draws nothing (no filled <path>, <circle>, <ellipse> or <rect>)');
-  if (shapes.length > LIMITS.maxShapes) throw new Error(`icon.svg has ${shapes.length} shapes; use at most ${LIMITS.maxShapes}`);
+  if (!shapes.length) throw native('icon.svg draws nothing (no filled <path>, <circle>, <ellipse> or <rect>)');
   return shapes;
 }
 
@@ -280,9 +300,15 @@ export function rasterize(shapes, n) {
   return cov;
 }
 
-/** The checks: coverage, bounds and small-size legibility. */
+/** The glyph's advice: coverage, bounds and small-size legibility (notes, never refusals). */
 export function measure(shapes) {
-  const hi = rasterize(shapes, 96);
+  const m = measureCoverage(rasterize(shapes, 96));
+  if (shapes.length > LIMITS.maxShapes) m.notes.push(`it has ${shapes.length} separate shapes; a glyph reads best with 2 to 4 bold ones`);
+  return m;
+}
+
+/** As measure, from a 96 x 96 coverage map (0..1) of the 24-unit box. */
+export function measureCoverage(hi) {
   let ink = 0;
   let minX = 96, minY = 96, maxX = -1, maxY = -1;
   for (let k = 0; k < hi.length; k++) if (hi[k] > 0.02) {
@@ -301,12 +327,12 @@ export function measure(shapes) {
   }
   const legible = all ? solid / all : 0;
   const bounds = maxX < 0 ? null : [minX / 4, minY / 4, (maxX + 1) / 4, (maxY + 1) / 4];
-  const problems = [];
-  if (coverage < LIMITS.coverage[0]) problems.push(`the glyph is too faint at icon size (it fills ${Math.round(coverage * 100)} % of its box; aim for 15 to 45 %): make the shapes bolder or bigger`);
-  if (coverage > LIMITS.coverage[1]) problems.push(`the glyph is too heavy (it fills ${Math.round(coverage * 100)} % of its box; aim for 15 to 45 %): leave more open space`);
-  if (bounds && (bounds[0] < LIMITS.safe[0] || bounds[1] < LIMITS.safe[0] || bounds[2] > LIMITS.safe[1] || bounds[3] > LIMITS.safe[1])) problems.push('the glyph touches the edge of its 24 x 24 box: keep it inside 2..22');
-  if (legible < LIMITS.legible) problems.push(`too much fine detail to read at icon size (${Math.round(legible * 100)} % of it survives at 24 px; needs ${Math.round(LIMITS.legible * 100)} %): use fewer, thicker parts, nothing thinner than 2 units`);
-  return { coverage: +coverage.toFixed(3), legible: +legible.toFixed(3), bounds, problems };
+  const notes = [];
+  if (coverage < LIMITS.coverage[0]) notes.push(`the glyph is faint at icon size (it fills ${Math.round(coverage * 100)} % of its box; aim for 15 to 45 %): make the shapes bolder or bigger`);
+  if (coverage > LIMITS.coverage[1]) notes.push(`the glyph is heavy (it fills ${Math.round(coverage * 100)} % of its box; aim for 15 to 45 %): leave more open space, or make it a full icon`);
+  if (bounds && (bounds[0] < LIMITS.safe[0] || bounds[1] < LIMITS.safe[0] || bounds[2] > LIMITS.safe[1] || bounds[3] > LIMITS.safe[1])) notes.push('the glyph touches the edge of its 24 x 24 box: keep it inside 2..22');
+  if (legible < LIMITS.legible) notes.push(`hard to read at home-screen size: only ${Math.round(legible * 100)} % of it survives at 24 px (fine detail, thin lines): use fewer, thicker parts, nothing thinner than 2 units`);
+  return { coverage: +coverage.toFixed(3), legible: +legible.toFixed(3), bounds, notes };
 }
 
 // ---- the icon in the house style (preview PNG) ---------------------------------
@@ -417,6 +443,11 @@ export function glyphFit(shapes) {
     x0 = Math.min(x0, s.pts[i]); x1 = Math.max(x1, s.pts[i]);
     y0 = Math.min(y0, s.pts[i + 1]); y1 = Math.max(y1, s.pts[i + 1]);
   }
+  return fitBounds(x0, y0, x1, y1);
+}
+
+/** glyphFit for a bounding box in glyph units (a mask glyph's ink bounds). */
+export function fitBounds(x0, y0, x1, y1) {
   if (!Number.isFinite(x0)) return { k: 0.52 / 24, cx: 12, cy: 12 };
   const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
   return { k: Math.min(FIT.area / Math.sqrt(w * h), FIT.max / Math.max(w, h)), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
@@ -445,15 +476,38 @@ function blur(src, n, r) {
   return a;
 }
 
-/** RGBA pixels of the icon at `size` (light mode, squircle), for the preview: the same recipe as AppIcon.kt. */
-export function renderTile(shapes, hex, st, size = 192) {
+/** A mask glyph's coverage placed at `fit` in an icon of `size` px (bilinear). */
+function placeMask(mask, m, fit, size) {
+  const out = new Float32Array(size * size);
+  const per = m / 24; // mask px per glyph unit
+  const at = (x, y) => (x < 0 || y < 0 || x >= m || y >= m ? 0 : mask[y * m + x]);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const gx = (fit.cx + (x + 0.5 - size / 2) / (fit.k * size)) * per - 0.5;
+    const gy = (fit.cy + (y + 0.5 - size / 2) / (fit.k * size)) * per - 0.5;
+    const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+    out[y * size + x] = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  }
+  return out;
+}
+
+/**
+ * RGBA pixels of the icon at `size` (light mode, squircle), for the preview: the
+ * same recipe as AppIcon.kt. `mark` is the glyph's shapes, or {mask, m, bounds}
+ * (an m x m coverage map of the 24-unit box and its ink bounds).
+ */
+export function renderTile(mark, hex, st, size = 192) {
   const k = tileColors(hex, st);
   const d = st.depth;
-  const fit = glyphFit(shapes);
-  // The glyph in icon space (24 units = the icon), fitted and centred.
-  const s24 = fit.k * 24;
-  const placed = shapes.map((sh) => ({ ...sh, segs: sh.segs.map((g) => ({ type: g.type, pts: g.pts.map((v, i) => 12 + (v - (i % 2 ? fit.cy : fit.cx)) * s24) })) }));
-  const glyph = rasterize(placed, size);
+  let glyph;
+  if (Array.isArray(mark)) {
+    const fit = glyphFit(mark);
+    // The glyph in icon space (24 units = the icon), fitted and centred.
+    const s24 = fit.k * 24;
+    const placed = mark.map((sh) => ({ ...sh, segs: sh.segs.map((g) => ({ type: g.type, pts: g.pts.map((v, i) => 12 + (v - (i % 2 ? fit.cy : fit.cx)) * s24) })) }));
+    glyph = rasterize(placed, size);
+  } else {
+    glyph = placeMask(mark.mask, mark.m, fitBounds(...mark.bounds), size);
+  }
   const shadow = d > 0 ? blur(glyph, size, size * 0.045) : null;
   const dy = Math.round(size * 0.025);
   const px = new Uint8Array(size * size * 4);
@@ -498,42 +552,131 @@ export function png(rgba, w, h) {
 
 // ---- per app -------------------------------------------------------------------
 
+/** Coverage (0..1) from the alpha of an n x n RGBA image. */
+const alphaOf = (rgba, n) => {
+  const a = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) a[k] = rgba[k * 4 + 3] / 255;
+  return a;
+};
+
+/** Ink bounds in glyph units (24 across) of an n x n coverage map, or null. */
+function inkBounds(cov, n) {
+  let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let k = 0; k < cov.length; k++) if (cov[k] > 0.02) {
+    const x = k % n, y = Math.floor(k / n);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const u = 24 / n;
+  return x1 < 0 ? null : [x0 * u, y0 * u, (x1 + 1) * u, (y1 + 1) * u].map((v) => +v.toFixed(3));
+}
+
+const HATCH_FILES = ['glyph.json', 'icon.png', 'glyph-mask.png', 'icon-full.png'];
+
 /**
- * Checks <appDir>/icon.svg and writes .hatch/glyph.json and .hatch/icon.png.
- * Resolves null when the app has no icon.svg (and removes stale results), else
- * {ok, problems, coverage, legible, preview}. Never throws.
+ * The icon from icon.svg text: {result, files} where files maps a .hatch/ name to
+ * PNG bytes (null: remove it). Throws only for an icon that cannot be drawn.
  */
-export function refreshGlyph(appDir, root) {
+async function buildIcon(text, color, st) {
+  const { svg, removed } = sanitize(text);
+  const notes = removed.length ? [`Hatch removed ${removed.join(', ')} from icon.svg (icons are only a picture)`] : [];
+  const mode = iconMode(svg);
+  const files = { 'glyph-mask.png': null, 'icon-full.png': null };
+  const canRender = await loadRenderer();
+  if (canRender) parses(svg);
+  const needRenderer = () => {
+    if (!canRender) throw Object.assign(new Error(`Hatch cannot draw this kind of icon on this phone yet (${rendererError()}): draw a glyph from plain filled shapes`), { hard: true });
+  };
+  if (mode === 'full') {
+    needRenderer();
+    let big, small;
+    try {
+      big = renderSquare(svg, ART.fullPx);
+      small = renderSquare(svg, 192);
+    } catch (e) {
+      throw Object.assign(new Error(`icon.svg does not render: ${e?.message || e}`), { hard: true });
+    }
+    const advice = fullAdvice(small.rgba, 192, svg);
+    if (!big.square) advice.notes.push('its viewBox is not square, so Hatch centres it with empty sides: make the viewBox square');
+    files['icon-full.png'] = png(big.rgba, ART.fullPx, ART.fullPx);
+    files['icon.png'] = png(maskSquircle(small.rgba, 192), 192, 192);
+    return { result: { mode, ok: true, problems: [], notes: [...notes, ...advice.notes], image: 'icon-full.png', metrics: advice.metrics }, files };
+  }
+  // A glyph: plain filled shapes are drawn natively, anything else as a mask.
+  let shapes = null;
+  try {
+    shapes = parseGlyph(svg);
+  } catch (e) {
+    if (!e.native) throw Object.assign(e, { hard: true });
+  }
+  if (shapes) {
+    const m = measure(shapes);
+    files['icon.png'] = png(renderTile(shapes, color, st, 192), 192, 192);
+    return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, paths: shapes.map((x) => ({ d: toD(x.segs), opacity: x.opacity, evenOdd: x.evenOdd })) }, files };
+  }
+  needRenderer();
+  let mask, hi;
+  try {
+    mask = renderSquare(svg, ART.maskPx);
+    hi = renderSquare(svg, 96);
+  } catch (e) {
+    throw Object.assign(new Error(`icon.svg does not render: ${e?.message || e}`), { hard: true });
+  }
+  const cov = alphaOf(mask.rgba, ART.maskPx);
+  const bounds = inkBounds(cov, ART.maskPx);
+  if (!bounds) throw Object.assign(new Error('icon.svg draws nothing'), { hard: true });
+  const m = measureCoverage(alphaOf(hi.rgba, 96));
+  const white = new Uint8Array(ART.maskPx * ART.maskPx * 4);
+  for (let k = 0; k < cov.length; k++) {
+    white[k * 4] = white[k * 4 + 1] = white[k * 4 + 2] = 255;
+    white[k * 4 + 3] = mask.rgba[k * 4 + 3];
+  }
+  files['glyph-mask.png'] = png(white, ART.maskPx, ART.maskPx);
+  files['icon.png'] = png(renderTile({ mask: cov, m: ART.maskPx, bounds }, color, st, 192), 192, 192);
+  return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, mask: 'glyph-mask.png', bounds }, files };
+}
+
+/**
+ * Checks <appDir>/icon.svg and writes .hatch/glyph.json and the PNGs. Resolves
+ * null when the app has no icon.svg (and removes stale results), else
+ * {mode, ok, problems, notes, preview, ...}: `problems` (it cannot be drawn, the
+ * icon falls back to the symbol) and `notes` (advice; the icon is drawn as it is).
+ * Never throws.
+ */
+export async function refreshGlyph(appDir, root) {
   const svgFile = path.join(appDir, 'icon.svg');
   const hatch = path.join(appDir, '.hatch');
-  const out = path.join(hatch, 'glyph.json');
-  const preview = path.join(hatch, 'icon.png');
   if (!fs.existsSync(svgFile)) {
-    fs.rmSync(out, { force: true });
-    fs.rmSync(preview, { force: true });
+    for (const f of HATCH_FILES) fs.rmSync(path.join(hatch, f), { force: true });
     return null;
   }
   const text = fs.readFileSync(svgFile, 'utf8');
   const src = crypto.createHash('sha1').update(text).digest('hex');
   let result;
+  let files = { 'icon.png': null, 'glyph-mask.png': null, 'icon-full.png': null };
   try {
-    const shapes = parseGlyph(text);
-    const m = measure(shapes);
-    result = { src, ok: !m.problems.length, problems: m.problems, coverage: m.coverage, legible: m.legible, paths: shapes.map((s) => ({ d: toD(s.segs), opacity: s.opacity, evenOdd: s.evenOdd })) };
-    try {
-      let color = null;
-      try { color = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8')).color; } catch {}
-      fs.mkdirSync(hatch, { recursive: true });
-      fs.writeFileSync(preview, png(renderTile(shapes, color, iconStyle(root ?? path.dirname(path.dirname(appDir))), 192), 192, 192));
-      result.preview = preview;
-    } catch {}
+    let color = null;
+    try { color = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8')).color; } catch {}
+    const built = await buildIcon(text, color, iconStyle(root ?? path.dirname(path.dirname(appDir))));
+    result = { src, ...built.result };
+    files = { ...files, ...built.files };
   } catch (e) {
-    result = { src, ok: false, problems: [String(e?.message || e)], paths: [] };
+    result = { src, mode: null, ok: false, problems: [String(e?.message || e)], notes: [] };
   }
   try {
     fs.mkdirSync(hatch, { recursive: true });
-    const { preview: _p, ...stored } = result;
-    fs.writeFileSync(out, JSON.stringify(stored));
+    // The pictures first, the JSON that names them last: the phone never reads a
+    // glyph.json whose files are not there yet.
+    for (const [name, bytes] of Object.entries(files)) {
+      const f = path.join(hatch, name);
+      if (bytes) {
+        fs.writeFileSync(f + '.tmp', bytes);
+        fs.renameSync(f + '.tmp', f);
+      } else fs.rmSync(f, { force: true });
+    }
+    const { metrics: _m, ...stored } = result;
+    fs.writeFileSync(path.join(hatch, 'glyph.json.tmp'), JSON.stringify(stored));
+    fs.renameSync(path.join(hatch, 'glyph.json.tmp'), path.join(hatch, 'glyph.json'));
+    if (files['icon.png']) result.preview = path.join(hatch, 'icon.png');
   } catch {}
   return result;
 }
@@ -544,7 +687,7 @@ export function refreshGlyph(appDir, root) {
  * turn of its own). Cheap when nothing changed: one sha1 per icon.svg. Returns the
  * ids it refreshed.
  */
-export function refreshStaleGlyphs(appsDir, root) {
+export async function refreshStaleGlyphs(appsDir, root) {
   const done = [];
   let names = [];
   try { names = fs.readdirSync(appsDir); } catch {}
@@ -557,7 +700,7 @@ export function refreshStaleGlyphs(appsDir, root) {
       let cur = null;
       try { cur = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'glyph.json'), 'utf8')).src; } catch {}
       if (cur === src) continue;
-      refreshGlyph(dir, root);
+      await refreshGlyph(dir, root);
       done.push(id);
     } catch {}
   }

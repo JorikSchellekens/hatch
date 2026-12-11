@@ -603,7 +603,7 @@ export class Engine {
       // Another app's icon.svg changed in this turn ("make a new icon for X" said on home): its glyph too.
       for (const x of extras) {
         try {
-          refreshGlyph(apps.appDir(x), config.root);
+          await refreshGlyph(apps.appDir(x), config.root);
         } catch {}
       }
       if (allow.length) rules.sync();
@@ -752,7 +752,7 @@ export class Engine {
         continue;
       }
       try {
-        refreshGlyph(apps.appDir(id), config.root);
+        await refreshGlyph(apps.appDir(id), config.root);
       } catch {}
       if (apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
     }
@@ -1479,16 +1479,23 @@ export class Engine {
       stage = stage || 'types';
       fails.push(`TypeScript (checked against ../../sdk/kit.d.ts and ../../sdk/hatch.d.ts):\n${stat.typecheck.text}`);
     }
-    // The app's own icon glyph (icon.svg): checked at icon size; never blocks a change (soft).
+    // The app's own icon (icon.svg): never blocks a change (soft). Only an icon that
+    // cannot be drawn falls back to the symbol; notes on how it reads at home-screen
+    // size are advice, sent once per drawing so a kept icon never loops.
     let glyph = null;
     try {
-      glyph = refreshGlyph(apps.appDir(appId), config.root);
+      glyph = await refreshGlyph(apps.appDir(appId), config.root);
     } catch {}
     turn.glyph = glyph;
     const hard = fails.length > (typeErrors ? 1 : 0);
+    const preview = glyph?.preview ? ` Hatch's picture of it: ${glyph.preview} (read it).` : '';
     if (glyph && !glyph.ok) {
       stage = stage || 'icon';
-      fails.push(`The icon glyph (icon.svg) cannot be used yet, so the icon shows the Material Symbol instead:\n- ${glyph.problems.join('\n- ')}\nRedraw icon.svg to fix this (see "The logo" in CLAUDE.md).`);
+      fails.push(`The icon (icon.svg) cannot be drawn, so it shows the Material Symbol instead:\n- ${glyph.problems.join('\n- ')}\nFix icon.svg (see "The logo" in CLAUDE.md).`);
+    } else if (glyph?.notes?.length && !(turn.iconNoted ||= new Set()).has(glyph.src)) {
+      turn.iconNoted.add(glyph.src);
+      stage = stage || 'icon';
+      fails.push(`Notes on the icon (icon.svg is drawn as it is; improve it if you agree, or leave it):\n- ${glyph.notes.join('\n- ')}${preview}`);
     }
     turn.timing = { ...(turn.timing || {}), [`checks${turn.rounds}Ms`]: Date.now() - t0, [`static${turn.rounds}Ms`]: stat.wallMs ?? null };
     const skipped = [stat.error, stat.typecheck?.skipped, stat.worklets?.skipped].filter(Boolean);
@@ -1616,7 +1623,7 @@ export class Engine {
       if (existed) apps.unstashLeftovers(appId);
       if (existed) {
         try {
-          refreshGlyph(apps.appDir(appId), config.root); // the icon follows the restored icon.svg
+          await refreshGlyph(apps.appDir(appId), config.root); // the icon follows the restored icon.svg
         } catch {}
         await this.#bundle(appId).catch((e) => this.emit({ type: 'bundleError', appId, message: String(e?.message || e) }));
       } else {
@@ -1629,7 +1636,7 @@ export class Engine {
         }
         apps.unstashLeftovers(id);
         try {
-          refreshGlyph(apps.appDir(id), config.root);
+          await refreshGlyph(apps.appDir(id), config.root);
         } catch {}
         if (apps.hasEntry(id)) await this.#bundle(id).catch((e) => this.emit({ type: 'bundleError', appId: id, message: String(e?.message || e) }));
       }

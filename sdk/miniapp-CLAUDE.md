@@ -67,8 +67,8 @@ Hatch sends you the error once: fix it with the smallest change.
   the home screen and Recents icon. (Icons *inside* the app use the kit's
   Material Community Icons names, below; they are a different set.)
 - `color`: a hex hue that suits the app. It colours the icon tile (see "The logo").
-- `icon.svg` (optional file next to `app.json`): the app's own glyph for its
-  icon, drawn by you. See "The icon: `icon.svg`".
+- `icon.svg` (optional file next to `app.json`): the app's own icon, drawn by
+  you. See "The logo".
 - Leave `entry`, `bar`, `background` and `origin` as they are unless asked.
 - `expires` (only when asked: "gone on Sunday"): a local time like `"2026-12-14T00:00"`; Hatch puts the app away then (Recently removed can bring it back).
 - `bar`: `"auto"` (the Hatch bar rests as a thin line after 3 s) or `"hidden"`
@@ -876,27 +876,32 @@ you pictures of it. Fix what fails; do not explain it.
 
 ### The logo: `icon.svg`
 
-Hatch draws the tile (a two-tone gradient of `color`, lit at the top) and your
-mark on it in white with a soft shadow, sized and centred for you. You draw only
-the mark, for this app: it must look like a well-made indie app icon, not a
-system symbol.
+Any SVG. The file decides how Hatch shows it:
 
-- **One idea, drawn for this app.** Not the category symbol (wallet, timer,
-  leaf, dumbbell, cart, chat bubble, receipt): if it could be any app's icon,
-  try again. Budget: a pie with one slice pulled out. Pomodoro: a tomato whose
-  body is a timer sector. Cutting down a habit: a waning moon.
-- **2 to 4 bold shapes:** circles, arcs, rounded rects, one cut-out
-  (`fill-rule="evenodd"`) or one `opacity="0.45"` shape behind the others for
-  depth. No outlines, nothing thinner than 2 units, no small details, no text.
-- **Renderer rules:** `viewBox="0 0 24 24"`; only filled `<path>`, `<circle>`,
-  `<ellipse>`, `<rect>`; no strokes, gradients, transforms or colours; inside
-  2..22; fills 20 to 40 % of the box.
-- Hatch checks it after your turn and says what to fix; until it passes the icon
-  shows the Material Symbol in `app.json` `icon`, so pick a fitting one. Read
-  `.hatch/icon.png` (Hatch's render): would it sit well next to Spotify and
-  Monzo? If it reads as a stock icon, redraw it.
+- **Glyph** (the default, the easy path): no colours in the file. Hatch draws it
+  in white on a two-tone gradient tile of `color`, with a soft shadow, sized and
+  centred for you. Best when one bold shape says it.
+- **Full icon**: give it its own colours (any fill or gradient other than plain
+  black or white). The SVG is then the whole icon: fill the square `viewBox`
+  edge to edge with a background; the phone only rounds it to its icon shape.
+  Pick this when the idea needs colour or layers (a red tomato with a green
+  stalk, a sun behind a cloud, a two-letter monogram).
+
+Either way it must read at 48 px, next to Spotify and Monzo:
+
+- **One idea, drawn for this app**, not the category symbol (wallet, timer,
+  leaf, cart, chat bubble). Budget: a pie with one slice pulled out. Pomodoro: a
+  tomato whose body is a timer sector. Cutting down a habit: a waning moon.
+- **2 to 4 bold shapes**, nothing thin, no small details. Text: 1 to 4 letters,
+  at least a fifth of the icon tall. Full icon: subject inside the middle circle
+  (round masks cut the corners), clearly lighter or darker than its background.
+- Refused only when it cannot be drawn: scripts, `<image>`, links outside the
+  file, over 200 KB. Then the icon shows the Material Symbol in `app.json` `icon`,
+  so pick a fitting one. Anything else is drawn, and Hatch may send notes on how
+  it reads at home-screen size: fix what you agree with.
+- Read `.hatch/icon.png` (Hatch's render). If it reads as a stock icon, redraw it.
 - `color`: a saturated mid-tone hue for the subject (not grey, near-black or
-  pastel). Hatch builds the gradient from it.
+  pastel). It colours the glyph tile and the app.
 - Asked for a new icon: redraw `icon.svg` (and `color` if asked); change nothing else.
 
 ## Memory
@@ -1123,7 +1128,7 @@ is ignored.
   (a gradient of the app's colour with a light glyph) or `flat` (one soft tone,
   coloured glyph). `icons.gradient` and `icons.depth`: 0 to 1 (how strong the
   gradient, and the highlight and glyph shadow, are). `icons.glyphs`: `false`
-  uses each app's Material Symbol instead of the glyph it drew. "Flatter
+  uses each app's Material Symbol instead of the icon it drew. "Flatter
   icons", "no shadows on icons", "more colourful icons" are changes here.
 - Not changeable, say so kindly if asked: the permission questions and their
   words, Go back, Undo and Remove, the 3 s hold for safe mode, sign-in and
