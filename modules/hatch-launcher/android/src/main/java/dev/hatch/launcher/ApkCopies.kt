@@ -100,7 +100,7 @@ internal object ApkCopies {
 
   fun originalOf(context: Context, copy: String): String? = catalog(context)[copy]?.original
 
-  /** The original to edit for an assistant request or an Ask Hatch tap from [pkg] (an original or its copy). */
+  /** The original to change for the assistant gesture from [pkg] (an original or its copy). */
   fun assistTarget(context: Context, pkg: String, uid: Int): Map<String, Any?>? {
     if (!packageName.matches(pkg) || pkg == context.packageName) return null
     val pm = context.packageManager
@@ -277,11 +277,9 @@ internal object ApkCopies {
         }
         journal.replace(file.relativeTo(overlay).path, file)
       }
-      // Ask Hatch, put back at every build (ApkCopyHook).
+      // Copies from before the bubble: the old injected Ask Hatch tab comes out.
       journal.backup("AndroidManifest.xml")
-      val manifest = File(tree, "AndroidManifest.xml")
-      manifest.writeText(ApkCopyHook.inject(manifest.readText(), copyId))
-      ApkCopyHook.installSmali(tree, hookFiles(context))
+      OldAskHatchTab.remove(tree)
 
       val raw = File(staged, "unsigned.apk")
       val signed = File(staged, "signed.apk")
@@ -499,12 +497,6 @@ internal object ApkCopies {
     val array = JSONArray(File(project, "requests.json").readText())
     (0 until array.length()).map { array.getString(it) }
   }.getOrDefault(emptyList())
-
-  private fun hookFiles(context: Context): Map<String, ByteArray> {
-    val names = context.assets.list("copyhook").orEmpty().filter { it.endsWith(".smali") }
-    check(names.isNotEmpty()) { "This Hatch build is missing its Ask Hatch tab." }
-    return names.associateWith { name -> context.assets.open("copyhook/$name").use { it.readBytes() } }
-  }
 
   private fun snapshotApk(staged: File, apks: List<File>): File {
     apks.forEach(ApkCopyProject::checkArchive)

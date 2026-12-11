@@ -11,8 +11,8 @@ import org.xml.sax.InputSource
  * What an edit adds to a copy's AndroidManifest.xml that the person should see
  * before Hatch builds it (ApkCopies.build): new permissions, components other
  * apps can reach, new providers, receivers and services, a shared user ID and
- * looser app settings. Each line is plain language. Hatch's own Ask Hatch hook
- * (ApkCopyHook) is left out. Pure JVM code: unit tested in ManifestDiffTest.
+ * looser app settings. Each line is plain language. Pure JVM code: unit tested
+ * in ManifestDiffTest.
  */
 internal object ManifestDiff {
   const val ANDROID = "http://schemas.android.com/apk/res/android"
@@ -22,8 +22,6 @@ internal object ManifestDiff {
   fun changes(before: String, after: String): List<String> {
     val old = parse(before).documentElement
     val new = parse(after).documentElement
-    ApkCopyHook.strip(old)
-    ApkCopyHook.strip(new)
     val out = ArrayList<String>()
 
     if (old.getAttribute("package") != new.getAttribute("package")) {

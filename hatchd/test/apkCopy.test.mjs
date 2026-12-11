@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isHookPath, jobDirs, projectTools } from '../src/apkCopyTools.mjs';
+import { jobDirs, projectTools } from '../src/apkCopyTools.mjs';
 import { SYSTEM, toolsScript } from '../src/apkCopy.mjs';
 
 function fixture(t) {
@@ -51,19 +51,6 @@ test('edits go to the overlay; the project tree is never written', (t) => {
   call('create', { path: 'resources/res/values/extra.xml', text: '<resources/>' });
   assert.deepEqual(JSON.parse(call('list', { path: 'resources/res/values' })).entries, ['extra.xml', 'strings.xml']);
   assert.throws(() => call('create', { path: strings, text: 'x' }), /already exists/);
-});
-
-test('the Ask Hatch hook can be read but never changed', (t) => {
-  const { job, tree } = fixture(t);
-  const hook = 'smali/classes2/dev/hatch/copyhook/AskHatchProvider.smali';
-  fs.mkdirSync(path.dirname(path.join(tree, hook)), { recursive: true });
-  fs.writeFileSync(path.join(tree, hook), '.class public final Ldev/hatch/copyhook/AskHatchProvider;');
-  const call = projectTools(job, tree);
-  assert.match(call('read', { path: hook }), /AskHatchProvider/);
-  assert.throws(() => call('replace', { path: hook, old: 'public', text: 'private' }), /Ask Hatch/);
-  assert.throws(() => call('create', { path: 'smali/classes/dev/hatch/copyhook/Other.smali', text: 'x' }), /Ask Hatch/);
-  assert.equal(isHookPath('smali/classes/dev/hatch/copyhookish/A.smali'), false);
-  assert.equal(fs.existsSync(path.join(job, 'overlay')), false);
 });
 
 test('job folders resolve only inside the configured roots', (t) => {

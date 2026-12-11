@@ -43,7 +43,6 @@ const EVENTS = {
   colorsChanged: 'onColorsChanged',
   homePressed: 'onHomePressed',
   homeShown: 'onHomeShown',
-  appCopyAssist: 'onAppCopyAssist',
   pinRequest: 'onPinRequest',
   alarm: 'onAlarmChanged',
   battery: 'onBatteryChanged',
@@ -118,8 +117,19 @@ export function createLauncher() {
       install: (pkg: string) => native().installAppCopy(pkg, null, null),
       revert: (pkg: string) => native().revertAppCopy(pkg),
       redo: (pkg: string) => native().redoAppCopy(pkg),
-      takeAssist: () => native().takeAppCopyAssist(),
       dictate: () => native().dictateAppCopy(),
+    },
+    /**
+     * The Hatch bubble over Android apps (native Bubble.kt). Off until the person turns it
+     * on; it needs Display over other apps and Usage access, which they grant in Android
+     * Settings (overlaySettings, usageSettings).
+     */
+    bubble: {
+      status: () => native().bubbleStatus(),
+      setOn: (on: boolean) => native().setBubbleOn(on),
+      showEverywhere: () => native().showBubbleEverywhere(),
+      overlaySettings: () => native().openOverlaySettings(),
+      usageSettings: () => native().openUsageAccess(),
     },
     apps: {
       list: async (opts?: { all?: boolean }) => {

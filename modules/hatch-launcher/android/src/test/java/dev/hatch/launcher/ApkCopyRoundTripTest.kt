@@ -10,15 +10,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The whole toolchain on a real APK, on the JVM: decode, copy identity, Ask Hatch
- * hook, an edit through the journal, build. Runs only when
+ * The whole toolchain on a real APK, on the JVM: decode, copy identity, an edit
+ * through the journal, build. Runs only when
  * HATCH_COPY_ROUNDTRIP_APK names an APK (for example AntennaPod from F-Droid):
  *   HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk ./gradlew :hatch-launcher:testDebugUnitTest
  */
 class ApkCopyRoundTripTest {
   @get:Rule val tmp = TemporaryFolder()
 
-  @Test fun decodeHookEditAndBuild() {
+  @Test fun decodeEditAndBuild() {
     val input = System.getenv("HATCH_COPY_ROUNDTRIP_APK")?.let(::File)
     assumeTrue(input != null && input.isFile)
     val project = tmp.newFolder("project")
@@ -38,21 +38,12 @@ class ApkCopyRoundTripTest {
     val journal = Journal(project)
     journal.begin()
     journal.replace("AndroidManifest.xml", edit)
-    journal.backup("AndroidManifest.xml")
-    manifest.writeText(ApkCopyHook.inject(manifest.readText(), copyId))
-    val assets = File("src/main/assets/copyhook")
-    ApkCopyHook.installSmali(tree, assets.listFiles()!!.associate { it.name to it.readBytes() })
-    assertEquals(emptyList<String>(), ManifestDiff.changes(after, manifest.readText()))
+    assertEquals(after, manifest.readText())
 
     val apk = File(project, "copy.apk")
     ApkCopyProject.build(tree, apk, copyId)
     journal.commit()
-    ZipFile(apk).use { zip ->
-      val dexes = zip.entries().toList().map { it.name }.filter { it.matches(Regex("classes[0-9]*\\.dex")) }.sorted()
-      val last = dexes.maxByOrNull { it.removePrefix("classes").removeSuffix(".dex").ifEmpty { "1" }.toInt() }!!
-      val bytes = zip.getInputStream(zip.getEntry(last)).readBytes()
-      assertTrue("hook in $last of $dexes", String(bytes, Charsets.ISO_8859_1).contains("Ldev/hatch/copyhook/AskHatchProvider;"))
-    }
+    ZipFile(apk).use { zip -> assertTrue("no dex in the copy", zip.entries().toList().any { it.name == "classes.dex" }) }
     println("round trip: ${apk.length()} bytes")
   }
 }

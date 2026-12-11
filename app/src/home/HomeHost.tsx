@@ -23,8 +23,7 @@ import React from 'react';
 import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { HatchAppProvider, HatchBarProvider, ThemeProvider, wallpaperSeed } from '@hatch/kit';
-import { useThemeOverrides } from '../../../packages/kit/src/theme';
+import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import { HatchShare } from '../../../modules/hatch-runtime/sharing';
@@ -40,6 +39,8 @@ import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 import WhatsNew from '../onboarding/WhatsNew';
 import { installNotifyTaps } from '../runtime/notifyTaps';
+import LiveTheme from './LiveTheme';
+import BubbleBridge from '../bubble/BubbleBridge';
 
 const HOME = 'home';
 /** A build counts as good once it has run this long without an error. */
@@ -123,18 +124,6 @@ function useHomeVisible() {
 }
 
 /** The kit theme, following live wallpaper colour changes (no activity recreate). */
-function LiveTheme({ children }: { children: React.ReactNode }) {
-  const o = useThemeOverrides();
-  const [seed, setSeed] = React.useState(wallpaperSeed);
-  React.useEffect(() => {
-    if (!HatchLauncher) return;
-    const sub = HatchLauncher.addListener('onColorsChanged', () => setSeed(wallpaperSeed()));
-    return () => sub.remove();
-  }, []);
-  // theme.json's seed still wins over the wallpaper (DESIGN 10).
-  return <ThemeProvider seed={o.seed ?? seed}>{children}</ThemeProvider>;
-}
-
 export default function HomeHost() {
   React.useEffect(installNotifyTaps, []);
   const [access, setAccess] = React.useState(() => HatchRuntime.hasAllFilesAccess());
@@ -364,6 +353,8 @@ export default function HomeHost() {
             <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
+          {/* The Hatch bubble over Android apps: its turns, Undo and look (bubble/BubbleBridge.tsx). */}
+          <BubbleBridge />
         </LiveTheme>
       </SafeAreaProvider>
     </GestureHandlerRootView>

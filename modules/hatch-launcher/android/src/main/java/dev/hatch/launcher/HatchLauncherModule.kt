@@ -70,7 +70,7 @@ class HatchLauncherModule : Module() {
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
       "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
-      "onWidgetsRestored", "onAppCopyAssist", "onAppCopyInstall",
+      "onWidgetsRestored", "onAppCopyInstall", "onBubbleUndo", "onBubbleFront",
     )
 
     OnCreate {
@@ -151,7 +151,18 @@ class HatchLauncherModule : Module() {
     AsyncFunction("redoAppCopy") { pkg: String, promise: Promise ->
       copier(promise, "redo", Bundle().apply { putString("original", pkg) }) { it.getStringArrayList("requests")?.toList() ?: emptyList<String>() }
     }
-    Function("takeAppCopyAssist") { (appContext.currentActivity as? HomeActivity)?.takeAppCopyAssist() }
+    // ---- the Hatch bubble (Bubble.kt; the sheet is BubbleSheetActivity) ----
+    Function("bubbleStatus") { Bubble.status() }
+    Function("setBubbleOn") { on: Boolean ->
+      Bubble.setOn(on)
+      Bubble.status()
+    }
+    Function("setBubbleHidden") { pkg: String, hidden: Boolean -> Bubble.setHidden(pkg, hidden) }
+    Function("showBubbleEverywhere") { Bubble.showEverywhere() }
+    Function("openOverlaySettings") { Bubble.openOverlaySettings(context) }
+    Function("bubbleTurn") { pkg: String, phase: String, requestId: String?, undo: Boolean -> Bubble.setTurn(pkg, phase, requestId, undo) }
+    Function("bubbleLook") { look: Map<String, Any?> -> Bubble.setLook(look) }
+    Function("closeBubbleSheet") { BubbleSheetActivity.close() }
     AsyncFunction("dictateAppCopy") { promise: Promise ->
       val activity = copyHome()
       if (copySpeech != null) {

@@ -291,4 +291,19 @@ export const S = {
   fixingRescue: 'Rescue', // fixing.rescue
   fixingOpenApp: 'Open an app', // fixing.openApp
   fixingClose: 'Close', // fixing.close
+  // The Hatch bubble over Android apps (bubble/, native Bubble.kt).
+  bubbleWorking: 'Hatch is changing this app', // bubble.a11y.working
+  bubbleNeeds: 'Hatch has a question about this change', // bubble.a11y.needs
+  bubbleNeedsEngine: "Changing Android apps needs Hatch's built-in engine.", // bubble.needsEngine
+  bubbleHideHere: (name: string) => `Hide the bubble on ${name}`, // bubble.menu.hideHere
+  bubbleTurnOff: 'Turn the bubble off', // bubble.menu.off
+  bubbleTurnOffNote: 'You can turn it on again in Home settings.', // bubble.menu.offNote
+  bubbleCancel: 'Cancel', // common.cancel
+  bubbleNotNow: 'Not now', // common.notNow
+  bubbleOk: 'OK', // common.ok
+  copyFirstTitle: (name: string) => `Changing ${name}`, // copy.first.title
+  copyFirstBody: (name: string) =>
+    `Hatch makes your own version of ${name} on this phone. It starts fresh, so you'll sign in again. Android asks once to install it. The original stays, and you can go back to it any time.`, // copy.first.body
+  copyFirstOk: 'Change it', // copy.first.ok
+  copyRefusedTitle: (name: string) => `Hatch can't change ${name}`, // copy.refused.title
 };

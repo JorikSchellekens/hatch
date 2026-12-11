@@ -182,6 +182,8 @@ function sampleNotifications() {
 
 // ---- launcher ----------------------------------------------------------------
 
+const BUBBLE_OFF = { on: false, explained: false, canDraw: false, usage: false, hidden: [] as string[], why: 'off' };
+
 /**
  * The launcher API in a test run. Reads go to the real one (installed apps,
  * icons, battery, widgets: nothing personal and nothing changes); anything
@@ -201,8 +203,14 @@ export function testLauncher<L extends Record<string, any>>(real: L, log: Log): 
       }
     };
   const stub: Record<string, any> = {
-    // Taking an assistant request would consume it in the real home.
-    appCopies: { takeAssist: () => null },
+    // The bubble reads as off; turning it on or opening Android Settings does nothing.
+    bubble: {
+      status: () => ({ ...BUBBLE_OFF }),
+      setOn: s('bubble.setOn', BUBBLE_OFF),
+      showEverywhere: s('bubble.showEverywhere', undefined),
+      overlaySettings: s('bubble.overlaySettings', false),
+      usageSettings: s('bubble.usageSettings', false),
+    },
     apps: {
       list: read(r.apps?.list, Promise.resolve([])),
       icon: read(r.apps?.icon, Promise.resolve(null)),

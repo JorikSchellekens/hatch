@@ -116,6 +116,9 @@ export type PinRequest =
 
 export type CrashState = { recent: number; safe: boolean; lastError: string | null };
 
+/** The Hatch bubble (Bubble.kt). `why`: the reason it shows or not now (BubbleRules.Why, lower case). */
+export type BubbleStatus = { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+
 type Events = {
   onAppsChanged(e: { reason: string; packages: string[]; user: number }): void;
   onShortcutsChanged(e: { package: string; user: number }): void;
@@ -125,7 +128,10 @@ type Events = {
   onHomePressed(e: { alreadyOnHome: boolean }): void;
   onHomeBack(e: { t: number }): void;
   onHomeShown(e: { t: number }): void;
-  onAppCopyAssist(e: Record<string, never>): void;
+  /** Undo in the bubble's Done pill (Bubble.kt). */
+  onBubbleUndo(e: { requestId: string; pkg: string }): void;
+  /** The changeable Android app on screen under the bubble (its original), or null. */
+  onBubbleFront(e: { pkg: string | null }): void;
   onAppCopyInstall(e: { original: string }): void;
   /** Home left the front (HomeActivity paused). */
   onHomeHidden(e: { t: number }): void;
@@ -152,7 +158,14 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   homeInFront(): boolean;
   revertAppCopy(pkg: string): Promise<string>;
   redoAppCopy(pkg: string): Promise<string[]>;
-  takeAppCopyAssist(): { pkg?: string; name?: string } | null;
+  bubbleStatus(): BubbleStatus;
+  setBubbleOn(on: boolean): BubbleStatus;
+  setBubbleHidden(pkg: string, hidden: boolean): void;
+  showBubbleEverywhere(): void;
+  openOverlaySettings(): boolean;
+  bubbleTurn(pkg: string, phase: 'idle' | 'working' | 'needs' | 'error' | 'done', requestId: string | null, undo: boolean): void;
+  bubbleLook(look: Record<string, string>): void;
+  closeBubbleSheet(): void;
   dictateAppCopy(): Promise<string | null>;
   icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;
   clearIconCache(): Promise<void>;

@@ -25,6 +25,11 @@
 // Bus events in: 'bar:open' (appId: open Typing; two-finger long-press, Change it),
 // 'bar:sheet' ({appId, mode, target?, targetName?}: open the sheet),
 // 'bar:touch' ({appId, x, y}: a touch in the app; wakes the resting bar).
+//
+// An Android app ("android:<package>"): the same bar, in the sheet the Hatch
+// bubble opens over that app (bubble/BubbleSheet.tsx). Its requests start a
+// change to the app (runtime/androidTurn.ts) instead of a Claude turn on a
+// Hatch app; there is no point-at, no resting line and no "open ...".
 import React from 'react';
 import { AppState, Keyboard, Linking, Platform, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,7 +49,7 @@ import { restScrim, withAlpha } from './restScrim';
 import { LinearGradient } from 'expo-linear-gradient';
 import Sheet, { type SheetMode } from './Sheet';
 import { interceptSubmit } from '../runtime/barSearch';
-import { openAndroidApp } from '../runtime/androidTurn';
+import { changeAndroidApp, openAndroidApp } from '../runtime/androidTurn';
 import { openTarget, type OpenTarget } from '../runtime/openIntent';
 import { installDataReport } from '../runtime/dataReport';
 import { installActions } from '../runtime/actionHost';
@@ -124,6 +129,8 @@ function readHold(tn: { appId: string | null; doneText: string | null; rule?: bo
 const M = tokens.motion;
 /** A failed request with Try again stays this long (long enough to reach for the button); its words are kept after. */
 const ERROR_RETRY_MS = 6000;
+/** The bubble's sheet waits this long after the bar went quiet (a new state may follow at once). */
+const QUIET_MS = 300;
 /** A chat turn's conversation window reaches this far back from when the sheet opens for it. */
 const FOLLOW_BACK_MS = 30_000;
 /** ui.json bar.align to the dock's alignItems. */
@@ -164,7 +171,8 @@ function useBarVisible(appId: string | null, isHome: boolean) {
   const [visible, setVisible] = React.useState(true);
   React.useEffect(() => {
     // Switching between local mini-apps can leave React Native's AppState active.
-    if (appId !== null) return trackAppVisible(appId, HatchRuntime, setVisible);
+    // An Android app's bar lives in the bubble's sheet: it shows while that window is active.
+    if (appId !== null && !engine.isAndroidApp(appId)) return trackAppVisible(appId, HatchRuntime, setVisible);
     const appState = AppState.addEventListener('change', (state) => setVisible(state === 'active'));
     const shown = isHome ? HatchLauncher?.addListener('onHomeShown', () => setVisible(true)) : undefined;
     const hidden = isHome ? HatchLauncher?.addListener('onHomeHidden', () => setVisible(false)) : undefined;
@@ -184,6 +192,7 @@ export default function HatchBar({
   hidden = false,
   name,
   onHomeOptions,
+  onQuiet,
 }: {
   appId: string | null;
   onOpenSetup?: () => void;
@@ -193,6 +202,11 @@ export default function HatchBar({
   name?: string;
   /** Home only: a silent 3 s hold on the bar opens home options (safe mode). */
   onHomeOptions?: () => void;
+  /**
+   * The bubble's sheet: called once the bar has nothing more for the person (back to idle,
+   * or a change working on its own), after it had something (typing, a question, the sheet).
+   */
+  onQuiet?: () => void;
 }) {
   const t = useTheme();
   const h = useHaptics();
@@ -371,10 +385,16 @@ export default function HatchBar({
   const [prefilled, setPrefilled] = React.useState(false);
   const textRef = React.useRef(text);
   textRef.current = text;
+  const android = engine.isAndroidApp(appId);
   const send = (q: string, target?: engine.PointTarget | null) => {
     kept.current = null;
     setHeard(q);
     if (!st.connected) engine.connect();
+    if (android) {
+      const pkg = engine.androidPackage(appId as string);
+      changeAndroidApp({ pkg, name: name ?? pkg, text: q, from: appId });
+      return;
+    }
     engine.ask(q, appId, undefined, undefined, target ?? null);
   };
 
@@ -394,7 +414,7 @@ export default function HatchBar({
     const r = review;
     setReview(null);
     point.end(false);
-    if (r.target) return send(r.text, r.target);
+    if (r.target || android) return send(r.text, r.target);
     openNamed(r.text).then((opened) => opened || interceptSubmit(r.text, appId, 'voice') || send(r.text));
   };
   const editReview = () => {
@@ -596,6 +616,15 @@ export default function HatchBar({
   const viewKind = React.useRef(view.kind);
   viewKind.current = view.kind;
   const limitTurn = turn?.phase === 'needs' && turn.needs?.kind === 'limit' ? turn : null;
+  // The bubble's sheet closes once the bar is quiet again (onQuiet), never before it was busy.
+  const quiet = (view.kind === 'idle' || view.kind === 'working') && !typing && !review && !sheet && !undoFor && !limitDialog;
+  const wasBusy = React.useRef(false);
+  if (!quiet) wasBusy.current = true;
+  React.useEffect(() => {
+    if (!onQuiet || !quiet || !wasBusy.current) return;
+    const id = setTimeout(onQuiet, QUIET_MS);
+    return () => clearTimeout(id);
+  }, [quiet]); // eslint-disable-line react-hooks/exhaustive-deps
   // Working away (READY_PILL_AUDIT.md): the line lives inside the idle pill, so it never
   // covers the dock or the grid. Ready and working show for awayAnnounce, then a dot.
   // Stepped aside: only the plain idle pill fades; Undo, the sheet and every other state still show.
@@ -682,7 +711,7 @@ export default function HatchBar({
 
   // Resting (DESIGN 5.2a): inside an app, after restAfter ms idle and untouched.
   // An announced ready or working line keeps the pill awake until it settles; needs you lets it rest (the resting dot says it).
-  const canRest = appId !== null && !hidden && !asideNow && view.kind === 'idle' && !undoFor && !sheet && !limitTurn && !(lineOn && away?.tone !== 'needs');
+  const canRest = appId !== null && !android && !hidden && !asideNow && view.kind === 'idle' && !undoFor && !sheet && !limitTurn && !(lineOn && away?.tone !== 'needs');
   React.useEffect(() => {
     if (!canRest) {
       setResting(false);
@@ -854,7 +883,7 @@ export default function HatchBar({
     emit('bar:query', '');
     Keyboard.dismiss();
     point.end(false);
-    if (target) return send(q, target);
+    if (target || android) return send(q, target);
     // "open gym" opens it at once (runtime/openIntent.ts); then home search: an exact app match launches (A4, barSearch.ts).
     openNamed(q).then((opened) => opened || interceptSubmit(q, appId) || send(q));
   };
@@ -896,7 +925,7 @@ export default function HatchBar({
 
   // --- Hold to talk, point at, swipe up (INTERACTION 4.4, 4.10) ---
   const gMode = useSharedValue(G_NONE);
-  const canPoint = appId !== null;
+  const canPoint = appId !== null && !android;
   const glowOn = useSharedValue(0);
   /** A hold is listening (UI-thread copy): a new touch on the pill is a tap that stops it. */
   const holdOn = useSharedValue(false);

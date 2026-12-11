@@ -18,7 +18,7 @@ class ApkCopyProcessTest {
 
   /** Everything ApkCopyService.handle can reach: the service class, and the code it calls. */
   private fun copierSources(): Map<String, String> {
-    val files = listOf("ApkCopies.kt", "CopyGuard.kt", "ManifestDiff.kt", "ApkCopyProject.java", "ApkCopyHook.kt", "CopyCatalog.kt")
+    val files = listOf("ApkCopies.kt", "CopyGuard.kt", "ManifestDiff.kt", "ApkCopyProject.java", "OldAskHatchTab.kt", "CopyCatalog.kt")
     val out = files.associateWith { File(src, it).readText() }.toMutableMap()
     // ApkCopyService.kt also holds ApkCopyClient (launcher side): only the service part runs in :apkcopy.
     val service = File(src, "ApkCopyService.kt").readText()

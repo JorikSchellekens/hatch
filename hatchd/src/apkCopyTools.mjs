@@ -6,8 +6,7 @@
 // An edit is an overlay: the decoded project (the tree) is read-only here, and
 // every file Claude writes goes to <job>/overlay. ApkCopies.kt applies the
 // overlay to the tree when it builds the copy, so an edit never copies the
-// whole project. Hatch's own "Ask Hatch" tab (dev/hatch/copyhook) can't be
-// changed: Hatch puts it back at every build.
+// whole project.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -47,11 +46,6 @@ export const tools = [
   tool('replace', 'Replace one unique exact text fragment in an existing file.', { path: string, old: string, text: string }, ['path', 'old', 'text']),
   tool('create', 'Create a new text file in the project, including its parent folders.', { path: string, text: string }, ['path', 'text']),
 ];
-
-/** True for Hatch's own hook files, which Claude may read but never change. */
-export function isHookPath(rel) {
-  return /(^|\/)dev\/hatch\/copyhook(\/|$)/i.test(rel);
-}
 
 export function projectTools(job, tree) {
   const overlay = path.join(job, 'overlay');
@@ -142,7 +136,6 @@ export function projectTools(job, tree) {
       return `${lines.length} lines total\n${result.join('\n')}`;
     }
     if (name !== 'replace' && name !== 'create') throw new Error('Unknown tool.');
-    if (isHookPath(rel)) throw new Error('This is Hatch’s Ask Hatch tab. It can’t be changed.');
     if (!list.length || !TEXT.test(rel) || typeof args.text !== 'string') throw new Error('Choose an editable text file.');
     let text = args.text;
     if (name === 'replace') {

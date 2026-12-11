@@ -163,7 +163,7 @@ jobs:
             || { df -h /; free -h; exit 1; }
 
       # App copies (ApkCopies.kt): JVM tests for the manifest review, the guardrails, the
-      # listApps replacement, the Ask Hatch hook and the build journal. The release build
+      # listApps replacement, the bubble's show/hide rules and the build journal. The release build
       # above already fetched the pinned APKEditor jar (fetchApkEditor, sha256 checked) and
       # compiled the Kotlin and Java.
       - name: App copy unit tests

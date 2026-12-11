@@ -812,6 +812,29 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `settings.copies` | App copies |
 | `settings.copies.active` | Your copy is in use. Tap to go back to the original. |
 | `settings.copies.inactive` | Not in use. Tap to remove it. |
+| `settings.bubble` | Hatch bubble |
+| `settings.bubble.body` | A small bubble over your Android apps. Tap it to change the app you're in. |
+| `settings.bubble.explain.title` | The Hatch bubble |
+| `settings.bubble.explain.body` | Hatch shows a small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps. |
+| `settings.bubble.explain.asks` | Android asks you for two things first, in its Settings: Display over other apps, so the bubble can show, and Usage access, so Hatch knows which app you're in. Hatch only learns which app is open, never what is on the screen. |
+| `settings.bubble.explain.ok` | Turn it on |
+| `settings.bubble.overlay` | Allow Display over other apps |
+| `settings.bubble.overlay.body` | So the bubble can show over your apps. Find Hatch and turn it on. |
+| `settings.bubble.usage` | Allow Usage access |
+| `settings.bubble.usage.body` | So Hatch knows which app you're in. Find Hatch and turn it on. |
+| `settings.bubble.hidden` | Hidden on {n} apps. Tap to show it on every app again. |
+| `bubble.a11y.working` | Hatch is changing this app |
+| `bubble.a11y.needs` | Hatch has a question about this change |
+| `bubble.needsEngine` | Changing Android apps needs Hatch's built-in engine. |
+| `bubble.menu.hideHere` | Hide the bubble on {name} |
+| `bubble.menu.off` | Turn the bubble off |
+| `bubble.menu.offNote` | You can turn it on again in Home settings. |
+| `assist.noApp` | Open an app first, then ask. |
+| `settings.assistant` | Use Hatch as your assistant |
+| `settings.assistant.body` | Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open. |
+| `common.notNow` | Not now |
+| `common.cancel` | Cancel |
+| `common.ok` | OK |
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |

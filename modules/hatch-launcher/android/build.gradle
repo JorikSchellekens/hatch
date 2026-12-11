@@ -68,6 +68,6 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   implementation files(apkEditorJar).builtBy(fetchApkEditor)
   implementation 'com.android.tools.build:apksig:8.13.2'
-  // JVM tests for the pure app-copy logic (ManifestDiff, CopyGuard, CopyCatalog, ApkCopyHook, Journal).
+  // JVM tests for the pure app-copy logic (ManifestDiff, CopyGuard, CopyCatalog, Journal), and BubbleRules.
   testImplementation 'junit:junit:4.13.2'
 }

@@ -67,12 +67,6 @@ class ManifestDiffTest {
     )
   }
 
-  @Test fun hatchsOwnHookIsNotAChange() {
-    val hooked = ApkCopyHook.inject(manifest(), pkg)
-    assertEquals(emptyList<String>(), ManifestDiff.changes(manifest(), hooked))
-    assertEquals(emptyList<String>(), ManifestDiff.changes(hooked, manifest()))
-  }
-
   @Test fun theFingerprintFollowsTheList() {
     val a = ManifestDiff.fingerprint(listOf("New permission: x"))
     assertEquals(a, ManifestDiff.fingerprint(listOf("New permission: x")))

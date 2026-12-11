@@ -11,7 +11,7 @@ function realApi() {
     device: { info: () => ({ model: 'S23' }), notify: act('device.notify'), keepAwake: act('device.keepAwake'), openUrl: act('device.openUrl'), share: act('device.share'), startIntent: act('device.startIntent'), launchApp: act('device.launchApp') },
     store: { get: () => undefined },
     launcher: {
-      appCopies: { takeAssist: act('appCopies.takeAssist', { pkg: 'com.example', name: 'Example' }) },
+      bubble: { status: () => ({ on: true }), setOn: act('bubble.setOn', { on: true }), showEverywhere: act('bubble.showEverywhere'), overlaySettings: act('bubble.overlaySettings'), usageSettings: act('bubble.usageSettings') },
       apps: { list: async () => [{ package: 'com.example', label: 'Example' }], icon: async () => 'icon', shortcuts: async () => [], launch: act('apps.launch'), launchShortcut: act('apps.launchShortcut'), pinShortcut: act('apps.pinShortcut'), info: act('apps.info'), uninstall: act('apps.uninstall') },
       miniApps: { list: async () => [], icon: async () => null, open: act('miniApps.open'), delete: act('miniApps.delete'), history: act('miniApps.history', []), restore: act('miniApps.restore'), changeIt: act('miniApps.changeIt'), showHistory: act('miniApps.showHistory'), improveOvernight: act('improveOvernight'), setImproveOvernight: act('setImproveOvernight'), automations: act('automations', []), setAutomationOn: act('setAutomationOn'), permissions: act('permissions') },
       make: act('make'),
@@ -60,7 +60,7 @@ async function homeWithDayStrip(hatch: any) {
   const counts = L.notifications.counts();
   const battery = L.system.battery();
   const pins = L.takePinRequests();
-  const assist = L.appCopies.takeAssist();
+  const bubble = L.bubble.setOn(true);
   const restored = L.widgets.takeRestoredIds();
   // Taps in the test run: open an app, a mini-app, write the layout.
   const launched = L.apps.launch('com.example');
@@ -77,7 +77,7 @@ async function homeWithDayStrip(hatch: any) {
   offs.forEach((off: () => void) => off());
   unSubmit();
   nOff();
-  return { events, cals, installed, layout, counts, battery, pins, assist, restored, launched, steps, people };
+  return { events, cals, installed, layout, counts, battery, pins, bubble, restored, launched, steps, people };
 }
 
 describe('test run (self-test) API', () => {
@@ -99,7 +99,8 @@ describe('test run (self-test) API', () => {
     expect(r.battery).toEqual({ level: 0.5, charging: false });
     // Taking pins or restored widgets would steal them from the real home.
     expect(r.pins).toEqual([]);
-    expect(r.assist).toBeNull();
+    // Turning the bubble on would change the real phone.
+    expect(r.bubble.on).toBe(false);
     expect(r.restored).toEqual({});
     expect(r.launched).toBe(false);
     expect(lines.some((l) => l.includes('launcher.layout.write did nothing'))).toBe(true);

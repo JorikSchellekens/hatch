@@ -553,7 +553,7 @@ declare module 'hatch' {
    */
   export type LauncherEvent =
     | 'appsChanged' | 'shortcutsChanged' | 'notificationCounts' | 'media' | 'colorsChanged'
-    | 'homePressed' | 'homeShown' | 'homeBack' | 'pinRequest' | 'alarm' | 'battery' | 'widgetsRestored' | 'appCopyAssist'
+    | 'homePressed' | 'homeShown' | 'homeBack' | 'pinRequest' | 'alarm' | 'battery' | 'widgetsRestored'
     | 'layoutChanged' | 'miniAppsChanged' | 'query';
 
   export type HatchLauncher = {
@@ -576,10 +576,29 @@ declare module 'hatch' {
       revert(pkg: string): Promise<string>;
       /** The original was updated: start the copy again; resolves to the earlier requests. */
       redo(pkg: string): Promise<string[]>;
-      /** The current-app request from Android's assistant shortcut. Empty when Android omitted the app. */
-      takeAssist(): { pkg?: string; name?: string } | null;
       /** Open the phone's speech input. Resolves to null when it is cancelled. */
       dictate(): Promise<string | null>;
+    };
+    /**
+     * The Hatch bubble: a small bubble over the Android app on screen; a tap opens the Hatch
+     * bar for that app. Off until the person turns it on (show the explanation first). It
+     * needs two Android special permissions the person grants in Settings: Display over
+     * other apps (overlaySettings) and Usage access (usageSettings). Home screen only.
+     */
+    bubble: {
+      /**
+       * on: turned on; explained: the explanation was shown and accepted once; canDraw and
+       * usage: the two permissions; hidden: packages it is hidden on; why: why it shows or not
+       * right now ("show", "off", "no_overlay", "no_usage", "hatch", "refused", ...).
+       */
+      status(): { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+      setOn(on: boolean): { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+      /** Shows it again on every app it was hidden on. */
+      showEverywhere(): void;
+      /** Opens Android's "Display over other apps" screen for Hatch. */
+      overlaySettings(): boolean;
+      /** Opens Android's "Usage access" screen. */
+      usageSettings(): boolean;
     };
     apps: {
       /** Copies stand in for their originals; { all: true } lists every app (Settings). */

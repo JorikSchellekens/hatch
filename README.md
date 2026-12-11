@@ -45,8 +45,8 @@ which the Play Store does not allow.
   phone, Claude makes the edits, and Hatch builds a personal copy signed with
   a key only your phone has. The copy takes the app's place in the drawer,
   on home and in search, with a Hatch dot; **Back to the original** undoes
-  it. Inside the copy, the **Ask Hatch** tab on the screen edge asks for the
-  next change. Hatch shows any new permission or component before it builds,
+  it. With the **Hatch bubble** on (Home settings), a small bubble sits over
+  any app Hatch may change: tap it and say what should change. Hatch shows any new permission or component before it builds,
   and refuses banking and payment apps and apps that check for copies.
   You can also say "Edit Notes to add folders" in the Hatch bar.
 - **The home screen is an app too:** reshape it, and Hatch's own bar, by asking.

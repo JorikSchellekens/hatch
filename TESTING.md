@@ -8,6 +8,53 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Hatch bubble (APK after feat/bubble, hatchd 0.8.23)
+
+Owner idea: Hatch's own small bubble over any Android app, in place of the "Ask Hatch" tab
+injected into copies. Start from Home settings with the bubble off.
+
+1. [ ] **Turning it on.** Home settings, **Hatch bubble**: turning the switch on first shows
+   the explanation (what it does, the two Android permissions, never on banking, lock screen,
+   calls, full-screen video). **Not now** leaves it off. **Turn it on**: two rows appear,
+   **Allow Display over other apps** and **Allow Usage access**; each opens the right Android
+   screen. Grant both, come back: the rows are gone. Turn it off and on again: no
+   explanation the second time.
+2. [ ] **Where it shows.** Open AntennaPod (or any app Hatch may change): a round bubble
+   with the Hatch mark appears at the right edge, low, within about a second. Open a copy:
+   it shows. Hatch home, a Hatch app, Android Settings, the Play Store installer, a banking
+   app (Revolut), the lock screen: no bubble. The first time on a big app it may take a
+   few seconds to appear (Hatch checks the app once; then it is remembered).
+3. [ ] **Touches.** With the bubble on screen, use the app normally, including right next
+   to the bubble and the bottom gesture bar: every touch reaches the app, no "touch
+   blocked" toast, no lag. Drag the bubble to the left edge and up: it snaps to the edge;
+   leave the app and come back: it is where you left it (per app).
+4. [ ] **Calls, video, keyboard.** During a phone call and a WhatsApp call: no bubble.
+   Play a video full screen (YouTube): the bubble hides, and comes back when you leave full
+   screen. Tap a text field in the app so its keyboard opens: note whether the bubble hides
+   (it should; whether Android tells an overlay about another app's keyboard and status
+   bar is unknown until this check).
+5. [ ] **Tap: the bar.** Tap the bubble on an app with no copy yet: the first time on this
+   phone, the "Changing {name}" note (starts fresh, Android asks once). **Change it**: the
+   Hatch bar opens over the app, typing, "What should change?". Type or hold the mic. Send:
+   the sheet closes and the bubble shows the ring of dots turning. Leave the app and come
+   back: the ring is still there. When the change adds a permission, the bubble gets a dot;
+   tap it: the bar asks "This change lets {name}: ..." with Allow and change.
+6. [ ] **Done and Undo.** After Android installs the change (the first time with its
+   confirm), the copy opens; the bubble shows "Done | Undo" for 10 s with a draining line.
+   Tap **Undo** (a second change, not the first): the ring again, then Done; the change is
+   gone. Tap the bubble while it works: the conversation with Stop.
+7. [ ] **Long-press.** Hold the bubble: "Hide the bubble on {name}", "Turn the bubble
+   off", Cancel. Hide: it is gone on that app only. Home settings shows "Hidden on 1 app";
+   tap it: it is back.
+8. [ ] **Assistant gesture.** With Hatch as the digital assistant, use the gesture in an
+   app: the same bar opens over the app. On Hatch home: "Open an app first, then ask."
+9. [ ] **Cost.** With the bubble on, use the phone normally for an hour, then
+   `adb logcat -d -s HatchBubble | grep poll`: one line per 300 reads with the average and
+   worst time of a read; write them here. Compare Hatch's battery use in Android's battery
+   screen with a day with the bubble off. Needs measuring on the S23.
+
+---
+
 ## App copies (PR #2 with review fixes, hatchd 0.8.19)
 
 Test app: AntennaPod 3.13.0 from F-Droid (open source, no Play licence checks).
@@ -37,12 +84,11 @@ Keep `adb logcat -s HatchAppCopies` running.
    "AntennaPod" in the drawer and in the Hatch bar finds one. Tapping it opens the copy
    (the change is there). `adb shell pm list packages dev.hatch.copy` lists the copy;
    the original is still installed. Home settings, **App copies**, lists it.
-5. **Ask Hatch inside the copy.** In the copy, an "Ask Hatch" tab sits on the right
-   edge of every screen. Drag it up and down: it moves and stays there after reopening
-   the copy. Tap it: Hatch opens the edit screen for AntennaPod. Long-press the copy's
-   icon on home: **Ask Hatch**, **Back to the original** and Uninstall are there; no
-   share row.
-6. **Second edit updates in place.** Ask for a second change from the Ask Hatch tab.
+5. **No tab inside the copy.** The copy has no "Ask Hatch" tab any more (the Hatch
+   bubble replaced it; see "Hatch bubble" below). A copy built before this change loses
+   its old tab at its next change. Long-press the copy's icon on home: **Change it**,
+   **Back to the original** and Uninstall are there; no share row.
+6. **Second edit updates in place.** Ask for a second change from the Hatch bubble.
    Android offers an update (not a new app); both changes are present; the copy's
    subscriptions and settings are kept. `adb shell run-as dev.hatch du -sh
    no_backup/app-copies no_backup/app-copy-work`: one tree for AntennaPod, no leftover
@@ -101,7 +147,7 @@ Keep `adb logcat -s HatchAppCopies` running.
 
 On the Mac: `bun run check` (hatchd tools, intents, shortcut moves) and in
 app/android `./gradlew :hatch-launcher:testDebugUnitTest` (JVM tests; set
-`HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk` for the full decode/hook/build round trip).
+`HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk` for the full decode/edit/build round trip).
 
 ---
 

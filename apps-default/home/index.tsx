@@ -434,23 +434,6 @@ export default function Home() {
     [apps, minis, drawerItems, animateDrawer]
   );
 
-  React.useEffect(() => {
-    const takeAssist = () => {
-      const target = L.appCopies.takeAssist();
-      if (!target) return;
-      const { pkg, name } = target;
-      if (pkg && name) {
-        setCopyTarget((current) => current ?? { pkg, name });
-      } else {
-        setToast('Open an app before using the assistant, or ask Hatch to edit it by name.');
-      }
-    };
-    const off = L.on('appCopyAssist', takeAssist);
-    const offShown = L.on('homeShown', takeAssist);
-    takeAssist();
-    return () => { off(); offShown(); };
-  }, []);
-
   // An app copy stands in for its original: pinned shortcuts of the original move to the
   // copy when it has the same shortcut, and back when the copy steps aside.
   const copyPairs = React.useRef(new Map<string, string>()); // copy package -> original

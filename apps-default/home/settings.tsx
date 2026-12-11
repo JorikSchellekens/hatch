@@ -50,6 +50,22 @@ const T = {
   shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
   shareLink: 'Share', // home.menu.share
   shareFile: 'Share as file', // home.menu.shareFile
+  bubble: 'Hatch bubble', // settings.bubble
+  bubbleBody: "A small bubble over your Android apps. Tap it to change the app you're in.", // settings.bubble.body
+  bubbleExplainTitle: 'The Hatch bubble', // settings.bubble.explain.title
+  bubbleExplain:
+    "Hatch shows a small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps.", // settings.bubble.explain.body
+  bubbleAsks:
+    "Android asks you for two things first, in its Settings: Display over other apps, so the bubble can show, and Usage access, so Hatch knows which app you're in. Hatch only learns which app is open, never what is on the screen.", // settings.bubble.explain.asks
+  bubbleOk: 'Turn it on', // settings.bubble.explain.ok
+  notNow: 'Not now', // common.notNow
+  bubbleOverlay: 'Allow Display over other apps', // settings.bubble.overlay
+  bubbleOverlayBody: 'So the bubble can show over your apps. Find Hatch and turn it on.', // settings.bubble.overlay.body
+  bubbleUsage: 'Allow Usage access', // settings.bubble.usage
+  bubbleUsageBody: "So Hatch knows which app you're in. Find Hatch and turn it on.", // settings.bubble.usage.body
+  bubbleHidden: (n: number) => `Hidden on ${n} ${n === 1 ? 'app' : 'apps'}. Tap to show it on every app again.`, // settings.bubble.hidden
+  assistant: 'Use Hatch as your assistant', // settings.assistant
+  assistantBody: "Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open.", // settings.assistant.body
   tour: 'Show the tour again', // onboarding.showTour
   tourBody: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
 };
@@ -78,6 +94,8 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [autos, setAutos] = React.useState<Automation[] | null>(null);
   // Every app, copies and the originals behind them included (apps.list({ all: true })).
   const [copies, setCopies] = React.useState<InstalledApp[]>([]);
+  const [bubble, setBubble] = React.useState(() => L.bubble.status());
+  const [explaining, setExplaining] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -92,6 +110,7 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
       setDots(L.notifications.hasAccess());
       setLock(L.system.hasAccessibility());
       setEngine(L.engine.info());
+      setBubble(L.bubble.status());
     });
     setEngine(L.engine.info());
     return () => sub.remove();
@@ -118,10 +137,49 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
 
           <Section>
             <ListItem
-              title="Use Hatch as your assistant"
-              supporting="Choose Hatch under Digital assistant app to ask about the Android app you have open."
-              onPress={() => L.system.openSettings('android.settings.MANAGE_DEFAULT_APPS_SETTINGS')}
+              title={T.bubble}
+              supporting={T.bubbleBody}
+              trailing={
+                <Switch
+                  value={bubble.on || explaining}
+                  onValueChange={(v) => {
+                    if (v && !bubble.explained) return setExplaining(true);
+                    setExplaining(false);
+                    setBubble(L.bubble.setOn(v));
+                  }}
+                />
+              }
             />
+            {explaining ? (
+              // Once, before it is on: what it does and what Android asks for (nothing is on quietly).
+              <View style={{ gap: t.space.sm }}>
+                <Text variant="title">{T.bubbleExplainTitle}</Text>
+                <Text color="onSurfaceVariant">{T.bubbleExplain}</Text>
+                <Text color="onSurfaceVariant">{T.bubbleAsks}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: t.space.sm }}>
+                  <Button title={T.notNow} variant="text" onPress={() => setExplaining(false)} />
+                  <Button
+                    title={T.bubbleOk}
+                    onPress={() => {
+                      setExplaining(false);
+                      setBubble(L.bubble.setOn(true));
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null}
+            {bubble.on && !bubble.canDraw ? <ListItem title={T.bubbleOverlay} supporting={T.bubbleOverlayBody} onPress={() => L.bubble.overlaySettings()} /> : null}
+            {bubble.on && !bubble.usage ? <ListItem title={T.bubbleUsage} supporting={T.bubbleUsageBody} onPress={() => L.bubble.usageSettings()} /> : null}
+            {bubble.on && bubble.hidden.length ? (
+              <ListItem
+                title={T.bubbleHidden(bubble.hidden.length)}
+                onPress={() => {
+                  L.bubble.showEverywhere();
+                  setBubble(L.bubble.status());
+                }}
+              />
+            ) : null}
+            <ListItem title={T.assistant} supporting={T.assistantBody} onPress={() => L.system.openSettings('android.settings.MANAGE_DEFAULT_APPS_SETTINGS')} />
           </Section>
 
           {copies.length ? (

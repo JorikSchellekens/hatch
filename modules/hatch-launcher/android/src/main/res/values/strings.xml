@@ -3,4 +3,6 @@
   <string name="hatch_accessibility_description">Lets Hatch turn the screen off when you double tap the home screen, and pull down your notifications. Hatch does not read what is on your screen.</string>
   <!-- Quick Settings tile label (design/COPY.md rescue.tile). -->
   <string name="hatch_rescue_tile">Hatch rescue</string>
+  <!-- The assistant gesture with no Android app open (design/COPY.md assist.noApp). -->
+  <string name="hatch_assist_no_app">Open an app first, then ask.</string>
 </resources>

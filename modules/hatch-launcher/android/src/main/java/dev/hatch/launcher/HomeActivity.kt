@@ -8,7 +8,6 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import java.lang.ref.WeakReference
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The HOME activity (SPEC 3, 9). It shows the "HatchHome" surface, which runs
@@ -24,36 +23,6 @@ import java.util.concurrent.atomic.AtomicReference
  *   onColorsChanged.
  */
 class HomeActivity : ReactActivity() {
-  private val pendingAssist = AtomicReference<Map<String, Any?>?>()
-
-  fun takeAppCopyAssist(): Map<String, Any?>? = pendingAssist.getAndSet(null)
-
-  /**
-   * Two ways in, both exported (withHatchLauncher.js):
-   * - ACTION_ASSIST: Hatch as the phone's digital assistant, over any app.
-   *   Android may omit the package if assist context is off.
-   * - dev.hatch.action.EDIT_COPY: the "Ask Hatch" tab inside a copy
-   *   (ApkCopyHook), with the copy's package.
-   * Any app can start either one, so both only open the edit screen for the
-   * person to review and type into; nothing is changed until they ask.
-   */
-  private fun appCopyAssist(intent: Intent?) {
-    val action = intent?.action
-    if (action != Intent.ACTION_ASSIST && action != ApkCopyHook.ACTION) return
-    val target = runCatching {
-      if (action == ApkCopyHook.ACTION) {
-        val pkg = intent.getStringExtra(ApkCopyHook.EXTRA_PACKAGE) ?: return@runCatching null
-        if (!ApkCopies.copyName.matches(pkg)) return@runCatching null
-        ApkCopies.assistTarget(this, pkg, -1)
-      } else {
-        val pkg = intent.getStringExtra(Intent.EXTRA_ASSIST_PACKAGE) ?: return@runCatching null
-        ApkCopies.assistTarget(this, pkg, intent.getIntExtra(Intent.EXTRA_ASSIST_UID, -1))
-      }
-    }.getOrNull()
-    pendingAssist.set(target ?: emptyMap())
-    Launcher.emit("onAppCopyAssist", emptyMap())
-  }
-
   override fun getMainComponentName(): String = "HatchHome"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
@@ -66,7 +35,6 @@ class HomeActivity : ReactActivity() {
     super.onCreate(null)
     current = WeakReference(this)
     Launcher.init(applicationContext)
-    appCopyAssist(intent)
   }
 
   override fun onStart() {
@@ -84,6 +52,9 @@ class HomeActivity : ReactActivity() {
     inFront = true
     current = WeakReference(this)
     Launcher.emit("onHomeShown", mapOf("t" to System.currentTimeMillis()))
+    // Home has the real bar: the bubble goes at once. Back from Android Settings: read its grants again.
+    Bubble.hatchInFront()
+    Bubble.refreshPermissions()
   }
 
   override fun onPause() {
@@ -104,7 +75,6 @@ class HomeActivity : ReactActivity() {
     val alreadyOnHome = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
     super.onNewIntent(intent)
     setIntent(intent)
-    appCopyAssist(intent)
     if (Intent.ACTION_MAIN == intent.action && intent.hasCategory(Intent.CATEGORY_HOME)) {
       Launcher.emit("onHomePressed", mapOf("alreadyOnHome" to alreadyOnHome))
     }

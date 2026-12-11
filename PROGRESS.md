@@ -1,6 +1,32 @@
 # Hatch progress
 
 ## Status
+- 2026-12-11: The Hatch bubble (branch feat/bubble, hatchd 0.8.23; design/COPY_UX_AUDIT.md gap 1).
+  Hatch's own small bubble over any Android app it may change (and copies), in place of the
+  "Ask Hatch" tab injected into copies, which is gone (copyhook smali, its build step,
+  ApkCopyHook, EDIT_COPY, hatchd's copyhook guard). A copy built before loses its old tab at
+  its next change (OldAskHatchTab.kt; delete once the owner's copies were each changed once).
+  Native: Bubble.kt (a TYPE_APPLICATION_OVERLAY window the size of the bubble, not focusable,
+  not touch modal, so touches elsewhere reach the app and the untrusted-touch rule never
+  applies; snaps to an edge, spot kept per app), BubbleView.kt (the mark, the 14 s ring of
+  dots, needs/error dot, the Done | Undo pill with a 10 s drain), BubbleRules.kt (the pure
+  show/hide decision and spots, BubbleRulesTest). The app in front comes from
+  UsageStatsManager events read every 1 s (only events since the last read) while the
+  screen is on and unlocked and the bubble is on; Hatch's own windows hide it at once. Hides
+  on Hatch, other home apps, lock screen, calls (AudioManager mode, dialer and in-call
+  screens), refused apps (ApkCopies.refusal, cached per package and version in prefs,
+  checked off the poll thread), apps the person hid it on, and, through the window's
+  insets, full screen and the app's keyboard (whether an overlay hears those needs the
+  phone). Without Usage access it stays off: it could not tell which app it is on.
+  Tap opens BubbleSheetActivity ("HatchBubbleSheet", home's React instance): the real
+  HatchBar for android:<pkg> (requests go to changeAndroidApp; no point-at, resting line or
+  "open ..."), after the refusal and first-change note; it closes when the bar goes quiet
+  (HatchBar onQuiet). The assistant gesture (ACTION_ASSIST) now opens the same sheet over
+  the app instead of the form on home. bubble/BubbleBridge.tsx sends each change's state
+  (bubbleState.ts, bun test) to the bubble, runs Undo from it, marks the app under it
+  visible, and gives it the theme's colours and COPY words. Home settings: the Hatch bubble
+  row with a one-time explanation and the two permission rows. Not built or run here (swap
+  over 8 GB, no Gradle): Kotlin unchecked by a compiler; phone checks in TESTING.md.
 - 2026-12-11: The engine starts once after an update (branch fix/engine-start, hatchd 0.8.21).
   Build 249 -> 258 on the S23: hatchd merged the built-in apps (a Claude turn for home) before it
   opened its socket, EngineV2 gave up after 60 s ("did not report ready"), the bar's reconnect
@@ -126,9 +152,8 @@
   packages (CopyGuard), asks for a one-time note, and the prompt no longer says the owner
   is authorized. Edits are overlays applied to the one decoded tree with a journal;
   projects go when the copy is uninstalled, on Back to the original, or a week after a
-  build never installed. Every build injects the Ask Hatch hook (prebuilt smali in
-  modules/hatch-launcher/copyhook, rebuilt with its build.sh) in a new classesN with a
-  provider and <queries>; Claude's tools refuse dev/hatch/copyhook. listApps lets an active
+  build never installed. (Until feat/bubble every build injected an Ask Hatch tab; the
+  Hatch bubble replaced it.) listApps lets an active
   copy stand in for its original (CopyCatalog: original's key and label, Hatch dot), and
   pinned shortcuts of the original move to the copy when it has them. Checked on the Mac:
   JVM tests for ManifestDiff, CopyGuard, CopyCatalog, ApkCopyHook and Journal, and an

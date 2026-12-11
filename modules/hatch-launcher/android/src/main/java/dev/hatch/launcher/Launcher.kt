@@ -98,6 +98,8 @@ object Launcher {
         }
       }
     }, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+    Bubble.start(app)
   }
 
   /** System broadcasts only; NOT_EXPORTED still receives them and satisfies Android 14. */
@@ -126,6 +128,7 @@ object Launcher {
   /** A copy started or stopped standing in for its original. */
   fun copiesChanged(packages: List<String>) {
     ApkCopies.invalidate()
+    Bubble.appsChanged()
     emit("onAppsChanged", mapOf("reason" to "changed", "packages" to packages, "user" to userSerial(Process.myUserHandle())))
   }
 
@@ -175,6 +178,7 @@ object Launcher {
 
   private fun changed(reason: String, packages: Array<out String>, user: UserHandle) {
     ApkCopies.invalidate()
+    Bubble.appsChanged()
     for (p in packages) IconCache.invalidate(app, p)
     // An app copy uninstalled outside Hatch: its project goes too, and the original comes back.
     if (reason == "removed") packages.filter { ApkCopies.copyName.matches(it) }.forEach { copy ->
