@@ -21,18 +21,21 @@ export const CHECK_TOOL = {
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
+const NOT_RUN = '\n\nThe smoke check did not run (its interpreter did not start on this phone), so nothing has tried to load the code.';
+
 /** Runs the checks on appDir; resolves one plain-text report. */
 export async function runChecks(dir) {
-  const fs = await import('node:fs');
   const { bundleApp } = await import('../bundler/bundle.mjs');
+  const { readInside } = await import('../bundler/inside.mjs');
   const { smokeCheck } = await import('./smoke.mjs');
   const { readDeclared } = await import('./actions.mjs');
   const { expiryProblem } = await import('./expiry.mjs');
   const { staticChecks } = await import('./checks.mjs');
   const problems = [];
+  let skipped = '';
   let manifest = null;
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8'));
+    manifest = JSON.parse(readInside(dir, path.join(dir, 'app.json')));
   } catch (e) {
     problems.push(`app.json cannot be read: ${e.message}`);
   }
@@ -42,7 +45,12 @@ export async function runChecks(dir) {
         const errors = [...actionErrors, ...(expiryProblem(manifest) ? [expiryProblem(manifest)] : [])];
         const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
         try {
-          await bundleApp(dir, { verify: (code) => smokeCheck(code, declared), dryRun: true });
+          const verify = async (code) => {
+            const r = await smokeCheck(code, declared);
+            if (r.skipped) skipped = NOT_RUN;
+            return r;
+          };
+          await bundleApp(dir, { verify, dryRun: true });
         } catch (e) {
           problems.push(`The app could not be built:\n${String(e?.message || e).slice(0, 4000)}`);
         }
@@ -51,7 +59,7 @@ export async function runChecks(dir) {
   const [stat] = await Promise.all([staticChecks(dir, { entry: config.entry }), bundle]);
   if (stat.error) problems.push(`The type check could not run: ${stat.error}`);
   for (const k of ['typecheck', 'worklets']) if (stat[k] && stat[k].ok === false) problems.push(stat[k].text);
-  return problems.length ? problems.join('\n\n') : 'All checks passed.';
+  return (problems.length ? problems.join('\n\n') : skipped ? 'The other checks passed.' : 'All checks passed.') + skipped;
 }
 
 /** The MCP stdio server for one app folder: newline-delimited JSON-RPC 2.0. Never resolves. */
@@ -78,7 +86,7 @@ export function serveCheckTool(dir) {
       if (m.params?.name !== CHECK_TOOL.name) return send({ id: m.id, result: { content: [{ type: 'text', text: 'No such tool.' }], isError: true } });
       try {
         const text = await runChecks(appDir);
-        return send({ id: m.id, result: { content: [{ type: 'text', text }], isError: text !== 'All checks passed.' } });
+        return send({ id: m.id, result: { content: [{ type: 'text', text }], isError: !/^(All|The other) checks passed\./.test(text) } });
       } catch (e) {
         return send({ id: m.id, result: { content: [{ type: 'text', text: `The checks could not run: ${e?.message || e}` }], isError: true } });
       }

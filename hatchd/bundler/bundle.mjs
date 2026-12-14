@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { OUTSIDE, folder, readInside, realInside, written } from './inside.mjs';
 // Babel and its plugins load at the first build, not when hatchd starts: they
 // were most of hatchd's own module loading (Mac, 2026-12-10, median of 12
 // starts to ready: node 227 -> 159 ms, the v2 one-file bun build 254 -> 221 ms;
@@ -77,40 +78,84 @@ const hostExternals = {
   },
 };
 
-const workletTransform = (stats) => ({
-  name: 'hatch-worklets',
+// `import x from './note' with { type: 'text' }`: for a file we read, esbuild leaves the choice to us.
+const ATTRIBUTE_LOADER = { json: 'json', text: 'text', bytes: 'binary' };
+
+/**
+ * Every file of a build goes through here, whatever made esbuild want it (an
+ * import of any kind, a pattern, package.json, a pragma, the entry itself): it is
+ * read by us, from where it really is, and only in the app's folder (inside.mjs).
+ * `transform(file, source)` may return other JavaScript for a source file.
+ */
+const ownFiles = (root, transform = null) => ({
+  name: 'hatch-own-files',
   setup(build) {
-    build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, async (args) => {
-      if (args.path.includes(`${path.sep}node_modules${path.sep}`)) return undefined;
-      const source = await fs.promises.readFile(args.path, 'utf8');
-      if (!WORKLET_HINT.test(source)) return undefined;
-      const ext = path.extname(args.path).slice(1);
-      const loader = ext.startsWith('ts') ? (ext.endsWith('x') ? 'tsx' : 'ts') : ext.endsWith('x') ? 'jsx' : 'js';
-      // Strip TS/JSX first so worklet code strings captured by the plugin are plain JS.
-      const stripped = await esbuild.transform(source, {
-        loader,
-        format: 'esm',
-        jsx: 'automatic',
-        jsxDev: true,
-        target: TARGET,
-        sourcefile: path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path),
-      });
-      const { babel, workletsPlugin } = await loadBabel();
-      const out = await babel.transformAsync(stripped.code, {
-        filename: args.path,
-        babelrc: false,
-        configFile: false,
-        sourceType: 'module',
-        // Release mode: no dev-only stack details (which reference `global`),
-        // no version stamps, no source maps in the worklet init data.
-        envName: 'production',
-        plugins: [[workletsPlugin, {}]],
-      });
-      stats.workletFiles.push(path.relative(build.initialOptions.absWorkingDir || process.cwd(), args.path));
-      return { contents: out.code, loader: 'js', resolveDir: path.dirname(args.path) };
+    // Asked again by us below: esbuild answers.
+    const ASKED = { hatch: 'asked' };
+    build.onResolve({ filter: /.*/ }, async (args) => {
+      if (args.pluginData === ASKED) return undefined;
+      const refuse = { errors: [{ text: `"${args.path}" ${OUTSIDE}` }] };
+      // A path that leaves the folder as written: esbuild never looks there.
+      const isPath = args.kind === 'entry-point' || /^\.{0,2}\//.test(args.path) || /^\.\.?$/.test(args.path) || path.isAbsolute(args.path);
+      if (isPath && !written(root, path.resolve(args.resolveDir || root.given, args.path))) return refuse;
+      const { path: spec, kind, importer, namespace, resolveDir, with: attributes } = args;
+      const r = await build.resolve(spec, { kind, importer, namespace, resolveDir, with: attributes, pluginData: ASKED });
+      // A file it found is checked here for a message that names the import, and again when it is read.
+      if (!r.errors.length && !r.external && r.namespace === 'file') {
+        try {
+          realInside(root, r.path);
+        } catch (e) {
+          if (e.outside) return refuse;
+        }
+      }
+      return undefined; // as esbuild resolves it
+    });
+    build.onLoad({ filter: /.*/ }, async (args) => {
+      if (args.namespace !== 'file') return { errors: [{ text: `cannot read from "${args.namespace}"` }] };
+      let contents;
+      try {
+        contents = readInside(root, args.path, 'This file');
+      } catch (e) {
+        return { errors: [{ text: e.outside ? `This import reads a file that ${OUTSIDE}` : `cannot read ${path.basename(args.path)} (${e.code || 'not a file'})` }] };
+      }
+      const resolveDir = path.dirname(args.path);
+      const js = transform && /\.[cm]?[jt]sx?$/.test(args.path) && !args.with.type ? await transform(args.path, contents, build) : null;
+      return js != null ? { contents: js, loader: 'js', resolveDir } : { contents, loader: ATTRIBUTE_LOADER[args.with.type] ?? 'default', resolveDir };
     });
   },
 });
+
+const workletTransform = (stats) => async (file, contents, build) => {
+  if (file.includes(`${path.sep}node_modules${path.sep}`)) return null;
+  const source = contents.toString('utf8');
+  if (!WORKLET_HINT.test(source)) return null;
+  const name = path.relative(build.initialOptions.absWorkingDir || process.cwd(), file);
+  const ext = path.extname(file).slice(1);
+  const loader = ext.startsWith('ts') ? (ext.endsWith('x') ? 'tsx' : 'ts') : ext.endsWith('x') ? 'jsx' : 'js';
+  // Strip TS/JSX first so worklet code strings captured by the plugin are plain JS.
+  const stripped = await esbuild.transform(source, {
+    loader,
+    format: 'esm',
+    jsx: 'automatic',
+    jsxDev: true,
+    target: TARGET,
+    sourcefile: name,
+  });
+  const { babel, workletsPlugin } = await loadBabel();
+  const out = await babel.transformAsync(stripped.code, {
+    filename: file,
+    babelrc: false,
+    configFile: false,
+    inputSourceMap: false, // else Babel opens the file a sourceMappingURL comment names
+    sourceType: 'module',
+    // Release mode: no dev-only stack details (which reference `global`),
+    // no version stamps, no source maps in the worklet init data.
+    envName: 'production',
+    plugins: [[workletsPlugin, {}]],
+  });
+  stats.workletFiles.push(name);
+  return out.code;
+};
 
 /**
  * A build failure as plain lines: `file:line:col: what` for each error, with
@@ -120,6 +165,15 @@ const workletTransform = (stats) => ({
  * failed (the update merge showed "could not be built:" with nothing after it).
  */
 export function buildErrorText(e, appDir, cwd = appDir) {
+  const root = folder(appDir);
+  // A source line is quoted only from the app's own files.
+  const own = (loc) => {
+    try {
+      return !!realInside(root, path.resolve(cwd, loc.file));
+    } catch {
+      return false;
+    }
+  };
   const where = (loc) => {
     if (!loc?.file) return '';
     const file = path.isAbsolute(loc.file) ? loc.file : path.resolve(cwd, loc.file);
@@ -134,7 +188,7 @@ export function buildErrorText(e, appDir, cwd = appDir) {
     // A plugin error whose text is esbuild's own "Transform failed ... file:l:c: ERROR: what".
     text = text.replace(/^Transform failed with \d+ errors?:\n/, '').replace(/^(\S+:\d+:\d+): ERROR: /, '');
     lines.push(`${where(m?.location)}${text || 'unknown error'}`);
-    if (m?.location?.lineText) lines.push(`    ${m.location.lineText.split('\n')[0].trim()}`);
+    if (m?.location?.lineText && own(m.location)) lines.push(`    ${m.location.lineText.split('\n')[0].trim()}`);
     for (const n of m?.notes || []) if (n?.text && !/came from the "onLoad" callback|is considered to be an ECMAScript module/.test(n.text)) lines.push(`  note: ${where(n.location)}${n.text}`);
   };
   if (Array.isArray(e?.errors) && e.errors.length) e.errors.slice(0, 8).forEach(add);
@@ -155,7 +209,8 @@ function buildError(e, appDir, cwd) {
  */
 export async function bundleApp(appDir, { minify = false, verify, banner, dryRun = false } = {}) {
   const t0 = Date.now();
-  const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
+  const root = folder(appDir);
+  const manifest = JSON.parse(readInside(root, path.join(appDir, 'app.json')));
   const entry = path.join(appDir, manifest.entry || 'index.tsx');
   const stats = { workletFiles: [] };
   // On Android, esbuild cannot resolve anything when its working folder is
@@ -183,7 +238,8 @@ export async function bundleApp(appDir, { minify = false, verify, banner, dryRun
       minify,
       legalComments: 'none',
       define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },
-      plugins: [hostExternals, workletTransform(stats)],
+      tsconfigRaw: '{}', // an app's tsconfig.json is not read
+      plugins: [hostExternals, ownFiles(root, workletTransform(stats))],
       logLevel: 'silent',
     });
   } catch (e) {
@@ -198,6 +254,7 @@ export async function bundleApp(appDir, { minify = false, verify, banner, dryRun
   const lowered = await babel.transformAsync(result.outputFiles[0].text, {
     babelrc: false,
     configFile: false,
+    inputSourceMap: false,
     sourceType: 'script',
     compact: minify,
     plugins: [blockScopingPlugin],
@@ -245,21 +302,27 @@ const workerExternals = {
 };
 
 export async function buildWorker(appDir, workerFile, { cwd = appDir, minify = false } = {}) {
-  const result = await build({
-    entryPoints: [path.join(appDir, workerFile)],
-    absWorkingDir: cwd,
-    bundle: true,
-    write: false,
-    format: 'cjs',
-    platform: 'node',
-    mainFields: ['module', 'main'],
-    conditions: ['node', 'import', 'require'],
-    target: 'es2022',
-    minify,
-    legalComments: 'none',
-    plugins: [workerExternals],
-    logLevel: 'silent',
-  });
+  let result;
+  try {
+    result = await build({
+      entryPoints: [path.join(appDir, workerFile)],
+      absWorkingDir: cwd,
+      bundle: true,
+      write: false,
+      format: 'cjs',
+      platform: 'node',
+      mainFields: ['module', 'main'],
+      conditions: ['node', 'import', 'require'],
+      target: 'es2022',
+      minify,
+      legalComments: 'none',
+      tsconfigRaw: '{}',
+      plugins: [workerExternals, ownFiles(folder(appDir))],
+      logLevel: 'silent',
+    });
+  } catch (e) {
+    throw buildError(e, appDir, cwd);
+  }
   return result.outputFiles[0].text;
 }
 

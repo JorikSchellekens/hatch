@@ -80,10 +80,13 @@ object ReceivedApps {
     require(File(dir, "app.json").isFile) { "No app.json for $id" }
     require(HatchPaths.bundle(id).isFile) { "$id has no built bundle yet" }
     out.parentFile?.mkdirs()
+    // A link in the folder is never followed: what it points to is not part of the app.
+    val root = dir.canonicalPath
+    val own = { f: File -> f == dir || f.canonicalPath == root + File.separator + f.relativeTo(dir).path }
     ZipOutputStream(out.outputStream().buffered()).use { zip ->
       dir.walkTopDown()
-        .onEnter { d -> d == dir || d.name !in setOf(".hatch", "node_modules", ".git") }
-        .filter { it.isFile }
+        .onEnter { d -> d == dir || d.name !in setOf(".hatch", "node_modules", ".git") && own(d) }
+        .filter { it.isFile && own(it) }
         .forEach { f ->
           val rel = f.relativeTo(dir).invariantSeparatorsPath
           zip.putNextEntry(ZipEntry(rel))

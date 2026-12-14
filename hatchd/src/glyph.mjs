@@ -33,6 +33,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { readInside } from '../bundler/inside.mjs';
 import { ART, fullAdvice, iconMode, loadRenderer, maskSquircle, parses, renderSquare, rendererError, sanitize } from './iconart.mjs';
 
 /** Advice for a glyph, never a refusal. */
@@ -649,11 +650,18 @@ export async function refreshGlyph(appDir, root) {
     for (const f of HATCH_FILES) fs.rmSync(path.join(hatch, f), { force: true });
     return null;
   }
-  const text = fs.readFileSync(svgFile, 'utf8');
+  let text = '';
+  let refused = null;
+  try {
+    text = readInside(appDir, svgFile).toString('utf8');
+  } catch (e) {
+    refused = Object.assign(new Error(e.outside ? e.message : `icon.svg cannot be read (${e.code || 'not a file'})`), { hard: true });
+  }
   const src = crypto.createHash('sha1').update(text).digest('hex');
   let result;
   let files = { 'icon.png': null, 'glyph-mask.png': null, 'icon-full.png': null };
   try {
+    if (refused) throw refused;
     let color = null;
     try { color = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8')).color; } catch {}
     const built = await buildIcon(text, color, iconStyle(root ?? path.dirname(path.dirname(appDir))));
@@ -696,7 +704,7 @@ export async function refreshStaleGlyphs(appsDir, root) {
     const svg = path.join(dir, 'icon.svg');
     if (!fs.existsSync(svg)) continue;
     try {
-      const src = crypto.createHash('sha1').update(fs.readFileSync(svg, 'utf8')).digest('hex');
+      const src = crypto.createHash('sha1').update(readInside(dir, svg).toString('utf8')).digest('hex');
       let cur = null;
       try { cur = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'glyph.json'), 'utf8')).src; } catch {}
       if (cur === src) continue;

@@ -1211,6 +1211,11 @@
   "Overnight".
 
 ## Done
+### An app's build reads only the app's folder (2026-12-14, fix/walls, hatchd 0.8.25)
+- hatchd/bundler/inside.mjs: a file is read from its resolved path, only when that is in the app's folder, and looked at again after the read. Every file of a build goes through it (bundle.mjs ownFiles): imports of any kind, patterns, package.json redirects, pragmas, links, entry and worker. Refused imports say `"../x" is outside this app's folder`. tsconfig.json and sourceMappingURL comments are not read (no shipped app or example has or needs one); source lines of other files are never quoted.
+- Same for the type check's files, app.json in builds, icon.svg, rules.json and the source scans. ReceivedApps.pack leaves out links (that function compiled and run alone on the Mac; no APK built).
+- The 3 built-in apps and 13 examples build to the same bytes; none imports another app's files. Tests: outside.test.mjs.
+- A smoke check that could not run is said in the check tool's answer and in the app's log.
 ### The smoke check runs bundles in QuickJS (2026-12-14, fix/walls, hatchd 0.8.25)
 - smoke.mjs starts smokeRun.mjs (`smokeRun.js` + `quickjs.wasm` next to hatchd.js in the v2 engine), which evaluates the bundle in QuickJS compiled to WebAssembly: strings in, one string out, no host function or object given. node:vm is gone. 5 s to load (a loop in a promise or timer counts), 128 MB, and the process is killed 2 s later if one built-in call never returns; hatchd is not blocked meanwhile. If the interpreter cannot start, the bundle is not evaluated, hatchd.log says "smoke check skipped", and the render check decides.
 - The check processes ignore bunfig.toml and .env (config.mjs bareRuntime), and the check tool leaves the app's folder before it builds (checkTool.mjs).
@@ -1891,6 +1896,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- App folder rule (hatchd 0.8.25): that every app on the phone still builds under /sdcard (search hatchd.log and the app logs for "outside this app's folder"); an owner's app that imports from `../<id>/` would now be refused.
 - Smoke check (hatchd 0.8.25): that `smokeRun.js` starts (no "smoke check skipped" in hatchd.log), its time per check, and that home loads well inside the 5 s limit.
 - Walls (hatchd 0.8.23): a real turn on the phone with the new flags (CLI 2.1.337 linux-arm64-musl): that turns still succeed without Bash, that `/sdcard` vs `/storage/emulated/0` paths match the rules, the extra start time of the `hatchd --check-mcp` process per warm Claude, and how long `mcp__hatch__check` takes.
 - Groups: hole punching between two phones on mobile data (CGNAT) and phone to Mac; reconnect

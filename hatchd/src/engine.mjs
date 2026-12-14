@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundleApp } from '../bundler/bundle.mjs';
+import { readInside } from '../bundler/inside.mjs';
 import { config } from './config.mjs';
 import { WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
@@ -105,7 +106,7 @@ function appSource(appId) {
     return fs
       .readdirSync(dir)
       .filter((n) => /\.(tsx?|jsx?)$/.test(n))
-      .map((n) => fs.readFileSync(path.join(dir, n), 'utf8'))
+      .map((n) => String(readInside(dir, path.join(dir, n))))
       .join('\n')
       .slice(0, 400000);
   } catch {
@@ -1408,7 +1409,12 @@ export class Engine {
     // app.json "expires" (expiry.mjs) is checked with the actions: a bad date fails the turn's checks.
     const errors = [...actionErrors, ...(expiryProblem(manifest) ? [expiryProblem(manifest)] : [])];
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
-    const r = await bundleApp(apps.appDir(appId), { verify: (code) => smokeCheck(code, declared), banner: `// hatch-bundle ${seq}` });
+    const verify = async (code) => {
+      const v = await smokeCheck(code, declared);
+      if (v.skipped) appLog(appId, 'the smoke check did not run: its interpreter did not start; only the checks on the phone tried this build');
+      return v;
+    };
+    const r = await bundleApp(apps.appDir(appId), { verify, banner: `// hatch-bundle ${seq}` });
     this.lastSeq.set(appId, seq);
     this.emit({ type: 'bundled', appId, ms: r.ms, bytes: r.bytes, seq, ...extra });
     return r;

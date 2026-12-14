@@ -299,6 +299,8 @@ install anything with native code: it will not work.
    first. Prefer writing 20 lines yourself over adding a package.
 
 Anything else fails with `"<name>" is not available in Hatch`.
+An app imports only files in its own folder: `../<other app>/...` fails with
+`is outside this app's folder`. Copy what you need instead.
 
 ## @hatch/kit
 

@@ -10,6 +10,7 @@
 //   }
 import fs from 'node:fs';
 import path from 'node:path';
+import { readInside } from '../bundler/inside.mjs';
 
 const C_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
 const MIME_RE = /^([a-z]+|\*)\/([a-z0-9.+-]+|\*)$/;
@@ -24,7 +25,7 @@ function sources(dir) {
       if (e.name === 'node_modules' || e.name.startsWith('.') || e.name === 'dist') continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p, depth + 1);
-      else if (/\.(tsx?|jsx?)$/.test(e.name) && e.name !== 'worker.js') text += fs.readFileSync(p, 'utf8') + '\n';
+      else if (e.isFile() && /\.(tsx?|jsx?)$/.test(e.name) && e.name !== 'worker.js') text += readInside(dir, p) + '\n';
     }
   };
   walk(dir, 0);

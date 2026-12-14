@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { folder, readInside, realInside, written } from '../bundler/inside.mjs';
 import { findWorkletProblems, workletProblemText } from './worklets.mjs';
 
 const VROOT = '/hatch-types';
@@ -81,19 +82,38 @@ function isVirtual(f) {
   return f === VROOT || f.startsWith(VROOT + '/');
 }
 
-function makeHost(p) {
+function makeHost(p, appDir) {
   const real = ts.createCompilerHost(OPTIONS);
+  // On disk only the app's own folder exists: types of any other file would show in the errors.
+  const root = folder(appDir);
+  const read = (f) => {
+    try {
+      return readInside(root, f).toString('utf8');
+    } catch {
+      return undefined;
+    }
+  };
+  const there = (f, has) => {
+    try {
+      return written(root, f) && !!realInside(root, f) && has(f);
+    } catch {
+      return false;
+    }
+  };
   return {
     ...real,
     getDefaultLibLocation: () => `${VROOT}/lib`,
     getDefaultLibFileName: (o) => `${VROOT}/lib/${ts.getDefaultLibFileName(o)}`,
-    fileExists: (f) => (isVirtual(f) ? p.files.has(f) : real.fileExists(f)),
-    directoryExists: (d) => (isVirtual(d) ? d === VROOT || p.dirs.has(d.replace(/\/$/, '')) : real.directoryExists?.(d) ?? true),
-    readFile: (f) => (isVirtual(f) ? p.files.get(f) : real.readFile(f)),
+    fileExists: (f) => (isVirtual(f) ? p.files.has(f) : there(f, real.fileExists)),
+    directoryExists: (d) => (isVirtual(d) ? d === VROOT || p.dirs.has(d.replace(/\/$/, '')) : there(d, real.directoryExists)),
+    readFile: (f) => (isVirtual(f) ? p.files.get(f) : read(f)),
     realpath: (f) => (isVirtual(f) ? f : real.realpath ? real.realpath(f) : f),
-    getDirectories: (d) => (isVirtual(d) ? [] : real.getDirectories(d)),
+    getDirectories: (d) => (isVirtual(d) ? [] : there(d, () => true) ? real.getDirectories(d) : []),
     getSourceFile(f, lang, onError) {
-      if (!isVirtual(f)) return real.getSourceFile(f, lang, onError);
+      if (!isVirtual(f)) {
+        const own = read(f);
+        return own === undefined ? undefined : ts.createSourceFile(f, own, lang);
+      }
       const hit = sfCache.get(f);
       if (hit) return hit;
       const text = p.files.get(f);
@@ -120,7 +140,7 @@ export function checkAppSources(appDir, { entry = 'index.tsx', max = 20 } = {}) 
   const program = ts.createProgram({
     rootNames: [`${VROOT}/sdk/kit.d.ts`, `${VROOT}/sdk/hatch.d.ts`, entryPath],
     options: OPTIONS,
-    host: makeHost(p),
+    host: makeHost(p, appDir),
   });
   const own = (f) => !isVirtual(f) && !f.includes(`${path.sep}node_modules${path.sep}`) && path.resolve(f).startsWith(path.resolve(appDir) + path.sep);
   const diags = [];

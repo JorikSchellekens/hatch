@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readInside } from '../bundler/inside.mjs';
 import { config } from './config.mjs';
 import { claudeOnce } from './claude.mjs';
 import * as apps from './apps.mjs';
@@ -103,9 +104,9 @@ export function readApp(appId) {
   if (!fs.existsSync(f)) return { present: false, raw: null, rules: [], errors: [] };
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(f, 'utf8'));
+    raw = JSON.parse(readInside(path.dirname(f), f));
   } catch (e) {
-    return { present: true, raw: null, rules: [], errors: [`rules.json is not valid JSON: ${String(e?.message || e).slice(0, 120)}`] };
+    return { present: true, raw: null, rules: [], errors: [`${e?.outside ? '' : 'rules.json is not valid JSON: '}${String(e?.message || e).slice(0, 160)}`] };
   }
   const v = core.validateRules(raw, contextFor(appId));
   return { present: true, raw, ...v };
