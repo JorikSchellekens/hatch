@@ -151,7 +151,7 @@ function buildError(e, appDir, cwd) {
 /**
  * Bundle one app folder. Writes dist/app.js only if the build succeeds, so a
  * broken edit never replaces a working bundle (SPEC 6.2). `verify(code)` may
- * return {ok:false, error} to reject a bundle that built but is not usable.
+ * resolve {ok:false, error} to reject a bundle that built but is not usable.
  */
 export async function bundleApp(appDir, { minify = false, verify, banner, dryRun = false } = {}) {
   const t0 = Date.now();
@@ -206,7 +206,7 @@ export async function bundleApp(appDir, { minify = false, verify, banner, dryRun
   const code = banner ? `${banner}\n${lowered.code}` : lowered.code;
   // Optional check before anything is written (hatchd's smoke check).
   if (verify) {
-    const v = verify(code);
+    const v = await verify(code);
     if (v && !v.ok) throw new Error(v.error);
   }
   // The app's own worker (app.json "worker"), for Hatch's Bare process.

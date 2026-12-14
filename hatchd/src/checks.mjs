@@ -5,7 +5,7 @@
 // pack takes a few hundred MB (Mac: 300 to 600 MB RSS, 2026-12-06) that hatchd
 // should not keep.
 import { spawn } from 'node:child_process';
-import { config } from './config.mjs';
+import { bareRuntime, config } from './config.mjs';
 
 const TIMEOUT_MS = Number(process.env.HATCH_CHECK_TIMEOUT_MS || 180000);
 
@@ -34,7 +34,7 @@ export function staticChecks(appDir, { entry = config.entry } = {}) {
     let err = '';
     let p;
     try {
-      p = spawn(process.execPath, [entry, '--check-app', appDir], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      p = spawn(process.execPath, [...bareRuntime, entry, '--check-app', appDir], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     } catch (e) {
       return resolve({ error: String(e?.message || e) });
     }

@@ -57,6 +57,9 @@ export async function runChecks(dir) {
 /** The MCP stdio server for one app folder: newline-delimited JSON-RPC 2.0. Never resolves. */
 export function serveCheckTool(dir) {
   const appDir = path.resolve(dir || '.');
+  // The CLI starts this in the app's folder, and tools look for their settings where
+  // they run: Babel would load a browserslist config, a module, that package.json names.
+  process.chdir(path.dirname(path.resolve(config.entry)));
   const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
   const rl = readline.createInterface({ input: process.stdin });
   rl.on('line', async (line) => {

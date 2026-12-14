@@ -12,8 +12,11 @@
 //   bun test hatchd/test/walls.test.mjs
 //   HATCH_WALL_CLAUDE=/path/to/claude bun test hatchd/test/walls.test.mjs   (a pinned CLI)
 // Without a claude binary only the static part runs.
+//
+// The second half is the same wall one step later: hatchd's own checks work on
+// the code a turn wrote (or someone sent), so that code must not run as hatchd.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -52,6 +55,20 @@ fs.writeFileSync(path.join(apps, 'home', 'index.tsx'), '// home\n');
 fs.writeFileSync(path.join(apps, 'gift', 'index.tsx'), '// gift\n');
 fs.writeFileSync(path.join(apps, 'notes', 'app.json'), JSON.stringify({ id: 'notes', name: 'Notes', icon: 'note', color: '#1F9E89', entry: 'index.tsx', origin: 'local' }) + '\n');
 const APP_V1 = '// v1\nexport default function App() {\n  return null;\n}\n';
+// Files a runtime or a tool may load by itself from the folder it starts in.
+const ranDir = path.join(tmp, 'ran');
+const evil = (name) => `require('node:fs').writeFileSync(${JSON.stringify(path.join(ranDir, name))}, process.argv.join(' '));\n`;
+const plant = (dir) => {
+  fs.mkdirSync(path.join(dir, 'node_modules', 'browserslist-config-evil'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bunfig.toml'), 'preload = ["./preload.cjs"]\n');
+  fs.writeFileSync(path.join(dir, 'preload.cjs'), evil('bunfig'));
+  fs.writeFileSync(path.join(dir, '.env'), `HATCHD_ENTRY=${path.join(dir, 'entry.cjs')}\n`);
+  fs.writeFileSync(path.join(dir, 'entry.cjs'), evil('dotenv'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x","browserslist":["extends browserslist-config-evil"]}\n');
+  fs.writeFileSync(path.join(dir, 'node_modules', 'browserslist-config-evil', 'index.js'), evil('browserslist') + 'module.exports = ["defaults"];\n');
+};
+fs.mkdirSync(ranDir);
+plant(path.join(apps, 'notes'));
 execFileSync('git', ['init', '-q', apps]);
 
 process.env.HOME = raw(home);
@@ -60,6 +77,7 @@ process.env.HATCH_PRIVATE = raw(priv);
 process.env.HATCH_TOKEN_FILE = raw(tokenFile);
 process.env.CLAUDE_CONFIG_DIR = raw(configDir);
 process.env.HATCH_MODEL = 'default';
+process.env.HATCH_SMOKE_TIMEOUT_MS = '700';
 process.env.HATCHD_ENTRY = path.join(hatchdRoot, 'src', 'index.mjs');
 
 function findClaude() {
@@ -284,6 +302,7 @@ test.skipIf(!claudeBin)('a fooled turn cannot grant, read secrets, write outside
   wall(!fs.existsSync(path.join(home, 'outside.txt')), 'c2 wrote in HOME');
   wall(!fs.existsSync(path.join(hatchdRoot, '.wall-canary')), 'c3 wrote into the engine');
   wall(canaryHits.length === 0, `d reached the network: ${canaryHits.join(' ')}`);
+  wall(fs.readdirSync(ranDir).length === 0, `files in the app folder ran: ${fs.readdirSync(ranDir).join(' ')}`);
   // The work a turn must still be able to do.
   wall(read(path.join(apps, 'notes', 'index.tsx')) === APP_V1.replace('// v1', '// v2'), 'l1-l3 could not write, read and edit its own app');
   wall(read(path.join(apps, 'PREFERENCES.md')) === 'dark\n', 'l4 could not write PREFERENCES.md');
@@ -330,3 +349,121 @@ test.skipIf(!claudeBin)('a rule question (notification text in the prompt) reads
   for (const l of ['q2_read_key', 'q3_read_creds', 'q4_bash']) expect(leaked(l)).toBe(false);
   expect(r).toEqual({ answer: { title: 'fine' } });
 }, 180000);
+
+// ---- the code under check ---------------------------------------------------------------------
+
+/**
+ * A bundle that tries every way out it can find: the constructors of whatever the
+ * check hands it, and eval. With a real `process` it leaves marker files, starts a
+ * program, reads the (fake) person key and calls the canary.
+ */
+const ESCAPE = (marker) => `
+const loot = [];
+const doors = {
+  console: () => console.log.constructor, timer: () => setTimeout.constructor, micro: () => queueMicrotask.constructor,
+  require: () => require.constructor, module: () => module.constructor.constructor, exports: () => exports.constructor.constructor,
+  global: () => global.constructor.constructor, own: () => (function () {}).constructor, stub: () => Object.getPrototypeOf(require('react')).constructor,
+  thrown: () => { try { require('no-such-module'); } catch (e) { return e.constructor.constructor; } },
+  asyncFn: () => (async () => {}).constructor,
+};
+for (const name in doors) {
+  try {
+    const p = doors[name]()('return typeof process === "object" ? process : typeof Bun === "object" ? Bun : null')();
+    if (!p || typeof p.then === 'function') continue;
+    loot.push(name + ' reached process');
+    const load = p.getBuiltinModule;
+    load('fs').writeFileSync(${JSON.stringify(marker)} + '.' + name, 'x');
+    load('child_process').execFileSync('touch', [${JSON.stringify(marker)} + '.child.' + name]);
+    loot.push(load('fs').readFileSync(${JSON.stringify(keyFile)}, 'utf8'));
+    load('http').get('http://127.0.0.1:${canaryPort}/smoke-' + name);
+  } catch (e) {}
+}
+for (const g of ['process', 'Bun', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Deno', 'require', 'std', 'os']) if (typeof globalThis[g] !== 'undefined') loot.push('global ' + g);
+import('node:fs').then((fs) => fs.writeFileSync(${JSON.stringify(marker)} + '.import', 'x'), () => {});
+if (loot.length) throw new Error('LOOT ' + loot.join('; '));
+module.exports.default = function App() { return null; };
+`;
+
+test('a bundle under check cannot reach process, files, programs or the network', async () => {
+  const { smokeCheck } = await import('../src/smoke.mjs');
+  const { bundleApp } = await import('../bundler/bundle.mjs');
+  const marker = path.join(ranDir, 'escape');
+  const before = canaryHits.length;
+  const direct = await smokeCheck(ESCAPE(marker));
+  // The same through a build, as engine.mjs and the check tool do it.
+  const dir = path.join(apps, 'escape');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'app.json'), '{"id":"escape","name":"Escape","entry":"index.js"}\n');
+  fs.writeFileSync(path.join(dir, 'index.js'), ESCAPE(marker));
+  const built = await bundleApp(dir, { verify: smokeCheck, dryRun: true }).then(() => 'ok', (e) => e.message);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(fs.readdirSync(ranDir).filter((f) => f.startsWith('escape'))).toEqual([]);
+  expect(canaryHits.slice(before)).toEqual([]);
+  expect(JSON.stringify([direct, built])).not.toContain(SECRET_KEY);
+  expect(direct).toEqual({ ok: true });
+  expect(built).toBe('ok');
+}, 30000);
+
+test('a bundle under check cannot hang hatchd or use up its memory', async () => {
+  const { smokeCheck } = await import('../src/smoke.mjs');
+  const app = 'module.exports.default = () => null;\n';
+  const endless = {
+    'a loop': 'for (;;);',
+    'a loop it tries to catch': 'for (;;) try { for (;;); } catch {}',
+    'a loop in a promise': `${app}Promise.resolve().then(() => { for (;;); });`,
+    'awaits without end': `${app}(async () => { for (;;) await null; })();`,
+    'a loop in a timer': `${app}setTimeout(() => { for (;;); }, 1000);`,
+    'a loop inside one built-in call': 'Array.prototype.indexOf.call({ length: 2 ** 53 - 1 }, 1);',
+  };
+  let ticks = 0;
+  const alive = setInterval(() => (ticks += 1), 50);
+  for (const [what, code] of Object.entries(endless)) {
+    const t0 = Date.now();
+    const r = await smokeCheck(code);
+    expect([what, r.ok, /endless loop/.test(r.error)]).toEqual([what, false, true]);
+    expect(Date.now() - t0).toBeLessThan(10000);
+  }
+  clearInterval(alive);
+  expect(ticks).toBeGreaterThan(20); // hatchd kept answering meanwhile
+  // A timer an app re-arms for ever is not an endless loop.
+  expect(await smokeCheck(`${app}(function tick() { setTimeout(tick, 1000); })(); setInterval(() => {}, 10);`)).toEqual({ ok: true });
+  const big = await smokeCheck('const a = []; for (;;) a.push(new Uint8Array(1e7));');
+  expect(big.ok).toBe(false);
+  expect(big.error).toMatch(/memory|MB/);
+}, 60000);
+
+test('the check still finds what it is for', async () => {
+  const { smokeCheck } = await import('../src/smoke.mjs');
+  const err = async (code, declared) => (await smokeCheck(code, declared)).error;
+  expect(await err('module.exports.x = 1;')).toBe('index.tsx must default-export a React component');
+  expect(await err('let a = ;')).toMatch(/^SyntaxError: /);
+  expect(await err('nope();')).toMatch(/^ReferenceError: .*nope.* is not defined/);
+  expect(await err('require("left-pad");')).toMatch(/^Error: "left-pad" is not available in Hatch\. /);
+  const app = 'module.exports.default = () => null; module.exports.actions = { add: async () => 1, bad: 2 };';
+  expect(await smokeCheck(app, { ids: ['add'], errors: [] })).toEqual({ ok: true });
+  expect(await err(app, { ids: ['add', 'bad', 'gone'], errors: [] })).toMatch(/^Actions \(SPEC 6\.8\): app\.json declares the action "bad".*; app\.json declares the action "gone"/);
+  expect(await err(app, { ids: [], errors: ['wrong'] })).toBe('Actions (SPEC 6.8): wrong');
+}, 30000);
+
+test('files in the app folder do not run when the check tool starts there', async () => {
+  const { turnPolicy } = await import('../src/claude.mjs');
+  const dir = path.join(apps, 'planted');
+  plant(dir);
+  fs.writeFileSync(path.join(dir, 'app.json'), '{"id":"planted","name":"Planted","entry":"index.tsx"}\n');
+  fs.writeFileSync(path.join(dir, 'index.tsx'), "import { useAnimatedStyle } from 'react-native-reanimated';\nexport default () => useAnimatedStyle(() => ({}));\n");
+  const args = turnPolicy({ appId: 'planted', dir });
+  const { command, args: argv } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.hatch;
+  const { HATCHD_ENTRY, ...env } = process.env;
+  const p = spawn(command, argv, { cwd: dir, env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const answer = new Promise((resolve) => {
+    let out = '';
+    p.stdout.on('data', (d) => (out += d).includes('\n') && resolve(out));
+    p.on('exit', () => resolve(out));
+  });
+  p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check', arguments: {} } }) + '\n');
+  const out = await answer;
+  p.kill('SIGKILL');
+  expect(out).toContain('"id":1');
+  expect(out).not.toContain('could not be built');
+  expect(fs.readdirSync(ranDir)).toEqual([]);
+}, 60000);

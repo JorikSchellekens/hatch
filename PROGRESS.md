@@ -1211,6 +1211,11 @@
   "Overnight".
 
 ## Done
+### The smoke check runs bundles in QuickJS (2026-12-14, fix/walls, hatchd 0.8.25)
+- smoke.mjs starts smokeRun.mjs (`smokeRun.js` + `quickjs.wasm` next to hatchd.js in the v2 engine), which evaluates the bundle in QuickJS compiled to WebAssembly: strings in, one string out, no host function or object given. node:vm is gone. 5 s to load (a loop in a promise or timer counts), 128 MB, and the process is killed 2 s later if one built-in call never returns; hatchd is not blocked meanwhile. If the interpreter cannot start, the bundle is not evaluated, hatchd.log says "smoke check skipped", and the render check decides.
+- The check processes ignore bunfig.toml and .env (config.mjs bareRuntime), and the check tool leaves the app's folder before it builds (checkTool.mjs).
+- Same verdicts as before on the 3 built-in apps, 13 examples, all 147 checks in harness and review, and 25 small cases; engine error wording differs (QuickJS's own).
+- Mac, 20 runs per app, median (range): home 67 ms (60-90), swapshop 61 (49-114), automations 48 (41-63); before 0.4 to 0.6 ms. Nearly all of it is starting the process. Adds 594 kB to the engine assets (253 kB gzipped).
 ### Walls hold against a fooled Claude (2026-12-11, fix/walls, hatchd 0.8.23)
 - design/BLANK_SLATE.md disagreement 1: Claude ran with `--dangerously-skip-permissions` and Bash as the user that owns the grants and the person key. hatchd/test/walls.test.mjs runs the real CLI (2.1.337 pinned, and 2.1.345) against a local fake Messages API playing a fooled model, with a fake key and a fresh HOME (no login used). Before: it wrote a grants file (Write and Bash), the grants mirror, project and user settings and a git hook, read the person key, the engine token and the Claude sign-in, wrote engine.json, HOME and the engine's code, and curled a local server. After: all refused as tool errors, no hang; own-app write/read/edit, PREFERENCES.md, theme.json, another own app, sdk types, ../CLAUDE.md, Glob, auto memory and the check tool still work; an app from someone else cannot read or write other apps. ../CLAUDE.md is still loaded with `--setting-sources ''`.
 - Rule questions (ruleAsk, notification text in the prompt) had `--allowedTools Read` (any file): now `readOnlyPolicy`, reads only rules/media; tested live too.
@@ -1886,6 +1891,7 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- Smoke check (hatchd 0.8.25): that `smokeRun.js` starts (no "smoke check skipped" in hatchd.log), its time per check, and that home loads well inside the 5 s limit.
 - Walls (hatchd 0.8.23): a real turn on the phone with the new flags (CLI 2.1.337 linux-arm64-musl): that turns still succeed without Bash, that `/sdcard` vs `/storage/emulated/0` paths match the rules, the extra start time of the `hatchd --check-mcp` process per warm Claude, and how long `mcp__hatch__check` takes.
 - Groups: hole punching between two phones on mobile data (CGNAT) and phone to Mac; reconnect
   after a Wi-Fi to mobile switch; throughput phone to phone; that addons load from

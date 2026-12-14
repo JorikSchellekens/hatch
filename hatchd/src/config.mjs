@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.8.23';
+export const VERSION = '0.8.25';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -39,6 +39,13 @@ function claudeCommand() {
   } catch {}
   return ['claude'];
 }
+
+/**
+ * Arguments for starting this runtime again. Bun reads bunfig.toml (its "preload"
+ * runs a file) and .env from the working folder; that can be an app's folder, so
+ * neither is ever read. Node reads no such files.
+ */
+export const bareRuntime = process.versions.bun ? ['--config=/dev/null', '--no-env-file'] : [];
 
 export const config = {
   get root() {

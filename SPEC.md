@@ -393,7 +393,7 @@ never block a change (soft, like type errors): until the glyph passes, the icon 
 Material Symbol named in app.json.
 
 **Checks before a change goes live** (every turn, after Claude finishes, before Done)
-1. Bundle and smoke check (as before, §6.2).
+1. Bundle and smoke check (§6.2). The bundle is evaluated in an interpreter with no way out (QuickJS in WebAssembly, hatchd/src/smokeRun.mjs), never in hatchd itself.
 2. In a child process (`hatchd --check-app <dir>`, so its memory is freed afterwards), one
    TypeScript program over the app does two checks:
    - (a) a strict typecheck against `sdk/kit.d.ts`, `sdk/hatch.d.ts` and the host's libraries;

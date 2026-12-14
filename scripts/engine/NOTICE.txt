@@ -18,6 +18,11 @@ resvg (WebAssembly build) 2.6.2
   Source: https://github.com/yisibl/resvg-js/tree/v2.6.2 and https://github.com/linebender/resvg
   Binary: npm @resvg/resvg-wasm (index_bg.wasm, unchanged)
 
+QuickJS (WebAssembly build, quickjs-emscripten) 0.32.0
+  Licence: MIT
+  Source: https://github.com/justjake/quickjs-emscripten and https://github.com/bellard/quickjs
+  Binary: npm @jitl/quickjs-wasmfile-release-sync (emscripten-module.wasm, unchanged)
+
 musl (dynamic loader, patched) 1.2.5
   Licence: MIT
   Source: https://musl.libc.org/releases/musl-1.2.5.tar.gz plus Hatch's patch (research/v2-runtime/musl-claude-exe)

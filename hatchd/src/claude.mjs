@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config, claudeArgv, claudeEnv, turnModel } from './config.mjs';
+import { bareRuntime, config, claudeArgv, claudeEnv, turnModel } from './config.mjs';
 
 // ---- the walls (design/BLANK_SLATE.md, disagreement 1) ----------------------------------------
 // Claude runs as the same Linux user that owns the grants, the person key, the
@@ -91,7 +91,7 @@ export function turnPolicy({ appId, dir, received = false }) {
     ...(engineCode ? rule('Edit', engineCode, '/**') : []),
   ];
   const settings = { permissions: { allow, deny, defaultMode: 'dontAsk' } };
-  const mcp = { mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [config.entry, '--check-mcp', dir] } } };
+  const mcp = { mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [...bareRuntime, config.entry, '--check-mcp', dir] } } };
   return [
     '--permission-mode', 'dontAsk',
     '--tools', TURN_TOOLS.join(','),
