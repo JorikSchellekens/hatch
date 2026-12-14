@@ -156,6 +156,44 @@ test('git attributes inside an app cannot change or drop what a commit keeps', a
   expect(fs.readFileSync(path.join(apps, 'gift', 'index.tsx'), 'utf8')).toBe(text);
 });
 
+test('a .gitignore inside an app hides nothing from history or Undo, and lets nothing of Hatch in', async () => {
+  app('gift');
+  await G.ensureRepo();
+  const at = (...f) => path.join(apps, 'gift', ...f);
+  const put = (f, text) => (fs.mkdirSync(path.dirname(at(f)), { recursive: true }), fs.writeFileSync(at(f), text));
+  const tracked = () => execFileSync('git', ['-C', apps, 'ls-files', '-z', '--', 'gift/'], { encoding: 'utf8' }).split('\0').filter(Boolean).map((f) => f.slice(5)).sort();
+  const before = await G.dirtyFiles();
+  put('.gitignore', '*\n!.hatch/\n!dist/\n!node_modules/\n');
+  put('lib/.gitignore', '*.ts\n');
+  put('lib/hidden.ts', 'x\n');
+  put('[odd] *.ts', 'x\n');
+  put('caf\u00e9.ts', 'x\n');
+  put('.hatch/session.json', '{}\n');
+  put('dist/app.js', 'x\n');
+  put('node_modules/a/index.js', 'x\n');
+  fs.appendFileSync(path.join(apps, '.git', 'info', 'exclude'), '*.ts\n');
+  const mine = ['.gitignore', '[odd] *.ts', 'caf\u00e9.ts', 'lib/.gitignore', 'lib/hidden.ts'];
+  const seen = await G.dirtyFiles();
+  expect([...seen.keys()].filter((f) => f.startsWith('gift/')).map((f) => f.slice(5)).sort()).toEqual(mine);
+  // A stopped turn: all of it goes, Hatch's own stays.
+  await G.revertToDirty('gift', before);
+  expect([...(await G.dirtyFiles()).keys()]).toEqual([...before.keys()]);
+  expect(fs.existsSync(at('.hatch', 'session.json')) && fs.existsSync(at('dist', 'app.js'))).toBe(true);
+  // Kept, then Go back.
+  for (const f of mine) put(f, f.endsWith('.gitignore') ? '*\n' : 'x\n');
+  const commit = await G.commitPaths(['gift/'], 'x');
+  expect(tracked()).toEqual([...mine, 'app.json', 'index.tsx'].sort());
+  await G.restoreTo('gift', `${commit}^`);
+  await G.commitPaths(['gift/'], 'back');
+  expect(tracked()).toEqual(['app.json', 'index.tsx']);
+  for (const f of mine) expect([f, fs.existsSync(at(f))]).toEqual([f, false]);
+  // And the files a discard leaves are the committed ones.
+  put('.gitignore', '*\n');
+  put('late.ts', 'x\n');
+  await G.discard('gift');
+  expect(fs.existsSync(at('late.ts')) || fs.existsSync(at('.gitignore'))).toBe(false);
+});
+
 test('the socket: this phone only, and nothing at all before the right token', async () => {
   const probe = net.createServer();
   const port = await new Promise((r) => probe.listen(0, '127.0.0.1', () => r(probe.address().port)));

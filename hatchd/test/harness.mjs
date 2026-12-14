@@ -581,8 +581,18 @@ async function fakeRun() {
 
   // 11. Cancel mid-turn. A window that connects mid-turn gets it in hello.turns.
   const s = rid();
+  const prefsFile = path.join(root, 'apps', 'PREFERENCES.md');
+  const themePath = path.join(root, 'theme.json');
+  const rawOf = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
+  fs.appendFileSync(prefsFile, 'typed by the owner\n');
+  const sharedWas = [rawOf(prefsFile), rawOf(themePath)];
   send({ type: 'prompt', appId: id, text: 'SLOW change', requestId: s });
   await new Promise((r) => setTimeout(r, 800));
+  // What a turn may write outside an app, and a folder that can never be one.
+  fs.appendFileSync(prefsFile, 'from a stopped turn\n');
+  fs.writeFileSync(themePath, '{"roundness":0.5}\n');
+  fs.mkdirSync(path.join(root, 'apps', 'Not An App'));
+  fs.writeFileSync(path.join(root, 'apps', 'Not An App', 'notes.md'), 'x\n');
   const late = await new Promise((resolve) => {
     const w2 = new WebSocket(`ws://127.0.0.1:${port}`);
     w2.on('open', () => w2.send(JSON.stringify({ type: 'hello', token: 'test-token' })));
@@ -599,6 +609,9 @@ async function fakeRun() {
   send({ type: 'cancel', requestId: s });
   const sEnd = await settle(s);
   ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');
+  ok(rawOf(prefsFile) === sharedWas[0] && rawOf(themePath) === sharedWas[1], `a stopped turn leaves PREFERENCES.md and theme.json as they were (${JSON.stringify(rawOf(prefsFile))})`);
+  ok(!fs.existsSync(path.join(root, 'apps', 'Not An App')), 'and no folder that is no app');
+  fs.writeFileSync(prefsFile, sharedWas[0].replace('typed by the owner\n', ''));
 
   // 12. Theme: the agent edits theme.json; hatchd keeps only what theme.mjs allows, with its own Undo history.
   const t = await ask('make everything rounder', null);
@@ -1444,6 +1457,11 @@ async function restartRun(id) {
   // Half-written files, as Claude leaves them when the process dies.
   fs.writeFileSync(path.join(root, 'apps', id, 'index.tsx'), 'export default function App() { return <Half');
   fs.writeFileSync(path.join(root, 'apps', id, 'strip.tsx'), 'export const x = 1;\n');
+  const shared = ['apps/PREFERENCES.md', 'theme.json'].map((f) => path.join(root, f));
+  const sharedNow = () => shared.map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null));
+  const sharedBefore = sharedNow();
+  fs.appendFileSync(shared[0], 'from a turn cut off\n');
+  fs.writeFileSync(shared[1], '{"roundness":0.5}\n');
   const running = JSON.parse(fs.readFileSync(path.join(root, 'private', 'turns-running.json'), 'utf8'));
   ok(running.some((e) => e.requestId === r && e.appId === id && e.head === headBefore), 'a running turn is noted with its starting commit');
   daemon.kill('SIGKILL');
@@ -1458,6 +1476,7 @@ async function restartRun(id) {
   ok(ended && ended.appId === id && ended.commit === null && !ended.removed, `hello says the cut-off turn ended, nothing kept: ${JSON.stringify(hello?.ended)}`);
   ok(typeof hello?.boot === 'string' && hello.boot.length > 0, 'hello carries a boot id (a bar can tell hatchd restarted)');
   ok(src(id) === before && !fs.existsSync(path.join(root, 'apps', id, 'strip.tsx')), 'the half-written change is gone, the app is as it was');
+  ok(JSON.stringify(sharedNow()) === JSON.stringify(sharedBefore), 'PREFERENCES.md and theme.json are as they were too');
   ok(!(distOf(id) ?? '').includes('<Half'), 'the bundle on the phone is the last good version');
   const chat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   ok(chat.some((x) => x.role === 'stopped' && x.requestId === r && x.interrupted), 'the chat says the turn stopped');

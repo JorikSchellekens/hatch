@@ -11,6 +11,28 @@ const ATTRIBUTES = '* !text !eol !crlf !ident !filter !working-tree-encoding !di
 const SET_ASIDE = '.git-set-aside';
 
 const IGNORE = '.hatch/\ndist/\nnode_modules/\n';
+// What history leaves out, and all of it: a .gitignore inside an app counts for nothing
+// (it could hide the app's files from Changes and Undo, or put .hatch/ in a commit).
+const HATCH_IGNORED = [...IGNORE.split('\n').filter(Boolean), `${SET_ASIDE}*`];
+
+/** Files git does not have yet under `paths`, by Hatch's ignore rules alone. */
+async function untracked(paths = []) {
+  const r = await git(['ls-files', '-o', '-z', ...HATCH_IGNORED.flatMap((x) => ['-x', x]), '--', ...paths], { allowFail: true });
+  return r.ok ? r.stdout.split('\0').filter(Boolean) : [];
+}
+
+/** Stages every change under one path: changed and deleted files, and new ones. */
+async function stage(p) {
+  await git(['add', '-u', '--', p], { allowFail: true });
+  const files = await untracked([p]);
+  for (let i = 0; i < files.length; i += 200) await git(['--literal-pathspecs', 'add', '-f', '--', ...files.slice(i, i + 200)], { allowFail: true });
+}
+
+/** Deletes the files git does not have under an app's folder (never Hatch's own there). */
+const cleanApp = (appId) => {
+  setAsideNestedGit(path.join(config.apps, appId), false);
+  return git(['clean', '-ffdqx', ...HATCH_IGNORED.flatMap((x) => ['-e', x]), '--', `${appId}/`], { allowFail: true });
+};
 
 export function git(args, { cwd = config.apps, allowFail = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -97,7 +119,7 @@ async function ensureRepoNow() {
   const head = await git(['rev-parse', '--verify', 'HEAD'], { allowFail: true });
   if (!head.ok) {
     setAsideNestedGit();
-    await git(['add', '-A']);
+    await stage('.');
     await git(['commit', '-q', '--allow-empty', '-m', 'Hatch apps']);
   }
 }
@@ -118,7 +140,7 @@ async function commitPathsNow(paths, message, { leaveOut = [] } = {}) {
   if (links.length) await git(['rm', '-q', '--cached', '--', ...links], { allowFail: true });
   // One add per path: a path that matches nothing (never existed) must not
   // stop the others; deleted tracked files are staged as deletions.
-  for (const p of paths) await git(['add', '-A', '--', p], { allowFail: true });
+  for (const p of paths) await stage(p);
   if (leaveOut.length) await git(['reset', '-q', '--', ...leaveOut], { allowFail: true });
   const staged = await git(['diff', '--cached', '--quiet'], { allowFail: true });
   if (staged.ok) return null;
@@ -240,7 +262,7 @@ async function discardNow(appId) {
     return;
   }
   await git(['checkout', '-q', 'HEAD', '--', `${appId}/`], { allowFail: true });
-  await git(['clean', '-fdq', '--', `${appId}/`], { allowFail: true });
+  await cleanApp(appId);
 }
 
 /**
@@ -255,9 +277,9 @@ export function restoreTo(appId, commit) {
 
 async function restoreToNow(appId, commit) {
   const rev = (await git(['rev-parse', '--verify', `${commit}^{commit}`])).stdout.trim();
-  const tree = await git(['ls-tree', '-r', '--name-only', rev, '--', `${appId}/`]);
-  const then = new Set(tree.stdout.split('\n').filter(Boolean));
-  const now = (await git(['ls-files', '--', `${appId}/`])).stdout.split('\n').filter(Boolean);
+  const tree = await git(['ls-tree', '-r', '-z', '--name-only', rev, '--', `${appId}/`]);
+  const then = new Set(tree.stdout.split('\0').filter(Boolean));
+  const now = (await git(['ls-files', '-z', '--', `${appId}/`])).stdout.split('\0').filter(Boolean);
   // home/layout.json is the owner's arrangement, saved by the home app as they
   // move things and not committed on its own. Going back keeps it unless a
   // change in between touched it (a Hatch update never does).
@@ -300,12 +322,11 @@ export async function lastChanges(limit = 400) {
  */
 export async function dirtyFiles() {
   setAsideNestedGit();
-  const r = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], { allowFail: true });
+  const r = await git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], { allowFail: true });
   const out = new Map();
   if (!r.ok) return out;
-  for (const rec of r.stdout.split('\0')) {
-    if (rec.length < 4) continue;
-    const f = rec.slice(3);
+  const changed = r.stdout.split('\0').filter((rec) => rec.length >= 4).map((rec) => rec.slice(3));
+  for (const f of new Set([...changed, ...(await untracked())])) {
     let data = null;
     try {
       data = fs.readFileSync(path.join(config.apps, f));
@@ -354,6 +375,17 @@ export function revertToDirty(appId, before, existed = true) {
   return withRepo(() => revertToDirtyNow(appId, before, existed));
 }
 
+/** One shared file (PREFERENCES.md) as it was when `before` (dirtyFiles) was taken. */
+export function revertFile(file, before) {
+  return withRepo(async () => {
+    const f = path.join(config.apps, file);
+    const data = before.get(file);
+    if (data != null) return fs.writeFileSync(f, data);
+    const r = data === null ? { ok: false } : await git(['checkout', '-q', 'HEAD', '--', file], { allowFail: true });
+    if (!r.ok) fs.rmSync(f, { force: true });
+  });
+}
+
 async function revertToDirtyNow(appId, before, existed) {
   const dir = path.join(config.apps, appId);
   if (!existed) {
@@ -361,7 +393,7 @@ async function revertToDirtyNow(appId, before, existed) {
     return;
   }
   await git(['checkout', '-q', 'HEAD', '--', `${appId}/`], { allowFail: true });
-  await git(['clean', '-fdq', '--', `${appId}/`], { allowFail: true });
+  await cleanApp(appId);
   for (const [f, data] of before) {
     if (!f.startsWith(`${appId}/`)) continue;
     const file = path.join(config.apps, f);

@@ -173,6 +173,14 @@ export class Engine {
     this.#writeInflight([...this.#readInflight().filter((e) => e.requestId !== turn.requestId), { requestId: turn.requestId, appId: turn.appId, text: turn.text, head, isNew: !!turn.isNew, auto: !!turn.auto, t: Date.now() }]);
   }
 
+  /** What every app shares, as it was before this turn, so a restart can put it back too. */
+  #noteShared(turn) {
+    if (isReceived(turn.appId)) return;
+    const was = turn.before.get('PREFERENCES.md');
+    const shared = { theme: turn.themeBefore, preferences: was ? String(was) : was };
+    this.#writeInflight(this.#readInflight().map((e) => (e.requestId === turn.requestId ? { ...e, shared } : e)));
+  }
+
   #noteEnd(turn) {
     if (!this.inflightFile) return;
     const list = this.#readInflight();
@@ -196,6 +204,11 @@ export class Engine {
         if (head && head !== e.head) {
           ended.push({ requestId: e.requestId, appId: e.appId, commit: head, removed: false });
           continue;
+        }
+        // What every app shares goes back with it (theme.json, PREFERENCES.md).
+        if (e.shared) {
+          this.#putThemeBack({ themeBefore: e.shared.theme });
+          await git.revertFile('PREFERENCES.md', new Map(e.shared.preferences === undefined ? [] : [['PREFERENCES.md', e.shared.preferences]]));
         }
         const removed = await this.#discard(e.appId).catch(() => false);
         if (!removed && apps.hasEntry(e.appId)) await this.#bundle(e.appId).catch(() => {});
@@ -454,6 +467,7 @@ export class Engine {
     turn.created = new Set();
     // theme.json is outside the apps repo: a turn that edits it is checked and recorded by theme.mjs.
     turn.themeBefore = turn.auto || isReceived(appId) ? undefined : readRaw(theme.themeFile());
+    this.#noteShared(turn);
     // The rules before Claude ran: the Done card says what the new ones still need allowed.
     turn.rulesBefore = turn.auto ? null : rules.snapshot();
     try {
@@ -501,6 +515,7 @@ export class Engine {
         const createdGone = [...turn.created];
         await this.#revertExtras(turn);
         this.#putThemeBack(turn);
+        await this.#putPreferencesBack(turn);
         const removed = await this.#discard(appId);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         // why: what the sheet says about it (checks failed: say it another way), and the bar's Try again.
@@ -664,6 +679,7 @@ export class Engine {
       await this.#findExtras(turn).catch(() => {});
       await this.#revertExtras(turn).catch(() => {});
       this.#putThemeBack(turn);
+      await this.#putPreferencesBack(turn);
       turn.result = { error: String(e?.message || e), needs: e?.needs };
       apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId, why: e?.needs === 'login' || e?.needs === 'limit' ? e.needs : 'reach' });
       if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
@@ -708,7 +724,11 @@ export class Engine {
     }
     const keep = [];
     for (let id of [...changed].sort()) {
-      if (!apps.ID_RE.test(id) || (apps.RESERVED.has(id) && id !== 'home')) continue;
+      if (!apps.ID_RE.test(id) || (apps.RESERVED.has(id) && id !== 'home')) {
+        // Never an app, so in no commit and no Undo: it does not stay.
+        await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
+        continue;
+      }
       if (busy.has(id)) continue; // another turn's work, not ours
       // A new app the Hatch agent made on home (owner 2026-12-07): a new folder with an app.json.
       if (turn.hatch && !turn.auto && !turn.existed?.has(id)) {
@@ -1270,6 +1290,11 @@ export class Engine {
     } catch {}
   }
 
+  /** PREFERENCES.md the same: every later turn reads it, so a line from a turn that changed nothing must not stay. */
+  async #putPreferencesBack(turn) {
+    if (turn.before && !isReceived(turn.appId)) await git.revertFile('PREFERENCES.md', turn.before).catch(() => {});
+  }
+
   async #stopped(turn) {
     if (turn.before) {
       await this.#findExtras(turn).catch(() => {});
@@ -1278,6 +1303,7 @@ export class Engine {
       if (createdGone.length) turn.closeApps = createdGone;
     }
     this.#putThemeBack(turn);
+    await this.#putPreferencesBack(turn);
     const removed = await this.#discard(turn.appId).catch(() => false);
     if (!removed) await this.#bundle(turn.appId).catch(() => {});
     apps.appendChat(turn.appId, { role: 'stopped', requestId: turn.requestId });

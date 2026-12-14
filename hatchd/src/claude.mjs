@@ -27,12 +27,24 @@ import { bareRuntime, config, claudeArgv, claudeEnv, turnModel } from './config.
 // What this cannot stop: a bug in the CLI's rules. The strong wall is a second
 // Linux user for Claude (the maintainer APK, BLANK_SLATE Phase 1 bet 1).
 
+/** The path with its links resolved, also when its last parts are not there yet (a record or key written later). */
+function realSpelling(p, hops = 0) {
+  const abs = path.resolve(p);
+  try {
+    return fs.realpathSync(abs);
+  } catch {}
+  const up = path.dirname(abs);
+  if (up === abs || hops > 40) return abs;
+  let target = null; // a link to something that is not there yet
+  try {
+    target = fs.readlinkSync(abs);
+  } catch {}
+  return target === null ? path.join(realSpelling(up, hops), path.basename(abs)) : realSpelling(path.resolve(realSpelling(up, hops), target), hops + 1);
+}
+
 /** Every spelling of a path the CLI might compare: as given, resolved, and /sdcard vs /storage/emulated/0. */
 function spellings(p) {
-  const out = new Set([path.resolve(p)]);
-  try {
-    out.add(fs.realpathSync(p));
-  } catch {}
+  const out = new Set([path.resolve(p), realSpelling(p)]);
   for (const q of [...out]) {
     const m = /^\/sdcard(\/.*)?$/.exec(q);
     if (m) out.add('/storage/emulated/0' + (m[1] || ''));
@@ -77,8 +89,12 @@ export function turnPolicy({ appId, dir, received = false }) {
       : rule('Read', root, '/**')),
     // Writes: the owner's apps (a request may change several, SPEC "Changing other
     // apps") and the look, or only its own folder for an app from someone else: what is
-    // in PREFERENCES.md and theme.json reaches every other app.
-    ...(received ? rule('Edit', dir, '/**') : [...rule('Edit', apps, '/**'), ...rule('Edit', path.join(root, 'theme.json'))]),
+    // in PREFERENCES.md and theme.json reaches every other app. Nothing else beside the
+    // apps: CLAUDE.md there steers every turn, and no commit or Undo covers it. ("*/*" is
+    // everything inside an app; the CLI reads "*/**" as the files beside them too, measured.)
+    ...(received
+      ? rule('Edit', dir, '/**')
+      : [...rule('Edit', apps, '/*/*'), ...rule('Edit', path.join(apps, 'PREFERENCES.md')), ...rule('Edit', path.join(root, 'theme.json'))]),
   ];
   const secret = [priv, config.tokenFile, path.join(claudeDir, '.credentials.json'), path.join(home, '.claude.json')];
   const deny = [
@@ -90,6 +106,12 @@ export function turnPolicy({ appId, dir, received = false }) {
     // git internals (a hook runs as hatchd at the next commit) and Hatch's own files in every app.
     ...rule('Edit', root, '/**/.git/**'),
     ...rule('Edit', apps, '/**/.hatch/**'),
+    // Hatch's rules for every turn (the APK puts them there, Engine.kt installFiles).
+    ...rule('Edit', path.join(apps, 'CLAUDE.md')),
+    // What git leaves out (git.mjs HATCH_IGNORED) no check sees and no Undo takes back: the built bundle the phone runs, packages, and folders that are no app.
+    ...rule('Edit', apps, '/**/dist/**'),
+    ...rule('Edit', apps, '/**/node_modules/**'),
+    ...rule('Edit', apps, '/.*/**'),
     ...(engineCode ? rule('Edit', engineCode, '/**') : []),
     // Claude Code lets a turn write its memory whatever is allowed above (measured, CLI 2.1.346); all apps share one.
     ...(received ? [...rule('Read', claudeDir, '/**'), ...rule('Edit', claudeDir, '/**')] : []),

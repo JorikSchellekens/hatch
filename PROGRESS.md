@@ -1218,7 +1218,14 @@
 - Git (git.mjs, config.mjs SAFE_GIT): a repository inside an app could start programs through `git status`; programs from its config are off, a nested `.git` is renamed `.git-set-aside` and its files are recorded, and `.gitattributes` in apps have no effect. ReceivedApps.unpack drops `.git` and `.hatch` at any depth and in any case.
 - `.hatch/session.json` is used only when it holds a real session id (it goes on claude's command line).
 - Tests: received.test.mjs (records, git, session, socket), harness.mjs (origin changed to local, then the next turn, a restart, Undo, Go back, Unlock), walls.test.mjs (real CLI 2.1.346). ReceivedApps.kt compiled alone on the Mac and gave the same answers as received.mjs in 7 states; no APK built.
-- Open: an unlocked app still takes its sender's new versions by itself (SharedApps.update), as own code. A `.gitignore` inside an app can keep its own files out of Undo.
+- Open: an unlocked app still takes its sender's new versions by itself (SharedApps.update), as own code.
+### Nothing a turn writes escapes Undo (2026-12-14, fix/walls, hatchd 0.8.25)
+- claude.mjs: own turns write inside apps, PREFERENCES.md and theme.json only. Closed: apps/CLAUDE.md and every other loose file or dot folder in apps/, any app's `dist/` (the bundle the phone runs) and `node_modules/`. The CLI reads the rule `apps/*/**` as the loose files too (measured, 2.1.346); `apps/*/*` is right. An altered apps/CLAUDE.md is replaced by Engine.installFiles when home starts (it compares bytes; read, not run).
+- A stopped, failed or cut-off turn puts PREFERENCES.md back as theme.json already was (theme.json now also after a restart), and removes a folder that cannot be an app.
+- git.mjs: new files are found by Hatch's ignore rules alone (`ls-files -o -x`, `add -f`, `clean -x -e`), so an app's .gitignore neither hides its files nor lets .hatch/ in; names with accents are handled in Go back (`-z`).
+- Deny rules name the real path also before the file or folder exists (claude.mjs realSpelling).
+- walls.test.mjs sets the phone up afresh for every test.
+- Open: a turn cut off by a restart puts back its own app and the shared files, not yet half-written changes in other apps. Claude's own memory stays writable for the owner's own turns (owner 2026-12-08), and no Undo covers it.
 ### An app's build reads only the app's folder (2026-12-14, fix/walls, hatchd 0.8.25)
 - hatchd/bundler/inside.mjs: a file is read from its resolved path, only when that is in the app's folder, and looked at again after the read. Every file of a build goes through it (bundle.mjs ownFiles): imports of any kind, patterns, package.json redirects, pragmas, links, entry and worker. Refused imports say `"../x" is outside this app's folder`. tsconfig.json and sourceMappingURL comments are not read (no shipped app or example has or needs one); source lines of other files are never quoted.
 - Same for the type check's files, app.json in builds, icon.svg, rules.json and the source scans. ReceivedApps.pack and the share-update copies (copyCode) leave out links (those functions compiled and run alone on the Mac; no APK built).
