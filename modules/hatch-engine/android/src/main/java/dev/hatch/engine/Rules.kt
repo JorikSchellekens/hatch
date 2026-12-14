@@ -193,14 +193,7 @@ object Rules {
     sync(ctx)
   }
 
-  internal fun isReceived(ctx: Context, app: String): Boolean {
-    if (ReceivedApps.isReceived(ctx, app)) return true
-    return try {
-      JSONObject(File(HatchPaths.appDir(app), "app.json").readText()).optString("origin") == "received"
-    } catch (_: Exception) {
-      false
-    }
-  }
+  internal fun isReceived(ctx: Context, app: String): Boolean = ReceivedApps.isReceived(ctx, app)
 
   internal fun isLocalApp(ctx: Context, app: String): Boolean =
     HatchPaths.isValidId(app) && File(HatchPaths.appDir(app), "app.json").isFile && !isReceived(ctx, app)

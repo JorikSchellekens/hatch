@@ -47,6 +47,11 @@ function claudeCommand() {
  */
 export const bareRuntime = process.versions.bun ? ['--config=/dev/null', '--no-env-file'] : [];
 
+// Files inside an app must not steer git: git runs as hatchd, and a turn or an app from
+// someone else can put a whole repository in its folder, whose config names programs
+// (core.fsmonitor, filters) that a plain `git status` outside it starts.
+export const SAFE_GIT = { 'core.fsmonitor': 'false', 'core.hooksPath': '/dev/null', 'diff.ignoreSubmodules': 'dirty', 'submodule.recurse': 'false' };
+
 export const config = {
   get root() {
     return rootNow();
@@ -113,6 +118,9 @@ export function claudeEnv() {
     if (/^ANTHROPIC_/.test(k) || (/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR')) continue;
     env[k] = v;
   }
+  // The CLI runs git in the app's folder: a repository inside it must not name programs to run (git.mjs SAFE_GIT).
+  Object.entries(SAFE_GIT).forEach(([k, v], i) => Object.assign(env, { [`GIT_CONFIG_KEY_${i}`]: k, [`GIT_CONFIG_VALUE_${i}`]: v }));
+  env.GIT_CONFIG_COUNT = String(Object.keys(SAFE_GIT).length);
   // Claude Code's auto memory stays on (owner 2026-12-08: memory across apps is useful). It sits
   // at the git root, <root>/apps, so all apps share one (measured 2026-12-08); Forget everything
   // leaves it alone.

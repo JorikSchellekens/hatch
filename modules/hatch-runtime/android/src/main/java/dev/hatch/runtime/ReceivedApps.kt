@@ -11,10 +11,14 @@ import java.util.zip.ZipOutputStream
 /**
  * Apps from other people (SPEC 6.5, 13), and the .hatch zip format.
  *
- * Which apps are received is recorded in Hatch's private storage
- * (files/hatch/received.json), not trusted from app.json on /sdcard: a received
- * app must not be able to make itself local by editing its own folder. app.json
- * also gets origin "received" and from "<sender>", for display.
+ * Which apps are received is recorded in Hatch's private storage, not trusted
+ * from app.json on /sdcard: a received app, or a turn on it, must not be able to
+ * make itself local by editing its own folder. app.json also gets origin
+ * "received" and from "<sender>", for display. Two records, read the same way by
+ * the engine (hatchd/src/received.mjs, which explains them):
+ * received.json (written only here: {id: {name, from, at}}, or {id: {local: true}}
+ * after Unlock and for apps Hatch itself puts there) and own-apps.json (written
+ * only by the engine: the apps made on this phone). An app in neither is locked.
  *
  * A .hatch file is a zip of the app folder: source, NOTES.md, app.json and the
  * built dist/app.js. Never .hatch/ (sessions, chat, grants), node_modules/ or .git.
@@ -29,13 +33,17 @@ object ReceivedApps {
 
   private fun file(context: Context) = File(context.filesDir, "hatch/received.json").apply { parentFile?.mkdirs() }
 
-  @Synchronized
-  private fun read(context: Context): JSONObject = try {
-    val f = file(context)
+  private fun ownFile(context: Context) = File(context.filesDir, "hatch/own-apps.json")
+
+  /** A record: empty when there is no file yet, null when it cannot be read. */
+  private fun record(f: File): JSONObject? = try {
     if (f.isFile) JSONObject(f.readText()) else JSONObject()
   } catch (_: Exception) {
-    JSONObject()
+    null
   }
+
+  @Synchronized
+  private fun read(context: Context): JSONObject = record(file(context)) ?: JSONObject()
 
   @Synchronized
   private fun write(context: Context, json: JSONObject) {
@@ -45,31 +53,53 @@ object ReceivedApps {
     tmp.renameTo(f)
   }
 
-  fun isReceived(context: Context, id: String): Boolean = read(context).has(id)
+  private fun saysReceived(id: String): Boolean = try {
+    JSONObject(File(HatchPaths.appDir(id), "app.json").readText()).optString("origin") == "received"
+  } catch (_: Exception) {
+    false
+  }
 
-  fun any(context: Context): Boolean = read(context).length() > 0
+  /** True for an app from someone else, and for any app Hatch cannot say is the person's own (hatchd received.mjs isReceived). */
+  @Synchronized
+  fun isReceived(context: Context, id: String): Boolean {
+    if (id == "home") return false
+    val sent = record(file(context)) ?: return true
+    if (sent.has(id)) return sent.optJSONObject(id)?.opt("local") != true
+    val f = ownFile(context)
+    if (!f.isFile) return saysReceived(id) // the engine has not started since own-apps.json exists
+    val own = record(f)?.optJSONArray("ids") ?: return true
+    return (0 until own.length()).none { own.optString(it) == id } || saysReceived(id)
+  }
+
+  fun any(context: Context): Boolean = read(context).let { r -> r.keys().asSequence().any { r.optJSONObject(it)?.opt("local") != true } }
 
   fun info(context: Context, id: String): Info? {
-    val o = read(context).optJSONObject(id) ?: return null
-    return Info(id, o.optString("name", id), o.optString("from", ""))
+    if (!isReceived(context, id)) return null
+    // No entry: an app Hatch has no record of (copied in by hand). Its sender is unknown, and Unlock works on it too.
+    val o = read(context).optJSONObject(id)
+    val name = o?.optString("name")?.ifEmpty { null } ?: nameOf(HatchPaths.appDir(id), id)
+    return Info(id, name, o?.optString("from") ?: "")
   }
+
+  /** The name an ask shows: for an app from someone else the one it arrived with, not one it gave itself since. */
+  fun displayName(context: Context, id: String): String = info(context, id)?.name ?: nameOf(HatchPaths.appDir(id), id)
 
   /** Unlock (SPEC 13): the app becomes local and runs in the shared instance from its next open. */
   @Synchronized
   fun unlock(context: Context, id: String) {
     val json = read(context)
-    json.remove(id)
+    json.put(id, JSONObject().put("local", true).put("at", System.currentTimeMillis()))
     write(context, json)
     patchManifest(id) { it.put("origin", "local") }
   }
 
+  /** An app Hatch itself put there (DefaultApps). An id someone's app has had stays received. */
   @Synchronized
-  fun forget(context: Context, id: String) {
-    val json = read(context)
-    if (json.has(id)) {
-      json.remove(id)
-      write(context, json)
-    }
+  fun markOwn(context: Context, id: String) {
+    val json = record(file(context)) ?: return
+    if (json.has(id)) return
+    json.put(id, JSONObject().put("local", true).put("at", System.currentTimeMillis()))
+    write(context, json)
   }
 
   // ---- packing ----
@@ -81,7 +111,7 @@ object ReceivedApps {
   /** Copies an app folder's own files (not .hatch/) into [to], replacing what has the same top-level name there. */
   fun copyCode(from: File, to: File) {
     for (f in from.listFiles() ?: emptyArray()) {
-      if (f.name == ".hatch") continue
+      if (f.name.equals(".hatch", ignoreCase = true)) continue // shared storage does not tell .HATCH from .hatch
       delete(to, File(to, f.name))
       f.walkTopDown().onEnter { own(from, it) }.filter { it.isFile && own(from, it) }
         .forEach { it.copyTo(File(to, it.relativeTo(from).path), overwrite = true) }
@@ -102,7 +132,7 @@ object ReceivedApps {
     out.parentFile?.mkdirs()
     ZipOutputStream(out.outputStream().buffered()).use { zip ->
       dir.walkTopDown()
-        .onEnter { d -> d == dir || d.name !in setOf(".hatch", "node_modules", ".git") && own(dir, d) }
+        .onEnter { d -> d == dir || d.name.lowercase() !in setOf(".hatch", "node_modules", ".git") && own(dir, d) }
         .filter { it.isFile && own(dir, it) }
         .forEach { f ->
           val rel = f.relativeTo(dir).invariantSeparatorsPath
@@ -140,8 +170,9 @@ object ReceivedApps {
           require(count <= MAX_ENTRIES) { "too many files" }
           val name = e.name.replace('\\', '/')
           require(!name.startsWith("/") && name.split('/').none { it == ".." }) { "unsafe path $name" }
-          val first = name.substringBefore('/')
-          if (first == ".hatch" || first == "node_modules" || first == ".git") continue
+          // At any depth and in any case: git and Hatch would take a nested .git or .HATCH for their own.
+          val parts = name.lowercase().split('/')
+          if (parts[0] == "node_modules" || parts.any { it == ".hatch" || it == ".git" }) continue
           val target = File(staging, name)
           require(target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) { "unsafe path $name" }
           if (e.isDirectory) {
@@ -187,6 +218,10 @@ object ReceivedApps {
       id = "$base-$n"
       n += 1
     }
+    // The record first: there is no moment when the app is there and nothing says it is someone else's.
+    val json = read(context)
+    json.put(id, JSONObject().put("name", pkg.name).put("from", from).put("at", System.currentTimeMillis()))
+    write(context, json)
     val dest = HatchPaths.appDir(id)
     dest.parentFile?.mkdirs()
     if (!pkg.dir.renameTo(dest)) {
@@ -194,9 +229,6 @@ object ReceivedApps {
       pkg.dir.copyRecursively(dest, overwrite = false)
       pkg.dir.deleteRecursively()
     }
-    val json = read(context)
-    json.put(id, JSONObject().put("name", pkg.name).put("from", from).put("at", System.currentTimeMillis()))
-    write(context, json)
     patchManifest(id) { it.put("id", id).put("origin", "received").put("from", from) }
     return id
   }

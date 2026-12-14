@@ -125,6 +125,7 @@ import { AppStatus } from './appStatus.mjs';
 import { AfterUpdate } from './afterUpdate.mjs';
 import { ExpiryClock, checkSet } from './expiry.mjs';
 import { S } from './strings.mjs';
+import { noteOwnApps } from './received.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
@@ -710,6 +711,9 @@ async function main() {
   fs.mkdirSync(config.apps, { recursive: true });
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
+  // Once: which apps are the person's own, before anything can ask (received.mjs).
+  const own = noteOwnApps(await git.removedOrigins());
+  if (own) log(`apps made on this phone: ${own.join(', ') || 'none'}`);
   // A turn cut off by a restart ends now: kept if it had committed, else thrown away.
   engine.useInflightFile(path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'turns-running.json'));
   const ended = await engine.recoverInterrupted();

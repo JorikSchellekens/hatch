@@ -20,8 +20,8 @@ import { bareRuntime, config, claudeArgv, claudeEnv, turnModel } from './config.
 // - dontAsk: anything not allowed below is refused as a tool error Claude sees,
 //   never a prompt, so a headless turn cannot hang on one;
 // - --setting-sources '': no settings file on disk can widen this;
-// - writes only to the apps tree (an app from someone else: its own folder) and
-//   theme.json; reads only in Hatch's folder; never Hatch's private storage
+// - writes only to the apps tree and theme.json (an app from someone else: its own
+//   folder, and not Claude's memory, which every app's turns read); reads only in Hatch's folder; never Hatch's private storage
 //   (grants, person key), the engine token, the Claude sign-in or settings, git
 //   internals, any app's .hatch/ or the engine's own code.
 // What this cannot stop: a bug in the CLI's rules. The strong wall is a second
@@ -49,6 +49,10 @@ const rule = (tool, p, tail = '') => spellings(p).map((q) => `${tool}(/${q}${tai
 export const TURN_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
 export const CHECK_TOOL_NAME = 'mcp__hatch__check';
 
+const SHARED_REFUSED =
+  'This app came from someone else, so it cannot change what all apps share (PREFERENCES.md, theme.json). ' +
+  'Change only files in this app. If the person wants this for every app, tell them to ask for it on the home screen.';
+
 /** The CLI arguments that set what one app's turn may do. */
 export function turnPolicy({ appId, dir, received = false }) {
   const root = config.root;
@@ -72,11 +76,9 @@ export function turnPolicy({ appId, dir, received = false }) {
         ]
       : rule('Read', root, '/**')),
     // Writes: the owner's apps (a request may change several, SPEC "Changing other
-    // apps"), or only its own folder for an app from someone else; plus the two
-    // shared files the system prompt names.
-    ...(received ? rule('Edit', dir, '/**') : rule('Edit', apps, '/**')),
-    ...rule('Edit', path.join(apps, 'PREFERENCES.md')),
-    ...rule('Edit', path.join(root, 'theme.json')),
+    // apps") and the look, or only its own folder for an app from someone else: what is
+    // in PREFERENCES.md and theme.json reaches every other app.
+    ...(received ? rule('Edit', dir, '/**') : [...rule('Edit', apps, '/**'), ...rule('Edit', path.join(root, 'theme.json'))]),
   ];
   const secret = [priv, config.tokenFile, path.join(claudeDir, '.credentials.json'), path.join(home, '.claude.json')];
   const deny = [
@@ -89,8 +91,17 @@ export function turnPolicy({ appId, dir, received = false }) {
     ...rule('Edit', root, '/**/.git/**'),
     ...rule('Edit', apps, '/**/.hatch/**'),
     ...(engineCode ? rule('Edit', engineCode, '/**') : []),
+    // Claude Code lets a turn write its memory whatever is allowed above (measured, CLI 2.1.346); all apps share one.
+    ...(received ? [...rule('Read', claudeDir, '/**'), ...rule('Edit', claudeDir, '/**')] : []),
   ];
   const settings = { permissions: { allow, deny, defaultMode: 'dontAsk' } };
+  if (received) {
+    settings.autoMemoryEnabled = false;
+    // The rules above refuse these writes; this only says why, in words Claude can pass on.
+    const shared = [path.join(apps, 'PREFERENCES.md'), path.join(root, 'theme.json')];
+    const say = { type: 'command', command: `echo '${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SHARED_REFUSED } })}'` };
+    settings.hooks = { PreToolUse: [{ matcher: 'Write|Edit', hooks: shared.flatMap((p) => [...rule('Edit', p), ...rule('Write', p)]).map((r) => ({ ...say, if: r })) }] };
+  }
   const mcp = { mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [...bareRuntime, config.entry, '--check-mcp', dir] } } };
   return [
     '--permission-mode', 'dontAsk',
@@ -110,7 +121,9 @@ const SYSTEM_APPEND = (appId, { received = false } = {}) =>
   // screen button for this app); hatchd checks, commits and undoes them together.
   // An app from someone else stays locked to its own folder.
   (received
-    ? `This app came from someone else: never write outside this folder except ../PREFERENCES.md and ../../theme.json. `
+    ? `This app came from someone else: write only in this folder. ../CLAUDE.md also tells you to save to ../PREFERENCES.md and ../../theme.json; ` +
+      `not for this app: those belong to all of the person's apps, and a write there is refused. Keep what the person likes about this app in NOTES.md. ` +
+      `If they want something for every app, or another app changed, tell them to ask for it on the home screen. `
     : `Never write outside this folder except ../PREFERENCES.md, ../../theme.json, and the person's other apps in ../<id>/ when the request needs them (see "Changing other apps" in ../CLAUDE.md). `) +
   // Owner 2026-12-07: Claude removes an app when asked ("Delete it please"), never the owner by hand.
   `When the person asks to remove or delete ${received ? 'this app' : 'this app or another of their apps'}, do it: end your reply with a line "REMOVE APP: <app id>" ("this" for this app, see "Removing apps" in ../CLAUDE.md); never tell them to do it by hand. ` +

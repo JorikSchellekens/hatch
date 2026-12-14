@@ -916,7 +916,8 @@ Either way it must read at 48 px, next to Spotify and Monzo:
   this file.
 - **`../PREFERENCES.md`** (all apps): the person's general taste. When they state
   a general preference ("I always want dark mode", "bigger text everywhere"),
-  add one line to it. Do not put app-specific notes there.
+  add one line to it. Do not put app-specific notes there. (Not from an app that
+  came from someone else: there it goes in that app's `NOTES.md`.)
 
 ## Changing other apps
 

@@ -22,6 +22,7 @@ import * as apps from './apps.mjs';
 import { readDeclared, normalize } from './actions.mjs';
 import * as core from './rules/core.mjs';
 import { getCatalog } from './data.mjs';
+import { isReceived } from './received.mjs';
 
 export { core };
 
@@ -71,7 +72,7 @@ export function isLocalApp(appId) {
   // Home is always the owner's own (a morning brief written onto it), app.json or not.
   if (appId === 'home') return apps.isApp('home');
   const m = apps.readManifest(appId);
-  return !!m && m.origin !== 'received';
+  return !!m && !isReceived(appId);
 }
 
 /** Which app holds an imported hatch.data collection, when `app` has none of that name and exactly one app does. */
@@ -83,15 +84,14 @@ export function ownerOf(collection, app, list = getCatalog()) {
 
 /** The validation context for rules owned by `appId`. */
 export function contextFor(appId) {
-  const m = apps.readManifest(appId);
   return {
     app: appId,
-    received: m?.origin === 'received',
+    received: isReceived(appId),
     isLocalApp,
     ownerOf,
     action: (a, id) => {
       const mm = apps.readManifest(a);
-      if (!mm || mm.origin === 'received') return null;
+      if (!mm || isReceived(a)) return null;
       const d = readDeclared(mm).actions.find((x) => x.id === id);
       return d ? { params: d.params } : null;
     },
@@ -146,7 +146,7 @@ export function compile() {
     const r = readApp(appId);
     if (!r.present) continue;
     if (r.errors.length) errors[appId] = r.errors.slice(0, 10);
-    const received = apps.readManifest(appId)?.origin === 'received';
+    const received = isReceived(appId);
     for (const rule of r.rules) rules.push({ key: `${appId}/${rule.id}`, app: appId, source: 'code', ...(received ? { received: true } : {}), ...rule, caps: core.capsOf(rule, { received }) });
   }
   const next = { v: 1, rules, errors };
@@ -248,7 +248,7 @@ const isPersonal = (cap) => PERSONAL.has(cap) || (cap.startsWith('notifications:
  * so at worst the bar offers an Allow that finds nothing left to ask.
  */
 export function missingGrants(appId, rule) {
-  const received = apps.readManifest(appId)?.origin === 'received';
+  const received = isReceived(appId);
   const saved = readJson(grantsFile(appId), {}) || {};
   return core.capsOf(rule, { received }).filter((c) => (received || isPersonal(c)) && saved[c] !== true);
 }

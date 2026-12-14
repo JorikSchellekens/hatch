@@ -40,7 +40,10 @@ object DefaultApps {
       val tmp = File(HatchPaths.apps, ".$id.installing")
       tmp.deleteRecursively()
       copyAssetDir(context, "$ASSET_ROOT/$id", tmp)
-      if (tmp.renameTo(dest)) installed.add(id) else tmp.deleteRecursively()
+      if (tmp.renameTo(dest)) {
+        installed.add(id)
+        ReceivedApps.markOwn(context, id)
+      } else tmp.deleteRecursively()
     }
     try {
       stage(context, ids)

@@ -84,8 +84,8 @@ class HatchDataModule : Module() {
       if (allowed && always) DataStore.grant(ctx, who, owner)
       result.complete(allowed)
     }
-    val appName = ReceivedApps.nameOf(HatchPaths.appDir(who), who)
-    val ownerName = ReceivedApps.nameOf(HatchPaths.appDir(owner), owner)
+    val appName = ReceivedApps.displayName(ctx, who)
+    val ownerName = ReceivedApps.displayName(ctx, owner)
     activity.runOnUiThread {
       try {
         val dialog = Dialogs.builder(activity)

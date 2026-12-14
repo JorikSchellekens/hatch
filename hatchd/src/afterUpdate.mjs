@@ -33,6 +33,7 @@ import * as git from './git.mjs';
 import { failureLine } from './checks.mjs';
 import { appLog } from './selftest.mjs';
 import { S } from './strings.mjs';
+import { isReceived } from './received.mjs';
 
 /** How long after an update a crash on screen still starts a fix by itself. */
 export const CRASH_WINDOW_MS = Number(process.env.HATCH_AFTER_UPDATE_WINDOW_MS || 24 * 60 * 60 * 1000);
@@ -61,7 +62,6 @@ function readJson(f) {
   }
 }
 
-const isReceived = (id) => apps.readManifest(id)?.origin === 'received';
 
 /**
  * Every app this checks: the owner's own apps with code, home first. Apps from

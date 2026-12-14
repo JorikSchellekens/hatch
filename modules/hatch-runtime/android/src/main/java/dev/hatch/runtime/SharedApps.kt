@@ -311,7 +311,7 @@ object SharedApps {
     GroupsEngine.call(context, "shareFollowSet", JSONArray().put(appId).put(incoming), null)
     Log.i(TAG, "$appId updated to $incoming")
     // The sender as recorded when it was added (a link's name is only trusted when known then).
-    GroupUpdateNotice.show(context, appId, manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId, manifest(appId)?.optString("from")?.ifEmpty { null })
+    GroupUpdateNotice.show(context, appId, manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId, (ReceivedApps.info(context, appId)?.from ?: manifest(appId)?.optString("from"))?.ifEmpty { null })
     Share.emitAppsChanged(appId) // an open app reloads by itself (BundleWatcher)
   }
 

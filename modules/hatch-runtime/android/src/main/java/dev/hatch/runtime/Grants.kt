@@ -285,7 +285,7 @@ object Grants {
   }
 
   private fun appName(context: Context, appId: String): String =
-    ReceivedApps.info(context, appId)?.name ?: ReceivedApps.nameOf(HatchPaths.appDir(appId), appId)
+    ReceivedApps.displayName(context, appId)
 
   /** The received app's own screen if it is showing, else whatever Hatch screen is. */
   private fun dialogHost(appId: String): Activity? {

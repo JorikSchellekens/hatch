@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { S, collapseSteps } from './strings.mjs';
+import { idTaken, isReceived } from './received.mjs';
 
 export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const appDir = (id) => path.join(config.apps, id);
@@ -27,12 +28,15 @@ export function hasEntry(id) {
   return !!m && fs.existsSync(path.join(appDir(id), m.entry || 'index.tsx'));
 }
 
+/** A Claude session id. It goes on claude's command line, and the app can write its .hatch/, so nothing else is taken from there. */
+export const SESSION_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 /** Stable session per app: .hatch/session.json {sessionId, started}. */
 export function session(id) {
   const f = path.join(hatchDir(id), 'session.json');
   try {
     const s = JSON.parse(fs.readFileSync(f, 'utf8'));
-    if (s.sessionId) return s;
+    if (SESSION_RE.test(String(s.sessionId))) return s;
   } catch {}
   return saveSession(id, { sessionId: crypto.randomUUID(), started: false });
 }
@@ -78,7 +82,7 @@ export function forgetClaude(id) {
   const ids = new Set();
   try {
     const s = JSON.parse(fs.readFileSync(path.join(hatchDir(id), 'session.json'), 'utf8'));
-    if (s.sessionId) ids.add(s.sessionId);
+    if (SESSION_RE.test(String(s.sessionId))) ids.add(s.sessionId);
   } catch {}
   const projects = path.join(home, 'projects');
   let folders = [];
@@ -108,7 +112,8 @@ export function forgetClaude(id) {
 /** The app's session id now, without making one. */
 function currentSid(id) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(hatchDir(id), 'session.json'), 'utf8')).sessionId || null;
+    const sid = JSON.parse(fs.readFileSync(path.join(hatchDir(id), 'session.json'), 'utf8')).sessionId;
+    return SESSION_RE.test(String(sid)) ? sid : null;
   } catch {
     return null;
   }
@@ -327,7 +332,7 @@ export function conversations({ now = Date.now(), busy = new Set(), appId = null
   for (const id of ids) {
     const m = readManifest(id) || {};
     // An app from someone else: its chat is not the owner's conversation.
-    if (m.origin === 'received') continue;
+    if (isReceived(id)) continue;
     const list = groupedChat(id, id === 'home' ? S.homeName : m.name || id);
     if (busy.has(id) && list.length) {
       const sid = currentSid(id);
@@ -392,7 +397,7 @@ export function newAppId(name, taken = () => false) {
   if (RESERVED.has(base)) return newAppId(`${name} app`, taken);
   let id = base;
   // A removed app keeps its id, so Undo or Bring back never lands on a new app.
-  for (let n = 2; fs.existsSync(appDir(id)) || fs.existsSync(removedDir(id)) || taken(id); n++) id = `${base}-${n}`;
+  for (let n = 2; fs.existsSync(appDir(id)) || fs.existsSync(removedDir(id)) || idTaken(id) || taken(id); n++) id = `${base}-${n}`;
   return id;
 }
 

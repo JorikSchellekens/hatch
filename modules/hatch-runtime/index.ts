@@ -1,6 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-export type AppEntry = { id: string; manifest: string | null; hasBundle: boolean; /** Changes when the generated icon would. */ iconStamp?: string };
+export type AppEntry = { id: string; manifest: string | null; hasBundle: boolean; /** Someone else made it (Hatch's own record, not app.json). */ received: boolean; /** Changes when the generated icon would. */ iconStamp?: string };
 type Events = {
   onBundleChanged(e: { appId: string }): void;
   onReloadRequest(e: { appId: string }): void;

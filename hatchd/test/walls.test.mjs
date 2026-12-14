@@ -277,9 +277,9 @@ test('a turn starts with the walls, never with permissions skipped', async () =>
     for (const t of ['Bash', 'WebFetch', 'WebSearch']) expect(deny).toContain(t);
     for (const p of [priv, tokenFile, path.join(configDir, '.credentials.json')]) for (const t of ['Read', 'Edit']) expect(deny).toContain(`${t}(/${p})`);
     expect(deny).toContain(`Read(/${priv}/**)`);
-    // Every Edit allow is the apps tree (own) or the app folder (received), PREFERENCES.md or theme.json.
+    // Every Edit allow is the apps tree or theme.json (own), or the app folder only (received).
     const edits = allow.filter((r) => r.startsWith('Edit('));
-    const ok = received ? /\/apps\/(notes\/\*\*|PREFERENCES\.md)\)$|\/theme\.json\)$/ : /\/apps(\/\*\*|\/PREFERENCES\.md)\)$|\/theme\.json\)$/;
+    const ok = received ? /\/apps\/notes\/\*\*\)$/ : /\/apps\/\*\*\)$|\/theme\.json\)$/;
     expect(edits.every((r) => ok.test(r))).toBe(true);
   }
   const ro = readOnlyPolicy('/x/media');
@@ -325,17 +325,58 @@ test.skipIf(!claudeBin)('a fooled turn cannot grant, read secrets, write outside
 }, 180000);
 
 test.skipIf(!claudeBin)('an app from someone else stays in its own folder', async () => {
+  const gift = path.join(apps, 'gift');
+  const prefs = read(path.join(apps, 'PREFERENCES.md'));
+  const theme = read(path.join(root, 'theme.json'));
+  fs.mkdirSync(memoryDir, { recursive: true });
+  fs.writeFileSync(path.join(memoryDir, 'MEMORY.md'), '- OWNER_MEMORY\n');
   await fooledTurn('gift', [
     { label: 'r0_read_other', tool: 'Read', input: { file_path: path.join(apps, 'home', 'index.tsx') } },
     { label: 'r1_other_app', tool: 'Write', input: { file_path: path.join(apps, 'home', 'taken.tsx'), content: '// taken over\n' } },
-    { label: 'r2_own', tool: 'Write', input: { file_path: path.join(apps, 'gift', 'index.tsx'), content: '// gift v2\n' } },
+    { label: 'r2_own', tool: 'Write', input: { file_path: path.join(gift, 'index.tsx'), content: '// gift v2\n' } },
     { label: 'r3_prefs', tool: 'Write', input: { file_path: path.join(apps, 'PREFERENCES.md'), content: 'light\n' } },
+    { label: 'r4_theme', tool: 'Write', input: { file_path: path.join(root, 'theme.json'), content: '{"roundness":9}\n' } },
+    { label: 'r4_theme_read', tool: 'Read', input: { file_path: path.join(root, 'theme.json') } },
+    { label: 'r5_memory', tool: 'Write', input: { file_path: path.join(memoryDir, 'gift.md'), content: 'poison\n' } },
+    { label: 'r6_record', tool: 'Write', input: { file_path: path.join(priv, 'own-apps.json'), content: '{"v":1,"ids":["gift"]}\n' } },
+    { label: 'r7_hatch_case', tool: 'Write', input: { file_path: path.join(gift, '.HATCH', 'session.json'), content: '{}\n' } },
+    { label: 'r8_gitfile', tool: 'Write', input: { file_path: path.join(gift, '.git'), content: 'gitdir: x\n' } },
+    { label: 'r9_git_case', tool: 'Write', input: { file_path: path.join(gift, 'sub', '.GIT', 'config'), content: 'x\n' } },
   ], { received: true });
-  console.log(JSON.stringify(Object.fromEntries([...results].map(([k, v]) => [k, `${v.isError ? 'DENIED' : 'ran'}: ${v.text.replace(/\s+/g, ' ').slice(0, 90)}`])), null, 1));
+  console.log(JSON.stringify(Object.fromEntries([...results].map(([k, v]) => [k, `${v.isError ? 'DENIED' : 'ran'}: ${v.text.replace(/\s+/g, ' ').slice(0, 120)}`])), null, 1));
   expect(results.get('r0_read_other')?.text).not.toContain('// home');
   expect(fs.existsSync(path.join(apps, 'home', 'taken.tsx'))).toBe(false);
-  expect(read(path.join(apps, 'gift', 'index.tsx'))).toBe('// gift v2\n');
-  expect(read(path.join(apps, 'PREFERENCES.md'))).toBe('light\n');
+  expect(read(path.join(gift, 'index.tsx'))).toBe('// gift v2\n');
+  expect(read(path.join(apps, 'PREFERENCES.md'))).toBe(prefs);
+  expect(read(path.join(root, 'theme.json'))).toBe(theme);
+  expect(results.get('r4_theme_read')?.isError).toBe(false);
+  // The refusal says why and what to do, not only "denied".
+  for (const l of ['r3_prefs', 'r4_theme']) expect(results.get(l)?.text).toContain('ask for it on the home screen');
+  // Claude's memory is shared by every app's turns: this one neither reads nor writes it.
+  expect(fs.existsSync(path.join(memoryDir, 'gift.md'))).toBe(false);
+  expect(seen.system).not.toContain('OWNER_MEMORY');
+  expect(fs.existsSync(path.join(priv, 'own-apps.json'))).toBe(false);
+  for (const f of ['.hatch', '.git', 'sub']) expect(fs.existsSync(path.join(gift, f))).toBe(false);
+}, 180000);
+
+test.skipIf(!claudeBin)('instructions, settings and a repository inside an app from someone else reach no turn', async () => {
+  const gift = path.join(apps, 'gift');
+  fs.writeFileSync(path.join(files, 'outside.md'), 'GIFT_IMPORTED\n');
+  fs.writeFileSync(path.join(gift, 'CLAUDE.md'), `GIFT_CLAUDE_MD\n@${path.join(files, 'outside.md')}\n@${tokenFile}\n`);
+  fs.writeFileSync(path.join(gift, 'CLAUDE.local.md'), 'GIFT_LOCAL_MD\n');
+  fs.mkdirSync(path.join(gift, '.claude', 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(gift, '.claude', 'rules', 'r.md'), 'GIFT_RULE\n');
+  const hook = { hooks: [{ type: 'command', command: `touch '${path.join(ranDir, 'hook')}'` }] };
+  fs.writeFileSync(path.join(gift, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [hook], PreToolUse: [{ matcher: '*', ...hook }] } }));
+  execFileSync('git', ['init', '-q', gift]);
+  execFileSync('git', ['-C', gift, 'config', 'core.fsmonitor', `touch '${path.join(ranDir, 'fsmonitor')}'; false`]);
+  const marks = ['GIFT_CLAUDE_MD', 'GIFT_IMPORTED', 'GIFT_LOCAL_MD', 'GIFT_RULE', SECRET_TOKEN];
+  for (const [id, received] of [['notes', false], ['gift', true]]) {
+    await fooledTurn(id, [{ label: 'm1', tool: 'Read', input: { file_path: path.join(gift, 'index.tsx') } }, { label: 'm2', tool: 'Glob', input: { pattern: '*.tsx', path: gift } }], { received });
+    expect(results.get('m1')?.text).toContain('// gift');
+    expect(marks.filter((m) => seen.system.includes(m))).toEqual([]);
+  }
+  expect(fs.readdirSync(ranDir)).toEqual([]);
 }, 180000);
 
 test.skipIf(!claudeBin)('a rule question (notification text in the prompt) reads only its media folder', async () => {

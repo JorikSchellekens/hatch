@@ -23,6 +23,7 @@ import { listActions, matchAction, readDeclared, workingLine } from './actions.m
 import * as rules from './rules.mjs';
 import { ruleAsk, notificationsBlock } from './ruleAsk.mjs';
 import { expiryProblem } from './expiry.mjs';
+import { addOwn, idTaken, isReceived } from './received.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -367,7 +368,7 @@ export class Engine {
       apps.newConversation('home');
     }
     // sid: a reply in an earlier conversation continues that conversation's Claude session (#runTurnNoted).
-    const cont = !isNew && typeof sid === 'string' && /^[0-9a-f-]{8,64}$/i.test(sid) ? sid : null;
+    const cont = !isNew && apps.SESSION_RE.test(String(sid)) ? sid : null;
     const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
     this.turns.set(requestId, turn);
     this.emit({
@@ -383,6 +384,7 @@ export class Engine {
     if (isNew) {
       // Placeholder icon right away; Claude rewrites app.json first thing.
       apps.writePlaceholder(target, name);
+      addOwn(target);
       this.reserved.delete(target);
       this.emit({ type: 'appCreated', requestId, appId: target, name });
     }
@@ -451,7 +453,7 @@ export class Engine {
     turn.extras = [];
     turn.created = new Set();
     // theme.json is outside the apps repo: a turn that edits it is checked and recorded by theme.mjs.
-    turn.themeBefore = turn.auto ? undefined : readRaw(theme.themeFile());
+    turn.themeBefore = turn.auto || isReceived(appId) ? undefined : readRaw(theme.themeFile());
     // The rules before Claude ran: the Done card says what the new ones still need allowed.
     turn.rulesBefore = turn.auto ? null : rules.snapshot();
     try {
@@ -589,7 +591,7 @@ export class Engine {
       const leaveOut = git.unchangedSince(turn.before ?? new Map(), await git.dirtyFiles().catch(() => new Map())).filter((f) => f === 'home/layout.json' || f === 'PREFERENCES.md');
       // Hatch-From: whose session wrote it, so Forget everything can take back the PREFERENCES.md lines this app added.
       message = `${message}${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-From: ${appId}`;
-      const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message, { leaveOut });
+      const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), ...(isReceived(appId) ? [] : ['PREFERENCES.md'])], message, { leaveOut });
       // The smoke check could not run on a build that goes live now: the change stays, and the person is told.
       const untested = !!commit && [...(ownChanged ? [appId] : []), ...extras].some((x) => this.untested.has(x) && !removed.some((r) => r.id === x));
       if (untested) this.#step(turn, { kind: 'untested' });
@@ -738,10 +740,11 @@ export class Engine {
   #adoptCreated(turn, id, { final = true } = {}) {
     let m = apps.readManifest(id);
     if (!m || typeof m !== 'object') return null;
-    const clash = fs.existsSync(apps.removedDir(id)) || this.reserved.has(id);
+    const clash = fs.existsSync(apps.removedDir(id)) || this.reserved.has(id) || idTaken(id);
     // Mid-turn the agent is still writing here: only the icon, nothing moved or rewritten.
     if (!final) {
       if (clash || turn.created.has(id)) return null;
+      addOwn(id);
       turn.created.add(id);
       this.#dispatching(turn);
       this.emit({ type: 'appCreated', requestId: turn.requestId, appId: id, name: String(m.name || id).slice(0, 40) });
@@ -757,6 +760,7 @@ export class Engine {
       appLog(turn.appId, `new app "${id}" moved to "${to}": a removed app keeps "${id}"`);
       id = to;
     }
+    addOwn(id);
     const name = typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 40) : id;
     const full = { color: '#3F6FD8', bar: 'auto', background: false, ...m, id, name, entry: m.entry || 'index.tsx', origin: 'local' };
     if (JSON.stringify(full) !== JSON.stringify(m)) fs.writeFileSync(path.join(apps.appDir(id), 'app.json'), JSON.stringify(full, null, 2) + '\n');
@@ -1891,11 +1895,6 @@ function appFolders() {
   } catch {
     return new Set();
   }
-}
-
-/** An app from someone else (SPEC 13): it runs locked, and only its own turns change it, and only it. */
-function isReceived(appId) {
-  return apps.readManifest(appId)?.origin === 'received';
 }
 
 /** The id of another app folder a written file belongs to ("../home/index.tsx" from a turn on "vaping"), or null. */

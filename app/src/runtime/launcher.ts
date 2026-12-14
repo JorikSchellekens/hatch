@@ -83,7 +83,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         color: typeof m.color === 'string' ? m.color : null,
         icon: typeof m.icon === 'string' ? m.icon : null,
         ready: a.hasBundle,
-        origin: m.origin === 'received' ? 'received' : 'local',
+        origin: a.received ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
         noUpdates: !!(m.share && typeof m.share === 'object' && (m.share as { stopped?: unknown }).stopped === true),
         iconStamp: a.iconStamp ?? null,

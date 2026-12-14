@@ -1211,6 +1211,14 @@
   "Overnight".
 
 ## Done
+### Who made an app is Hatch's own record (2026-12-14, fix/walls, hatchd 0.8.25)
+- The engine took `origin` from app.json, which a turn can write. Now received.mjs reads received.json (Android) and own-apps.json (engine) in $HATCH_PRIVATE, the same way as ReceivedApps.isReceived; unknown, unreadable or contradicted is locked. Used for the turn's walls, actions, rules, conversations, removing and cross-app changes; Android's Rules and the launcher's app list use it too (they also read app.json).
+- First start: apps on the phone and removed ones in git are sorted once. In received.json: locked, whatever app.json says now. Else app.json "received": locked. Else the owner's. An app copied in by hand later is locked until Unlock.
+- Turns on received apps no longer write PREFERENCES.md, theme.json or Claude's shared memory, and do not read that memory (claude.mjs).
+- Git (git.mjs, config.mjs SAFE_GIT): a repository inside an app could start programs through `git status`; programs from its config are off, a nested `.git` is renamed `.git-set-aside` and its files are recorded, and `.gitattributes` in apps have no effect. ReceivedApps.unpack drops `.git` and `.hatch` at any depth and in any case.
+- `.hatch/session.json` is used only when it holds a real session id (it goes on claude's command line).
+- Tests: received.test.mjs (records, git, session, socket), harness.mjs (origin changed to local, then the next turn, a restart, Undo, Go back, Unlock), walls.test.mjs (real CLI 2.1.346). ReceivedApps.kt compiled alone on the Mac and gave the same answers as received.mjs in 7 states; no APK built.
+- Open: an unlocked app still takes its sender's new versions by itself (SharedApps.update), as own code. A `.gitignore` inside an app can keep its own files out of Undo.
 ### An app's build reads only the app's folder (2026-12-14, fix/walls, hatchd 0.8.25)
 - hatchd/bundler/inside.mjs: a file is read from its resolved path, only when that is in the app's folder, and looked at again after the read. Every file of a build goes through it (bundle.mjs ownFiles): imports of any kind, patterns, package.json redirects, pragmas, links, entry and worker. Refused imports say `"../x" is outside this app's folder`. tsconfig.json and sourceMappingURL comments are not read (no shipped app or example has or needs one); source lines of other files are never quoted.
 - Same for the type check's files, app.json in builds, icon.svg, rules.json and the source scans. ReceivedApps.pack and the share-update copies (copyCode) leave out links (those functions compiled and run alone on the Mac; no APK built).
@@ -1896,6 +1904,8 @@ an emulator: host swap was 14.0 of 14.3 GB used and the running emulator belonge
   from COPY.md). Errors thrown in event handlers were not tested: the emulator became unusable first.
 
 ## Needs measuring on the S23
+- Who made it (hatchd 0.8.25): the first start's log line "apps made on this phone: ..." names all of the owner's apps and no received one; own apps still open unlocked; Unlock on a received app works and its next turn may change other apps; what the two extra file reads per app cost in listApps.
+- The received app's refusal message (a PreToolUse hook run by the phone's shell): if it does not run, the write is still refused, with the CLI's own words.
 - App folder rule (hatchd 0.8.25): that every app on the phone still builds under /sdcard (search hatchd.log and the app logs for "outside this app's folder"); an owner's app that imports from `../<id>/` would now be refused.
 - Smoke check (hatchd 0.8.25): that `smokeRun.js` starts (no "smoke check skipped" in hatchd.log), its time per check, and that home loads well inside the 5 s limit.
 - Walls (hatchd 0.8.23): a real turn on the phone with the new flags (CLI 2.1.337 linux-arm64-musl): that turns still succeed without Bash, that `/sdcard` vs `/storage/emulated/0` paths match the rules, the extra start time of the `hatchd --check-mcp` process per warm Claude, and how long `mcp__hatch__check` takes.

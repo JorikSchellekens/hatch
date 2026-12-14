@@ -81,6 +81,13 @@ function startDaemon() {
 }
 let daemon = startDaemon();
 
+/** An app put in place by hand counts as the owner's own (received.mjs: an app Hatch has no record of is locked). */
+const ownRecord = path.join(root, 'private', 'own-apps.json');
+const own = (id) => {
+  const ids = JSON.parse(fs.readFileSync(ownRecord, 'utf8')).ids;
+  if (!ids.includes(id)) fs.writeFileSync(ownRecord, JSON.stringify({ v: 1, ids: [...ids, id] }));
+};
+
 let failures = 0;
 const ok = (cond, what) => {
   console.log(`${cond ? 'PASS' : 'FAIL'} ${what}`);
@@ -806,6 +813,7 @@ async function afterUpdateRun(id, water) {
   // An app that will break later (after the check), for the crash, Try again and Go back paths.
   fs.mkdirSync(path.join(apps, 'oldie', '.hatch'), { recursive: true });
   fs.writeFileSync(path.join(apps, 'oldie', 'app.json'), JSON.stringify({ id: 'oldie', name: 'Oldie', entry: 'index.tsx', origin: 'local' }, null, 2) + '\n');
+  own('oldie');
   fs.writeFileSync(path.join(apps, 'oldie', 'index.tsx'), goodOldie);
   g('add', '--', 'home/', `${id}/`, 'oldie/');
   g('commit', '-q', '-m', 'before the update');
@@ -962,6 +970,7 @@ async function conversationsRun(id) {
   const cdir = path.join(root, 'apps', 'convtest');
   fs.mkdirSync(path.join(cdir, '.hatch'), { recursive: true });
   fs.writeFileSync(path.join(cdir, 'app.json'), JSON.stringify({ id: 'convtest', name: 'Conv Test', entry: 'index.tsx', origin: 'local' }));
+  own('convtest');
   const long = 'D after a new conversation '.repeat(6);
   const lines = [
     { t: now - 240 * H, role: 'user', text: 'old one', requestId: 'c0' },
@@ -1020,6 +1029,7 @@ async function conversationsRun(id) {
     const fdir = path.join(root, 'apps', 'failtest');
     fs.mkdirSync(path.join(fdir, '.hatch'), { recursive: true });
     fs.writeFileSync(path.join(fdir, 'app.json'), JSON.stringify({ id: 'failtest', name: 'Fail Test', entry: 'index.tsx', origin: 'local' }));
+    own('failtest');
     const fl = [
       { t: now - 5000, role: 'user', text: 'checks', requestId: 'f1' },
       { t: now - 4900, role: 'error', text: 'TypeError: boom', requestId: 'f1', why: 'checks' },
@@ -1089,6 +1099,7 @@ async function crossAppRun(water) {
   const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
   const file = (id, f) => fs.readFileSync(path.join(apps, id, f), 'utf8');
   const mkApp = (id, name, label) => {
+    own(id);
     fs.mkdirSync(path.join(apps, id), { recursive: true });
     fs.writeFileSync(path.join(apps, id, 'app.json'), JSON.stringify({ id, name, entry: 'index.tsx', origin: 'local' }, null, 2));
     fs.writeFileSync(path.join(apps, id, 'index.tsx'), `import { Screen, Text } from '@hatch/kit';\nexport default function App() {\n  return <Screen><Text>${label}</Text></Screen>;\n}\n`);
@@ -1144,6 +1155,49 @@ async function crossAppRun(water) {
   const giftNow = file('gift', 'index.tsx');
   const d = await ask('TOUCH_GIFT reach into the gift', water);
   ok(d.end.type === 'done' && !d.end.apps && file('gift', 'index.tsx') === giftNow, 'another app\'s turn cannot change a received app');
+
+  // It cannot call itself the owner's: its turn writes "origin": "local", and the next one is as locked as before.
+  const policy = () => {
+    const last = fs.readFileSync(path.join(root, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === 'gift').at(-1).args;
+    const { allow } = JSON.parse(last[last.indexOf('--settings') + 1]).permissions;
+    return { edits: allow.filter((x) => x.startsWith('Edit(')), reads: allow.includes(`Read(/${fs.realpathSync(root)}/**)`) };
+  };
+  const confined = async (when) => {
+    const t = await ask('TOUCH_HOME again', 'gift');
+    const w = policy();
+    ok(t.end.type === 'done' && !t.end.apps && file('home', 'index.tsx') === homeV1 && w.edits.length > 0 && w.edits.every((x) => x.endsWith('/apps/gift/**)')) && !w.reads, `${when}: the next turn writes only its own app (${w.edits.join(' ')})`);
+    send({ type: 'runAction', appId: 'gift', action: 'zap', requestId: `zap-${when}` });
+    ok((await wait((m) => m.type === 'actionRan' && m.requestId === `zap-${when}`)).error === 'received', `${when}: its actions are still refused`);
+  };
+  const restart = async () => {
+    daemon.kill('SIGTERM');
+    await new Promise((res) => daemon.once('exit', res));
+    ws.removeAllListeners();
+    ws.terminate();
+    daemon = startDaemon();
+    await connect();
+  };
+  const flip = await ask('ORIGIN_LOCAL please', 'gift');
+  ok(flip.end.type === 'done' && JSON.parse(file('gift', 'app.json')).origin === 'local', 'a received app\'s turn changed its app.json to "local"');
+  await confined('after the flip');
+  await restart();
+  await confined('after a restart');
+  send({ type: 'restore', appId: 'gift', commit: `${flip.end.commit}^`, requestId: 'gift-undo' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'gift-undo');
+  await confined('after Undo');
+  send({ type: 'restore', appId: 'gift', commit: flip.end.commit, requestId: 'gift-redo' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'gift-redo');
+  ok(JSON.parse(file('gift', 'app.json')).origin === 'local', 'Go back brought the changed app.json back');
+  await confined('after Go back');
+  // Only the person's Unlock (Android writes it, ReceivedApps.unlock) changes it.
+  const sentFile = path.join(root, 'private', 'received.json');
+  fs.writeFileSync(sentFile, JSON.stringify({ gift: { local: true, at: 1 } }));
+  const free = await ask('TOUCH_HOME now that it is unlocked', 'gift');
+  ok(free.end.type === 'done' && JSON.stringify(free.end.apps) === JSON.stringify(['gift', 'home']), `after Unlock it changes home like any own app (${JSON.stringify(free.end.apps)})`);
+  send({ type: 'restore', appId: 'gift', commit: `${free.end.commit}^`, requestId: 'gift-unlocked-undo' });
+  await wait((m) => m.type === 'restored' && m.requestId === 'gift-unlocked-undo');
+  fs.writeFileSync(sentFile, JSON.stringify({ gift: { name: 'Gift', from: 'Sam', at: 1 } }));
+  ok(file('home', 'index.tsx') === homeV1, 'home is as before');
 
   // Three apps at once, and one Go back for all three.
   const e = await ask('TOUCH_THREE home and third too', water);
@@ -1253,6 +1307,7 @@ async function removeRun(water) {
   const recentNow = () => fresh('recent', { type: 'recent' });
   const undo = (appId, commit) => fresh('restored', { type: 'restore', appId, commit, requestId: rid() });
 
+  own('gym');
   // Gym: committed files, a file of its own data, a turn (chat, session, bundle) and a permission.
   fs.mkdirSync(gym, { recursive: true });
   fs.writeFileSync(path.join(gym, 'app.json'), JSON.stringify({ id: 'gym', name: 'Gym', entry: 'index.tsx', origin: 'local' }, null, 2));
@@ -1361,8 +1416,9 @@ async function removeRun(water) {
   // Time passes (the clock is not faked): the saved time moves into the past, and any change pokes the clock.
   fs.writeFileSync(path.join(gym, 'app.json'), JSON.stringify({ ...gymManifest(), expires: '2020-01-01T00:00' }, null, 2));
   await fresh('setExpiry', { type: 'setExpiry', appId: water, at: null, requestId: rid() });
-  const gone = await until(() => !fs.existsSync(gym), 15000);
-  ok(gone && msgs.some((m) => m.type === 'appRemoved' && m.appId === 'gym' && String(m.requestId).startsWith('expire-')), 'expired: put away like Remove from home');
+  // The message follows the folder: wait for both.
+  const gone = await until(() => !fs.existsSync(gym) && msgs.some((m) => m.type === 'appRemoved' && m.appId === 'gym' && String(m.requestId).startsWith('expire-')), 15000);
+  ok(gone, 'expired: put away like Remove from home');
   const r5 = await recentNow();
   await undo('gym', `${r5.removed[0].commit}^`);
   ok(src('gym') === gymSrc && !('expires' in gymManifest()), 'Bring back: it is back and stays (no expiry)');

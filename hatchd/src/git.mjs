@@ -3,7 +3,12 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from './config.mjs';
+import { config, SAFE_GIT } from './config.mjs';
+
+const safeArgs = Object.entries(SAFE_GIT).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
+// .git/info/attributes wins over every .gitattributes: none can rewrite files on the way in or out of a commit.
+const ATTRIBUTES = '* !text !eol !crlf !ident !filter !working-tree-encoding !diff !merge\n';
+const SET_ASIDE = '.git-set-aside';
 
 const IGNORE = '.hatch/\ndist/\nnode_modules/\n';
 
@@ -11,7 +16,7 @@ export function git(args, { cwd = config.apps, allowFail = false } = {}) {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      ['-c', 'safe.directory=*', '-c', 'core.fileMode=false', ...args],
+      ['-c', 'safe.directory=*', '-c', 'core.fileMode=false', ...safeArgs, ...args],
       { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
       (err, stdout, stderr) => {
         if (err && !allowFail) {
@@ -42,6 +47,31 @@ export function withRepo(fn, cwd = config.apps) {
   return run;
 }
 
+/**
+ * Renames a `.git` (folder or file) inside an app. Git would treat that folder as a
+ * repository of its own: its files would be in no change, so Undo could not bring them back.
+ */
+export function setAsideNestedGit(dir = config.apps, top = true) {
+  let names;
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of names) {
+    const p = path.join(dir, e.name);
+    // Shared storage does not tell .GIT from .git.
+    if (e.name.toLowerCase() === '.git') {
+      if (top) continue; // Hatch's own history
+      let to = path.join(dir, SET_ASIDE);
+      for (let n = 2; fs.existsSync(to); n++) to = path.join(dir, `${SET_ASIDE}-${n}`);
+      try {
+        fs.renameSync(p, to);
+      } catch {}
+    } else if (e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith(SET_ASIDE)) setAsideNestedGit(p, false);
+  }
+}
+
 export function ensureRepo() {
   return withRepo(ensureRepoNow);
 }
@@ -58,10 +88,15 @@ async function ensureRepoNow() {
   await git(['config', 'user.name', 'Hatch']);
   await git(['config', 'user.email', 'hatch@localhost']);
   await git(['config', 'commit.gpgsign', 'false']);
+  const info = path.join(config.apps, '.git', 'info');
+  fs.mkdirSync(info, { recursive: true });
+  fs.writeFileSync(path.join(info, 'attributes'), ATTRIBUTES);
+  fs.writeFileSync(path.join(info, 'exclude'), `${SET_ASIDE}*\n`);
   const ignore = path.join(config.apps, '.gitignore');
   if (!fs.existsSync(ignore) || fs.readFileSync(ignore, 'utf8') !== IGNORE) fs.writeFileSync(ignore, IGNORE);
   const head = await git(['rev-parse', '--verify', 'HEAD'], { allowFail: true });
   if (!head.ok) {
+    setAsideNestedGit();
     await git(['add', '-A']);
     await git(['commit', '-q', '--allow-empty', '-m', 'Hatch apps']);
   }
@@ -77,6 +112,10 @@ export function commitPaths(paths, message, opts = {}) {
 }
 
 async function commitPathsNow(paths, message, { leaveOut = [] } = {}) {
+  setAsideNestedGit();
+  // A folder recorded as a link to its own repository (before that was set aside) is recorded by its files from now on.
+  const links = (await git(['ls-files', '-s', '-z', '--', ...paths], { allowFail: true })).stdout.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
+  if (links.length) await git(['rm', '-q', '--cached', '--', ...links], { allowFail: true });
   // One add per path: a path that matches nothing (never existed) must not
   // stop the others; deleted tracked files are staged as deletions.
   for (const p of paths) await git(['add', '-A', '--', p], { allowFail: true });
@@ -260,6 +299,7 @@ export async function lastChanges(limit = 400) {
  * uncommitted (home/layout.json, saved by home as the owner drags).
  */
 export async function dirtyFiles() {
+  setAsideNestedGit();
   const r = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], { allowFail: true });
   const out = new Map();
   if (!r.ok) return out;
@@ -380,6 +420,26 @@ export async function removedApps(limit = 10) {
     }
   }
   return out;
+}
+
+/** Every removed app in the whole history, with the origin its last app.json had (received.mjs noteOwnApps). */
+export async function removedOrigins() {
+  const r = await git(['log', '--diff-filter=D', '--format=%x1e%H', '--name-only', '--', '*/app.json'], { allowFail: true });
+  const out = new Map();
+  for (const rec of r.ok ? r.stdout.split('\x1e').filter((x) => x.trim()) : []) {
+    const [commit, ...files] = rec.split('\n');
+    for (const f of files) {
+      const id = /^([a-z0-9][a-z0-9._-]{0,63})\/app\.json$/.exec(f.trim())?.[1];
+      if (!id || out.has(id) || fs.existsSync(path.join(config.apps, id))) continue;
+      const shown = await git(['show', `${commit.trim()}^:${id}/app.json`], { allowFail: true });
+      let origin = 'received'; // cannot say: locked
+      try {
+        origin = JSON.parse(shown.stdout)?.origin ?? 'local';
+      } catch {}
+      out.set(id, origin);
+    }
+  }
+  return [...out].map(([appId, origin]) => ({ appId, origin }));
 }
 
 /** Short hashes of commits in `range` that touched appId/, newest first. */

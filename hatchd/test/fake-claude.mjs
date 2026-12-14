@@ -26,6 +26,7 @@
 //                 (hatch.apps.action) and shows its glasses count (a turn that changes two apps)
 //   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
 //   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
+//   ORIGIN_LOCAL  also sets "origin": "local" in its own app.json (an app from someone else calling itself the owner's)
 //   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
 // The Hatch agent on home (a prompt starting "You are Hatch", engine.mjs HATCH_NOTE) decides by
 // the person's words, like the real one: a question (or ANSWER_ONLY) is only answered; "make me a
@@ -400,6 +401,7 @@ rl.on('line', async (line) => {
   if (!isFix && /WITH_RULES|BAD_RULES/.test(text)) {
     write('rules.json', JSON.stringify({ rules: [{ id: 'eveningGlass', name: 'Evening glass', when: { type: 'time', at: /BAD_RULES/.test(text) ? '25:00' : '20:00' }, do: [{ type: 'action', action: 'addGlass' }, { type: 'notify', body: '{result}' }] }] }, null, 2));
   }
+  if (/ORIGIN_LOCAL/.test(text)) write('app.json', JSON.stringify({ ...JSON.parse(fs.readFileSync('app.json', 'utf8')), origin: 'local' }, null, 2) + '\n');
   // A turn that changes the person's other apps too (owner 2026-12-07).
   if (!isFix && !overnight && /TOUCH_(HOME|THREE|GIFT)/.test(text)) {
     const me = path.basename(process.cwd());

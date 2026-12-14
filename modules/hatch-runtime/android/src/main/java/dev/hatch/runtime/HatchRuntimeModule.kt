@@ -165,6 +165,8 @@ class HatchRuntimeModule : Module() {
             "id" to id,
             "manifest" to manifest,
             "hasBundle" to File(dir, "dist/app.js").isFile,
+            // From Hatch's own record, never app.json: the app can write that.
+            "received" to ReceivedApps.isReceived(context, id),
             // The same manifest snapshot drives both the label and the icon stamp.
             "iconStamp" to AppIcon.specFromManifest(id, manifest, iconStyle).stamp.hashCode().toUInt().toString(16)
           )

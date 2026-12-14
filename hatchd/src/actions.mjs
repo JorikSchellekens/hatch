@@ -12,6 +12,7 @@
 // bar (automations): it asks one connected Hatch window to run it.
 import crypto from 'node:crypto';
 import * as apps from './apps.mjs';
+import { isReceived } from './received.mjs';
 
 export const ACTION_ID_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
 const PARAM_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,29}$/;
@@ -64,7 +65,7 @@ export function listActions() {
   const out = [];
   for (const { appId, name } of apps.listApps()) {
     const m = apps.readManifest(appId);
-    if (!m || m.origin === 'received' || !apps.hasEntry(appId)) continue;
+    if (!m || isReceived(appId) || !apps.hasEntry(appId)) continue;
     for (const a of readDeclared(m).actions) out.push({ appId, appName: name, ...a });
   }
   return out;
@@ -194,7 +195,7 @@ export function attachRunner(r) {
 export async function runAction(appId, actionId, params = {}, { timeoutMs = 8000 } = {}) {
   const m = apps.ID_RE.test(String(appId)) ? apps.readManifest(appId) : null;
   if (!m) return { ok: false, error: 'unknown' };
-  if (m.origin === 'received') return { ok: false, error: 'received' };
+  if (isReceived(appId)) return { ok: false, error: 'received' };
   const action = readDeclared(m).actions.find((a) => a.id === actionId);
   if (!action) return { ok: false, error: 'unknown' };
   const ws = runner?.pick();
