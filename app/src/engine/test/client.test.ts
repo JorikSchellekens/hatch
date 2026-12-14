@@ -390,6 +390,11 @@ test('a turn that ends as a chat is only an answer: no commit, so no Undo (build
   const id2 = client.ask('make the clock bigger', null);
   s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id2, appId: 'home', style: 'dispatch', commit: 'abc1234' }) });
   expect(client.getState().turns.find((x) => x.requestId === id2)!.commit).toBe('abc1234');
+  // A change the smoke check could not try: hatchd's line is the Done text, and Undo is there as usual.
+  const id3 = client.ask('make the clock blue', null);
+  s.onmessage?.({ data: JSON.stringify({ type: 'done', requestId: id3, appId: 'home', style: 'dispatch', commit: 'abc1235', line: 'Done, but Hatch could not test this change first.' }) });
+  const u = client.getState().turns.find((x) => x.requestId === id3)!;
+  expect([u.phase, u.doneText, u.commit]).toEqual(['done', 'Done, but Hatch could not test this change first.', 'abc1235']);
 });
 
 // How often a Hatch bar re-renders during one turn (engine/select.ts). Before

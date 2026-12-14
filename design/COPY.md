@@ -375,6 +375,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.done` | Done |
 | `bar.done.newApp` | {name} is ready |
 | `bar.done.answer` | (Claude's one-line answer, for questions that change nothing) |
+| `bar.done.untested` | Done, but Hatch could not test this change first. (the smoke check could not run; Undo as usual) |
+| `bar.done.untestedToo` | {line}. Hatch could not test this change first. (the same, when Done already has its own line) |
 | `bar.done.removed` | Removed {name} (Claude removed an app when asked; several: "Removed Gym and Notes"; Undo brings it back) |
 | `bar.done.couldntRemove` | Couldn't remove {name} (home, an app from someone else, or an app another change is working on) |
 | `bar.done.broughtBack` | {name} is back (after "Bring back {name}") |
@@ -595,6 +597,7 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `history.empty` | No changes yet. Every change shows up here, and you can go back to any of it. |
 | `history.overnight` | Hatch made this overnight |
 | `sheet.step.checked` | Checked it over |
+| `sheet.step.untested` | Hatch could not test this change first |
 | `sheet.step.typeProblems` | Small type problems left: {count} |
 
 ### What Hatch learns (in an app's History)

@@ -74,19 +74,36 @@ object ReceivedApps {
 
   // ---- packing ----
 
+  /** False for a link, or anything behind one: what it points to is not part of the app, so it is never packed or copied. */
+  private fun own(dir: File, f: File): Boolean =
+    f == dir || f.canonicalPath == dir.canonicalPath + File.separator + f.relativeTo(dir).path
+
+  /** Copies an app folder's own files (not .hatch/) into [to], replacing what has the same top-level name there. */
+  fun copyCode(from: File, to: File) {
+    for (f in from.listFiles() ?: emptyArray()) {
+      if (f.name == ".hatch") continue
+      delete(to, File(to, f.name))
+      f.walkTopDown().onEnter { own(from, it) }.filter { it.isFile && own(from, it) }
+        .forEach { it.copyTo(File(to, it.relativeTo(from).path), overwrite = true) }
+    }
+  }
+
+  /** deleteRecursively, except that a link goes and what it points to stays. */
+  private fun delete(dir: File, f: File) {
+    if (f.isDirectory && own(dir, f)) f.listFiles()?.forEach { delete(dir, it) }
+    f.delete()
+  }
+
   /** Zips /sdcard/Hatch/apps/<id> into [out]. Requires a built bundle. */
   fun pack(id: String, out: File) {
     val dir = HatchPaths.appDir(id)
     require(File(dir, "app.json").isFile) { "No app.json for $id" }
     require(HatchPaths.bundle(id).isFile) { "$id has no built bundle yet" }
     out.parentFile?.mkdirs()
-    // A link in the folder is never followed: what it points to is not part of the app.
-    val root = dir.canonicalPath
-    val own = { f: File -> f == dir || f.canonicalPath == root + File.separator + f.relativeTo(dir).path }
     ZipOutputStream(out.outputStream().buffered()).use { zip ->
       dir.walkTopDown()
-        .onEnter { d -> d == dir || d.name !in setOf(".hatch", "node_modules", ".git") && own(d) }
-        .filter { it.isFile && own(it) }
+        .onEnter { d -> d == dir || d.name !in setOf(".hatch", "node_modules", ".git") && own(dir, d) }
+        .filter { it.isFile && own(dir, it) }
         .forEach { f ->
           val rel = f.relativeTo(dir).invariantSeparatorsPath
           zip.putNextEntry(ZipEntry(rel))

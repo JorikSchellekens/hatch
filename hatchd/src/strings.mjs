@@ -31,12 +31,15 @@ export const S = {
   expiredBody: 'Its time was up. Bring it back from Recently removed.', // notify.expired.body
   removed: (names) => `Removed ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}`, // bar.done.removed
   couldntRemove: (name) => `Couldn't remove ${name}`, // bar.done.couldntRemove
+  untested: 'Done, but Hatch could not test this change first.', // bar.done.untested
+  untestedToo: (line) => `${line}. Hatch could not test this change first.`, // bar.done.untestedToo
   stepLooked: 'Looked at your app', // sheet.step.looked
   stepChanged: (part) => `Changed ${part}`, // sheet.step.changed
   stepChangedCount: (part, n) => `Changed ${part} · ${n} edits`, // sheet.step.changedCount
   stepTried: 'Tried it out', // sheet.step.triedIt
   stepFixed: 'Fixed a small problem', // sheet.step.fixed
   stepPolished: 'Polished the details', // sheet.step.polished
+  stepUntested: 'Hatch could not test this change first', // sheet.step.untested
   stepTypeProblems: (n) => `Small type problems left: ${n}`, // sheet.step.typeProblems
   // Away from the app (COPY.md "Working away" and section 8)
   changingApp: (name) => `Changing ${name}…`, // bar.away.changing
@@ -112,6 +115,7 @@ export function collapseSteps(steps) {
     if (r.kind === 'tried') return S.stepTried;
     if (r.kind === 'fixed') return S.stepFixed;
     if (r.kind === 'polished') return S.stepPolished;
+    if (r.kind === 'untested') return S.stepUntested;
     if (r.kind === 'typeProblems') return S.stepTypeProblems(r.count);
     return r.text;
   });

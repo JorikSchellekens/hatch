@@ -31,6 +31,12 @@ if (!process.env.HATCH_TYPES) {
   execFileSync(process.execPath, [path.join(here, '..', 'types', 'build-pack.mjs'), typesPack], { stdio: 'ignore' });
 }
 
+// hatchd's entry as its check processes see it: a file in a folder of ours, so a test can
+// put a smokeRun.js that does not start next to it (the one-file engine has it there).
+const entry = path.join(root, 'entry', 'hatchd.mjs');
+fs.mkdirSync(path.dirname(entry), { recursive: true });
+fs.writeFileSync(entry, `await import(${JSON.stringify(path.join(here, '..', 'src', 'index.mjs'))});\n`);
+
 const env = {
   ...process.env,
   HATCH_ROOT: root,
@@ -39,6 +45,7 @@ const env = {
   HATCH_RENDER_WAIT_MS: '1500',
   HATCH_DATA_FILE: path.join(root, 'private-collections.json'),
   HATCH_PRIVATE: path.join(root, 'private'),
+  HATCHD_ENTRY: entry,
   FAKE_PROMPTS: path.join(root, 'prompts.jsonl'),
   HATCH_TYPES: typesPack,
   // The look-over pass (engine.mjs #review) adds a turn to every new app; hatchd/test/review.test.mjs covers it.
@@ -312,6 +319,18 @@ async function fakeRun() {
   const tyPrompt = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-fix-prompt.txt'), 'utf8');
   ok(tyFix && tyFix.stage === 'types' && /^The checks failed:/.test(tyPrompt) && /index\.tsx:\d+:\d+ TS2322/.test(tyPrompt), `type error fed back: ${tyPrompt.split('\n').slice(0, 3).join(' | ')}`);
   ok(ty.end.type === 'done' && ty.end.rounds === 1 && ty.end.typeProblems === 0, 'type error fixed in one round');
+
+  // 8c2. The smoke check cannot run: the change goes live with Undo, and Done and the chat say it was not tested.
+  const noRun = path.join(path.dirname(entry), 'smokeRun.js');
+  fs.writeFileSync(noRun, 'process.exit(1);\n');
+  const un = await ask('make it a bit darker', id);
+  fs.rmSync(noRun);
+  ok(un.end.type === 'done' && un.end.commit && un.end.line === 'Done, but Hatch could not test this change first.', `an untested change says so (${un.end.line}, commit ${un.end.commit})`);
+  send({ type: 'chat', appId: id });
+  const chatUn = await wait((m) => m.type === 'chat' && m.appId === id && m.turns.at(-1)?.requestId === un.requestId);
+  ok(chatUn.turns.at(-1).steps.includes('Hatch could not test this change first'), `the chat keeps it: ${JSON.stringify(chatUn.turns.at(-1).steps)}`);
+  const te = await ask('make it a bit lighter', id);
+  ok(te.end.type === 'done' && te.end.commit && !te.end.line, 'the next tested change says nothing');
 
   // 8d. The UI-thread rule: a worklet calling a plain function goes back to Claude.
   const wk = await ask('BREAK_WORKLET please', id);

@@ -1213,9 +1213,9 @@
 ## Done
 ### An app's build reads only the app's folder (2026-12-14, fix/walls, hatchd 0.8.25)
 - hatchd/bundler/inside.mjs: a file is read from its resolved path, only when that is in the app's folder, and looked at again after the read. Every file of a build goes through it (bundle.mjs ownFiles): imports of any kind, patterns, package.json redirects, pragmas, links, entry and worker. Refused imports say `"../x" is outside this app's folder`. tsconfig.json and sourceMappingURL comments are not read (no shipped app or example has or needs one); source lines of other files are never quoted.
-- Same for the type check's files, app.json in builds, icon.svg, rules.json and the source scans. ReceivedApps.pack leaves out links (that function compiled and run alone on the Mac; no APK built).
+- Same for the type check's files, app.json in builds, icon.svg, rules.json and the source scans. ReceivedApps.pack and the share-update copies (copyCode) leave out links (those functions compiled and run alone on the Mac; no APK built).
 - The 3 built-in apps and 13 examples build to the same bytes; none imports another app's files. Tests: outside.test.mjs.
-- A smoke check that could not run is said in the check tool's answer and in the app's log.
+- A smoke check that could not run is said in the check tool's answer, the app's log, the Done line and the chat (the change still goes live, with Undo).
 ### The smoke check runs bundles in QuickJS (2026-12-14, fix/walls, hatchd 0.8.25)
 - smoke.mjs starts smokeRun.mjs (`smokeRun.js` + `quickjs.wasm` next to hatchd.js in the v2 engine), which evaluates the bundle in QuickJS compiled to WebAssembly: strings in, one string out, no host function or object given. node:vm is gone. 5 s to load (a loop in a promise or timer counts), 128 MB, and the process is killed 2 s later if one built-in call never returns; hatchd is not blocked meanwhile. If the interpreter cannot start, the bundle is not evaluated, hatchd.log says "smoke check skipped", and the render check decides.
 - The check processes ignore bunfig.toml and .env (config.mjs bareRuntime), and the check tool leaves the app's folder before it builds (checkTool.mjs).

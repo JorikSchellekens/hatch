@@ -324,16 +324,8 @@ object SharedApps {
     prev.deleteRecursively()
     prev.mkdirs()
     val keep = manifest(appId)
-    for (f in dir.listFiles() ?: emptyArray()) {
-      if (f.name == ".hatch") continue
-      f.copyRecursively(File(prev, f.name), overwrite = true)
-    }
-    for (f in from.listFiles() ?: emptyArray()) {
-      if (f.name == ".hatch") continue
-      val dest = File(dir, f.name)
-      dest.deleteRecursively()
-      f.copyRecursively(dest, overwrite = true)
-    }
+    ReceivedApps.copyCode(dir, prev)
+    ReceivedApps.copyCode(from, dir)
     val fresh = manifest(appId) ?: JSONObject()
     fresh.remove("share")
     if (keep != null) for (k in listOf("id", "origin", "from", "share")) if (keep.has(k)) fresh.put(k, keep.get(k))

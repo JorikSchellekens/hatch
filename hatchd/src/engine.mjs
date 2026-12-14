@@ -131,6 +131,7 @@ export class Engine {
     // sends that seq back with its render report, so a late report about an
     // older build can never pass or fail a newer one.
     this.bundleSeq = 0;
+    this.untested = new Set(); // apps whose last build the smoke check could not run on
     this.lastSeq = new Map(); // appId -> seq of the last bundle written
     this.tester = new SelfTester(() => null);
     // Turns that were running when hatchd last stopped, and how each ended
@@ -589,6 +590,9 @@ export class Engine {
       // Hatch-From: whose session wrote it, so Forget everything can take back the PREFERENCES.md lines this app added.
       message = `${message}${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-From: ${appId}`;
       const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), 'PREFERENCES.md'], message, { leaveOut });
+      // The smoke check could not run on a build that goes live now: the change stays, and the person is told.
+      const untested = !!commit && [...(ownChanged ? [appId] : []), ...extras].some((x) => this.untested.has(x) && !removed.some((r) => r.id === x));
+      if (untested) this.#step(turn, { kind: 'untested' });
       const s = apps.session(appId);
       if (!s.started) apps.saveSession(appId, { ...s, started: true });
       apps.appendChat(appId, { role: 'assistant', text: answer, requestId, commit });
@@ -629,6 +633,7 @@ export class Engine {
         } catch {}
       }
       if (allow.length) rules.sync();
+      if (untested) line = line ? S.untestedToo(line.replace(/\.$/, '')) : S.untested;
       this.emit({
         type: 'done',
         requestId,
@@ -1411,6 +1416,8 @@ export class Engine {
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
     const verify = async (code) => {
       const v = await smokeCheck(code, declared);
+      if (v.skipped) this.untested.add(appId);
+      else this.untested.delete(appId);
       if (v.skipped) appLog(appId, 'the smoke check did not run: its interpreter did not start; only the checks on the phone tried this build');
       return v;
     };
