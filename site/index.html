@@ -277,6 +277,56 @@
   .also li { padding: 0.45rem 0.95rem; border-radius: 999px; background: #fff; border: 1px solid rgba(16, 23, 21, 0.1); color: var(--ink); font-weight: 560; }
   .also li:first-child { background: none; border: 0; padding-left: 0; color: var(--soft); font-weight: 600; }
 
+  /* ---------- chat / claude code session beat ---------- */
+  .chat-beat {
+    background:
+      radial-gradient(50% 60% at 80% 25%, rgba(138, 245, 217, 0.12) 0%, transparent 65%),
+      var(--night-2);
+    color: #e6efeb;
+    padding: clamp(5rem, 9vw, 8rem) clamp(1.25rem, 7vw, 8rem);
+    border-top: 1px solid rgba(138, 245, 217, 0.1);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(2rem, 5vw, 4.5rem); align-items: center;
+  }
+  .chat-beat h2 { font-size: clamp(2.8rem, 6.2vw, 5.2rem); color: #f6fbf9; }
+  .chat-beat .line { color: #abc0b9; max-width: 30em; }
+  .chat-points {
+    list-style: none; padding: 0; margin: 1.8rem 0 0; display: grid; gap: 0.9rem;
+  }
+  .chat-points li {
+    padding: 0.85rem 1.05rem; border-radius: 16px;
+    background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(138, 245, 217, 0.12);
+    font-size: 0.96rem; color: #a7bdb6; line-height: 1.48;
+  }
+  .chat-points b { color: #f4faf7; font-weight: 700; display: block; margin-bottom: 0.15rem; }
+  .chat-card {
+    border-radius: 28px; padding: 1.35rem;
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.05) 0%, rgba(10, 17, 15, 0.92) 100%);
+    border: 1px solid rgba(138, 245, 217, 0.2);
+    box-shadow: 0 32px 70px -28px rgba(0, 0, 0, 0.85);
+    display: grid; gap: 0.85rem;
+  }
+  .chat-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 0.75rem; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 0.82rem; font-weight: 700; color: #c7dcd5;
+  }
+  .chat-head span { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .chat-head i { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+  .chat-head em { font-style: normal; font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--mint); padding: 0.24rem 0.6rem; border-radius: 999px; background: rgba(138, 245, 217, 0.1); border: 1px solid rgba(138, 245, 217, 0.25); }
+  .chat-msg { max-width: 90%; padding: 0.8rem 1rem; border-radius: 18px; font-size: 0.94rem; line-height: 1.45; }
+  .chat-msg.me { justify-self: end; background: rgba(138, 245, 217, 0.14); border: 1px solid rgba(138, 245, 217, 0.28); color: #f4faf7; border-bottom-right-radius: 6px; }
+  .chat-msg.ai { justify-self: start; background: #121a18; border: 1px solid rgba(255, 255, 255, 0.08); color: #d5e4df; border-bottom-left-radius: 6px; }
+  .chat-msg.ai .chat-meta { display: block; font-size: 0.74rem; color: #7e968e; margin-bottom: 0.35rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .chat-done {
+    justify-self: start; display: inline-flex; align-items: center; gap: 0.65rem;
+    padding: 0.5rem 0.85rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.12); border: 1px solid rgba(138, 245, 217, 0.32);
+    font-size: 0.82rem; font-weight: 680; color: var(--mint);
+  }
+  .chat-done b { color: #f4faf7; font-weight: 650; }
+  @media (max-width: 900px) { .chat-beat { grid-template-columns: 1fr; } }
+
   /* ---------- rules ---------- */
   .rules {
     background:
@@ -757,6 +807,31 @@
       <div class="saids"><span class="said">&ldquo;Log a set of squats&rdquo;</span><span class="said">&ldquo;Same again&rdquo;</span></div>
     </div>
     <div class="phone-wrap" data-scene="gym" role="img" aria-label="Someone says log a set of squats. The bar answers: squats, 60 kilos times 8, set 3. Then same again: set 4."></div>
+  </section>
+
+  <section class="chat-beat" id="chat">
+    <div class="words">
+      <h2>Or just talk to&nbsp;it.</h2>
+      <p class="line">You don&rsquo;t have to be building an app. The Hatch bar is a full Claude Code session on your phone: have a normal chat, ask anything from any screen, or let it check your calendar and notes and act on them.</p>
+      <ul class="chat-points">
+        <li><b>Normal AI chat, always one tap away</b>Ask a question, draft a message, or talk through an idea without opening a separate AI app.</li>
+        <li><b>A real Claude Code session on your phone</b>Not a toy wrapper: full conversation history, tool use, and your phone&rsquo;s context when you allow it.</li>
+        <li><b>Chat turns into software when you want</b>A casual question can become a saved mini-app or a background rule in the very next sentence.</li>
+      </ul>
+    </div>
+    <div class="chat-card" aria-label="Example conversation with Claude in the Hatch bar">
+      <div class="chat-head">
+        <span><i></i>Hatch bar</span>
+        <em>Claude Code session</em>
+      </div>
+      <div class="chat-msg me">When did I last go to the dentist, and what&rsquo;s free on Thursday afternoon?</div>
+      <div class="chat-msg ai">
+        <span class="chat-meta">Checked Calendar &middot; Notes</span>
+        Your last dentist visit was 14 April. Thursday is clear from 14:00 to 16:30. Want me to hold a slot or draft a message to book it?
+      </div>
+      <div class="chat-msg me">Hold 14:30, and remind me every 6 months to book a check-up.</div>
+      <div class="chat-done"><span>&#10003; Added to Calendar &middot; Rule set</span><b>Undo</b></div>
+    </div>
   </section>
 
   <section class="rules" id="rules">
