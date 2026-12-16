@@ -102,11 +102,10 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { runCheckAppCli } from './checks.mjs';
-import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
-import { config, claudeArgv, claudeEnv, VERSION } from './config.mjs';
+import { config, VERSION } from './config.mjs';
 import { refreshStaleGlyphs } from './glyph.mjs';
-import { authStatus } from './claude.mjs';
+import { authStatus, startAuth } from './claude.mjs';
 import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
 import * as usage from './usage.mjs';
@@ -254,9 +253,8 @@ function startLogin() {
     if (state.login.url) broadcast({ type: 'login', stage: 'url', url: state.login.url });
     return;
   }
-  const { cmd, args, spawnCwd } = claudeArgv(config.root, ['auth', 'login', '--claudeai']);
   // BROWSER=true: never try to open a browser in Termux; Hatch opens the URL in a Custom Tab.
-  const proc = spawn(cmd, args, { cwd: spawnCwd, env: { ...claudeEnv(), BROWSER: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = startAuth(['login', '--claudeai'], { BROWSER: 'true' });
   const login = { proc, url: null, out: '' };
   state.login = login;
   // A sign-in waits minutes for its code: keep the engine in the foreground so

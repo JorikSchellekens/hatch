@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readInside } from '../bundler/inside.mjs';
 import { config } from './config.mjs';
-import { claudeOnce } from './claude.mjs';
+import { claudeOnce, noToolsPolicy } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { readDeclared, normalize } from './actions.mjs';
 import * as core from './rules/core.mjs';
@@ -502,8 +502,9 @@ export async function ask(text, ctx = {}) {
   const prompt = promptFor(text, { ...ctx, recent: recentKey() });
   const r = await claudeOnce(
     config.apps,
-    ['-p', '--model', config.classifyModel, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA), '--tools', '', '--no-session-persistence', prompt],
-    { timeoutMs: 60000 }
+    noToolsPolicy(),
+    ['--model', config.classifyModel, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA)],
+    { prompt, timeoutMs: 60000 }
   );
   try {
     const j = JSON.parse(r.stdout);

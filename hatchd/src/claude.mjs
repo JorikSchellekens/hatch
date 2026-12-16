@@ -24,6 +24,14 @@ import { bareRuntime, config, claudeArgv, claudeEnv, turnModel } from './config.
 //   folder, and not Claude's memory, which every app's turns read); reads only in Hatch's folder; never Hatch's private storage
 //   (grants, person key), the engine token, the Claude sign-in or settings, git
 //   internals, any app's .hatch/ or the engine's own code.
+// - every start of the CLI in hatchd goes through start() below, with arguments made by
+//   walls(): no settings from disk, no MCP server but Hatch's, the private paths denied,
+//   no shared memory but in a turn on one of the person's own apps;
+// - a prompt is only words: the CLI opens the file behind "@/path", "@../x", "@~/x" or
+//   @"x y" in a prompt without any tool, and a prompt often quotes text others wrote (a
+//   check error, a notification, a diff). CLAUDE_CODE_DISABLE_ATTACHMENTS turns that off
+//   (measured, CLI 2.1.349); the deny rules hold without it too. Text that
+//   starts with "/" is never a command (asWords).
 // What this cannot stop: a bug in the CLI's rules. The strong wall is a second
 // Linux user for Claude (the maintainer APK, BLANK_SLATE Phase 1 bet 1).
 
@@ -65,13 +73,73 @@ const SHARED_REFUSED =
   'This app came from someone else, so it cannot change what all apps share (PREFERENCES.md, theme.json). ' +
   'Change only files in this app. If the person wants this for every app, tell them to ask for it on the home screen.';
 
+/** Hatch's private storage, the engine token and the Claude sign-in: no start of the CLI reads or writes them. */
+function secretPaths() {
+  const home = os.homedir();
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  return [process.env.HATCH_PRIVATE || path.join(home, '.hatch'), config.tokenFile, path.join(claudeDir, '.credentials.json'), path.join(home, '.claude.json')];
+}
+
+/** The private paths, less the one folder a call may read: a deny wins over an allow, so what is beside it is named. */
+function secretsBeside(open) {
+  if (!open) return secretPaths();
+  const at = spellings(open);
+  const split = (p) => {
+    const own = spellings(p);
+    if (own.some((q) => at.includes(q))) return [];
+    if (!own.some((q) => at.some((d) => d.startsWith(q + path.sep)))) return [p];
+    try {
+      return fs.readdirSync(p).flatMap((n) => split(path.join(p, n)));
+    } catch {
+      return [];
+    }
+  };
+  return secretPaths().flatMap(split);
+}
+
+const made = new WeakSet();
+
+/**
+ * The arguments every start of the CLI carries; start() takes no others. `open`: the one
+ * folder inside Hatch's private storage this call may read. `memory`: Claude's memory,
+ * which all the person's apps share, so only for a turn on one of those.
+ */
+function walls({ tools = [], allow = [], deny = [], open = null, memory = false, hooks = null, mcpServers = {}, addDir = null }) {
+  const secrets = secretsBeside(open).flatMap((p) => [...rule('Read', p), ...rule('Edit', p), ...rule('Read', p, '/**'), ...rule('Edit', p, '/**')]);
+  const settings = {
+    permissions: { allow, deny: ['Bash', 'WebFetch', 'WebSearch', ...secrets, ...deny], defaultMode: 'dontAsk' },
+    ...(memory ? null : { autoMemoryEnabled: false }),
+    ...(hooks ? { hooks } : null),
+  };
+  const args = [
+    '--permission-mode', 'dontAsk',
+    '--tools', tools.join(','),
+    '--setting-sources', '',
+    '--settings', JSON.stringify(settings),
+    '--strict-mcp-config',
+    ...(Object.keys(mcpServers).length ? ['--mcp-config', JSON.stringify({ mcpServers })] : []),
+    ...(addDir ? ['--add-dir', addDir] : []),
+    // Last: it also ends the lists before it, so a prompt after it is never one of them.
+    '--disable-slash-commands',
+  ];
+  made.add(args);
+  return args;
+}
+
+/** The folders of every app but this one. */
+function othersOf(appId) {
+  try {
+    return fs.readdirSync(config.apps, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== appId).map((e) => path.join(config.apps, e.name));
+  } catch {
+    return [];
+  }
+}
+
 /** The CLI arguments that set what one app's turn may do. */
 export function turnPolicy({ appId, dir, received = false }) {
   const root = config.root;
   const apps = config.apps;
-  const priv = process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch');
-  const home = os.homedir();
-  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const engineCode = config.entry ? path.dirname(path.resolve(config.entry)) : null;
   const allow = [
     CHECK_TOOL_NAME,
@@ -96,10 +164,7 @@ export function turnPolicy({ appId, dir, received = false }) {
       ? rule('Edit', dir, '/**')
       : [...rule('Edit', apps, '/*/*'), ...rule('Edit', path.join(apps, 'PREFERENCES.md')), ...rule('Edit', path.join(root, 'theme.json'))]),
   ];
-  const secret = [priv, config.tokenFile, path.join(claudeDir, '.credentials.json'), path.join(home, '.claude.json')];
   const deny = [
-    'Bash', 'WebFetch', 'WebSearch',
-    ...secret.flatMap((p) => [...rule('Read', p), ...rule('Edit', p), ...rule('Read', p, '/**'), ...rule('Edit', p, '/**')]),
     // Settings Claude could widen its own permissions with, at any level.
     ...rule('Edit', claudeDir, '/settings*.json'),
     ...rule('Edit', root, '/**/.claude/**'),
@@ -114,26 +179,24 @@ export function turnPolicy({ appId, dir, received = false }) {
     ...rule('Edit', apps, '/.*/**'),
     ...(engineCode ? rule('Edit', engineCode, '/**') : []),
     // Claude Code lets a turn write its memory whatever is allowed above (measured, CLI 2.1.346); all apps share one.
-    ...(received ? [...rule('Read', claudeDir, '/**'), ...rule('Edit', claudeDir, '/**')] : []),
+    ...(received ? [...rule('Read', claudeDir, '/**'), ...rule('Edit', claudeDir, '/**'), ...othersOf(appId).flatMap((p) => rule('Read', p, '/**'))] : []),
   ];
-  const settings = { permissions: { allow, deny, defaultMode: 'dontAsk' } };
+  let hooks = null;
   if (received) {
-    settings.autoMemoryEnabled = false;
     // The rules above refuse these writes; this only says why, in words Claude can pass on.
     const shared = [path.join(apps, 'PREFERENCES.md'), path.join(root, 'theme.json')];
     const say = { type: 'command', command: `echo '${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SHARED_REFUSED } })}'` };
-    settings.hooks = { PreToolUse: [{ matcher: 'Write|Edit', hooks: shared.flatMap((p) => [...rule('Edit', p), ...rule('Write', p)]).map((r) => ({ ...say, if: r })) }] };
+    hooks = { PreToolUse: [{ matcher: 'Write|Edit', hooks: shared.flatMap((p) => [...rule('Edit', p), ...rule('Write', p)]).map((r) => ({ ...say, if: r })) }] };
   }
-  const mcp = { mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [...bareRuntime, config.entry, '--check-mcp', dir] } } };
-  return [
-    '--permission-mode', 'dontAsk',
-    '--tools', TURN_TOOLS.join(','),
-    '--setting-sources', '',
-    '--settings', JSON.stringify(settings),
-    '--strict-mcp-config',
-    '--mcp-config', JSON.stringify(mcp),
-    ...(received ? [] : ['--add-dir', root]),
-  ];
+  return walls({
+    tools: TURN_TOOLS,
+    allow,
+    deny,
+    memory: !received,
+    hooks,
+    mcpServers: { hatch: { type: 'stdio', command: process.execPath, args: [...bareRuntime, config.entry, '--check-mcp', dir] } },
+    addDir: received ? null : root,
+  });
 }
 
 const SYSTEM_APPEND = (appId, { received = false } = {}) =>
@@ -180,10 +243,28 @@ export function interpret(m) {
  * question reads the pictures in rules/media; its prompt carries notification text
  * anyone can send, so it is the most exposed call hatchd makes).
  */
-export function readOnlyPolicy(dir) {
-  const settings = { permissions: { allow: rule('Read', dir, '/**'), deny: ['Bash', 'WebFetch', 'WebSearch'], defaultMode: 'dontAsk' } };
-  return ['--permission-mode', 'dontAsk', '--tools', 'Read', '--setting-sources', '', '--settings', JSON.stringify(settings), '--strict-mcp-config'];
+export const readOnlyPolicy = (dir) => walls({ tools: ['Read'], allow: rule('Read', dir, '/**'), open: dir });
+
+/** The walls for a one-shot call that only answers from its prompt (a card line, drafting a rule): no tool, and no file at all. */
+export const noToolsPolicy = () => walls({ deny: ['Read', 'Edit', 'Read(//**)', 'Edit(//**)'] });
+
+/** A prompt is words for Claude, never a command of the CLI's ("/clear", "/context" answer without Claude). */
+const asWords = (text) => (/^\s*\//.test(text) ? `The person wrote: ${text}` : text);
+
+// The only place hatchd starts the CLI (walls.test.mjs looks for any other).
+function launch(cwd, args, env = {}) {
+  const { cmd, args: argv, spawnCwd } = claudeArgv(cwd, args);
+  return spawn(cmd, argv, { cwd: spawnCwd, env: { ...claudeEnv(), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
+
+/** Starts Claude on a prompt. `policy`: from turnPolicy and the others above; anything else is refused. */
+function start(cwd, policy, args) {
+  if (!made.has(policy)) throw new Error('claude started without its walls');
+  return launch(cwd, ['-p', ...policy, ...args]);
+}
+
+/** `claude auth ...`: the CLI's own sign-in commands, which take no prompt. */
+export const startAuth = (args, env) => launch(config.root, ['auth', ...args], env);
 
 /** A warm streaming claude process for one app. */
 export class ClaudeProcess {
@@ -208,12 +289,10 @@ export class ClaudeProcess {
 
   start() {
     const args = [
-      '-p',
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
       '--verbose',
       this.resume ? '--resume' : '--session-id', this.sessionId,
-      ...turnPolicy({ appId: this.appId, dir: this.dir, received: this.received }),
       '--append-system-prompt', SYSTEM_APPEND(this.appId, { received: this.received }),
     ];
     const { model, effort } = turnModel();
@@ -221,9 +300,8 @@ export class ClaudeProcess {
     this.model = null;
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
-    const { cmd, args: argv, spawnCwd } = claudeArgv(this.dir, args);
     this.startedAt = Date.now();
-    this.proc = spawn(cmd, argv, { cwd: spawnCwd, env: claudeEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = start(this.dir, turnPolicy({ appId: this.appId, dir: this.dir, received: this.received }), args);
     let buf = '';
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (d) => {
@@ -286,7 +364,7 @@ export class ClaudeProcess {
     this.lastUsed = Date.now();
     return new Promise((resolve, reject) => {
       this.turn = { onEvent, resolve, reject };
-      const msg = { type: 'user', message: { role: 'user', content: text } };
+      const msg = { type: 'user', message: { role: 'user', content: asWords(text) } };
       this.proc.stdin.write(JSON.stringify(msg) + '\n');
     });
   }
@@ -358,11 +436,9 @@ export class WarmPool {
   }
 }
 
-/** One-shot claude call (classification, auth status). Resolves {code, stdout, stderr}. */
-export function claudeOnce(cwd, args, { input, timeoutMs = 60000 } = {}) {
-  const { cmd, args: argv, spawnCwd } = claudeArgv(cwd, args);
+/** Collects a short run. Resolves {code, stdout, stderr}. */
+function collect(p, { input, timeoutMs = 60000 } = {}) {
   return new Promise((resolve) => {
-    const p = spawn(cmd, argv, { cwd: spawnCwd, env: claudeEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));
@@ -376,14 +452,21 @@ export function claudeOnce(cwd, args, { input, timeoutMs = 60000 } = {}) {
       clearTimeout(timer);
       resolve({ code, stdout, stderr });
     });
+    p.stdin.on('error', () => {});
     if (input != null) p.stdin.write(input);
     p.stdin.end();
   });
 }
 
+/** One-shot claude call with a prompt (`prompt`, or on stdin as `input`). Resolves {code, stdout, stderr}. */
+export function claudeOnce(cwd, policy, args, { prompt, input, ...opts } = {}) {
+  const p = start(cwd, policy, [...args, '--no-session-persistence', ...(prompt == null ? [] : [asWords(prompt)])]);
+  return collect(p, { ...opts, input: input == null ? null : asWords(input) });
+}
+
 /** `claude auth status --json` (no usage cost). */
 export async function authStatus() {
-  const r = await claudeOnce(config.root, ['auth', 'status', '--json'], { timeoutMs: 30000 });
+  const r = await collect(startAuth(['status', '--json']), { timeoutMs: 30000 });
   try {
     const j = JSON.parse(r.stdout);
     return { loggedIn: !!j.loggedIn && j.authMethod !== 'api_key', authMethod: j.authMethod, expiresAt: j.loginExpiresAt ?? null };

@@ -80,9 +80,9 @@ export async function ruleAsk({ prompt, rule, fields, notifications = null, run 
     `(dates and times as YYYY-MM-DDTHH:MM in the phone's local time). If there is nothing for this automation to do, answer {"skip": true}.\n\n` +
     `${prompt}${notificationsBlock(notifications)}`;
   const { model } = turnModel();
-  const args = ['-p', ...(model ? ['--model', model] : []), '--output-format', 'json', '--json-schema', JSON.stringify(answerSchema(names)), ...readOnlyPolicy(dir), '--no-session-persistence', text];
+  const args = [...(model ? ['--model', model] : []), '--output-format', 'json', '--json-schema', JSON.stringify(answerSchema(names))];
   try {
-    const r = await run(dir, args, { timeoutMs: ASK_TIMEOUT_MS });
+    const r = await run(dir, readOnlyPolicy(dir), args, { prompt: text, timeoutMs: ASK_TIMEOUT_MS });
     const j = JSON.parse(r.stdout);
     if (j.is_error) return { error: String(j.result || 'claude failed').slice(0, 200) };
     const out = j.structured_output ?? (typeof j.result === 'string' ? JSON.parse(j.result) : null);

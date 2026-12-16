@@ -13,8 +13,8 @@ const reply = (structured) => async () => ({ code: 0, stdout: JSON.stringify({ t
 
 test('answers: Read only, in the private media folder, values cleaned for the later steps', async () => {
   let seen;
-  const run = async (cwd, args, opts) => {
-    seen = { cwd, args, opts };
+  const run = async (cwd, policy, args, opts) => {
+    seen = { cwd, args: [...policy, ...args], opts };
     return reply({ skip: false, title: '  Big   Thief\nlive ', start: '2026-12-13T20:00', extra: 'x' })();
   };
   const r = await A.ruleAsk({ prompt: 'Read the screenshot at /p/x.png', rule: 'Gig poster', fields: ['title', 'start', 'end'], run });
@@ -28,7 +28,7 @@ test('answers: Read only, in the private media folder, values cleaned for the la
   expect(seen.args).not.toContain('--dangerously-skip-permissions');
   const schema = JSON.parse(at('--json-schema'));
   expect(Object.keys(schema.properties).sort()).toEqual(['end', 'skip', 'start', 'title']);
-  expect(seen.args[seen.args.length - 1]).toMatch(/Gig poster[\s\S]*\/p\/x\.png/);
+  expect(seen.opts.prompt).toMatch(/Gig poster[\s\S]*\/p\/x\.png/);
 });
 
 test('skip, errors and bad answers never throw', async () => {
@@ -54,8 +54,8 @@ test('the notification log as prompt lines: oldest first, cleaned, capped, marke
 
 test('an answer with notifications: they go in the prompt', async () => {
   let prompt;
-  const run = async (_cwd, args) => {
-    prompt = args[args.length - 1];
+  const run = async (_cwd, _policy, _args, opts) => {
+    prompt = opts.prompt;
     return { stdout: JSON.stringify({ structured_output: { skip: false, brief: 'Mum called' } }) };
   };
   const r = await A.ruleAsk({ prompt: 'What needs me?', rule: 'Brief', fields: ['brief'], notifications: [{ t: 0, app: 'WhatsApp', title: 'Mum', text: 'Call me' }], run });

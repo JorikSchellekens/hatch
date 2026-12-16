@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
-import { claudeOnce } from './claude.mjs';
+import { claudeOnce, noToolsPolicy } from './claude.mjs';
 import * as git from './git.mjs';
 
 const file = (appId) => path.join(config.apps, appId, '.hatch', 'summaries.json');
@@ -39,8 +39,9 @@ export async function summarizeChange(appId, commit, request) {
       `Write what changed for the person, in under 8 plain words, no full stop. Say what they will notice, e.g. "Weekly chart of your glasses" or "Bigger add button".`;
     const r = await claudeOnce(
       config.apps,
-      ['-p', '--model', config.classifyModel, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA), '--tools', '', '--no-session-persistence', prompt],
-      { timeoutMs: 45000 }
+      noToolsPolicy(),
+      ['--model', config.classifyModel, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA)],
+      { prompt, timeoutMs: 45000 }
     );
     const j = JSON.parse(r.stdout);
     if (j.is_error) return null;
