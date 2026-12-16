@@ -259,3 +259,54 @@
 @keyframes tap { 0% { opacity: 0.9; transform: scale(0.4); } 100% { opacity: 0; transform: scale(1.3); } }
 
 .still * { transition: none !important; animation: none !important; }
+
+/* an Android app, changed (showAndroidApp in phone.js) */
+.android-app { position: absolute; inset: 0; background: #f6f3ee; color: #1d1b19; }
+.screen:has(.android-app) .sbar { color: #1d1b19; }
+.screen:has(.android-app) .sbar i { border-color: #1d1b19; }
+.aa { position: absolute; inset: 56px 0 0; padding: 18px 26px 0; }
+.aa small { display: block; color: #6d6760; font-size: 14px; margin-top: 4px; }
+.aa .was, .aa .now { transition: opacity 320ms ease, transform 420ms cubic-bezier(0.2, 0, 0, 1); }
+.aa .now { opacity: 0; transform: translateY(14px); }
+.done .aa .now { opacity: 1; transform: none; }
+.done .aa .was { opacity: 0; }
+.working .aa { animation: aa-breathe 1.5s ease-in-out; }
+@keyframes aa-breathe { 50% { opacity: 0.55; } }
+.bubble { position: absolute; right: 12px; bottom: 62px; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: #10211d; box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.5); }
+.bubble .mk { width: 28px; }
+.working ~ .bubble::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid transparent; border-top-color: #0b7a68; border-right-color: #0b7a68; animation: aa-spin 750ms linear infinite; }
+@keyframes aa-spin { to { transform: rotate(360deg); } }
+.pod { text-align: center; }
+.pod .art { width: 236px; height: 236px; margin: 14px auto 24px; border-radius: 20px; background: radial-gradient(circle at 70% 28%, #ffe3a3 0 9%, transparent 10%), linear-gradient(180deg, #26355f 0 62%, #141c36 62%); }
+.pod b { font-size: 22px; }
+.pod .seek { height: 5px; border-radius: 3px; background: #ddd6cc; margin: 28px 0 24px; }
+.pod .seek i { display: block; width: 38%; height: 100%; border-radius: 3px; background: #26355f; }
+.pod .ctl { display: flex; justify-content: center; align-items: center; gap: 34px; font-size: 17px; font-weight: 650; }
+.pod .play { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: #26355f; color: #fff; }
+.pod .play svg { width: 34px; }
+.pod .big { width: 210px; margin: 30px auto 0; padding: 16px 0; border-radius: 18px; background: #ffd37a; font-size: 18px; font-weight: 700; }
+.bus .map { position: absolute; inset: 0; background: #dfe9dc; overflow: hidden; }
+.bus .map i { position: absolute; left: -20px; right: -20px; height: 22px; background: #fff; transform: rotate(-18deg); top: 160px; }
+.bus .map i:nth-child(2) { top: 420px; transform: rotate(9deg); }
+.bus .map i:nth-child(3) { top: 300px; transform: rotate(72deg); }
+.bus .map u { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #c43a2f; border: 4px solid #fff; left: 90px; top: 178px; }
+.bus .map u:nth-of-type(2) { left: 210px; top: 400px; }
+.bus .map u:nth-of-type(3) { left: 250px; top: 110px; }
+.bus .stop { position: relative; }
+.bus .stop small { font-size: 20px; font-weight: 700; color: #1d1b19; margin: 10px 0 18px; }
+.bus .stop p { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 12px; margin: 0; padding: 17px 0; border-top: 1px solid #ddd6cc; font-size: 17px; }
+.bus .stop p b { padding: 5px 0; border-radius: 8px; text-align: center; background: #c43a2f; color: #fff; }
+.bus .stop em { font-style: normal; font-weight: 700; }
+.pho { padding: 0; background: #151515; inset: 0; }
+.screen:has(.pho) .sbar { color: #fff; }
+.screen:has(.pho) .sbar i { border-color: #fff; }
+.pho .pic { position: absolute; inset: 130px 0 210px; background: radial-gradient(circle at 50% 42%, #f2c9a0 0 17%, transparent 17.5%), radial-gradient(circle at 50% 36%, #6b4226 0 20%, transparent 20.5%), radial-gradient(ellipse at 50% 100%, #e2574c 0 44%, transparent 44.5%), linear-gradient(180deg, #a8d8f0 0 66%, #8cc27a 66%); }
+.pho .acts { position: absolute; left: 20px; right: 84px; bottom: 64px; display: flex; gap: 10px; }
+.pho .acts span { flex: 1; text-align: center; padding: 14px 0; border-radius: 16px; background: #2b2b2b; color: #fff; font-size: 15px; font-weight: 600; transition: flex 420ms cubic-bezier(0.2, 0, 0, 1), opacity 320ms ease, padding 420ms, margin 420ms; overflow: hidden; white-space: nowrap; }
+.pho .acts .was { background: #7c2420; }
+.done .pho .acts .was { flex: 0 0 0; margin-left: -10px; }
+.rec > b { font-size: 30px; letter-spacing: -0.02em; display: block; margin-top: 12px; }
+.rec ol { padding-left: 24px; margin: 26px 0 0; font-size: 19px; line-height: 1.4; }
+.rec li { margin-bottom: 20px; }
+.rec .dim { opacity: 1; display: block; width: auto; height: auto; border-radius: 0; position: absolute; inset: -56px 0 0; background: rgba(0, 0, 0, 0.86); }
+.rec .lit { display: inline-block; padding: 11px 18px; border-radius: 999px; background: #ffd37a; font-size: 15px; font-weight: 700; }
