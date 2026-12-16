@@ -644,8 +644,31 @@ async function buildIcon(text, color, st) {
  * Never throws.
  */
 export async function refreshGlyph(appDir, root) {
+  const pngFile = path.join(appDir, 'icon.png');
   const svgFile = path.join(appDir, 'icon.svg');
   const hatch = path.join(appDir, '.hatch');
+  if (fs.existsSync(pngFile)) {
+    let bytes;
+    try {
+      bytes = readInside(appDir, pngFile);
+    } catch (e) {
+      return { mode: 'full', ok: false, problems: [String(e?.message || e)], notes: [] };
+    }
+    const src = crypto.createHash('sha1').update(bytes).digest('hex');
+    const result = { src, mode: 'full', ok: true, problems: [], notes: [], image: 'icon-full.png' };
+    try {
+      fs.mkdirSync(hatch, { recursive: true });
+      fs.writeFileSync(path.join(hatch, 'icon-full.png.tmp'), bytes);
+      fs.renameSync(path.join(hatch, 'icon-full.png.tmp'), path.join(hatch, 'icon-full.png'));
+      fs.writeFileSync(path.join(hatch, 'icon.png.tmp'), bytes);
+      fs.renameSync(path.join(hatch, 'icon.png.tmp'), path.join(hatch, 'icon.png'));
+      fs.rmSync(path.join(hatch, 'glyph-mask.png'), { force: true });
+      fs.writeFileSync(path.join(hatch, 'glyph.json.tmp'), JSON.stringify(result));
+      fs.renameSync(path.join(hatch, 'glyph.json.tmp'), path.join(hatch, 'glyph.json'));
+      result.preview = path.join(hatch, 'icon.png');
+    } catch {}
+    return result;
+  }
   if (!fs.existsSync(svgFile)) {
     for (const f of HATCH_FILES) fs.rmSync(path.join(hatch, f), { force: true });
     return null;
@@ -690,10 +713,10 @@ export async function refreshGlyph(appDir, root) {
 }
 
 /**
- * Every app whose icon.svg has no up-to-date .hatch/glyph.json gets one (built-in
- * apps arrive from the APK without .hatch/, and an icon.svg can change outside a
- * turn of its own). Cheap when nothing changed: one sha1 per icon.svg. Returns the
- * ids it refreshed.
+ * Every app whose icon.png or icon.svg has no up-to-date .hatch/glyph.json gets
+ * one (built-in apps arrive from the APK without .hatch/, and an icon can change
+ * outside a turn of its own). Cheap when nothing changed: one sha1 per icon.
+ * Returns the ids it refreshed.
  */
 export async function refreshStaleGlyphs(appsDir, root) {
   const done = [];
@@ -701,10 +724,12 @@ export async function refreshStaleGlyphs(appsDir, root) {
   try { names = fs.readdirSync(appsDir); } catch {}
   for (const id of names) {
     const dir = path.join(appsDir, id);
+    const png = path.join(dir, 'icon.png');
     const svg = path.join(dir, 'icon.svg');
-    if (!fs.existsSync(svg)) continue;
+    const file = fs.existsSync(png) ? png : fs.existsSync(svg) ? svg : null;
+    if (!file) continue;
     try {
-      const src = crypto.createHash('sha1').update(readInside(dir, svg).toString('utf8')).digest('hex');
+      const src = crypto.createHash('sha1').update(readInside(dir, file)).digest('hex');
       let cur = null;
       try { cur = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'glyph.json'), 'utf8')).src; } catch {}
       if (cur === src) continue;

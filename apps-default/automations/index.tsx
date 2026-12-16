@@ -46,6 +46,7 @@ const NEED: Record<RuleNeed, string> = {
   calendar: 'Allow calendar, for event rules', // automations.need.calendar
   bluetooth: 'Allow nearby devices, for Bluetooth names', // automations.need.bluetooth
   photos: 'Allow photos, for rules on new screenshots', // automations.need.photos
+  phone: 'Allow phone state, for call rules', // automations.need.phone
 };
 
 const p2 = (n: number) => String(n).padStart(2, '0');

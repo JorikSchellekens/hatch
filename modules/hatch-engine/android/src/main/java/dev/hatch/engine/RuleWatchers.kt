@@ -15,6 +15,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioDeviceCallback
@@ -33,6 +37,7 @@ import android.os.PowerManager
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.service.notification.StatusBarNotification
+import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -49,6 +54,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
+import kotlin.math.sqrt
 
 /**
  * What Rules.kt listens to (SPEC 6.9 "On Android"). Each watcher is armed only
@@ -112,7 +118,14 @@ object RuleWatchers {
       watchScreen(ctx, "screen" in types)
       watchHeadphones(ctx, "headphones" in types)
       watchWifiHere(ctx, "wifi" in types)
-      watchUsage(ctx, list.any { Rules.typeOf(it) == "appOpened" && it.optJSONObject("when")?.optString("package").orEmpty().isNotEmpty() } || Subs.wants("appOpened"))
+      watchUsage(
+        ctx,
+        list.any { (Rules.typeOf(it) == "appOpened" || Rules.typeOf(it) == "appClosed") && it.optJSONObject("when")?.optString("package").orEmpty().isNotEmpty() } ||
+          Subs.wants("appOpened") || Subs.wants("appClosed"),
+      )
+      watchSensors(ctx, "orientation" in types, "shake" in types)
+      watchCall(ctx, "call" in types)
+      watchNetwork(ctx, "network" in types)
     }
     watchWifi(ctx, "wifi" in types)
     watchBluetooth(ctx, "bluetooth" in types)
@@ -256,7 +269,13 @@ object RuleWatchers {
     if (!charging && level != null && wasLevel != null && level < wasLevel) {
       Rules.signal(ctx, "battery", vars) { t ->
         val below = t.optInt("below", 0)
-        if (wasLevel >= below && level < below) emptyMap() else null
+        if (below > 0 && wasLevel >= below && level < below) emptyMap() else null
+      }
+    }
+    if (charging && level != null && wasLevel != null && level > wasLevel) {
+      Rules.signal(ctx, "battery", vars) { t ->
+        val above = t.optInt("above", 0)
+        if (above > 0 && wasLevel < above && level >= above) emptyMap() else null
       }
     }
   }
@@ -812,7 +831,13 @@ object RuleWatchers {
       if (e.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
       val pkg = e.packageName ?: continue
       if (pkg == usageFront) continue
+      val prev = usageFront
       usageFront = pkg
+      if (prev != null && prev != ctx.packageName) {
+        Rules.main.post {
+          Rules.signal(ctx, "appClosed", mapOf("package" to prev, "app" to "")) { t -> if (t.optString("package") == prev) emptyMap() else null }
+        }
+      }
       // Hatch itself (home, its apps): those come from launchObservers.
       if (pkg == ctx.packageName) continue
       Rules.main.post {
@@ -820,6 +845,159 @@ object RuleWatchers {
       }
     }
     usageSeen = maxOf(last, now - USAGE_POLL_MS)
+  }
+
+  // ---- sensors (orientation & shake), phone calls, network state --------------------------
+
+  private var sensorListener: SensorEventListener? = null
+  @Volatile private var wantOrientation = false
+  @Volatile private var wantShake = false
+  private var lastOrientation: String? = null
+  private var candidateOrientation: String? = null
+  private var candidateSince = 0L
+  private var lastShakePeak = 0L
+  private var shakeCount = 0
+  private var lastShakeFire = 0L
+
+  private fun watchSensors(ctx: Context, needOrientation: Boolean, needShake: Boolean) {
+    wantOrientation = needOrientation
+    wantShake = needShake
+    val need = needOrientation || needShake
+    val sm = ctx.getSystemService(SensorManager::class.java) ?: return
+    if (need && sensorListener == null) {
+      val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+      lastOrientation = null
+      candidateOrientation = null
+      candidateSince = 0L
+      shakeCount = 0
+      val l = object : SensorEventListener {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        override fun onSensorChanged(event: SensorEvent) {
+          val x = event.values[0]
+          val y = event.values[1]
+          val z = event.values[2]
+          val now = System.currentTimeMillis()
+          if (wantOrientation) {
+            val next = when {
+              z < -7.5f -> "faceDown"
+              z > 6.5f -> "faceUp"
+              else -> null
+            }
+            if (next != null) {
+              if (next != candidateOrientation) {
+                candidateOrientation = next
+                candidateSince = now
+              } else if (now - candidateSince >= 700L && next != lastOrientation) {
+                val hadPrev = lastOrientation != null
+                lastOrientation = next
+                if (hadPrev) {
+                  Rules.signal(ctx, "orientation", mapOf("orientation" to next)) { t ->
+                    if (t.optString("on", "faceDown") == next) emptyMap() else null
+                  }
+                }
+              }
+            }
+          }
+          if (wantShake) {
+            val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
+            if (g > 2.4f && now - lastShakePeak >= 120L && now - lastShakeFire >= 1500L) {
+              shakeCount = if (now - lastShakePeak <= 600L) shakeCount + 1 else 1
+              lastShakePeak = now
+              if (shakeCount >= 2) {
+                shakeCount = 0
+                lastShakeFire = now
+                Rules.signal(ctx, "shake", emptyMap()) { emptyMap() }
+              }
+            }
+          }
+        }
+      }
+      sm.registerListener(l, accel, SensorManager.SENSOR_DELAY_NORMAL)
+      sensorListener = l
+    } else if (!need && sensorListener != null) {
+      try { sm.unregisterListener(sensorListener) } catch (_: Exception) {}
+      sensorListener = null
+      lastOrientation = null
+      candidateOrientation = null
+    }
+  }
+
+  private var callReceiver: BroadcastReceiver? = null
+  private var lastCallState: String = TelephonyManager.EXTRA_STATE_IDLE
+
+  private fun watchCall(ctx: Context, want: Boolean) {
+    val need = want && RuleAccess.has(ctx, "phone")
+    if (need && callReceiver == null) {
+      lastCallState = TelephonyManager.EXTRA_STATE_IDLE
+      val r = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+          if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+          val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+          val prev = lastCallState
+          if (state == prev) return
+          lastCallState = state
+          val ev = when {
+            state == TelephonyManager.EXTRA_STATE_RINGING -> "ringing"
+            state == TelephonyManager.EXTRA_STATE_OFFHOOK && prev == TelephonyManager.EXTRA_STATE_RINGING -> "answered"
+            state == TelephonyManager.EXTRA_STATE_IDLE && prev == TelephonyManager.EXTRA_STATE_OFFHOOK -> "ended"
+            state == TelephonyManager.EXTRA_STATE_IDLE && prev == TelephonyManager.EXTRA_STATE_RINGING -> "missed"
+            else -> return
+          }
+          Rules.signal(c, "call", mapOf("call" to ev)) { t -> if (t.optString("on") == ev) emptyMap() else null }
+        }
+      }
+      callReceiver = r
+      register(ctx, r, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED))
+    } else if (!need && callReceiver != null) {
+      try { ctx.unregisterReceiver(callReceiver) } catch (_: Exception) {}
+      callReceiver = null
+    }
+  }
+
+  private var netCallback: ConnectivityManager.NetworkCallback? = null
+  private var netOnline: Boolean? = null
+  private var netRoaming: Boolean? = null
+
+  @SuppressLint("MissingPermission")
+  private fun watchNetwork(ctx: Context, need: Boolean) {
+    val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
+    if (need && netCallback == null) {
+      netOnline = null
+      netRoaming = null
+      val cb = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+          val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+          val roaming = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
+          val wasOnline = netOnline
+          val wasRoaming = netRoaming
+          netOnline = online
+          netRoaming = roaming
+          if (wasOnline == false && online) {
+            Rules.signal(ctx, "network", mapOf("network" to "online")) { t -> if (t.optString("on") == "online") emptyMap() else null }
+          }
+          if (wasRoaming == false && roaming) {
+            Rules.signal(ctx, "network", mapOf("network" to "roaming")) { t -> if (t.optString("on") == "roaming") emptyMap() else null }
+          }
+        }
+        override fun onLost(network: Network) {
+          if (netOnline == true) {
+            netOnline = false
+            Rules.signal(ctx, "network", mapOf("network" to "offline")) { t -> if (t.optString("on") == "offline") emptyMap() else null }
+          }
+        }
+      }
+      try {
+        cm.registerDefaultNetworkCallback(cb)
+        netCallback = cb
+      } catch (e: Exception) {
+        Log.w(TAG, "network watcher failed", e)
+      }
+    } else if (!need && netCallback != null) {
+      try { cm.unregisterNetworkCallback(netCallback!!) } catch (_: Exception) {}
+      netCallback = null
+      netOnline = null
+      netRoaming = null
+    }
   }
 
   /** DataStore appended a line (any React instance, this process). Debounced 2 s per collection. */

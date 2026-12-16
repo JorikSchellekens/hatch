@@ -149,6 +149,38 @@ export function attentionColors(primary: string, dark: boolean) {
   }
 }
 
+const CRISP_LIGHT = {
+  surface: '#F7F7F5',
+  onSurface: '#0B0B0D',
+  onSurfaceVariant: '#64646C',
+  surfaceContainerLowest: '#FFFFFF',
+  surfaceContainerLow: '#FFFFFF',
+  surfaceContainer: '#F1F1EE',
+  surfaceContainerHigh: '#E9E9E5',
+  surfaceContainerHighest: '#E0E0DB',
+  surfaceVariant: '#E9E9E5',
+  outline: '#C6C6CE',
+  outlineVariant: '#E5E5E0',
+  inverseSurface: '#141417',
+  inverseOnSurface: '#F5F5F7',
+};
+
+const CRISP_DARK = {
+  surface: '#09090B',
+  onSurface: '#F5F5F7',
+  onSurfaceVariant: '#8E8E98',
+  surfaceContainerLowest: '#050507',
+  surfaceContainerLow: '#111114',
+  surfaceContainer: '#16161B',
+  surfaceContainerHigh: '#1E1E24',
+  surfaceContainerHighest: '#272730',
+  surfaceVariant: '#1E1E24',
+  outline: '#3D3D47',
+  outlineVariant: '#23232A',
+  inverseSurface: '#F5F5F7',
+  inverseOnSurface: '#0B0B0D',
+};
+
 export function buildColors(seed: string, dark: boolean, colorfulness: ThemeOverrides['colorfulness'] = 'default'): Colors {
   const Scheme = SCHEMES[colorfulness ?? 'default'] ?? SchemeTonalSpot;
   const scheme = new Scheme(Hct.fromInt(argbFromHex(seed)), dark, 0);
@@ -157,6 +189,10 @@ export function buildColors(seed: string, dark: boolean, colorfulness: ThemeOver
   for (const role of ROLES) out[role] = hexFromArgb(mdc[role].getArgb(scheme));
   out.inversePrimary = hexFromArgb(mdc.inversePrimary.getArgb(scheme));
   out.surfaceVariant = hexFromArgb(mdc.surfaceVariant.getArgb(scheme));
+  // Keep crisp neutral surfaces and ink instead of Material You pastel mud (unless colorfulness is 'wild').
+  if (colorfulness !== 'wild') {
+    Object.assign(out, dark ? CRISP_DARK : CRISP_LIGHT);
+  }
   Object.assign(out, attentionColors(out.primary, dark));
   return out as Colors;
 }

@@ -9,7 +9,7 @@
 //   if:   states, all    [{ type: "charging", on: true }, ...]
 //   do:   steps          [{ type: "notify", body: "..." }, ...]
 
-export const TRIGGERS = ['time', 'once', 'interval', 'sun', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'headphones', 'appOpened', 'notification', 'calendar', 'media', 'data', 'event', 'manual'];
+export const TRIGGERS = ['time', 'once', 'interval', 'sun', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'headphones', 'appOpened', 'appClosed', 'orientation', 'shake', 'call', 'network', 'notification', 'calendar', 'media', 'data', 'event', 'manual'];
 export const STATES = ['time', 'day', 'place', 'wifi', 'bluetooth', 'charging', 'battery', 'screen', 'dnd', 'headphones', 'data'];
 export const STEPS = ['action', 'notify', 'write', 'open', 'speak', 'play', 'dnd', 'ringer', 'volume', 'torch', 'timer', 'alarm', 'emit', 'claude'];
 
@@ -148,8 +148,13 @@ function cleanTrigger(t, ctx, errors) {
     case 'charging':
       return { type, on: t.on !== false };
     case 'battery': {
+      if (t.above != null && t.below == null) {
+        const above = num(Math.round(Number(t.above)), 1, 100);
+        if (above == null) return errors.push('battery "above" must be from 1 to 100'), null;
+        return { type, above };
+      }
       const below = num(Math.round(Number(t.below)), 1, 99);
-      if (below == null) return errors.push('battery needs "below" from 1 to 99'), null;
+      if (below == null) return errors.push('battery needs "below" (1 to 99) or "above" (1 to 100)'), null;
       return { type, below };
     }
     case 'screen': {
@@ -162,12 +167,30 @@ function cleanTrigger(t, ctx, errors) {
       if (!on) return errors.push('headphones "on" must be "connect" or "disconnect"'), null;
       return { type, on };
     }
-    case 'appOpened': {
+    case 'appOpened':
+    case 'appClosed': {
       const pkg = str(t.package, 100);
       const app = str(t.app, 64);
       if (pkg && PKG_RE.test(pkg)) return { type, package: pkg, ...(str(t.label, 40) ? { label: str(t.label, 40) } : {}) };
       if (app && APP_ID_RE.test(app)) return { type, app };
-      return errors.push('appOpened needs "package" (an Android app) or "app" (a Hatch app id)'), null;
+      return errors.push(`${type} needs "package" (an Android app) or "app" (a Hatch app id)`), null;
+    }
+    case 'orientation': {
+      const on = onOff(t.on ?? 'faceDown', 'faceDown', 'faceUp');
+      if (!on) return errors.push('orientation "on" must be "faceDown" or "faceUp"'), null;
+      return { type, on };
+    }
+    case 'shake':
+      return { type };
+    case 'call': {
+      const on = ['ringing', 'answered', 'ended', 'missed'].includes(t.on) ? t.on : null;
+      if (!on) return errors.push('call "on" must be "ringing", "answered", "ended" or "missed"'), null;
+      return { type, on };
+    }
+    case 'network': {
+      const on = ['roaming', 'offline', 'online'].includes(t.on) ? t.on : null;
+      if (!on) return errors.push('network "on" must be "roaming", "offline" or "online"'), null;
+      return { type, on };
     }
     case 'notification': {
       const pkg = str(t.package, 100);
@@ -541,7 +564,7 @@ export function capsOf(rule, { received = false } = {}) {
   if (received) caps.add('auto');
   const t = rule?.when ?? {};
   if (t.type === 'place') caps.add(t.kind ? 'auto:nearby' : 'auto:place');
-  if (t.type === 'appOpened') caps.add('auto:apps');
+  if (t.type === 'appOpened' || t.type === 'appClosed') caps.add('auto:apps');
   if (t.type === 'notification') caps.add(`notifications:${t.package}`);
   if (t.type === 'calendar') caps.add('calendar');
   if (t.type === 'media') caps.add('auto:media');
@@ -570,7 +593,7 @@ export function musicUri(raw) {
 // ---- Android settings (mirror: RuleAccess.kt of) ------------------------------------
 
 /** Android settings only the owner can switch on, in the order they are listed. */
-export const ACCESS_KINDS = ['notifications', 'notificationAccess', 'usageAccess', 'backgroundLocation', 'location', 'exactAlarm', 'dndAccess', 'calendar', 'bluetooth', 'photos'];
+export const ACCESS_KINDS = ['notifications', 'notificationAccess', 'usageAccess', 'backgroundLocation', 'location', 'exactAlarm', 'dndAccess', 'calendar', 'bluetooth', 'photos', 'phone'];
 const TIMED = ['time', 'once', 'interval', 'sun', 'calendar'];
 
 /**
@@ -582,12 +605,13 @@ export function accessOf(rule) {
   const out = new Set();
   const t = rule?.when ?? {};
   if (t.type === 'notification') out.add('notificationAccess');
-  if (t.type === 'appOpened' && t.package) out.add('usageAccess');
+  if ((t.type === 'appOpened' || t.type === 'appClosed') && t.package) out.add('usageAccess');
   if (t.type === 'place') out.add('backgroundLocation');
   if (t.type === 'wifi' || t.type === 'sun') out.add('location');
   if (t.type === 'calendar') out.add('calendar');
   if (t.type === 'bluetooth') out.add('bluetooth');
   if (t.type === 'media') out.add('photos');
+  if (t.type === 'call') out.add('phone');
   if (TIMED.includes(t.type)) out.add('exactAlarm');
   for (const c of rule?.if ?? []) {
     if (c.type === 'place') out.add('backgroundLocation');
@@ -657,13 +681,23 @@ export function whenLine(t, { today = null } = {}) {
     case 'charging':
       return t.on ? 'when charging starts' : 'when you unplug';
     case 'battery':
-      return `when battery is under ${t.below}%`;
+      return t.above != null ? `when battery reaches ${t.above}%` : `when battery is under ${t.below}%`;
     case 'screen':
       return t.on === 'unlock' ? 'when you unlock' : t.on === 'off' ? 'when the screen goes off' : 'when the screen comes on';
     case 'headphones':
       return t.on === 'disconnect' ? 'when headphones come out' : 'when headphones go in';
     case 'appOpened':
       return `when you open ${t.package ? pkgName(t) : t.app}`;
+    case 'appClosed':
+      return `when you leave ${t.package ? pkgName(t) : t.app}`;
+    case 'orientation':
+      return t.on === 'faceDown' ? 'when you put the phone face down' : 'when you pick the phone up';
+    case 'shake':
+      return 'when you shake the phone';
+    case 'call':
+      return t.on === 'ringing' ? 'when the phone rings' : t.on === 'answered' ? 'when you answer a call' : t.on === 'ended' ? 'when a call ends' : 'when you miss a call';
+    case 'network':
+      return t.on === 'roaming' ? 'when roaming starts' : t.on === 'offline' ? 'when you go offline' : "when you're back online";
     case 'notification':
       return t.number ? `when ${pkgName(t)} says ${t.number.op} ${t.number.value}` : t.contains ? `when ${pkgName(t)} says "${t.contains}"` : `when ${pkgName(t)} notifies you`;
     case 'calendar':

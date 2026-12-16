@@ -1,19 +1,28 @@
 # LinkedIn draft (not posted)
 
-Attach `site/assets/og.png`, or the screen recording once captured.
+Attach `site/assets/og.png`, or a real 15-second screen recording once captured.
 
 ---
 
-I've been building Hatch: an Android home screen that makes the small apps you ask for.
+Every other phone ships finished. A billion people get the same home screen, the same app drawer, and the same settings someone else decided they are allowed to touch.
 
-You hold the bar at the bottom and say what you need: "count my glasses of water today", "a magic 8-ball I can shake". Claude makes the app on the phone, and it lands on your home screen, working. Ask again and it changes. Every change can be undone, one at a time.
+I've been building Hatch: an open-source Android launcher that rebuilds itself when you ask.
 
-A few things I care about in it:
+Hold the bar at the bottom and say what you want:
 
-- The home screen is an app too. You reshape Hatch itself by asking, and nearly everything is a default you can change. Only permissions, security, the engine and undo stay fixed.
-- Your phone's data is asked for per app and per kind. Apps from other people arrive locked.
-- It runs on your own Claude subscription. There's nothing else to pay for.
+- "Keep a budget from my bank's notifications."
+- "Put my life on my home screen: sleep, steps, money left this month, days to Lisbon."
+- "When Uber says my driver is 2 minutes away, say it out loud so I don't miss it."
+- "Log my workouts. 'Same again' repeats my last set."
 
-It's early: today it all works on one Samsung S22 Ultra. It's free and open source (Apache 2.0), and you can download the latest build here:
+About a minute later, it is running on your phone. Every change is kept in git under the hood so you can undo anything, and if you ever break your home screen, safe mode and a Quick Settings rescue tile put it right back.
+
+Three design choices I care about most in it:
+
+1. Almost everything is a default. The home screen, the app drawer, the bar's look and the built-in apps are editable too. When Hatch ships an update, it merges into your customised home screen instead of wiping your changes.
+2. With friends, no server. You can share any app as a link, sync flat chores or trip costs peer-to-peer with no accounts, or put your apps up on your plank in Swapshop (a tiny private app store for your friends). Apps from other people arrive sandboxed and locked.
+3. No extra subscription. It runs on your own Claude subscription on the phone itself.
+
+It is still early, free, and Apache 2.0 open source. Because Google does not allow Play Store apps that generate and run new code, builds come straight from GitHub:
 
 https://hatch.mempoolsurfer.com

@@ -1,18 +1,29 @@
 // Trip Split: each trip's shared costs, one group per trip (example for groups, SPEC 6.6).
 // Everyone in the group adds what they paid; every phone works out the same
 // balances and who pays whom (logic.ts).
-// Design (sdk/miniapp-CLAUDE.md "Design"): the answer first (what you are owed
-// or owe, in hero type), one signature visual (everyone's balance as bars
-// either side of a centre line), the app's own colour, and adding a cost
-// always one thumb away in the footer.
 import React from 'react';
 import { TextInput, View, type TextStyle } from 'react-native';
-import { AppBar, Appear, GroupSwitch, Icon, InviteButton, Press, Screen, Text, ThemeProvider, useData, useGroup, useHaptics, useList, useTheme } from '@hatch/kit';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  AppBar,
+  Appear,
+  GroupSwitch,
+  InviteButton,
+  Press,
+  Screen,
+  Text,
+  ThemeProvider,
+  useData,
+  useGroup,
+  useHaptics,
+  useList,
+  useTheme,
+} from '@hatch/kit';
 import type { GroupInfo } from 'hatch';
 import { balances, money, settleUp, type Expense } from './logic';
 
-/** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
-const COLOR = '#2E7D5B';
+/** Crisp emerald accent, matching app.json `color`. */
+const COLOR = '#00C47A';
 
 export default function TripSplit() {
   return (
@@ -24,89 +35,183 @@ export default function TripSplit() {
   );
 }
 
-type Tint = 'primary' | 'tertiary' | 'secondary';
-const TINTS: Tint[] = ['primary', 'tertiary', 'secondary'];
+const tabular: TextStyle = { fontVariant: ['tabular-nums'] };
+const fmt = (cents: number) => `£${money(Math.abs(cents))}`;
 
 function Trip({ group, back }: { group: GroupInfo; back: () => void }) {
   const t = useTheme();
   const db = useData(group.id);
   const g = useGroup(group.id);
-  // Balances need every expense of the trip: a trip has far fewer than 500.
   const expenses = useList<Expense>('expenses', { group: group.id, order: 'oldest', limit: 500 });
   const info = g.info ?? group;
   const name = (id: string) => (id === info.me ? 'You' : info.members.find((m) => m.id === id)?.name ?? 'Someone');
-  const tint = (id: string) => TINTS[Math.max(0, info.members.findIndex((m) => m.id === id)) % TINTS.length];
   const members = info.members.map((m) => m.id);
   const bal = balances(expenses.items, members);
   const pay = settleUp(bal);
   const mine = bal[info.me] ?? 0;
   const total = expenses.items.reduce((s, e) => s + e.cents, 0);
   const none = expenses.ready && !expenses.items.length;
+  const maxAbs = Math.max(1, ...members.map((m) => Math.abs(bal[m] ?? 0)));
 
   return (
     <>
       <AppBar title={info.name} onBack={back} />
       <Screen footer={<Composer onAdd={(what, cents) => void db.add('expenses', { what, cents, paidBy: info.me, split: [] })} />}>
-        <View style={{ gap: t.space.xs, paddingTop: t.space.sm }}>
+        {/* Hero summary */}
+        <View style={{ gap: 4, paddingTop: t.space.xs }}>
           <Text variant="label" color="onSurfaceVariant">
-            {none ? 'Nothing spent yet' : mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : 'You are square'}
+            {none ? 'Nothing spent yet' : mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : 'All square'}
           </Text>
-          <Text variant="hero" color={mine < 0 ? 'onSurface' : 'primary'} style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
-            {none ? 'Fresh trip' : money(Math.abs(mine))}
-          </Text>
-          <Text color="onSurfaceVariant">
-            {none ? 'Add the first cost below. Everyone sees it at once.' : `${money(total)} spent by ${info.members.length} people. ${g.status}.`}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm, flexWrap: 'wrap' }}>
+            <Text
+              variant="hero"
+              color={none ? 'onSurface' : mine < 0 ? 'error' : 'onSurface'}
+              style={tabular}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {none ? '£0.00' : `${mine > 0 ? '+' : mine < 0 ? '-' : ''}${fmt(mine)}`}
+            </Text>
+            {!none ? (
+              <Text variant="body" color="onSurfaceVariant" style={tabular}>
+                of {fmt(total)} spent
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+            <Text variant="small" color="onSurfaceVariant">
+              {none ? 'Add the first cost below. Everyone sees it at once.' : `${info.members.length} people · ${g.status}`}
+            </Text>
+            <InviteButton groupId={group.id} variant="text" />
+          </View>
         </View>
 
-        {none ? null : <Balances members={members} bal={bal} name={name} tint={tint} />}
-
-        {pay.length ? (
-          <Block title="To settle up">
-            {pay.map((p, i) => (
-              <Appear key={p.from + p.to} index={i}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.sm }}>
-                  <Initial name={name(p.from)} tint={tint(p.from)} />
-                  <Icon name="arrow-right" size={18} />
-                  <Initial name={name(p.to)} tint={tint(p.to)} />
-                  <Text style={{ flex: 1, marginLeft: t.space.xs }} numberOfLines={1}>
-                    {name(p.from)} {p.from === info.me ? 'pay' : 'pays'} {name(p.to)}
-                  </Text>
-                  <Text variant="title" style={{ fontVariant: ['tabular-nums'] }}>
-                    {money(p.cents)}
-                  </Text>
-                </View>
-              </Appear>
-            ))}
-          </Block>
-        ) : null}
-
-        {none ? null : (
-          <Block title="Spent" aside={<InviteButton groupId={group.id} variant="text" />}>
-            {[...expenses.items].reverse().map((e, i) => (
-              <Appear key={e.id} index={i}>
-                <Press
-                  haptic={false}
-                  onLongPress={e.by === info.me ? () => void db.del('expenses', e.id) : undefined}
-                  accessibilityLabel={`${e.what}, ${name(e.paidBy)} paid ${money(e.cents)}`}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm }}
-                >
-                  <Initial name={name(e.paidBy)} tint={tint(e.paidBy)} />
-                  <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1}>{e.what}</Text>
-                    <Text variant="small" color="onSurfaceVariant">
-                      {name(e.paidBy)} paid, {ago(e.at)}
+        {/* Balances: labelled rows with proportional bars inside a crisp card */}
+        {!none ? (
+          <View
+            style={{
+              backgroundColor: t.colors.surfaceContainerLow,
+              borderRadius: t.radius.md,
+              borderWidth: 1,
+              borderColor: t.colors.outlineVariant,
+              padding: t.space.lg,
+              gap: t.space.md,
+            }}
+          >
+            {members.map((m) => {
+              const v = bal[m] ?? 0;
+              const pct = Math.max(6, Math.round((Math.abs(v) / maxAbs) * 100));
+              const pos = v > 0;
+              const neg = v < 0;
+              return (
+                <View key={m} style={{ gap: 6 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <Text variant="label">{name(m)}</Text>
+                    <Text
+                      variant="label"
+                      color={pos ? 'primary' : neg ? 'error' : 'onSurfaceVariant'}
+                      style={tabular}
+                    >
+                      {pos ? '+' : neg ? '-' : ''}
+                      {fmt(v)}
                     </Text>
                   </View>
-                  <Text style={{ fontVariant: ['tabular-nums'] }}>{money(e.cents)}</Text>
-                </Press>
-              </Appear>
-            ))}
-          </Block>
-        )}
-        {none ? (
-          <View style={{ marginTop: t.space.xl }}>
-            <InviteButton groupId={group.id} variant="tonal" title="Add the people on this trip" />
+                  <View style={{ height: 7, borderRadius: 4, backgroundColor: t.colors.surfaceContainerHigh, overflow: 'hidden' }}>
+                    <View
+                      style={{
+                        width: `${pct}%`,
+                        height: '100%',
+                        borderRadius: 4,
+                        backgroundColor: pos ? t.colors.primary : neg ? t.colors.error : t.colors.outline,
+                      }}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {/* To settle up: grouped card with inset 1px hairlines */}
+        {pay.length ? (
+          <View style={{ gap: t.space.sm }}>
+            <Text variant="label" color="onSurfaceVariant">
+              To settle up
+            </Text>
+            <View
+              style={{
+                backgroundColor: t.colors.surfaceContainerLow,
+                borderRadius: t.radius.md,
+                borderWidth: 1,
+                borderColor: t.colors.outlineVariant,
+                overflow: 'hidden',
+              }}
+            >
+              {pay.map((p, i) => (
+                <Appear key={p.from + p.to} index={i}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: t.space.lg,
+                      paddingVertical: 14,
+                      borderTopWidth: i === 0 ? 0 : 1,
+                      borderTopColor: t.colors.outlineVariant,
+                    }}
+                  >
+                    <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
+                      {name(p.from)} {p.from === info.me ? 'pay' : 'pays'} {name(p.to)}
+                    </Text>
+                    <Text variant="title" style={tabular}>
+                      {fmt(p.cents)}
+                    </Text>
+                  </View>
+                </Appear>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Spent: clean elevated card rows */}
+        {!none ? (
+          <View style={{ gap: t.space.sm }}>
+            <Text variant="label" color="onSurfaceVariant">
+              Recent expenses
+            </Text>
+            <View style={{ gap: t.space.xs }}>
+              {[...expenses.items].reverse().map((e, i) => (
+                <Appear key={e.id} index={i}>
+                  <Press
+                    haptic={false}
+                    onLongPress={e.by === info.me ? () => void db.del('expenses', e.id) : undefined}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: t.space.lg,
+                      paddingVertical: 14,
+                      borderRadius: t.radius.md,
+                      backgroundColor: t.colors.surfaceContainerLow,
+                      borderWidth: 1,
+                      borderColor: t.colors.outlineVariant,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: 2, paddingRight: t.space.md }}>
+                      <Text variant="body" style={{ fontWeight: '500' }} numberOfLines={1}>
+                        {e.what}
+                      </Text>
+                      <Text variant="small" color="onSurfaceVariant" numberOfLines={1}>
+                        {name(e.paidBy)} paid · {when(e.at)}
+                      </Text>
+                    </View>
+                    <Text variant="title" style={tabular}>
+                      {fmt(e.cents)}
+                    </Text>
+                  </Press>
+                </Appear>
+              ))}
+            </View>
           </View>
         ) : null}
       </Screen>
@@ -114,117 +219,74 @@ function Trip({ group, back }: { group: GroupInfo; back: () => void }) {
   );
 }
 
-/** Everyone's balance as a bar either side of a centre line: owed to the right, owing to the left. */
-function Balances({ members, bal, name, tint }: { members: string[]; bal: Record<string, number>; name: (id: string) => string; tint: (id: string) => Tint }) {
-  const t = useTheme();
-  const max = Math.max(1, ...members.map((m) => Math.abs(bal[m] ?? 0)));
-  return (
-    <View style={{ gap: t.space.md, marginTop: t.space.lg }}>
-      {members.map((m) => {
-        const v = bal[m] ?? 0;
-        const f = Math.abs(v) / max;
-        return (
-          <View key={m} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }} accessibilityLabel={`${name(m)} ${v >= 0 ? 'is owed' : 'owes'} ${money(Math.abs(v))}`}>
-            <Initial name={name(m)} tint={tint(m)} />
-            <View style={{ flex: 1, flexDirection: 'row', height: 28, alignItems: 'center' }}>
-              <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                {v < 0 ? <View style={{ width: `${f * 100}%`, height: 20, borderTopLeftRadius: 10, borderBottomLeftRadius: 10, backgroundColor: t.colors.tertiary, opacity: 0.75 }} /> : null}
-              </View>
-              <View style={{ width: 2, height: 28, borderRadius: 1, backgroundColor: t.colors.outlineVariant }} />
-              <View style={{ flex: 1 }}>
-                {v > 0 ? <View style={{ width: `${f * 100}%`, height: 20, borderTopRightRadius: 10, borderBottomRightRadius: 10, backgroundColor: t.colors.primary }} /> : null}
-              </View>
-            </View>
-            <Text variant="label" style={{ width: 76, textAlign: 'right', fontVariant: ['tabular-nums'], color: v < 0 ? t.colors.tertiary : v > 0 ? t.colors.primary : t.colors.onSurfaceVariant }}>
-              {v > 0 ? '+' : v < 0 ? '-' : ''}
-              {money(Math.abs(v))}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
+function when(at: number): string {
+  const days = Math.floor((Date.now() - at) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return `${days} days ago`;
 }
 
-/** A quiet heading with an optional thing on its right, then its rows. */
-function Block({ title, aside, children }: { title: string; aside?: React.ReactNode; children?: React.ReactNode }) {
-  const t = useTheme();
-  return (
-    <View style={{ marginTop: t.space.xl }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
-        <Text variant="label" color="onSurfaceVariant">
-          {title}
-        </Text>
-        {aside}
-      </View>
-      {children}
-    </View>
-  );
-}
-
-/** A person as their first letter on a disc in their colour. */
-function Initial({ name, tint }: { name: string; tint: Tint }) {
-  const t = useTheme();
-  const bg = { primary: t.colors.primaryContainer, tertiary: t.colors.tertiaryContainer, secondary: t.colors.secondaryContainer }[tint];
-  const fg = { primary: t.colors.onPrimaryContainer, tertiary: t.colors.onTertiaryContainer, secondary: t.colors.onSecondaryContainer }[tint];
-  return (
-    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text variant="label" style={{ color: fg, fontWeight: '600' }}>
-        {name.slice(0, 1).toUpperCase()}
-      </Text>
-    </View>
-  );
-}
-
-/** Adding a cost: the amount big, what it was for beside it, one round button. */
 function Composer({ onAdd }: { onAdd: (what: string, cents: number) => void }) {
   const t = useTheme();
-  const h = useHaptics();
-  const [what, setWhat] = React.useState('');
+  const haptics = useHaptics();
   const [amount, setAmount] = React.useState('');
-  const n = Number(amount.replace(',', '.'));
-  const ok = !!what.trim() && Number.isFinite(n) && n > 0;
-  const field = { backgroundColor: t.colors.surfaceContainerHigh, borderRadius: t.radius.md, paddingHorizontal: t.space.lg, height: 56, color: t.colors.onSurface };
+  const [what, setWhat] = React.useState('');
+  const cents = Math.round(parseFloat(amount.replace(',', '.')) * 100);
+  const ready = Number.isFinite(cents) && cents > 0 && what.trim().length > 0;
+
+  const submit = () => {
+    if (!ready) return;
+    haptics.tap();
+    onAdd(what.trim(), cents);
+    setAmount('');
+    setWhat('');
+  };
+
+  const fieldStyle: TextStyle = {
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: t.radius.md,
+    backgroundColor: t.colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: t.colors.outlineVariant,
+    color: t.colors.onSurface,
+    fontSize: 16,
+  };
+
   return (
-    <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
       <TextInput
         value={amount}
         onChangeText={setAmount}
-        placeholder="0.00"
+        placeholder="£0.00"
         placeholderTextColor={t.colors.onSurfaceVariant}
         keyboardType="decimal-pad"
-        accessibilityLabel="How much you paid"
-        style={[field, t.type.title as TextStyle, { width: 112, fontVariant: ['tabular-nums'] }]}
+        style={[fieldStyle, tabular, { width: 92 }]}
       />
       <TextInput
         value={what}
         onChangeText={setWhat}
-        placeholder="What for"
+        placeholder="Dinner, flights..."
         placeholderTextColor={t.colors.onSurfaceVariant}
-        accessibilityLabel="What it was for"
-        style={[field, t.type.body as TextStyle, { flex: 1, minWidth: 0 }]}
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        style={[fieldStyle, { flex: 1 }]}
       />
       <Press
-        disabled={!ok}
-        haptic={false}
-        accessibilityLabel="Add what you paid"
-        onPress={() => {
-          h.done();
-          onAdd(what.trim(), Math.round(n * 100));
-          setWhat('');
-          setAmount('');
+        onPress={submit}
+        disabled={!ready}
+        accessibilityLabel="Add expense"
+        style={{
+          width: 48,
+          height: 48,
+          borderRadius: 24,
+          backgroundColor: ready ? t.colors.primary : t.colors.surfaceContainerHigh,
+          alignItems: 'center',
+          justifyContent: 'center',
         }}
-        style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: ok ? t.colors.primary : t.colors.surfaceContainerHighest }}
       >
-        <Text variant="title" style={{ color: ok ? t.colors.onPrimary : t.colors.onSurfaceVariant, fontWeight: '600' }}>
-          +
-        </Text>
+        <MaterialCommunityIcons name="plus" size={22} color={ready ? t.colors.onPrimary : t.colors.onSurfaceVariant} />
       </Press>
     </View>
   );
 }
-
-const ago = (at: number) => {
-  const d = Math.floor((Date.now() - at) / 86400000);
-  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
-};

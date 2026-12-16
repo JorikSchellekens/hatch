@@ -6,23 +6,35 @@ Hatch
 
 ## Tagline (60 characters max)
 
-The Android home screen that makes the apps you ask for
+The Android phone that rebuilds itself when you ask
 
 ## Description (260 characters max)
 
-Hatch is an Android launcher with a bar you can talk to. Ask for a small app and Claude makes it on your phone, right on your home screen. Ask again to change it, Hatch itself included. Every change can be undone. Open source, on your own Claude plan.
+Every other phone ships finished. Hatch is an open-source Android launcher where one sentence rebuilds your home screen, makes private apps, sets up phone rules, and syncs with friends without a server. Undo anything. Runs on your own Claude plan.
 
 ## First comment
 
-Hi Product Hunt. I made Hatch because most small apps I want are an afternoon of code I never have: a water counter, a score keeper for one game, a magic 8-ball.
+Hi Product Hunt. A billion people carry the exact same phone: the same home screen, the same app drawer, and the same subscriptions for tiny apps that store their private data on someone else's server.
 
-In Hatch you hold the bar and say it. The app appears on your home screen. Say "make the buttons bigger" and it changes. Every change is a card you can go back from. The home screen is an app too, so you can reshape Hatch the same way.
+I built Hatch so your phone never has to ship finished. Hold the bar at the bottom and say what you want:
 
-Phone data is asked for per app and per kind, and apps from other people arrive locked.
+- "Keep a budget from my bank's notifications."
+- "Put my life on my home screen: sleep, steps, money left this month, days to Lisbon."
+- "Log my workouts. 'Same again' repeats my last set."
+- "When Uber says my driver is 2 minutes away, say it out loud so I don't miss it."
+- "A chores rota for our flat, rotating weekly."
 
-It's early: it works today on one Samsung S22 Ultra. Android 10+, needs a Claude subscription, free and Apache 2.0. It's not on the Play Store, so you install it from the website.
+A minute later it is running on your phone. Every change has Undo, and if you ever break your home screen, safe mode and an Android Quick Settings rescue tile put it right back.
+
+You can also share apps as links, sync group apps peer-to-peer with no accounts or server, let one-off apps expire after a weekend, and browse what your friends made in Swapshop (built in).
+
+Permissions are asked once per app, and apps from other people arrive sandboxed and locked down.
+
+It is early (daily-driven on Samsung phones so far), free, and Apache 2.0 open source. Needs Android 10+ and a Claude subscription. Because Google does not allow Play Store apps that generate and run new code, you download the APK straight from the website.
+
+Would love to hear what you would ask your phone to build first.
 
 ## Gallery
 
 1. site/assets/og.png (1270x760 is PH's size; re-render card.html at that size if needed)
-2. to 5. Phone screenshots from the list in marketing/README.md
+2. to 5. Real phone captures from the list in marketing/README.md

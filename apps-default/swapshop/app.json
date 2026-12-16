@@ -2,7 +2,7 @@
   "id": "swapshop",
   "name": "Swapshop",
   "icon": "storefront",
-  "color": "#D4573B",
+  "color": "#FF5436",
   "entry": "index.tsx",
   "bar": "auto",
   "background": false,

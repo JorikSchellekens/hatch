@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hatch blog</title>
-<meta name="description" content="Notes on Hatch, the Android home screen that makes the small apps you ask for.">
+<meta name="description" content="Notes on Hatch, the Android phone that rebuilds itself when you ask.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hatch">
 <meta property="og:title" content="Hatch blog">
-<meta property="og:description" content="Notes on Hatch, the Android home screen that makes the small apps you ask for.">
+<meta property="og:description" content="Notes on Hatch, the Android phone that rebuilds itself when you ask.">
 <meta property="og:url" content="https://hatch.mempoolsurfer.com/blog/">
 <meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hatch blog">
-<meta name="twitter:description" content="Notes on Hatch, the Android home screen that makes the small apps you ask for.">
+<meta name="twitter:description" content="Notes on Hatch, the Android phone that rebuilds itself when you ask.">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#070d0b">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -26,24 +26,51 @@
 </head>
 <body class="page">
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <a class="small" href="/#get">Get it</a>
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="/download/">Download</a> <a class="small hi" href="/#get">Get Hatch</a></span>
 </nav>
   <header class="top">
-    <h1>Notes from Hatch</h1>
-    <p class="lede">Notes on Hatch, the Android home screen that makes the small apps you ask for.</p>
+    <div class="top-inner">
+      <a class="crumb" href="/">&larr; Hatch home</a>
+      <h1>Notes from Hatch</h1>
+      <p class="lede">How Hatch works, why almost everything is editable, and what happens when your phone stops shipping finished.</p>
+    </div>
   </header>
   <main>
     <ul class="posts">
-      <li><a href="/blog/a-phone-you-change-by-asking/">Hatch: a phone you change by asking</a>
-        <p>6 December 2026. What Hatch is, what works today, and how to get it.</p></li>
-      <li><a href="/blog/almost-everything-is-a-default/">Almost everything is a default</a>
-        <p>6 December 2026. You can change nearly all of Hatch by asking. What stays fixed, and why.</p></li>
+      <li>
+        <a class="post-card" href="/blog/with-friends-no-server/">
+          <div class="meta"><span class="tag">Peer-to-peer</span><time datetime="2026-12-14">14 December 2026</time></div>
+          <h2>With friends, no server</h2>
+          <p>Share an app as a link, sync a flat's chores without an account, let one-off apps expire, and trade what you made in Swapshop.</p>
+          <span class="read">Read note &rarr;</span>
+        </a>
+      </li>
+      <li>
+        <a class="post-card" href="/blog/almost-everything-is-a-default/">
+          <div class="meta"><span class="tag">Architecture</span><time datetime="2026-12-14">14 December 2026</time></div>
+          <h2>Almost everything is a default</h2>
+          <p>Why Hatch's own home screen, drawer and bar are editable too, how updates merge without wiping your changes, and what stays fixed.</p>
+          <span class="read">Read note &rarr;</span>
+        </a>
+      </li>
+      <li>
+        <a class="post-card" href="/blog/a-phone-you-change-by-asking/">
+          <div class="meta"><span class="tag">Overview</span><time datetime="2026-12-14">14 December 2026</time></div>
+          <h2>Hatch: a phone you change by asking</h2>
+          <p>Every other phone ships finished. What changes when you put a bar at the bottom of Android that rebuilds your apps, your rules and your home screen.</p>
+          <span class="read">Read note &rarr;</span>
+        </a>
+      </li>
     </ul>
   </main>
 <footer class="foot">
   <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-  <p>Served by Caddy from one small machine.</p>
+  <div class="links">
+    <a href="/">Home</a>
+    <a href="/download/">Download</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
 </footer>
 </body>
 </html>

@@ -109,10 +109,16 @@ test('refreshStaleGlyphs checks built-in apps that arrived without glyph.json, o
   expect(await refreshStaleGlyphs(appsDir, root)).toEqual(['chores']);
 });
 
-test('the shipped icon.svg files pass the checks', () => {
+test('the shipped icon.svg files pass the checks', async () => {
   const repo = path.resolve(import.meta.dir, '../..');
   for (const f of ['apps-default/automations', 'apps-default/swapshop', 'examples/trip-split', 'examples/chores', 'examples/shopping-list', 'examples/group-chat']) {
-    expect([f, measure(parseGlyph(fs.readFileSync(path.join(repo, f, 'icon.svg'), 'utf8'))).notes]).toEqual([f, []]);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-shipped-'));
+    const dir = path.join(root, 'apps', 'x');
+    fs.mkdirSync(dir, { recursive: true });
+    for (const n of ['icon.svg', 'app.json']) fs.copyFileSync(path.join(repo, f, n), path.join(dir, n));
+    const r = await refreshGlyph(dir, root);
+    expect([f, r.ok, r.problems, r.notes]).toEqual([f, true, [], []]);
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -259,9 +265,10 @@ test('built-in apps ship their checked icon in the APK (app/plugins/shippedIcons
     const j = JSON.parse(fs.readFileSync(path.join(dir, ASSET_HATCH, 'glyph.json'), 'utf8'));
     // AppIcon.kt only draws it while src is the sha1 of the icon.svg bytes.
     expect(j.src).toBe(require('node:crypto').createHash('sha1').update(svg).digest('hex'));
-    expect(j.paths.length).toBeGreaterThan(0);
-    // Only what the phone draws from: no preview.
-    expect(fs.readdirSync(path.join(dir, ASSET_HATCH))).toEqual(['glyph.json']);
+    // Only what the phone draws from: the JSON and the picture it names, no preview.
+    const picture = j.image || j.mask;
+    expect(Boolean(picture || j.paths?.length)).toBe(true);
+    expect(fs.readdirSync(path.join(dir, ASSET_HATCH)).sort()).toEqual(['glyph.json', ...(picture ? [picture] : [])].sort());
     expect(await shipIcon(fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-ship-none-')))).toBe(null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

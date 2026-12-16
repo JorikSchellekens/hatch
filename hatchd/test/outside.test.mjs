@@ -213,6 +213,10 @@ test('other files the engine reads from an app folder stay inside it', async () 
   const g = await refreshGlyph(linked, root);
   expect(g.ok).toBe(false);
   expect(JSON.stringify(g)).not.toContain(KEY);
+  put(path.join(out, 'pic.png'), KEY);
+  const pic = part({}, { 'icon.png': abs('pic.png') });
+  expect((await refreshGlyph(pic, root)).ok).toBe(false);
+  expect(fs.existsSync(path.join(pic, '.hatch', 'icon-full.png'))).toBe(false);
   expect(rules.readApp(path.basename(linked)).errors.join()).toMatch(/outside this app's folder/);
   // An icon that names outside files: refused as text, and the renderer has no files.
   const svg = (body, head = '') => `${head}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24">${body}<path d="M0 0h24v24H0z"/></svg>`;

@@ -2,7 +2,7 @@
 
 ## Title
 
-Show HN: Hatch, an Android home screen that makes the apps you ask for
+Show HN: Hatch – Open-source Android launcher that rebuilds itself when you ask
 
 ## URL
 
@@ -10,16 +10,21 @@ https://github.com/JorikSchellekens/hatch
 
 ## First comment
 
-Hi HN. Hatch is an Android launcher with a bar at the bottom. You type or hold to talk, say "count my glasses of water today", and Claude Code, running on the phone under your own Claude subscription, writes a small React Native app. Hatch loads it at run time and puts it on your home screen. Ask again and it changes.
+Hi HN. I built Hatch because every phone ships finished: if you want a different home screen, a personal budget from your bank's notifications, or a rule that speaks out loud when your Uber is 2 minutes away, you either settle for a store app with an account wall or spend a weekend wiring it up yourself.
 
-How it works:
+Hatch is an Android launcher with a bar at the bottom. You type or hold to talk, and an on-phone engine running Claude Code (under your own Claude subscription, no API key or Hatch billing) writes or edits a React Native app, bundles it, and hot-loads it into the launcher.
 
-- The APK is a fixed shell: Kotlin modules (launcher, permission checks, phone data, voice) plus a React Native host with a small UI kit. Native code never changes at run time.
-- Each app is a folder of TS/TSX. An on-phone engine (hatchd) runs Claude Code, bundles with esbuild and keeps a git history per app. The shell evaluates the bundle into a shared React instance; apps from other people each get their own instance.
-- Git is invisible: it powers Changes (a card per change with a screenshot), Go back, and removing one change.
-- The home screen is itself one of these apps, so "make the bar smaller" or "make the drawer close faster" is a normal change with Undo. Only permissions, security, the engine and undo are fixed.
-- Permissions are per app and per kind, checked natively. Received apps are locked by default, and the shell can never be allowed for them.
+A few architectural details that might be interesting here:
 
-Honest limits: it's early and has run on one phone (Samsung S22 Ultra). It is not on the Play Store, because Play doesn't allow apps that download and run new code; builds come from GitHub Actions. Known gaps, including in the sandbox for received apps, are listed in PROGRESS.md.
+- Fixed native shell, editable JS everywhere else. The APK is Kotlin modules (launcher, native permission gates, phone data, rules engine, voice, rescue tile) plus a React Native host and UI kit. Native code never changes at run time; every app is a folder of TS/TSX bundled with esbuild.
+- Almost everything is a default, including Hatch itself. The home screen, app drawer, Automations and Swapshop are all editable apps. Asking for a text-only launcher, a life-stats home screen (Health Connect, calendar, budget), or restyling every app at once (`theme.json`) uses the same edit loop.
+- Merging updates into a user-edited home screen. Each app has its own git repo on the phone (invisible in the UI, powering Changes and Undo). When Hatch ships an update to a built-in app you customised, it merges your changes with ours and runs a Claude fix pass on conflicts; if anything fails to build, your version stays intact.
+- Phone rules in one sentence. Triggers include notifications from specific apps (with number matching), calendar events, new screenshots/photos (with a read-only Claude answer step), battery/charging, Wi-Fi, Bluetooth, and nearby OpenStreetMap place kinds (pharmacy, cafe, station). Apps can also set an expiry time to clean themselves up after a trip or event.
+- Peer-to-peer with no server. Share any app (or your whole home screen) as a link fetched P2P from your phone. Group apps (flat chores, trip splits, shopping lists, party chats) sync over Holepunch/Autobase with no accounts and no server. Swapshop ships built in as a private friends' app store (one shop per group, one plank per person).
+- Sandboxing and escape hatches. Permissions are per app and per kind, checked natively. Received apps run in their own isolated React instance with hardware/data grants off by default, and can never access the shell. If an edit breaks home twice in 30 seconds, Hatch drops into safe mode; holding the bar for 3 seconds or tapping the Android Quick Settings rescue tile also opens the compiled-in rescue screen.
 
-Licence is Apache 2.0. Happy to answer questions about running Claude Code on Android, loading JS bundles into a running RN instance, or the launcher side.
+Honest limits: it is early and has mostly been daily-driven on Samsung phones so far. It is not on the Play Store because Google does not allow store apps that generate and run new code; builds come from GitHub Actions with SHA-256 published on the download page. Known gaps (including in the received-app sandbox) are documented in PROGRESS.md.
+
+Licence is Apache 2.0. Website with examples and notes: https://hatch.mempoolsurfer.com
+
+Happy to answer questions about running Claude Code on Android, merging updates into user-forked UIs, Holepunch sync on mobile, or the launcher side.

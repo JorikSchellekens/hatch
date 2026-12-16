@@ -250,3 +250,37 @@ test('PLACE_KINDS mirror Nearby.kt KINDS', async () => {
   const kinds = [...kt.matchAll(/^\s+"([a-z]+)" to listOf\(/gm)].map((m) => m[1]);
   expect(kinds).toEqual(R.PLACE_KINDS);
 });
+
+test('Tasker triggers: battery above, appClosed, orientation, shake, call, network', () => {
+  const bat = R.validateRule({ id: 'unplug', name: 'Unplug', when: { type: 'battery', above: 80 }, do: [{ type: 'notify', body: 'At {level}%' }] }, ctx);
+  expect(bat.errors).toBeUndefined();
+  expect(bat.rule.when).toEqual({ type: 'battery', above: 80 });
+  expect(R.whenLine(bat.rule.when)).toBe('when battery reaches 80%');
+
+  const closed = R.validateRule({ id: 'leave', name: 'Reset', when: { type: 'appClosed', package: 'com.google.android.apps.photos', label: 'Photos' }, do: [{ type: 'dnd', mode: 'off' }] }, ctx);
+  expect(closed.errors).toBeUndefined();
+  expect(R.capsOf(closed.rule)).toEqual(['auto:apps']);
+  expect(R.accessOf(closed.rule)).toEqual(['usageAccess', 'dndAccess']);
+  expect(R.whenLine(closed.rule.when)).toBe('when you leave Photos');
+
+  const flip = R.validateRule({ id: 'flip', name: 'Mute', when: { type: 'orientation', on: 'faceDown' }, do: [{ type: 'dnd', mode: 'priority' }] }, ctx);
+  expect(flip.errors).toBeUndefined();
+  expect(R.whenLine(flip.rule.when)).toBe('when you put the phone face down');
+
+  const shake = R.validateRule({ id: 'torch', name: 'Torch', when: { type: 'shake' }, do: [{ type: 'torch', on: true }] }, ctx);
+  expect(shake.errors).toBeUndefined();
+  expect(R.whenLine(shake.rule.when)).toBe('when you shake the phone');
+
+  const missed = R.validateRule({ id: 'missed', name: 'Call back', when: { type: 'call', on: 'missed' }, do: [{ type: 'notify', body: 'Missed call' }] }, ctx);
+  expect(missed.errors).toBeUndefined();
+  expect(R.accessOf(missed.rule)).toEqual(['notifications', 'phone']);
+  expect(R.whenLine(missed.rule.when)).toBe('when you miss a call');
+
+  const roam = R.validateRule({ id: 'roam', name: 'Travel', when: { type: 'network', on: 'roaming' }, do: [{ type: 'notify', body: 'Roaming' }] }, ctx);
+  expect(roam.errors).toBeUndefined();
+  expect(R.whenLine(roam.rule.when)).toBe('when roaming starts');
+
+  expect(R.validateRule({ id: 'badCall', name: 'Bad', when: { type: 'call', on: 'voicemail' }, do: [{ type: 'notify', body: 'x' }] }).errors[0]).toMatch(/call/);
+  expect(R.validateRule({ id: 'badNet', name: 'Bad', when: { type: 'network', on: '5g' }, do: [{ type: 'notify', body: 'x' }] }).errors[0]).toMatch(/network/);
+  expect(R.validateRule({ id: 'badOri', name: 'Bad', when: { type: 'orientation', on: 'sideways' }, do: [{ type: 'notify', body: 'x' }] }).errors[0]).toMatch(/orientation/);
+});

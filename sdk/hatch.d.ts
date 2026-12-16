@@ -146,8 +146,10 @@ declare module 'hatch' {
    * Triggers: time {at "HH:MM", days?}, once {at "YYYY-MM-DDTHH:MM"}, interval {minutes >= 15},
    * sun {event "sunrise"|"sunset", offset?}, place {place, on "arrive"|"leave"} or {kind "pharmacy"|"cafe"|"station"|..., on} (near any one, OpenStreetMap),
    * wifi {on "connect"|"disconnect", ssid?}, bluetooth {on, device?}, charging {on: boolean},
-   * battery {below}, screen {on "on"|"off"|"unlock"}, headphones {on "connect"|"disconnect"},
-   * appOpened {package | app}, notification {package, contains?, match?, number? {op, value}, every?},
+   * battery {below | above}, screen {on "on"|"off"|"unlock"}, headphones {on "connect"|"disconnect"},
+   * appOpened {package | app}, appClosed {package | app}, orientation {on "faceDown"|"faceUp"}, shake {},
+   * call {on "ringing"|"answered"|"ended"|"missed"}, network {on "roaming"|"offline"|"online"},
+   * notification {package, contains?, match?, number? {op, value}, every?},
    * calendar {on "start"|"end", before?, contains?}, media {kind "screenshot"|"photo"}, data {collection}, event {name, app?}, manual.
    * States: time {from, to}, day {days}, place {place, at}, wifi {ssid?, on}, bluetooth {device?, on},
    * charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on},
@@ -204,7 +206,7 @@ declare module 'hatch' {
   };
   export type PhoneState = { charging: boolean; battery: number | null; wifi: string | null; bluetooth: string[]; headphones: boolean; screen: boolean; dnd: boolean; places?: string[]; time: string };
   /** Android settings rules may need. Hatch never turns them on itself: openSettings shows the owner the switch. */
-  export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos';
+  export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos' | 'phone';
   export type HatchAutomations = {
     /** Replaces this app's rules from code (rules.json ones stay). Throws with the problems if one is invalid. */
     set(rules: Rule[]): Promise<void>;

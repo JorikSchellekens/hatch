@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Almost everything is a default</title>
-<meta name="description" content="In Hatch, nearly everything is a default you can change by asking. Permissions, security, the engine and undo stay fixed.">
+<meta name="description" content="In Hatch, the home screen, drawer, bar look and built-in apps are editable defaults you can reshape by asking. Here is what stays fixed, how updates merge, and why.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Hatch">
 <meta property="og:title" content="Almost everything is a default">
-<meta property="og:description" content="In Hatch, nearly everything is a default you can change by asking. Permissions, security, the engine and undo stay fixed.">
+<meta property="og:description" content="In Hatch, the home screen, drawer, bar look and built-in apps are editable defaults you can reshape by asking. Here is what stays fixed, how updates merge, and why.">
 <meta property="og:url" content="https://hatch.mempoolsurfer.com/blog/almost-everything-is-a-default/">
 <meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Almost everything is a default">
-<meta name="twitter:description" content="In Hatch, nearly everything is a default you can change by asking. Permissions, security, the engine and undo stay fixed.">
+<meta name="twitter:description" content="In Hatch, the home screen, drawer, bar look and built-in apps are editable defaults you can reshape by asking. Here is what stays fixed, how updates merge, and why.">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#070d0b">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -26,51 +26,86 @@
 </head>
 <body class="page">
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <a class="small" href="/#get">Get it</a>
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="/blog/">Blog</a> <a class="small hi" href="/#get">Get Hatch</a></span>
 </nav>
   <header class="top">
-    <h1>Almost everything is a default</h1>
-    <p class="when">6 December 2026, by Jorik Schellekens</p>
+    <div class="top-inner">
+      <a class="crumb" href="/blog/">&larr; All notes</a>
+      <h1>Almost everything is a default</h1>
+      <p class="when">Updated 14 December 2026 &middot; Jorik Schellekens</p>
+    </div>
   </header>
   <main>
   <article>
 
-    <p>Hatch started as a home screen that makes apps. Then I kept wanting to change Hatch itself. The bar was too big. The drawer closed too slowly. The Changes cards should be a grid.</p>
-    <p>Each time, the answer was a new build. That felt wrong for a phone you change by asking. So we made a rule.</p>
+    <p class="lead">Hatch started as a home screen that makes apps. The first week I actually lived on it, I barely asked for new apps. I kept wanting to change Hatch itself.</p>
+
+    <p>I wanted the app drawer to open straight into search with the keyboard up, ready to filter or ask Hatch. I wanted denser icons so I could see everything at once. I wanted different apps on my home screen at different times of day. Every time, the normal software answer was: edit the native codebase, wait for CI, install a new APK.</p>
+
+    <p>That felt completely backwards for a phone you change by asking. So we put one rule at the top of the project:</p>
 
     <blockquote>Almost everything is malleable. Only a small core is fixed.</blockquote>
 
-    <h2>What that means</h2>
-    <p>Hatch's own home screen is an app, like the ones you make. The drawer is part of it: how it sorts, how it scrolls, what happens when you pull down at the top. So is the look of the bar: where it sits, how big it is, the words on it, how see-through it is when it rests.</p>
-    <p>All of these ship as defaults. You change them the way you change anything in Hatch: you ask.</p>
-    <ul>
-      <li>"Make the bar smaller."</li>
-      <li>"Show the Changes cards as a grid."</li>
-      <li>"Make the drawer close faster."</li>
+    <h2>What that changes in practice</h2>
+    <p>In most launchers, customisation means a settings screen with thirty toggles the author thought of in advance. If what you want is toggle number thirty-one, you are out of luck.</p>
+
+    <p>In Hatch, the home screen is just an app, built with the same API as every app you ask for. The app drawer is part of it: how it sorts, how it searches, what a swipe does, what sits above or below your apps. The built-in apps like Automations and Swapshop are editable apps too. One file (<code>theme.json</code>) can restyle every Hatch app at once, and another (<code>ui.json</code>) shapes where the Hatch bar sits, how big it is and what it says.</p>
+
+    <ul class="prompts">
+      <li>&ldquo;Put my life on my home screen: sleep, steps, money left this month, days to Lisbon.&rdquo;</li>
+      <li>&ldquo;Make my home text only: my eight apps as big words, nothing else.&rdquo;</li>
+      <li>&ldquo;Work apps from 9 to 5, music and maps after.&rdquo;</li>
+      <li>&ldquo;Make every app look like an old terminal.&rdquo;</li>
+      <li>&ldquo;Put a news feed under my app drawer.&rdquo;</li>
     </ul>
-    <p>Each one is a single change to your home screen. It gets a card in Changes, and Go back takes it away.</p>
-    <p>When Hatch updates, your changes stay. A built-in app you never touched gets the new version. One you changed is left as you made it.</p>
-    <p>And because your home screen is an app, you can send it to the phone next to you. The other person sees "Sam sent you their home screen. Try it?" and chooses. Their own layout stays unless they ask for yours, and Go back brings their old home back.</p>
+
+    <p>That drawer search I kept wanting? I asked my own phone for it, lived with it for a day, and it worked so well that we lifted the behaviour straight from my phone's git history back into the default home screen everyone else gets. That is what happens when the product itself is editable: good ideas stop waiting for a roadmap.</p>
+
+    <p>And because your home screen is just an app, you can send it to someone else as a link. They see a prompt asking if they want to try your home screen, their old permissions stay cleared, and Go back puts their own home screen right back.</p>
+
+    <h2>The hard problem: updates</h2>
+    <p>Making the home screen editable is the easy half. The hard half is what happens a week later when Hatch ships an update to the default home screen, and you have already rewritten yours.</p>
+
+    <p>Most systems give you a bad choice: overwrite your customisations, or freeze you on the old version forever. Hatch tries to do better. Because every built-in app has its own git history on your phone, an update merges cleanly whenever your changes and ours do not collide. When they do collide, Claude runs a merge pass to bring the new update into your version and checks that it still builds cleanly. If anything fails to merge or build, Hatch leaves your version untouched and tells you why.</p>
+
+    <p>You should never have to choose between keeping your phone the way you like it and getting bug fixes.</p>
 
     <h2>What stays fixed, and why</h2>
-    <p>A few things don't change by asking. Each one is there to keep you safe or to keep a way back.</p>
-    <ul>
-      <li><b>Permissions.</b> Before an app uses your data or your phone's hardware, you always get the same plain question, in the same words. An app can't reword it.</li>
-      <li><b>Security.</b> Apps from other people arrive locked and run on their own. They can never use the phone's command line.</li>
-      <li><b>The engine.</b> The part that talks to Claude, and your sign-in, stay out of reach of the apps it makes.</li>
-      <li><b>Undo.</b> Go back, Undo and safe mode are how a bad change is taken back, including a bad change to Hatch itself. If those could break, there would be no way out.</li>
-    </ul>
-    <p>Everything else is a default. If something in Hatch is fixed and doesn't need to be, that's a bug we want to hear about.</p>
+    <p>Malleability only feels fun when you know you cannot paint yourself into a corner. Four things in Hatch are compiled into the native shell and cannot be edited by asking:</p>
 
-    <h2>Where it's going</h2>
-    <p>Not everything is there yet. The bar's look is editable today; more of how the bar moves and what it says will follow the same way. The goal is simple: the phone in your pocket should be shaped by you, one small request at a time, and nothing you ask for should be a one-way door.</p>
+    <ul>
+      <li><b>Permissions.</b> Before an app reads your steps, calendar, clipboard, photos or another app's notifications, Hatch asks in the same fixed dialog, in the same plain words. An app can never reword the question or fake a yes.</li>
+      <li><b>Sandboxing.</b> Apps you receive from other people run in their own isolated runtime. Camera, mic, location, Bluetooth, files and the rest start off. They can never touch the phone's shell, even if you wanted to allow it.</li>
+      <li><b>The engine and your sign-in.</b> The part of Hatch that talks to Claude, and your Claude account, stay out of reach of the apps it creates.</li>
+      <li><b>The way out.</b> Undo, Changes and rescue live in the fixed shell. If an edit breaks your home screen twice in 30 seconds, Hatch drops into safe mode automatically. You can also hold the bar for 3 seconds or pull down Android's Quick Settings and tap the Hatch rescue tile to undo or reset your home screen, no matter how badly you broke it.</li>
+    </ul>
+
+    <div class="callout">
+      <h3>The litmus test</h3>
+      <p>Whenever we are tempted to hard-code a layout, a gesture or a threshold in native Kotlin or in the fixed kit, we ask one question: does keeping this fixed protect permissions, security or data safety? If not, it belongs in editable code.</p>
+    </div>
+
+    <p>The goal is not a phone with more settings. It is a phone that never tells you "you can't change that", and never punishes you for trying.</p>
+
     <p><a href="/download/">Download Hatch</a> &middot; <a href="https://github.com/JorikSchellekens/hatch">Read the code</a></p>
+
+    <aside class="more-notes">
+      <h2>More notes</h2>
+      <ul>
+        <li><a href="/blog/a-phone-you-change-by-asking/">Hatch: a phone you change by asking<span>Why every other phone ships finished, and what changes when you put a bar at the bottom of Android.</span></a></li>
+        <li><a href="/blog/with-friends-no-server/">With friends, no server<span>Share an app as a link, sync a flat's chores without an account, and trade apps in Swapshop.</span></a></li>
+      </ul>
+    </aside>
   </article>
   </main>
 <footer class="foot">
   <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-  <p>Served by Caddy from one small machine.</p>
+  <div class="links">
+    <a href="/blog/">Blog</a>
+    <a href="/download/">Download</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
 </footer>
 </body>
 </html>

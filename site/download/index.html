@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download Hatch for Android</title>
-<meta name="description" content="Download the newest build of Hatch, the Android home screen that makes the small apps you ask for. Free and open source.">
+<meta name="description" content="Download the newest build of Hatch, the Android phone that rebuilds itself when you ask. Free and open source.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hatch">
 <meta property="og:title" content="Download Hatch for Android">
@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="675">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#070d0b">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -23,9 +23,9 @@
 <link rel="stylesheet" href="/assets/site.css">
 <style>
   .top .get { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; margin-top: 2rem; }
-  .build { font-size: 1rem; margin: 1rem 0 0; min-height: 1.5em; }
-  .qr { display: flex; align-items: center; gap: 1rem; font-size: 0.95rem; max-width: 16rem; }
-  .qr .tile { width: 7rem; height: 7rem; padding: 0.45rem; border-radius: 16px; background: #fff; flex: none; }
+  .build { font-size: 0.96rem; margin: 1rem 0 0; min-height: 1.5em; color: var(--mint); }
+  .qr { display: flex; align-items: center; gap: 1rem; font-size: 0.94rem; max-width: 17rem; color: #b9ccc5; }
+  .qr .tile { width: 7rem; height: 7rem; padding: 0.45rem; border-radius: 18px; background: #fff; flex: none; box-shadow: 0 16px 36px -14px rgba(138, 245, 217, 0.35); }
   .qr svg { width: 100%; height: 100%; }
   .sha { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; color: var(--soft); word-break: break-all; }
   .sha.plain { font-family: var(--font); font-size: 1rem; word-break: normal; }
@@ -40,10 +40,12 @@
 </head>
 <body class="page">
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <a class="small" href="/#get">Get it</a>
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="/blog/">Blog</a> <a class="small hi" href="/#get">Get Hatch</a></span>
 </nav>
 <header class="top">
+  <div class="top-inner">
+  <a class="crumb" href="/">&larr; Hatch home</a>
   <h1>Get Hatch.</h1>
   <p class="lede">For Android. Straight from GitHub.</p>
   <div class="get">
@@ -55,6 +57,7 @@
       <span class="tile"><svg viewBox="0 0 29 29" shape-rendering="crispEdges"><path stroke="#00382f" d="M0 0.5h7m1 0h6m2 0h1m2 0h2m1 0h7M0 1.5h1m5 0h1m1 0h1m8 0h2m3 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m2 0h1m2 0h2m1 0h1m2 0h1m3 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h4m1 0h2m2 0h1m2 0h1m1 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m2 0h2m1 0h8m2 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m4 0h1m2 0h1m2 0h1m1 0h1m2 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h3m1 0h1m2 0h3M0 8.5h1m1 0h2m1 0h3m1 0h2m1 0h1m1 0h1m2 0h2m3 0h1m2 0h1m1 0h2M4 9.5h1m4 0h1m2 0h1m3 0h1m1 0h7m3 0h1M6 10.5h1m3 0h1m3 0h1m1 0h1m1 0h1m3 0h1m1 0h1m1 0h2M1 11.5h2m1 0h1m3 0h2m2 0h4m4 0h1m1 0h1m5 0h1M0 12.5h2m1 0h2m1 0h4m3 0h2m2 0h1m1 0h1m1 0h1m3 0h2M0 13.5h1m3 0h1m3 0h1m1 0h2m2 0h4m1 0h1m2 0h1m3 0h3M0 14.5h2m1 0h2m1 0h3m3 0h3m1 0h1m1 0h4m4 0h3M0 15.5h6m3 0h1m5 0h2m2 0h6m2 0h1M2 16.5h1m2 0h2m2 0h1m1 0h4m3 0h4m2 0h2m1 0h1M1 17.5h2m1 0h1m2 0h1m1 0h2m4 0h1m2 0h1m1 0h1m2 0h1m1 0h3M0 18.5h1m2 0h4m1 0h1m1 0h9m3 0h3m1 0h1M2 19.5h3m2 0h2m6 0h3m2 0h2m1 0h1m2 0h1M1 20.5h2m3 0h1m2 0h3m1 0h1m1 0h3m1 0h8M8 21.5h1m2 0h3m3 0h4m3 0h5M0 22.5h7m1 0h4m1 0h1m2 0h1m1 0h3m1 0h1m1 0h2m1 0h1M0 23.5h1m5 0h1m1 0h1m11 0h1m3 0h2m1 0h2M0 24.5h1m1 0h3m1 0h1m3 0h1m1 0h1m1 0h1m2 0h1m2 0h5m1 0h3M0 25.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h5m1 0h3m1 0h3m2 0h1M0 26.5h1m1 0h3m1 0h1m1 0h1m3 0h2m3 0h1m2 0h1m2 0h1m2 0h1m1 0h1M0 27.5h1m5 0h1m2 0h1m3 0h1m2 0h1m3 0h1m3 0h2m1 0h1M0 28.5h7m1 0h4m3 0h1m2 0h4m1 0h2m2 0h1"/></svg></span>
       <span>On a computer? Scan this with your phone.</span>
     </div>
+  </div>
   </div>
 </header>
 <main>
@@ -71,7 +74,7 @@
 
   <h2>You need</h2>
   <ul>
-    <li>Android 10 or newer. So far it has been used on one Samsung S22 Ultra.</li>
+    <li>Android 10 or newer. So far it has been daily-driven on Samsung phones.</li>
     <li>A Claude subscription. Hatch runs on yours. Nothing else to pay for.</li>
     <li>A little patience: it's early. Tell us what breaks on <a href="https://github.com/JorikSchellekens/hatch/issues">GitHub</a>.</li>
   </ul>
@@ -87,7 +90,11 @@
 </main>
 <footer class="foot">
   <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-  <p>Served by Caddy from one small machine.</p>
+  <div class="links">
+    <a href="/">Home</a>
+    <a href="/blog/">Blog</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
 </footer>
 <script>
 /* Build details from the public GitHub API, read in the browser. Without
