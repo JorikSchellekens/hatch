@@ -854,11 +854,16 @@ export default function Home() {
 
   return (
     <View style={[styles.fill, { opacity: shown ? 1 : 0 }]}>
-      {/* Top shadow: keeps the status bar readable on bright wallpapers. */}
+      {/* Top and bottom scrims: keep the status bar, dock and Hatch bar crisp on any wallpaper. */}
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(0,0,0,0.28)', 'rgba(0,0,0,0)']}
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 48 }}
+        colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0)']}
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 64 }}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.38)']}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: barInset + 132 }}
       />
       {/* The drawer opens from anywhere on home: gaps, the dock, page dots, At a Glance, icons. */}
       <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]} {...swipeArea}>
@@ -884,7 +889,15 @@ export default function Home() {
           slots={layout.grid.columns}
           handlers={dockHandlers}
           onLayoutRect={(r) => (dockRect.current = r)}
-          style={{ marginBottom: barInset }}
+          style={{
+            marginBottom: barInset,
+            marginHorizontal: t.space.md,
+            paddingVertical: t.space.xs,
+            borderRadius: 28,
+            backgroundColor: 'rgba(10, 18, 16, 0.34)',
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.14)',
+          }}
           renderItem={(c, state) => {
             const r = c.ref && resolve(c.ref);
             return r ? renderIcon(r, state, false) : <View style={{ height: layout.grid.iconSize }} />;

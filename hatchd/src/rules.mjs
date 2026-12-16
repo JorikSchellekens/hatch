@@ -273,6 +273,7 @@ export const ALLOW_LINES = {
   calendar: 'Works once you allow the calendar', // bar.allow.calendar
   bluetooth: 'Works once you allow nearby devices', // bar.allow.bluetooth
   photos: 'Works once you allow photos', // bar.allow.photos
+  phone: 'Works once you allow phone state', // bar.allow.phone
   grant: 'Starts once you allow it', // bar.allow.grant
   apps: 'Starts once you allow it to see which apps you open', // bar.allow.apps
   place: 'Starts once you allow it to use your places', // bar.allow.place
@@ -337,6 +338,7 @@ const ACCESS_WHAT = {
   dndAccess: 'Do Not Disturb access (dnd steps, the silent ringer)',
   calendar: 'the calendar (calendar triggers)',
   bluetooth: 'nearby devices (Bluetooth names)',
+  phone: 'phone state (call triggers)',
 };
 
 /**
@@ -431,8 +433,9 @@ function localNow(now = new Date()) {
 
 const KINDS =
   `Events ("when", exactly one): time {at "HH:MM", days [1=Mon..7=Sun]}, once {at "YYYY-MM-DDTHH:MM"}, interval {minutes >= 15}, sun {event sunrise|sunset, offset minutes}, ` +
-  `place {place: a saved place name, on arrive|leave} or {kind: ${core.PLACE_KINDS.join('|')}, on} (near any one), wifi {on connect|disconnect, ssid?}, bluetooth {on connect|disconnect, device?}, charging {on true|false}, battery {below %}, ` +
-  `screen {on on|off|unlock}, headphones {on connect|disconnect}, appOpened {package (Android) or app (Hatch app id)}, ` +
+  `place {place: a saved place name, on arrive|leave} or {kind: ${core.PLACE_KINDS.join('|')}, on} (near any one), wifi {on connect|disconnect, ssid?}, bluetooth {on connect|disconnect, device?}, charging {on true|false}, battery {below % | above %}, ` +
+  `screen {on on|off|unlock}, headphones {on connect|disconnect}, appOpened {package (Android) or app (Hatch app id)}, appClosed {package (Android) or app (Hatch app id)}, ` +
+  `orientation {on faceDown|faceUp}, shake {}, call {on ringing|answered|ended|missed}, network {on roaming|offline|online}, ` +
   `notification {package (Android package, e.g. com.ubercab for Uber, com.whatsapp), label (its name), contains? (words), match? (a regular expression over title and text whose first group is a number), number? {op, value} (compares that number)}, ` +
   `calendar {on start|end, before minutes?}, media {kind screenshot|photo} (a new picture; {path} {uri}), data {collection, app?} (a record was added; app defaults to the rule's own app), event {name, app?} (an app emitted it), manual {} (only when run by hand).\n` +
   `States ("if", all must hold, optional): time {from, to}, day {days}, place {place, at bool}, wifi {ssid?, on bool}, bluetooth {device?, on bool}, charging {on}, battery {op, value}, screen {on}, dnd {on}, headphones {on}, ` +

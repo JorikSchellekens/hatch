@@ -35,28 +35,36 @@
     house: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
     pill: 'M4.22 11.29l7.07-7.07a5 5 0 0 1 7.07 7.07l-7.07 7.07a5 5 0 0 1-7.07-7.07zm1.41 1.42a3 3 0 0 0 4.24 4.24l3.54-3.54-4.24-4.24-3.54 3.54z'
   };
-  // name, glyph (path key or a letter), background (tone 30), foreground (tone 90), made in Hatch
+  // name, glyph (path key or real 2D brand-mark SVG), crisp flat brand tile, foreground ink, made in Hatch
   var APPS = {
-    water: ['Water', 'drop', '#004d61', '#b7eaff', true],
-    budget: ['Budget', 'wallet', '#1f4d1a', '#c4efb4', true],
-    habits: ['Habits', 'habit', '#3e3a6e', '#e3dfff', true],
-    chores: ['Chores', 'house', '#6e3800', '#ffdcc2', true],
-    pills: ['Pills', 'pill', '#6b2a3a', '#ffd9df', true],
-    photos: ['Photos', 'photo', '#6b2a3a', '#ffd9df'],
-    camera: ['Camera', 'camera', '#3e4759', '#d9e2f9'],
-    clock: ['Clock', 'clock', '#4f3c63', '#f0dbff'],
-    maps: ['Maps', 'place', '#5c4300', '#ffdf9e'],
-    notes: ['Notes', 'notes', '#3a4a00', '#d8ec9a'],
-    gym: ['Gym', 'gym', '#5c2b00', '#ffdbc8', true],
-    wean: ['Wean Off', 'leaf', '#1f4d1a', '#c4efb4', true],
-    focus: ['Deep Focus', 'focus', '#2f3f73', '#dce1ff', true],
-    call: ['Phone', 'call', '#00513f', '#8ff5d4'],
-    chat: ['Messages', 'chat', '#004a77', '#cde5ff'],
-    music: ['Music', 'music', '#5a3d00', '#ffddb0'],
-    web: ['Browser', 'globe', '#33485c', '#cfe5ff']
+    water: ['Water', 'drop', '#0EA5E9', '#FFFFFF', true],
+    budget: ['Budget', '/assets/real/icons/budget.svg', '#111315', '#FFFFFF', true],
+    habits: ['Habits', 'habit', '#FFFFFF', '#5B4BFF', true],
+    chores: ['Chores', '/assets/real/icons/chores.svg', '#FFBE0B', '#111113', true],
+    swapshop: ['Swapshop', '/assets/real/icons/swapshop.svg', '#FF5436', '#FFFFFF', true],
+    tripsplit: ['Trip Split', '/assets/real/icons/trip-split.svg', '#FFFFFF', '#111315', true],
+    shopping: ['Shopping', '/assets/real/icons/shopping-list.svg', '#FFFFFF', '#111315', true],
+    automations: ['Rules', '/assets/real/icons/automations.svg', '#5B4BFF', '#FFFFFF', true],
+    groupchat: ['Chat', '/assets/real/icons/group-chat.svg', '#0084FF', '#FFFFFF', true],
+    pills: ['Pills', 'pill', '#FF3B6B', '#FFFFFF', true],
+    photos: ['Photos', 'photo', '#FFFFFF', '#111315'],
+    camera: ['Camera', 'camera', '#22252A', '#FFFFFF'],
+    clock: ['Clock', 'clock', '#111315', '#FFFFFF'],
+    maps: ['Maps', 'place', '#12B76A', '#FFFFFF'],
+    notes: ['Notes', 'notes', '#FFCC00', '#111315'],
+    gym: ['Gym', '/assets/real/icons/gym.svg', '#111315', '#FFFFFF', true],
+    wean: ['Wean Off', 'leaf', '#12B76A', '#FFFFFF', true],
+    focus: ['Deep Focus', 'focus', '#111315', '#FFFFFF', true],
+    call: ['Phone', 'call', '#1ED760', '#111315'],
+    chat: ['Messages', 'chat', '#0084FF', '#FFFFFF'],
+    music: ['Music', 'music', '#FF3B5C', '#FFFFFF'],
+    web: ['Browser', 'globe', '#FFFFFF', '#111315']
   };
   function icon(key) {
     var a = APPS[key];
+    if (a[1] && a[1].charAt(0) === '/') {
+      return '<span class="ic"><img src="' + a[1] + '" alt="' + a[0] + '"></span>';
+    }
     var g = G[a[1]] ? '<svg viewBox="0 0 24 24"><path fill="' + a[3] + '" d="' + G[a[1]] + '"/></svg>' : a[1];
     return '<span class="ic" style="background:' + a[2] + ';color:' + a[3] + '">' + g + '</span>';
   }
@@ -88,7 +96,7 @@
     s.appendChild(h('div', 'wall'));
     s.appendChild(h('div', 'sbar', '<span>9:41</span><span><i></i></span>'));
     s.appendChild(h('div', 'cam'));
-    s.appendChild(h('div', 'glance', 'Saturday 6 December<small>Clear, 8&deg;</small>'));
+    s.appendChild(h('div', 'glance', '<span class="wk">WEDNESDAY</span><span class="dt">16 December</span><span class="pills"><span class="pill"><i></i>7:30 alarm</span><span class="pill">84%</span></span>'));
     var grid = h('div', 'grid');
     this.cells = [];
     var self = this;
@@ -218,13 +226,19 @@
     screen.appendChild(a);
     return a;
   }
-  function wash(app) { var w = app.querySelector('.wash'); w.className = 'wash'; void w.offsetWidth; w.classList.add('go'); }
+  function wash(app) {
+    var w = app.querySelector('.wash');
+    if (!w) { w = h('div', 'wash'); app.appendChild(w); }
+    w.className = 'wash';
+    void w.offsetWidth;
+    w.classList.add('go');
+  }
 
   // ---------- rebuilt homes ----------
   function statsHome(screen) {
     var w = h('div', 'rebuilt stats');
     w.innerHTML =
-      '<div class="day">Saturday 6 December</div>' +
+      '<div class="day">Wednesday 16 December</div>' +
       '<div class="tiles">' +
       '<div class="tile"><small>Sleep</small><b>7h 12m</b><span>asleep 23:40</span></div>' +
       '<div class="tile"><small>Steps</small><b>8,412</b><span class="bar"><i style="width:84%"></i></span></div>' +
@@ -238,11 +252,84 @@
   }
   function wordsHome(screen) {
     var w = h('div', 'rebuilt wordhome');
-    w.innerHTML = '<div class="day">9:41 &middot; Saturday</div>' +
+    w.innerHTML = '<div class="day">9:41 &middot; Wednesday</div>' +
       ['Phone', 'Messages', 'Camera', 'Maps', 'Music', 'Budget', 'Habits', 'Gym'].map(function (n) { return '<p>' + n + '</p>'; }).join('');
     screen.appendChild(w);
     return w;
   }
+  function dayHome(screen) {
+    var w = h('div', 'rebuilt dayhome');
+    w.innerHTML =
+      '<div class="day">Wednesday 16 December</div>' +
+      '<div class="wx"><b>11&deg;</b><span>Clear sky<br>Sunset 16:02</span></div>' +
+      '<div class="ag">' +
+      '<div class="ev"><small>Up next &middot; 14:30</small><b>Design review</b><span>Studio B &middot; in 25 min</span></div>' +
+      '<div class="ev muted"><small>18:00</small><b>Dinner in Soho</b><span>With Alex and Sam</span></div>' +
+      '</div>' +
+      '<div class="minirow">' +
+      '<div class="cell">' + icon('swapshop') + '<span>Swapshop</span></div>' +
+      '<div class="cell">' + icon('tripsplit') + '<span>Trip Split</span></div>' +
+      '<div class="cell">' + icon('budget') + '<span>Budget</span></div>' +
+      '<div class="cell">' + icon('maps') + '<span>Maps</span></div>' +
+      '</div>';
+    screen.appendChild(w);
+    return w;
+  }
+  function shiftHome(screen) {
+    var w = h('div', 'rebuilt shifthome');
+    w.innerHTML =
+      '<div class="modes"><span>9-5 Work</span><span class="on">17:02 &middot; After hours</span></div>' +
+      '<h6>Evening mode</h6>' +
+      '<div class="cards">' +
+      '<div class="sc">' + icon('music') + '<div><b>Music</b><small>Liked songs</small></div></div>' +
+      '<div class="sc">' + icon('maps') + '<div><b>Maps</b><small>14 min home</small></div></div>' +
+      '<div class="sc">' + icon('gym') + '<div><b>Gym</b><small>Leg day &middot; set 4</small></div></div>' +
+      '<div class="sc">' + icon('tripsplit') + '<div><b>Trip Split</b><small>Lisbon &middot; +&pound;51</small></div></div>' +
+      '</div>';
+    screen.appendChild(w);
+    return w;
+  }
+  function termHome(screen) {
+    var w = h('div', 'rebuilt termhome');
+    w.innerHTML =
+      '<div class="hdr">HATCH_OS v0.8 // TTY1<br>16 DEC 09:41 &nbsp; BAT 84% &nbsp; P2P OK</div>' +
+      '<p class="cmd">&gt; ls ~/apps</p>' +
+      '<div class="rows">' +
+      '<div class="r"><span>[01] budget</span><span>&pound;412 left</span></div>' +
+      '<div class="r"><span>[02] gym</span><span>set 4</span></div>' +
+      '<div class="r"><span>[03] swapshop</span><span>6 new</span></div>' +
+      '<div class="r"><span>[04] chores</span><span>bins due</span></div>' +
+      '<div class="r"><span>[05] messages</span><span>2 unread</span></div>' +
+      '</div>' +
+      '<p class="cmd">&gt; <span class="cur"></span></p>';
+    screen.appendChild(w);
+    return w;
+  }
+  function unlockHome(screen) {
+    var w = h('div', 'rebuilt unlockhome');
+    var hrs = [[18,'6a'],[32,''],[54,'10a'],[42,''],[76,'2p'],[64,''],[48,'6p'],[85,''],[36,'10p'],[20,'']];
+    w.innerHTML =
+      '<div class="k">Unlocks today</div>' +
+      '<div class="big">47</div>' +
+      '<span class="delta">&darr; 18% vs yesterday</span>' +
+      '<div class="bars">' + hrs.map(function (b) { return '<i style="height:' + b[0] + '%">' + (b[1] ? '<b>' + b[1] + '</b>' : '') + '</i>'; }).join('') + '</div>' +
+      '<div class="minirow">' +
+      '<div class="cell">' + icon('call') + '<span>Phone</span></div>' +
+      '<div class="cell">' + icon('chat') + '<span>Messages</span></div>' +
+      '<div class="cell">' + icon('maps') + '<span>Maps</span></div>' +
+      '<div class="cell">' + icon('budget') + '<span>Budget</span></div>' +
+      '</div>';
+    screen.appendChild(w);
+    return w;
+  }
+  var STUDIO_ORDER = ['words', 'day', 'shift', 'terminal', 'unlocks'];
+  var STUDIO_VARIANTS = {
+    words: { fn: wordsHome, label: '“Make my home text only. My eight apps, big words, nothing else.”' },
+    day: { fn: dayHome, label: '“Make home my day: what’s next, the weather, then my apps”' },
+    shift: { fn: shiftHome, label: '“Work apps from 9 to 5, music and maps after”' },
+    terminal: { fn: termHome, label: '“Make every app look like an old terminal”' },
+    unlocks: { fn: unlockHome, label: '“Count how often I unlock my phone, and show it on home”' }
+  };
   function rebuild(p, w, keepDock) { // the old home goes, the new one comes in, piece by piece
     p.screen.classList.add('rebuilding');
     if (keepDock) p.screen.classList.add('keepdock');
@@ -266,46 +353,63 @@
     setTimeout(function () { d.remove(); }, ms + 50);
   }
 
-  var HOME = ['budget', 'habits', 'gym', 'photos', 'camera', 'clock', 'maps', 'notes'];
+  var HOME = ['swapshop', 'tripsplit', 'chores', 'automations', 'shopping', 'gym', 'photos', 'camera'];
   var SCENES = {
     make: { len: 12000, stillAt: 9000, build: function (p) {
-      p.home(['habits', 'gym', 'photos', 'camera', 'clock', 'maps', 'notes', null]);
+      p.home(['swapshop', 'tripsplit', 'chores', 'automations', 'shopping', 'groupchat', 'photos', null]);
       var bar = new Bar(p);
       return [
-        [700, function () { bar.listen('Keep a budget from my bank’s notifications', 1700); }],
-        [2900, function () { bar.work('Making Budget…'); }],
+        [700, function () { bar.listen('Log my workouts. Same again repeats it', 1600); }],
+        [2900, function () { bar.work('Making Gym…'); }],
         [4300, function () { bar.work('Drawing the icon…'); }],
         [5600, function () { bar.work('Trying it out…'); }],
-        [6900, function () { bar.done('Budget is ready'); flight(p, { x: 180, y: 700 }, p.cells[7], 620); }],
-        [7500, function () { setCell(p.cells[7], 'budget'); p.cells[7].classList.add('born'); }],
+        [6900, function () { bar.done('Gym is ready'); flight(p, { x: 180, y: 700 }, p.cells[7], 620); }],
+        [7500, function () { setCell(p.cells[7], 'gym'); p.cells[7].classList.add('born'); }],
         [9000, function () { bar.idle(); }]
       ];
     } },
-    before: { len: 13000, stillAt: 8000, pair: 'stats', build: function (p, q) {
+    before: { len: 12000, stillAt: 200, pair: 'stats', build: function (p, q) {
       p.home(HOME); new Bar(p);
       q.home(HOME);
       var bar = new Bar(q), w = statsHome(q.screen);
+      rebuild(q, w, true);
+      bar.idle(true);
       return [
-        [700, function () { bar.listen('Put my life on my home screen: sleep, steps, money left, days to Lisbon', 2200); }],
-        [3200, function () { bar.work('Rebuilding your home screen…'); }],
-        [4700, function () { bar.work('Asking for your steps and sleep…'); }],
-        [6200, function () { bar.work('Trying it out…'); }],
-        [7300, function () { rebuild(q, w, true); }],
-        [7800, function () { bar.done('Done'); }],
-        [10000, function () { bar.idle(true); }]
+        [7200, function () { q.screen.classList.remove('rebuilding', 'keepdock'); w.classList.remove('in'); bar.listen('Put my life on my home screen', 1200); }],
+        [8700, function () { bar.work('Rebuilding your home screen…'); }],
+        [9900, function () { rebuild(q, w, true); wash(q.screen); }],
+        [10400, function () { bar.done('Done'); }],
+        [11400, function () { bar.idle(true); }]
       ];
     } },
-    words: { len: 11500, stillAt: 7000, build: function (p) {
+    words: { len: 11500, stillAt: 7000, interactive: true, build: function (p) {
       p.home(HOME);
-      var bar = new Bar(p), w = wordsHome(p.screen);
-      return [
-        [700, function () { bar.type('Make my home text only. My eight apps, big words, nothing else', 1800); }],
-        [2800, function () { bar.work('Rebuilding your home screen…'); }],
-        [4300, function () { bar.work('Trying it out…'); }],
-        [5400, function () { rebuild(p, w); }],
-        [5900, function () { bar.done('Done'); }],
-        [7000, function () { bar.idle(true); }]
-      ];
+      var bar = new Bar(p);
+      var activeLayer = null;
+      var studioTimers = [];
+      function clearStudio() { while (studioTimers.length) clearTimeout(studioTimers.pop()); }
+      function showVariant(key, animate) {
+        clearStudio();
+        var v = STUDIO_VARIANTS[key] || STUDIO_VARIANTS.words;
+        if (activeLayer && activeLayer.parentNode) activeLayer.remove();
+        activeLayer = v.fn(p.screen);
+        p.screen.classList.add('rebuilding');
+        if (!animate || still) {
+          activeLayer.classList.add('in');
+          bar.idle(true);
+          return;
+        }
+        bar.work('Rebuilding your home screen…');
+        studioTimers.push(setTimeout(function () {
+          activeLayer.classList.add('in');
+          wash(p.screen);
+        }, 260));
+        studioTimers.push(setTimeout(function () { bar.done('Done'); }, 740));
+        studioTimers.push(setTimeout(function () { bar.idle(true); }, 1800));
+      }
+      p.showStudioVariant = showVariant;
+      showVariant('words', false);
+      return [];
     } },
     change: { len: 11000, stillAt: 8000, build: function (p) {
       p.screen.innerHTML = '';
@@ -424,6 +528,30 @@
     if (!w) return;
     var def = SCENES[name], p = new Phone(w), q = def.pair && wraps[def.pair] ? new Phone(wraps[def.pair]) : null;
     phones.push(p); if (q) phones.push(q);
+    if (def.interactive) {
+      def.build(p);
+      var picks = document.querySelectorAll('#studioPicks button[data-variant]');
+      var saidEl = document.getElementById('studioSaid');
+      var nextBtn = document.getElementById('studioNext');
+      var countEl = document.getElementById('studioCount');
+      var idx = 0;
+      function select(key, animate) {
+        var i = STUDIO_ORDER.indexOf(key);
+        idx = i >= 0 ? i : 0;
+        var v = STUDIO_VARIANTS[STUDIO_ORDER[idx]];
+        picks.forEach(function (btn) { btn.setAttribute('aria-pressed', btn.dataset.variant === STUDIO_ORDER[idx] ? 'true' : 'false'); });
+        if (saidEl && v) saidEl.textContent = v.label;
+        if (countEl) countEl.textContent = (idx + 1) + ' of ' + STUDIO_ORDER.length;
+        if (p.showStudioVariant) p.showStudioVariant(STUDIO_ORDER[idx], animate);
+      }
+      picks.forEach(function (btn) {
+        btn.addEventListener('click', function () { select(btn.dataset.variant, true); });
+      });
+      if (nextBtn) nextBtn.addEventListener('click', function () { select(STUDIO_ORDER[(idx + 1) % STUDIO_ORDER.length], true); });
+      w.style.cursor = 'pointer';
+      w.addEventListener('click', function () { select(STUDIO_ORDER[(idx + 1) % STUDIO_ORDER.length], true); });
+      return;
+    }
     var r = new Runner(def, p, q);
     runners.push(r);
     if (still) { r.still(); return; }
@@ -443,8 +571,8 @@
     var x = hero.getContext('2d');
     x.setTransform(d, 0, 0, d, 0, 0);
     x.clearRect(0, 0, W, H);
-    var A = Math.min(H * 0.22, 90), cy = H * 0.6;
-    [['#4a635d', 0.18, 0.9, 0.05, 0.5, 4.2, 3], ['#436278', 0.22, 2.2, 0.08, 0.7, 2.1, 3], ['#056b5b', 0.3, 1.5, 0.06, 1, 0, 4]].forEach(function (l) {
+    var A = Math.min(H * 0.22, 90), cy = H * 0.62;
+    [['#2b8a78', 0.24, 0.9, 0.05, 0.55, 4.2, 2.5], ['#6fb8ff', 0.22, 2.1, 0.08, 0.72, 2.1, 2.5], ['#8af5d9', 0.42, 1.45, 0.06, 1, 0, 3.2]].forEach(function (l) {
       x.beginPath();
       for (var i = 0; i <= W; i += 6) {
         var y = cy + A * l[4] * Math.sin(2 * Math.PI * (l[2] * i / W - l[3] * t) + l[5]);

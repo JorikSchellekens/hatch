@@ -27,14 +27,14 @@ export const tokens = {
 
   // fontFamily undefined = system default font, so the phone's own font choice wins.
   type: {
-    // The one big number or word an app is about (a count, an amount, time left). Light and tight.
-    hero:     { fontSize: 64, lineHeight: 72, fontWeight: '300', letterSpacing: -1.5 },
-    display:  { fontSize: 36, lineHeight: 44, fontWeight: '400', letterSpacing: 0 },
-    headline: { fontSize: 28, lineHeight: 36, fontWeight: '400', letterSpacing: 0 },
-    title:    { fontSize: 22, lineHeight: 28, fontWeight: '400', letterSpacing: 0 },
-    body:     { fontSize: 16, lineHeight: 24, fontWeight: '400', letterSpacing: 0.5 },
-    label:    { fontSize: 14, lineHeight: 20, fontWeight: '500', letterSpacing: 0.1 },
-    small:    { fontSize: 12, lineHeight: 16, fontWeight: '500', letterSpacing: 0.5 },
+    // The one big number or word an app is about (a count, an amount, time left). Bold and tight.
+    hero:     { fontSize: 52, lineHeight: 58, fontWeight: '700', letterSpacing: -1.8 },
+    display:  { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -0.9 },
+    headline: { fontSize: 24, lineHeight: 30, fontWeight: '600', letterSpacing: -0.4 },
+    title:    { fontSize: 18, lineHeight: 24, fontWeight: '600', letterSpacing: -0.2 },
+    body:     { fontSize: 16, lineHeight: 24, fontWeight: '400', letterSpacing: 0 },
+    label:    { fontSize: 13, lineHeight: 18, fontWeight: '600', letterSpacing: 0.1 },
+    small:    { fontSize: 12, lineHeight: 16, fontWeight: '500', letterSpacing: 0.2 },
   },
 
   // Tonal elevation: each level is a surface role plus an Android `elevation` value.

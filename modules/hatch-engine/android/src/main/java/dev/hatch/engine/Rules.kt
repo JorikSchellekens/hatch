@@ -216,7 +216,7 @@ object Rules {
     val t = r.optJSONObject("when") ?: JSONObject()
     when (t.optString("type")) {
       "place" -> caps.add(if (t.optString("kind").isNotEmpty()) Grants.AUTO_NEARBY else Grants.AUTO_PLACE)
-      "appOpened" -> caps.add(Grants.AUTO_APPS)
+      "appOpened", "appClosed" -> caps.add(Grants.AUTO_APPS)
       "notification" -> caps.add(Grants.NOTIFICATIONS_PREFIX + t.optString("package"))
       "calendar" -> caps.add(Grants.CALENDAR)
       "media" -> caps.add(Grants.AUTO_MEDIA)

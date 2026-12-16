@@ -1,22 +1,20 @@
-// Swapshop: a little shop you keep with friends, where each of you has a plank
-// and puts up the Hatch apps you made. Tap one on a friend's plank to get it.
-// One group per shop (SPEC 6.6). Records: `shelf`, id `${owner}_${app}`,
-// {app, name, color, icon, link, owner, stamp} (logic.ts). Sharing itself is
-// Hatch's (share.ts): share.link to put up, device.openUrl to get.
+// Swapshop: share apps with friends, no server and no "groups" to manage.
+// Automatically opens your single Swapshop; just tap Add friend, browse what
+// friends made, and tap Get. Sharing itself is Hatch's (share.link + openUrl).
 import React from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { Image, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import hatch, { type GroupInfo } from 'hatch';
 import {
   AppBar,
+  Appear,
   Button,
-  GroupStart,
   InviteButton,
   Press,
   Screen,
   Text,
   ThemeProvider,
   Toast,
-  groupStatus,
   useBack,
   useData,
   useGroup,
@@ -26,31 +24,51 @@ import {
   useOpenTarget,
   useTheme,
 } from '@hatch/kit';
-import { AppFace, Awning, Busy, Check, EdgeLabel, Ghost, GetTag, Plank, Standing } from './art';
-import { COLLECTION, freshCount, recordId, gotFrom, planks, plural, rows, shelvable, shopLine, staleFields, type LocalApp, type Member, type ShelvedRecord } from './logic';
+import {
+  COLLECTION,
+  freshCount,
+  gotFrom,
+  peopleLine,
+  planks,
+  shelvable,
+  staleFields,
+  type LocalApp,
+  type Member,
+  type ShelvedRecord,
+} from './logic';
 import { getApp, logProblem, putUp, refresh, takeDown, upProblem } from './share';
 
-/** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
-const COLOR = '#D4573B';
-const COLS = 4;
+/** Electric coral accent, matching app.json `color`. */
+const COLOR = '#FF5436';
 
 export default function Swapshop() {
   return (
     <ThemeProvider seed={COLOR}>
-      <Shops />
+      <Root />
     </ThemeProvider>
   );
 }
 
 // ---- This phone's apps -------------------------------------------------------
 
-/** miniApps.list(), kept fresh: on Hatch's change event, and every few seconds while `watch` is on. */
 function useLocalApps(watch: boolean): { apps: LocalApp[] | null; reload: () => void } {
   const [apps, setApps] = React.useState<LocalApp[] | null>(null);
   const reload = React.useCallback(() => {
     hatch.launcher.miniApps
       .list()
-      .then((xs) => setApps(xs.map((a) => ({ id: a.id, name: a.name, color: a.color, ready: a.ready, origin: a.origin, iconStamp: a.iconStamp, shareId: a.shareId ?? null }))))
+      .then((xs) =>
+        setApps(
+          xs.map((a) => ({
+            id: a.id,
+            name: a.name,
+            color: a.color,
+            ready: a.ready,
+            origin: a.origin,
+            iconStamp: a.iconStamp,
+            shareId: a.shareId ?? null,
+          }))
+        )
+      )
       .catch(() => setApps((a) => a ?? []));
   }, []);
   React.useEffect(() => {
@@ -59,79 +77,55 @@ function useLocalApps(watch: boolean): { apps: LocalApp[] | null; reload: () => 
   }, [reload]);
   React.useEffect(() => {
     if (!watch) return;
-    // After Get: the app arrives through Hatch's own dialog, outside this app. Timers pause off screen.
     const t = setInterval(reload, 4000);
     return () => clearInterval(t);
   }, [watch, reload]);
   return { apps, reload };
 }
 
-// ---- Shops (one group each) ---------------------------------------------------
+// ---- Single-shop root (no group picker) --------------------------------------
 
-function Shops() {
+function Root() {
   const g = useGroups();
   const target = useOpenTarget();
-  const [picked, setPicked] = React.useState<string | null>(null);
+  const [created, setCreated] = React.useState<GroupInfo | null>(null);
+  const creating = React.useRef(false);
+
+  // Auto-create the user's single Swapshop transparently on first open.
   React.useEffect(() => {
-    if (target?.group) setPicked(target.group);
-  }, [target]);
-  const open = g.groups.find((x) => x.id === picked) ?? (g.groups.length === 1 && picked === null ? g.groups[0] : null);
-  if (open) return <Shop key={open.id} group={open} back={() => setPicked('')} />;
-  return (
-    <>
-      <AppBar title="Swapshop" />
-      <Screen>
-        {!g.ready ? null : !g.groups.length ? <FirstRun onStarted={(x) => setPicked(x.id)} /> : <ShopList groups={g.groups} onPick={setPicked} />}
-      </Screen>
-    </>
-  );
-}
+    if (!g.ready || g.groups.length > 0 || creating.current) return;
+    creating.current = true;
+    void g
+      .create({ name: 'Swapshop' })
+      .then((info) => setCreated(info))
+      .catch(() => {
+        creating.current = false;
+      });
+  }, [g.ready, g.groups.length]);
 
-function FirstRun({ onStarted }: { onStarted: (g: GroupInfo) => void }) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: t.space.lg }}>
-      <Awning />
-      <View style={{ gap: t.space.sm, paddingTop: t.space.sm }}>
-        <Text variant="display">Swap apps with friends</Text>
-        <Text color="onSurfaceVariant">Open a shop, add friends with a QR code, and each of you puts up the apps you made. Tap one on a friend's plank to get it.</Text>
-      </View>
-      <Plank cols={COLS} cells={[<Ghost key="a" />, <Ghost key="b" height={44} />, <Ghost key="c" />]} labels={[<EdgeLabel key="a" quiet>Yours</EdgeLabel>, <EdgeLabel key="b" quiet>Sam's</EdgeLabel>, <EdgeLabel key="c" quiet>Alex's</EdgeLabel>]} />
-      <View style={{ marginHorizontal: -t.space.lg }}>
-        <GroupStart placeholder="Our flat" onStarted={onStarted} />
-      </View>
-    </View>
-  );
-}
+  const active =
+    (target?.group ? g.groups.find((x) => x.id === target.group) : null) ??
+    g.groups[0] ??
+    created;
 
-function ShopList({ groups, onPick }: { groups: GroupInfo[]; onPick: (id: string) => void }) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: t.space.lg, paddingTop: t.space.sm }}>
-      {groups.map((x) => (
-        <Press key={x.id} onPress={() => onPick(x.id)} accessibilityLabel={`Open ${x.name}`} style={{ borderRadius: t.radius.md, overflow: 'hidden', backgroundColor: t.colors.surfaceContainerLow }}>
-          <Awning stripes={11} height={12} bleed={false} />
-          <View style={{ padding: t.space.lg, paddingTop: t.space.sm, gap: t.space.xs }}>
-            <Text variant="title">{x.name}</Text>
-            <Text variant="label" color="onSurfaceVariant">
-              {shopLine(x.members, groupStatus(x))}
-            </Text>
+  if (!active) {
+    return (
+      <>
+        <AppBar title="Swapshop" />
+        <Screen>
+          <View style={{ paddingTop: 24 }}>
+            <Text color="onSurfaceVariant">Getting Swapshop ready...</Text>
           </View>
-        </Press>
-      ))}
-      <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.md }}>
-        Open another shop
-      </Text>
-      <View style={{ marginHorizontal: -t.space.lg, marginTop: -t.space.lg }}>
-        <GroupStart placeholder="Climbing crew" onStarted={(x) => onPick(x.id)} />
-      </View>
-    </View>
-  );
+        </Screen>
+      </>
+    );
+  }
+  return <Shop key={active.id} group={active} />;
 }
 
-// ---- One shop -----------------------------------------------------------------
+// ---- Main Swapshop view ------------------------------------------------------
 
-function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
+function Shop({ group }: { group: GroupInfo }) {
   const [choosing, setChoosing] = React.useState(false);
   const g = useGroup(group.id);
   const info = g.info ?? group;
@@ -143,11 +137,14 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
   const ready = list.ready && apps != null;
   const p = planks(list.items, members, apps ?? []);
 
-  // Keep your own records true to your apps: a renamed app, a new icon, a deleted app comes down.
+  // Keep shared records in sync with local renames, icon updates, and deletions.
   const synced = React.useRef('');
   React.useEffect(() => {
     if (!ready || !apps) return;
-    const key = JSON.stringify([apps.map((a) => [a.id, a.name, a.color, a.iconStamp]), p.mine.map((r) => [r.app, r.name, r.color, r.stamp])]);
+    const key = JSON.stringify([
+      apps.map((a) => [a.id, a.name, a.color, a.iconStamp]),
+      p.mine.map((r) => [r.app, r.name, r.color, r.stamp]),
+    ]);
     if (key === synced.current) return;
     synced.current = key;
     for (const r of p.mine) {
@@ -157,14 +154,16 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
     }
   }, [ready, apps, p.mine]);
 
-  // Stop watching for a got app a few minutes after the last Get.
   React.useEffect(() => {
     if (!waiting) return;
-    const t = setTimeout(() => setWaiting(false), 180_000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setWaiting(false), 180_000);
+    return () => clearTimeout(timer);
   }, [waiting]);
 
-  if (choosing) return <Chooser group={info} mine={p.mine} apps={apps} onDone={() => setChoosing(false)} />;
+  if (choosing) {
+    return <Chooser group={info} mine={p.mine} apps={apps} onDone={() => setChoosing(false)} />;
+  }
+
   return (
     <ShopFront
       info={info}
@@ -172,21 +171,15 @@ function Shop({ group, back }: { group: GroupInfo; back: () => void }) {
       ready={ready}
       p={p}
       apps={apps ?? []}
-      back={back}
       onChoose={() => setChoosing(true)}
       onGet={(r) => {
         setWaiting(true);
-        void Promise.resolve(getApp(r.link)).catch((e) => logProblem('get', r.app, e)).finally(reload);
+        void Promise.resolve(getApp(r.link))
+          .catch((e) => logProblem('get', r.app, e))
+          .finally(reload);
       }}
     />
   );
-}
-
-/** Which ids were there when the screen first had data: anything newer moves in, the rest is at rest. */
-function useSeen(ids: string[], ready: boolean): (id: string) => boolean {
-  const seen = React.useRef<Set<string> | null>(null);
-  if (ready && !seen.current) seen.current = new Set(ids);
-  return (id) => !seen.current || seen.current.has(id);
 }
 
 function ShopFront({
@@ -195,7 +188,6 @@ function ShopFront({
   ready,
   p,
   apps,
-  back,
   onChoose,
   onGet,
 }: {
@@ -204,164 +196,235 @@ function ShopFront({
   ready: boolean;
   p: ReturnType<typeof planks>;
   apps: LocalApp[];
-  back: () => void;
   onChoose: () => void;
   onGet: (r: ShelvedRecord) => void;
 }) {
   const t = useTheme();
-  useBack(back);
+  const haptics = useHaptics();
   const fresh = freshCount(p.friends);
-  const friends = info.members.filter((m) => m.id !== info.me).length;
-  const shelved = p.friends.reduce((n, x) => n + x.items.length, 0);
-  const itemsSeen = useSeen([...p.friends.flatMap((x) => x.items), ...p.mine].map((r) => r.id), ready);
-  const gotSeen = useSeen(apps.filter((a) => a.shareId).map((a) => a.shareId!), ready);
+  const friendCount = info.members.filter((m) => m.id !== info.me).length;
+  const totalFriendApps = p.friends.reduce((n, x) => n + x.items.length, 0);
+  const face = (id: string) => hatch.launcher.miniApps.icon(id, 168);
 
   return (
     <>
-      <AppBar title={info.name} onBack={back} />
-      <Screen footer={<Button title={p.mine.length ? 'Change what you put up' : 'Put your apps up'} icon="storefront-outline" variant={p.mine.length ? 'tonal' : 'filled'} onPress={onChoose} />}>
-        <Awning />
-        <View style={{ gap: t.space.xs, paddingTop: t.space.lg }}>
-          {!ready ? (
-            <Text variant="label" color="onSurfaceVariant"> </Text>
-          ) : friends === 0 ? (
-            <>
-              <Text variant="label" color="onSurfaceVariant">
-                Just you so far
-              </Text>
-              <Text variant="display">Bring a friend in</Text>
-            </>
-          ) : shelved === 0 ? (
-            <>
-              <Text variant="label" color="onSurfaceVariant">
-                On your friends' planks
-              </Text>
-              <Text variant="display">Nothing up yet</Text>
-            </>
-          ) : fresh > 0 ? (
-            <>
-              <Text variant="label" color="onSurfaceVariant">
-                New to you
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm }}>
-                <Text variant="hero" color="primary" style={{ fontVariant: ['tabular-nums'] }}>
-                  {String(fresh)}
-                </Text>
-                <Text variant="title" color="onSurfaceVariant" style={{ flexShrink: 1 }}>
-                  {fresh === 1 ? 'app to try' : 'apps to try'}
-                </Text>
-              </View>
-            </>
-          ) : (
-            <>
-              <Text variant="label" color="onSurfaceVariant">
-                On your friends' planks
-              </Text>
-              <Text variant="display">You have them all</Text>
-            </>
-          )}
-          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.xs }}>
-            <Text color="onSurfaceVariant" style={{ flexGrow: 1, flexShrink: 1, minWidth: 160 }}>
-              {friends === 0 ? 'They scan a QR code with Hatch and they are in.' : `${shopLine(info.members.map((m) => ({ ...m, me: m.id === info.me })), status)}.`}
+      <AppBar title="Swapshop" />
+      <Screen
+        footer={
+          <Button
+            title={p.mine.length ? `Manage your ${p.mine.length} shared ${p.mine.length === 1 ? 'app' : 'apps'}` : 'Share your apps'}
+            variant={p.mine.length ? 'tonal' : 'filled'}
+            onPress={onChoose}
+          />
+        }
+      >
+        {/* Clean editorial hero */}
+        <View style={{ gap: 4, paddingTop: t.space.xs }}>
+          <Text variant="label" color="onSurfaceVariant">
+            {!ready ? ' ' : friendCount === 0 ? 'Friends' : fresh > 0 ? 'New from friends' : 'Up to date'}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm, flexWrap: 'wrap' }}>
+            <Text variant="hero" style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
+              {!ready ? ' ' : friendCount === 0 ? 'Add a friend' : fresh > 0 ? `${fresh} new` : `${totalFriendApps} apps`}
             </Text>
-            <InviteButton groupId={info.id} variant={friends === 0 ? 'tonal' : 'text'} title="Add a friend" />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+            <Text variant="small" color="onSurfaceVariant" style={{ flex: 1 }}>
+              {friendCount === 0
+                ? 'Share a link or QR code to trade apps directly.'
+                : `${peopleLine(info.members.map((m) => ({ id: m.id, name: m.name, me: m.id === info.me })))} · ${status}`}
+            </Text>
+            <InviteButton groupId={info.id} variant="text" />
           </View>
         </View>
 
-        <View style={{ gap: t.space.xl, marginTop: t.space.xl }}>
-          {friends === 0 && ready ? (
-            <Shelf title="Your friends' planks" line="Their plank goes up here, with the apps they made.">
-              <Plank cols={COLS} cells={[<Ghost key="a" />, <Ghost key="b" height={44} />, <Ghost key="c" />]} labels={[]} />
-            </Shelf>
-          ) : null}
+        {/* Friends' apps as clean App Store-style cards */}
+        {p.friends.map((f) => (
+          <View key={f.member.id} style={{ gap: t.space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <Text variant="label" color="onSurfaceVariant">
+                {f.member.name}
+              </Text>
+              <Text variant="small" color="onSurfaceVariant">
+                {f.items.length} {f.items.length === 1 ? 'app' : 'apps'}
+              </Text>
+            </View>
+            <View
+              style={{
+                backgroundColor: t.colors.surfaceContainerLow,
+                borderRadius: t.radius.md,
+                borderWidth: 1,
+                borderColor: t.colors.outlineVariant,
+                overflow: 'hidden',
+              }}
+            >
+              {f.items.map((r, i) => {
+                const got = !!gotFrom(r.link, apps);
+                return (
+                  <Appear key={r.id} index={i}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: t.space.md,
+                        paddingHorizontal: t.space.lg,
+                        paddingVertical: 13,
+                        borderTopWidth: i === 0 ? 0 : 1,
+                        borderTopColor: t.colors.outlineVariant,
+                      }}
+                    >
+                      <AppTile uri={r.icon} name={r.name} color={r.color} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text variant="body" style={{ fontWeight: '600' }} numberOfLines={1}>
+                          {r.name}
+                        </Text>
+                        <Text variant="small" color="onSurfaceVariant" numberOfLines={1}>
+                          {got ? 'On your phone' : `Made by ${f.member.name}`}
+                        </Text>
+                      </View>
+                      {got ? (
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: t.colors.surfaceContainerHigh,
+                          }}
+                        >
+                          <MaterialCommunityIcons name="check" size={14} color={t.colors.onSurfaceVariant} />
+                          <Text variant="small" color="onSurfaceVariant">
+                            Got
+                          </Text>
+                        </View>
+                      ) : (
+                        <Press
+                          onPress={() => {
+                            haptics.tap();
+                            onGet(r);
+                          }}
+                          accessibilityLabel={`Get ${r.name}`}
+                          style={{
+                            paddingHorizontal: 16,
+                            paddingVertical: 7,
+                            borderRadius: 999,
+                            backgroundColor: t.colors.primary,
+                          }}
+                        >
+                          <Text variant="label" style={{ color: t.colors.onPrimary }}>
+                            Get
+                          </Text>
+                        </Press>
+                      )}
+                    </View>
+                  </Appear>
+                );
+              })}
+            </View>
+          </View>
+        ))}
 
-          {p.friends.map((x) => (
-            <Shelf key={x.member.id} title={x.member.name} line={x.fresh ? `${plural(x.items.length, 'app', 'apps')}, ${x.fresh} new to you` : plural(x.items.length, 'app', 'apps')}>
-              {rows(x.items, COLS).map((row, i) => (
-                <Plank
-                  key={i}
-                  cols={COLS}
-                  cells={row.map((r) => {
-                    const got = gotFrom(r.link, apps);
-                    return (
-                      <Press
-                        key={r.id}
-                        onPress={() => (got ? hatch.app.openApp(got.id) : onGet(r))}
-                        accessibilityLabel={got ? `Open ${r.name}, you have it` : `Get ${r.name} from ${x.member.name}`}
-                      >
-                        <Standing fresh={!itemsSeen(r.id)} badge={got ? <Check pop={!gotSeen(got.shareId!)} /> : <GetTag />}>
-                          <AppFace uri={r.icon} name={r.name} color={r.color} />
-                        </Standing>
-                      </Press>
-                    );
-                  })}
-                  labels={row.map((r) => (
-                    <EdgeLabel key={r.id}>{r.name}</EdgeLabel>
-                  ))}
-                />
+        {/* Your shared apps summary */}
+        {p.mine.length ? (
+          <View style={{ gap: t.space.sm }}>
+            <Text variant="label" color="onSurfaceVariant">
+              Shared by you
+            </Text>
+            <View
+              style={{
+                backgroundColor: t.colors.surfaceContainerLow,
+                borderRadius: t.radius.md,
+                borderWidth: 1,
+                borderColor: t.colors.outlineVariant,
+                overflow: 'hidden',
+              }}
+            >
+              {p.mine.map((r, i) => (
+                <View
+                  key={r.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: t.space.md,
+                    paddingHorizontal: t.space.lg,
+                    paddingVertical: 12,
+                    borderTopWidth: i === 0 ? 0 : 1,
+                    borderTopColor: t.colors.outlineVariant,
+                  }}
+                >
+                  <AppTile uri={face(r.app) ?? r.icon} name={r.name} color={r.color} />
+                  <Text variant="body" style={{ flex: 1, fontWeight: '500' }} numberOfLines={1}>
+                    {r.name}
+                  </Text>
+                  <Text variant="small" color="onSurfaceVariant">
+                    Live
+                  </Text>
+                </View>
               ))}
-            </Shelf>
-          ))}
-
-          {ready ? (
-            <Shelf title="Your plank" line={p.mine.length ? `${plural(p.mine.length, 'app', 'apps')} up. Friends can get ${p.mine.length === 1 ? 'it' : 'them'}.` : 'Nothing up yet. Pick the apps you want friends to see.'}>
-              {p.mine.length ? (
-                rows(p.mine, COLS).map((row, i) => (
-                  <Plank
-                    key={i}
-                    cols={COLS}
-                    cells={row.map((r) => (
-                      <Press key={r.id} onPress={() => hatch.app.openApp(r.app)} accessibilityLabel={`Open ${r.name}`}>
-                        <Standing fresh={!itemsSeen(r.id)}>
-                          <AppFace uri={hatch.launcher.miniApps.icon(r.app, 168) ?? r.icon} name={r.name} color={r.color} />
-                        </Standing>
-                      </Press>
-                    ))}
-                    labels={row.map((r) => (
-                      <EdgeLabel key={r.id}>{r.name}</EdgeLabel>
-                    ))}
-                  />
-                ))
-              ) : (
-                <Press onPress={onChoose} haptic="tap" accessibilityLabel="Put your apps up">
-                  <Plank cols={COLS} cells={[<Ghost key="a" />, <Ghost key="b" />, <Ghost key="c" />]} labels={[]} />
-                </Press>
-              )}
-            </Shelf>
-          ) : null}
-        </View>
+            </View>
+          </View>
+        ) : null}
       </Screen>
     </>
   );
 }
 
-/** A person's name over their plank (or planks), with one quiet line. */
-function Shelf({ title, line, children }: { title: string; line: string; children: React.ReactNode }) {
+function AppTile({ uri, name, color }: { uri: string | null; name: string; color: string | null }) {
   const t = useTheme();
+  if (uri) {
+    return (
+      <Image
+        source={{ uri }}
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 12,
+          backgroundColor: t.colors.surfaceContainerHigh,
+        }}
+      />
+    );
+  }
   return (
-    <View style={{ gap: t.space.xs }}>
-      <Text variant="title">{title}</Text>
-      <Text variant="label" color="onSurfaceVariant">
-        {line}
+    <View
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        backgroundColor: color || t.colors.surfaceContainerHigh,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text variant="title" style={{ color: '#FFFFFF' }}>
+        {(name.trim()[0] ?? '?').toUpperCase()}
       </Text>
-      <View style={{ gap: t.space.lg, marginTop: t.space.xs }}>{children}</View>
     </View>
   );
 }
 
-// ---- Choosing what goes up ------------------------------------------------------
+// ---- Choosing which apps you share -------------------------------------------
 
-function Chooser({ group, mine, apps, onDone }: { group: GroupInfo; mine: ShelvedRecord[]; apps: LocalApp[] | null; onDone: () => void }) {
+function Chooser({
+  group,
+  mine,
+  apps,
+  onDone,
+}: {
+  group: GroupInfo;
+  mine: ShelvedRecord[];
+  apps: LocalApp[] | null;
+  onDone: () => void;
+}) {
   const t = useTheme();
   const h = useHaptics();
   const db = useData(group.id);
-  const { width } = useWindowDimensions();
   useBack(onDone);
   const [busy, setBusy] = React.useState<Record<string, true>>({});
   const [problem, setProblem] = React.useState<string | null>(null);
   const own = shelvable(apps ?? []);
   const up = new Set(mine.map((r) => r.app));
-  const seen = useSeen(mine.map((r) => r.id), apps != null);
   const face = (id: string) => hatch.launcher.miniApps.icon(id, 168);
 
   const toggle = async (a: LocalApp) => {
@@ -384,81 +447,72 @@ function Chooser({ group, mine, apps, onDone }: { group: GroupInfo; mine: Shelve
     }
   };
 
-  // What stands on the plank: what is up, then what is going up now.
-  const going = own.filter((a) => busy[a.id] && !up.has(a.id));
-  const standing = [...mine.map((r) => ({ key: r.id, id: r.app, name: r.name, color: r.color, icon: face(r.app) ?? r.icon, busy: !!busy[r.app], fresh: !seen(r.id) })), ...going.map((a) => ({ key: `going_${a.id}`, id: a.id, name: a.name, color: a.color, icon: face(a.id), busy: true, fresh: false }))];
-  const cell = Math.floor((width - 2 * t.space.lg) / COLS);
-
   return (
     <>
-      <AppBar title="Your plank" onBack={onDone} />
+      <AppBar title="Share your apps" onBack={onDone} />
       <Screen footer={<Button title="Done" onPress={onDone} />}>
-        <View style={{ gap: t.space.xs, paddingTop: t.space.sm }}>
+        <View style={{ gap: 4, paddingTop: t.space.xs }}>
           <Text variant="label" color="onSurfaceVariant">
-            Up in {group.name}
+            Visible to your friends
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm }}>
-            <Text variant="hero" color="primary" style={{ fontVariant: ['tabular-nums'] }}>
-              {String(mine.length)}
-            </Text>
-            <Text variant="title" color="onSurfaceVariant" style={{ flexShrink: 1 }}>
-              {mine.length === 1 ? 'app' : 'apps'}
-            </Text>
-          </View>
-          <Text color="onSurfaceVariant">Tap an app to put it up or take it down. Friends who got it keep their copy.</Text>
+          <Text variant="hero" style={{ fontVariant: ['tabular-nums'] }}>
+            {mine.length} {mine.length === 1 ? 'app' : 'apps'}
+          </Text>
+          <Text variant="small" color="onSurfaceVariant">
+            Tap any app to share or hide it. Friends who already got it keep their copy.
+          </Text>
         </View>
 
-        <View style={{ gap: t.space.lg, marginTop: t.space.xl }}>
-          {standing.length ? (
-            rows(standing, COLS).map((row, i) => (
-              <Plank
-                key={i}
-                cols={COLS}
-                cells={row.map((s) => (
-                  <Standing key={s.key} fresh={s.fresh} busy={s.busy} badge={s.busy ? <Busy /> : undefined}>
-                    <AppFace uri={s.icon} name={s.name} color={s.color} dim={s.busy} />
-                  </Standing>
-                ))}
-                labels={row.map((s) => (
-                  <EdgeLabel key={s.key} quiet={s.busy}>
-                    {s.busy && !up.has(s.id) ? 'Going up' : s.name}
-                  </EdgeLabel>
-                ))}
-              />
-            ))
-          ) : (
-            <Plank cols={COLS} cells={[<Ghost key="a" />, <Ghost key="b" />, <Ghost key="c" />]} labels={[]} />
-          )}
-        </View>
-
-        <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.xl, marginBottom: t.space.sm }}>
-          Your apps
-        </Text>
         {apps == null ? null : !own.length ? (
           <Text color="onSurfaceVariant">No apps of yours yet. Ask Hatch for one, and it shows up here.</Text>
         ) : (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -t.space.xs }}>
-            {own.map((a) => {
+          <View
+            style={{
+              backgroundColor: t.colors.surfaceContainerLow,
+              borderRadius: t.radius.md,
+              borderWidth: 1,
+              borderColor: t.colors.outlineVariant,
+              overflow: 'hidden',
+            }}
+          >
+            {own.map((a, i) => {
               const on = up.has(a.id);
+              const working = !!busy[a.id];
               return (
                 <Press
                   key={a.id}
                   haptic={false}
                   onPress={() => void toggle(a)}
-                  accessibilityLabel={on ? `Take ${a.name} down` : `Put ${a.name} up`}
-                  style={{ width: cell, alignItems: 'center', paddingVertical: t.space.sm, gap: t.space.xs }}
+                  accessibilityLabel={on ? `Stop sharing ${a.name}` : `Share ${a.name}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: t.space.md,
+                    paddingHorizontal: t.space.lg,
+                    paddingVertical: 13,
+                    borderTopWidth: i === 0 ? 0 : 1,
+                    borderTopColor: t.colors.outlineVariant,
+                    opacity: working ? 0.55 : 1,
+                  }}
                 >
-                  <View>
-                    <AppFace uri={face(a.id)} name={a.name} color={a.color} dim={!!busy[a.id]} />
-                    {on ? (
-                      <View style={{ position: 'absolute', top: -6, right: -8 }}>
-                        <Check pop={!seen(recordId(group.me, a.id))} />
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text variant="label" color={on ? 'primary' : 'onSurface'} style={{ textAlign: 'center', paddingHorizontal: 2 }}>
+                  <AppTile uri={face(a.id)} name={a.name} color={a.color} />
+                  <Text variant="body" style={{ flex: 1, fontWeight: '500' }} numberOfLines={1}>
                     {a.name}
                   </Text>
+                  <View
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      borderWidth: on ? 0 : 2,
+                      borderColor: t.colors.outline,
+                      backgroundColor: on ? t.colors.primary : 'transparent',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {on ? <MaterialCommunityIcons name="check" size={16} color={t.colors.onPrimary} /> : null}
+                  </View>
                 </Press>
               );
             })}

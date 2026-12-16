@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Promo card for X / Open Graph. One file, two shapes:
        card.html?shape=wide    1200 x 675 (X card, og:image) -> site/assets/og.png
-       card.html?shape=square  1080 x 1080, dark                -> marketing/visuals/square.png
+       card.html?shape=square  1080 x 1080                   -> marketing/visuals/square.png
      Render: see marketing/README.md. -->
 <html lang="en">
 <head>
@@ -9,99 +9,146 @@
 <style>
   @font-face { font-family: "Bricolage"; src: url("../../site/assets/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
   :root {
-    --surface: #a0f2de; --container: #e9efec; --container-high: #dbe3df; --ink: #00382f; --muted: #005144;
-    --primary: #056b5b; --primary-container: #a0f2de; --on-primary-container: #005144;
-    --secondary: #4a635d; --tertiary: #436278;
-    --serif: "Bricolage", sans-serif;
-    --sans: "Bricolage", sans-serif;
-    --mono: "SF Mono", ui-monospace, Menlo, monospace;
-  }
-  .dark {
-    --surface: #0e1513; --container: #1b211f; --container-high: #2a312e; --ink: #dee4e0; --muted: #bec9c5;
-    --primary: #84d6c3; --primary-container: #005144; --on-primary-container: #a0f2de;
-    --secondary: #b1ccc4; --tertiary: #abcae4;
+    --surface: #070d0b;
+    --ink: #f4faf7;
+    --muted: #b0c6bf;
+    --primary: #8af5d9;
+    --secondary: #4a9688;
+    --tertiary: #7cc4ff;
+    --font: "Bricolage", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { overflow: hidden; }
-  body { background: var(--surface); color: var(--ink); -webkit-font-smoothing: antialiased; }
-  .frame { position: absolute; inset: 0; display: grid; }
+  body {
+    position: relative;
+    background:
+      radial-gradient(60% 85% at 78% 42%, rgba(28, 154, 128, 0.36) 0%, transparent 64%),
+      radial-gradient(50% 75% at 12% 95%, rgba(45, 96, 148, 0.28) 0%, transparent 65%),
+      radial-gradient(45% 55% at 30% 0%, rgba(138, 245, 217, 0.12) 0%, transparent 65%),
+      var(--surface);
+    color: var(--ink);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(138, 245, 217, 0.04) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(138, 245, 217, 0.04) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(80% 85% at 50% 45%, #000 25%, transparent 100%);
+    -webkit-mask-image: radial-gradient(80% 85% at 50% 45%, #000 25%, transparent 100%);
+  }
+  .frame { position: absolute; inset: 0; display: grid; z-index: 1; }
   .words { align-self: center; }
-  .mark { font-family: var(--sans); font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 0.4em; letter-spacing: -0.02em; }
-  .mark svg { width: 0.95em; height: 1.3em; color: var(--primary); } /* the Crack mark, design/logo/01-crack */
-  .mark b, .facts b { font-weight: normal; color: var(--primary); }
-  h1 { font-family: var(--serif); font-weight: 750; font-stretch: 88%; line-height: 0.92; margin: 0.2em 0 0.3em; letter-spacing: -0.028em; word-spacing: 0.04em; }
+  .mark { font-weight: 740; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45em; letter-spacing: -0.025em; }
+  .mark svg { width: 0.95em; height: 1.3em; color: var(--primary); filter: drop-shadow(0 0 12px rgba(138, 245, 217, 0.45)); }
+  h1 { font-weight: 760; font-stretch: 89%; line-height: 0.93; margin: 0.24em 0 0.28em; letter-spacing: -0.03em; word-spacing: 0.03em; }
   h1 span { display: block; }
-  .pitch { font-family: var(--serif); line-height: 1.3; }
-  .facts { font-family: var(--sans); font-weight: 600; color: var(--muted); margin-top: 1.4em; }
-  .stage { position: relative; align-self: center; justify-self: stretch; border-radius: 44px; background: radial-gradient(120% 60% at 15% 10%, #1d5a50 0%, transparent 60%), radial-gradient(90% 55% at 95% 55%, #2b4a66 0%, transparent 65%), #0e1513; border: 10px solid #1a1d1c; color: #dee4e0; --container-high: #252b29; --primary: #84d6c3; --secondary: #b1ccc4; --tertiary: #abcae4; --primary-container: #6e3800; --on-primary-container: #ffdcc2; }
+  h1 span:last-child {
+    background: linear-gradient(100deg, #8af5d9 0%, #d4fff2 55%, #8fd3ff 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .pitch { line-height: 1.38; color: var(--muted); font-weight: 480; }
+  .facts {
+    display: inline-flex; align-items: center; gap: 0.6em;
+    font-weight: 640; color: var(--primary); margin-top: 1.45em;
+    padding: 0.42em 0.95em; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.09);
+    border: 1px solid rgba(138, 245, 217, 0.24);
+  }
+  .stage {
+    position: relative; align-self: center; justify-self: stretch;
+    border-radius: 46px;
+    background:
+      radial-gradient(120% 60% at 15% 10%, #1d5a50 0%, transparent 60%),
+      radial-gradient(90% 55% at 95% 55%, #2b4a66 0%, transparent 65%),
+      #0b1210;
+    border: 10px solid #161d1b;
+    box-shadow:
+      0 0 0 1px rgba(138, 245, 217, 0.26),
+      0 38px 80px -20px rgba(0, 0, 0, 0.8),
+      0 0 90px -24px rgba(138, 245, 217, 0.35);
+    color: #eef5f2;
+    --container-high: rgba(34, 44, 41, 0.92);
+    --primary-container: #1f4d1a; --on-primary-container: #c5f0b8;
+  }
   .icon { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
-  .tile { border-radius: 50%; background: var(--primary-container); color: var(--on-primary-container); display: grid; place-items: center; margin: 0 auto 10px; }
-  .tile svg { width: 45%; height: 45%; }
-  .name { font-family: var(--sans); }
-  .bar { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 999px; background: var(--container-high); overflow: hidden; }
+  .tile {
+    border-radius: 26%;
+    overflow: hidden;
+    background: #0d1311;
+    display: grid; place-items: center; margin: 0 auto 12px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 36px -12px rgba(0, 0, 0, 0.78);
+  }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .name { font-weight: 600; color: #e2ede8; }
+  .bar {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    border-radius: 999px; background: var(--container-high);
+    border: 1px solid rgba(138, 245, 217, 0.22);
+    overflow: hidden;
+  }
   .bar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .bar span { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--sans); }
+  .bar span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 560; color: #eef7f4; }
 
   /* wide: 1200 x 675 */
   .wide { width: 1200px; height: 675px; }
-  .wide .frame { grid-template-columns: 1fr 400px; gap: 64px; padding: 72px 80px; }
-  .wide .mark { font-size: 30px; }
-  .wide h1 { font-size: 118px; }
-  .wide .pitch { font-size: 30px; max-width: 17em; }
-  .wide .facts { font-size: 18px; }
+  .wide .frame { grid-template-columns: 1fr 395px; gap: 60px; padding: 66px 78px; }
+  .wide .mark { font-size: 28px; }
+  .wide h1 { font-size: 114px; }
+  .wide .pitch { font-size: 27px; max-width: 18em; }
+  .wide .facts { font-size: 17px; }
   .wide .stage { height: 100%; }
-  .wide .icon { top: 128px; }
-  .wide .tile { width: 104px; height: 104px; }
+  .wide .icon { top: 122px; }
+  .wide .tile { width: 108px; height: 108px; }
   .wide .name { font-size: 20px; }
-  .wide .bar { bottom: 40px; width: 344px; height: 72px; }
-  .wide .bar span { font-size: 18px; }
+  .wide .bar { bottom: 38px; width: 336px; height: 74px; }
+  .wide .bar span { font-size: 16px; padding: 0 20px; text-align: center; }
 
   /* square: 1080 x 1080 */
   .square { width: 1080px; height: 1080px; }
-  .square .frame { grid-template-columns: 1fr 330px; gap: 48px; padding: 88px 80px; }
-  .square .mark { font-size: 34px; }
-  .square h1 { font-size: 118px; }
-  .square .pitch { font-size: 32px; max-width: 12em; }
-  .square .facts { font-size: 20px; }
+  .square .frame { grid-template-columns: 1fr 330px; gap: 48px; padding: 88px 76px; }
+  .square .mark { font-size: 32px; }
+  .square h1 { font-size: 112px; }
+  .square .pitch { font-size: 29px; max-width: 13em; }
+  .square .facts { font-size: 18px; }
   .square .stage { height: 640px; }
-  .square .icon { top: 70px; }
+  .square .icon { top: 96px; }
   .square .tile { width: 112px; height: 112px; }
   .square .name { font-size: 22px; }
-  .square .bar { bottom: 40px; width: 280px; height: 64px; }
-  .square .bar span { font-size: 17px; }
+  .square .bar { bottom: 40px; width: 278px; height: 68px; }
+  .square .bar span { font-size: 15px; padding: 0 16px; text-align: center; }
 </style>
 </head>
 <body>
 <div class="frame">
   <div class="words">
     <div class="mark"><svg viewBox="31 22 46 63"><defs><clipPath id="lo01-crackml"><path d="M24 50.6 L24.62 50.28 L25.25 49.98 L25.88 49.7 L26.5 49.44 L27.12 49.2 L27.75 48.99 L28.38 48.81 L29 48.66 L29.62 48.55 L30.25 48.46 L30.88 48.41 L31.5 48.4 L32.12 48.42 L32.75 48.47 L33.38 48.56 L34 48.68 L34.62 48.84 L35.25 49.02 L35.88 49.23 L36.5 49.47 L37.12 49.74 L37.75 50.02 L38.38 50.33 L39 50.65 L39.62 50.98 L40.25 51.32 L40.88 51.67 L41.5 52.03 L42.12 52.38 L42.75 52.73 L43.38 53.07 L44 53.4 L44.62 53.72 L45.25 54.02 L45.88 54.3 L46.5 54.56 L47.12 54.8 L47.75 55.01 L48.38 55.19 L49 55.34 L49.62 55.45 L50.25 55.54 L50.88 55.59 L51.5 55.6 L52.12 55.58 L52.75 55.53 L53.38 55.44 L54 55.32 L54.62 55.16 L55.25 54.98 L55.88 54.77 L56.5 54.53 L57.12 54.26 L57.75 53.98 L58.38 53.67 L59 53.35 L59.62 53.02 L60.25 52.68 L60.88 52.33 L61.5 51.97 L62.12 51.62 L62.75 51.27 L63.38 50.93 L64 50.6 L64.62 50.28 L65.25 49.98 L65.88 49.7 L66.5 49.44 L67.12 49.2 L67.75 48.99 L68.38 48.81 L69 48.66 L69.62 48.55 L70.25 48.46 L70.88 48.41 L71.5 48.4 L72.12 48.42 L72.75 48.47 L73.38 48.56 L74 48.68 L74.62 48.84 L75.25 49.02 L75.88 49.23 L76.5 49.47 L77.12 49.74 L77.75 50.02 L78.38 50.33 L79 50.65 L79.62 50.98 L80.25 51.32 L80.88 51.67 L81.5 52.03 L82.12 52.38 L82.75 52.73 L83.38 53.07 L84 53.4 L84 110 L24 110 Z"/></clipPath><clipPath id="hi01-crackml"><path d="M24 50.6 L24.62 50.28 L25.25 49.98 L25.88 49.7 L26.5 49.44 L27.12 49.2 L27.75 48.99 L28.38 48.81 L29 48.66 L29.62 48.55 L30.25 48.46 L30.88 48.41 L31.5 48.4 L32.12 48.42 L32.75 48.47 L33.38 48.56 L34 48.68 L34.62 48.84 L35.25 49.02 L35.88 49.23 L36.5 49.47 L37.12 49.74 L37.75 50.02 L38.38 50.33 L39 50.65 L39.62 50.98 L40.25 51.32 L40.88 51.67 L41.5 52.03 L42.12 52.38 L42.75 52.73 L43.38 53.07 L44 53.4 L44.62 53.72 L45.25 54.02 L45.88 54.3 L46.5 54.56 L47.12 54.8 L47.75 55.01 L48.38 55.19 L49 55.34 L49.62 55.45 L50.25 55.54 L50.88 55.59 L51.5 55.6 L52.12 55.58 L52.75 55.53 L53.38 55.44 L54 55.32 L54.62 55.16 L55.25 54.98 L55.88 54.77 L56.5 54.53 L57.12 54.26 L57.75 53.98 L58.38 53.67 L59 53.35 L59.62 53.02 L60.25 52.68 L60.88 52.33 L61.5 51.97 L62.12 51.62 L62.75 51.27 L63.38 50.93 L64 50.6 L64.62 50.28 L65.25 49.98 L65.88 49.7 L66.5 49.44 L67.12 49.2 L67.75 48.99 L68.38 48.81 L69 48.66 L69.62 48.55 L70.25 48.46 L70.88 48.41 L71.5 48.4 L72.12 48.42 L72.75 48.47 L73.38 48.56 L74 48.68 L74.62 48.84 L75.25 49.02 L75.88 49.23 L76.5 49.47 L77.12 49.74 L77.75 50.02 L78.38 50.33 L79 50.65 L79.62 50.98 L80.25 51.32 L80.88 51.67 L81.5 52.03 L82.12 52.38 L82.75 52.73 L83.38 53.07 L84 53.4 L84 -2 L24 -2 Z" transform="translate(0 -4.0)"/></clipPath></defs><g clip-path="url(#lo01-crackml)"><path d="M75 57 L75.08 57.96 L75.14 58.92 L75.17 59.87 L75.17 60.83 L75.15 61.78 L75.1 62.72 L75.02 63.65 L74.91 64.58 L74.77 65.5 L74.61 66.41 L74.42 67.3 L74.2 68.19 L73.95 69.06 L73.67 69.91 L73.37 70.75 L73.04 71.57 L72.68 72.38 L72.29 73.16 L71.87 73.93 L71.43 74.68 L70.96 75.4 L70.47 76.1 L69.95 76.78 L69.41 77.44 L68.84 78.07 L68.25 78.67 L67.64 79.25 L67.01 79.8 L66.36 80.32 L65.68 80.82 L64.99 81.28 L64.28 81.72 L63.56 82.12 L62.81 82.5 L62.06 82.84 L61.29 83.15 L60.51 83.43 L59.72 83.68 L58.92 83.9 L58.11 84.08 L57.3 84.23 L56.48 84.35 L55.65 84.43 L54.83 84.48 L54 84.5 L53.17 84.48 L52.35 84.43 L51.52 84.35 L50.7 84.23 L49.89 84.08 L49.08 83.9 L48.28 83.68 L47.49 83.43 L46.71 83.15 L45.94 82.84 L45.19 82.5 L44.44 82.12 L43.72 81.72 L43.01 81.28 L42.32 80.82 L41.64 80.32 L40.99 79.8 L40.36 79.25 L39.75 78.67 L39.16 78.07 L38.59 77.44 L38.05 76.78 L37.53 76.1 L37.04 75.4 L36.57 74.68 L36.13 73.93 L35.71 73.16 L35.32 72.38 L34.96 71.57 L34.63 70.75 L34.33 69.91 L34.05 69.06 L33.8 68.19 L33.58 67.3 L33.39 66.41 L33.23 65.5 L33.09 64.58 L32.98 63.65 L32.9 62.72 L32.85 61.78 L32.83 60.83 L32.83 59.87 L32.86 58.92 L32.92 57.96 L33 57 L33.11 56.04 L33.24 55.08 L33.4 54.13 L33.58 53.17 L33.79 52.22 L34.01 51.28 L34.26 50.35 L34.54 49.42 L34.83 48.5 L35.14 47.59 L35.48 46.7 L35.83 45.81 L36.2 44.94 L36.59 44.09 L37 43.25 L37.42 42.43 L37.86 41.62 L38.31 40.84 L38.78 40.07 L39.26 39.32 L39.75 38.6 L40.26 37.9 L40.78 37.22 L41.31 36.56 L41.85 35.93 L42.4 35.33 L42.95 34.75 L43.52 34.2 L44.1 33.68 L44.68 33.18 L45.27 32.72 L45.87 32.28 L46.47 31.88 L47.08 31.5 L47.69 31.16 L48.31 30.85 L48.93 30.57 L49.56 30.32 L50.19 30.1 L50.82 29.92 L51.45 29.77 L52.09 29.65 L52.73 29.57 L53.36 29.52 L54 29.5 L54.64 29.52 L55.27 29.57 L55.91 29.65 L56.55 29.77 L57.18 29.92 L57.81 30.1 L58.44 30.32 L59.07 30.57 L59.69 30.85 L60.31 31.16 L60.92 31.5 L61.53 31.88 L62.13 32.28 L62.73 32.72 L63.32 33.18 L63.9 33.68 L64.48 34.2 L65.05 34.75 L65.6 35.33 L66.15 35.93 L66.69 36.56 L67.22 37.22 L67.74 37.9 L68.25 38.6 L68.74 39.32 L69.22 40.07 L69.69 40.84 L70.14 41.62 L70.58 42.43 L71 43.25 L71.41 44.09 L71.8 44.94 L72.17 45.81 L72.52 46.7 L72.86 47.59 L73.17 48.5 L73.46 49.42 L73.74 50.35 L73.99 51.28 L74.21 52.22 L74.42 53.17 L74.6 54.13 L74.76 55.08 L74.89 56.04 Z" fill="currentColor"/></g><g transform="rotate(-13 33 52) translate(0 -4.0)"><g clip-path="url(#hi01-crackml)" transform="translate(0 4.0)"><path d="M75 57 L75.08 57.96 L75.14 58.92 L75.17 59.87 L75.17 60.83 L75.15 61.78 L75.1 62.72 L75.02 63.65 L74.91 64.58 L74.77 65.5 L74.61 66.41 L74.42 67.3 L74.2 68.19 L73.95 69.06 L73.67 69.91 L73.37 70.75 L73.04 71.57 L72.68 72.38 L72.29 73.16 L71.87 73.93 L71.43 74.68 L70.96 75.4 L70.47 76.1 L69.95 76.78 L69.41 77.44 L68.84 78.07 L68.25 78.67 L67.64 79.25 L67.01 79.8 L66.36 80.32 L65.68 80.82 L64.99 81.28 L64.28 81.72 L63.56 82.12 L62.81 82.5 L62.06 82.84 L61.29 83.15 L60.51 83.43 L59.72 83.68 L58.92 83.9 L58.11 84.08 L57.3 84.23 L56.48 84.35 L55.65 84.43 L54.83 84.48 L54 84.5 L53.17 84.48 L52.35 84.43 L51.52 84.35 L50.7 84.23 L49.89 84.08 L49.08 83.9 L48.28 83.68 L47.49 83.43 L46.71 83.15 L45.94 82.84 L45.19 82.5 L44.44 82.12 L43.72 81.72 L43.01 81.28 L42.32 80.82 L41.64 80.32 L40.99 79.8 L40.36 79.25 L39.75 78.67 L39.16 78.07 L38.59 77.44 L38.05 76.78 L37.53 76.1 L37.04 75.4 L36.57 74.68 L36.13 73.93 L35.71 73.16 L35.32 72.38 L34.96 71.57 L34.63 70.75 L34.33 69.91 L34.05 69.06 L33.8 68.19 L33.58 67.3 L33.39 66.41 L33.23 65.5 L33.09 64.58 L32.98 63.65 L32.9 62.72 L32.85 61.78 L32.83 60.83 L32.83 59.87 L32.86 58.92 L32.92 57.96 L33 57 L33.11 56.04 L33.24 55.08 L33.4 54.13 L33.58 53.17 L33.79 52.22 L34.01 51.28 L34.26 50.35 L34.54 49.42 L34.83 48.5 L35.14 47.59 L35.48 46.7 L35.83 45.81 L36.2 44.94 L36.59 44.09 L37 43.25 L37.42 42.43 L37.86 41.62 L38.31 40.84 L38.78 40.07 L39.26 39.32 L39.75 38.6 L40.26 37.9 L40.78 37.22 L41.31 36.56 L41.85 35.93 L42.4 35.33 L42.95 34.75 L43.52 34.2 L44.1 33.68 L44.68 33.18 L45.27 32.72 L45.87 32.28 L46.47 31.88 L47.08 31.5 L47.69 31.16 L48.31 30.85 L48.93 30.57 L49.56 30.32 L50.19 30.1 L50.82 29.92 L51.45 29.77 L52.09 29.65 L52.73 29.57 L53.36 29.52 L54 29.5 L54.64 29.52 L55.27 29.57 L55.91 29.65 L56.55 29.77 L57.18 29.92 L57.81 30.1 L58.44 30.32 L59.07 30.57 L59.69 30.85 L60.31 31.16 L60.92 31.5 L61.53 31.88 L62.13 32.28 L62.73 32.72 L63.32 33.18 L63.9 33.68 L64.48 34.2 L65.05 34.75 L65.6 35.33 L66.15 35.93 L66.69 36.56 L67.22 37.22 L67.74 37.9 L68.25 38.6 L68.74 39.32 L69.22 40.07 L69.69 40.84 L70.14 41.62 L70.58 42.43 L71 43.25 L71.41 44.09 L71.8 44.94 L72.17 45.81 L72.52 46.7 L72.86 47.59 L73.17 48.5 L73.46 49.42 L73.74 50.35 L73.99 51.28 L74.21 52.22 L74.42 53.17 L74.6 54.13 L74.76 55.08 L74.89 56.04 Z" fill="currentColor"/></g></g></svg>Hatch</div>
-    <h1><span>Say it.</span><span>It's an app.</span></h1>
-    <p class="pitch">A home screen for Android that makes the little apps you ask for.</p>
+    <h1><span>Your phone.</span><span>Your way.</span></h1>
+    <p class="pitch">Every other phone ships finished. Hatch rebuilds itself when you ask.</p>
     <p class="facts">hatch.mempoolsurfer.com</p>
   </div>
   <div class="stage">
     <div class="icon">
-      <div class="tile"><b style="font-family:var(--sans);font-size:2.6em;font-weight:700">%</b></div>
-      <div class="name">Tip Splitter</div>
+      <div class="tile"><img src="../../site/assets/real/icons/gym.svg" alt="Gym"></div>
+      <div class="name">Gym</div>
     </div>
-    <div class="bar"><canvas id="wave"></canvas><span>Make me a tip splitter</span></div>
+    <div class="bar"><canvas id="wave"></canvas><span>Log my workouts. &lsquo;Same again&rsquo; repeats my last set.</span></div>
   </div>
 </div>
 <script>
 var q = new URLSearchParams(location.search);
 var shape = q.get('shape') === 'square' ? 'square' : 'wide';
-document.documentElement.className = shape + (q.get('theme') === 'dark' ? ' dark' : '');
+document.documentElement.className = shape;
 document.body.className = shape;
-/* The Hatch bar wave (site/index.html, design/DESIGN.md 5.2), one still frame
-   along the pill's lower edge. */
 var c = document.getElementById('wave'), x = c.getContext('2d');
 var cs = getComputedStyle(document.documentElement);
 var W = c.clientWidth, H = c.clientHeight, d = 2;
 c.width = W * d; c.height = H * d; x.scale(d, d);
-[{ c: '--secondary', a: 0.45, k: 0.9, amp: 0.5, ph: 4.2, w: 2 },
- { c: '--tertiary', a: 0.7, k: 2.2, amp: 0.7, ph: 2.1, w: 2 },
- { c: '--primary', a: 1, k: 1.5, amp: 1, ph: 0, w: 2.5 }].forEach(function (l) {
-  var w = W - 48, cy = H * 0.8, A = H * 0.1;
+[{ c: '--secondary', a: 0.55, k: 0.9, amp: 0.5, ph: 4.2, w: 2 },
+ { c: '--tertiary', a: 0.72, k: 2.2, amp: 0.7, ph: 2.1, w: 2 },
+ { c: '--primary', a: 1, k: 1.5, amp: 1, ph: 0, w: 2.6 }].forEach(function (l) {
+  var w = W - 48, cy = H * 0.82, A = H * 0.1;
   x.beginPath();
   for (var i = 0; i <= w; i += 2) {
     var e = Math.pow(Math.sin(Math.PI * i / w), 1.5);
@@ -109,7 +156,7 @@ c.width = W * d; c.height = H * d; x.scale(d, d);
     if (i) x.lineTo(24 + i, y); else x.moveTo(24 + i, y);
   }
   x.strokeStyle = cs.getPropertyValue(l.c).trim();
-  x.globalAlpha = l.a * 0.6; x.lineWidth = l.w; x.lineCap = 'round'; x.stroke();
+  x.globalAlpha = l.a * 0.72; x.lineWidth = l.w; x.lineCap = 'round'; x.stroke();
 });
 </script>
 </body>

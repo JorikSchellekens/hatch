@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>With friends, no server</title>
+<meta name="description" content="Share a Hatch app as a link, sync a flat's chores without an account, and trade apps with friends in Swapshop. No company server in the middle.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Hatch">
+<meta property="og:title" content="With friends, no server">
+<meta property="og:description" content="Share a Hatch app as a link, sync a flat's chores without an account, and trade apps with friends in Swapshop. No company server in the middle.">
+<meta property="og:url" content="https://hatch.mempoolsurfer.com/blog/with-friends-no-server/">
+<meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="675">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="With friends, no server">
+<meta name="twitter:description" content="Share a Hatch app as a link, sync a flat's chores without an account, and trade apps with friends in Swapshop. No company server in the middle.">
+<meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
+<meta name="theme-color" content="#070d0b">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body class="page">
+<nav class="nav">
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="/blog/">Blog</a> <a class="small hi" href="/#get">Get Hatch</a></span>
+</nav>
+  <header class="top">
+    <div class="top-inner">
+      <a class="crumb" href="/blog/">&larr; All notes</a>
+      <h1>With friends, no server</h1>
+      <p class="when">14 December 2026 &middot; Jorik Schellekens</p>
+    </div>
+  </header>
+  <main>
+  <article>
+
+    <p class="lead">Almost every useful app for a small group of people is ruined by the same thing: everyone has to install a bloated store app, create an account, verify an email, and hand their data to a company that will put a paywall in front of it six months later.</p>
+
+    <p>Split costs on a weekend trip. Track whose turn it is to take the bins out. Keep a shopping list for the house. Organise ten spots for Thursday 5-a-side. Run a private chat just for Saturday's party. None of these need a startup, a cloud database or a monthly subscription.</p>
+
+    <p>In Hatch, group apps work peer-to-peer. The data lives on your phones, syncs directly between the people in the group, and never touches a Hatch server.</p>
+
+    <h2>Share an app like a link</h2>
+    <p>When you make an app on Hatch, sharing it is a single link you can drop into any chat. When a friend taps it, their phone fetches the app straight from yours and asks one plain question: "Sam shared Chores. Add it?"</p>
+
+    <p>If they say yes, it lands on their home screen, and future improvements you make to the app can follow automatically. If you ever want to pull it back, tap Stop sharing.</p>
+
+    <ul class="prompts">
+      <li>&ldquo;A chores rota for our flat, turns rotate every week.&rdquo;</li>
+      <li>&ldquo;Split costs on our Lisbon trip.&rdquo;</li>
+      <li>&ldquo;Who's in for football on Thursday? Ten spots.&rdquo;</li>
+      <li>&ldquo;A chat just for Saturday's party. Expire it on Sunday night.&rdquo;</li>
+    </ul>
+
+    <p>That last line is real, too: Hatch apps can have an expiry time. Make a one-off app for a trip, a wedding or a house party, and let it tidy itself off your home screen once the weekend is over (and if you change your mind, Bring back restores it).</p>
+
+    <h2>Swapshop: a tiny app store for your friends</h2>
+    <p>Sending links one by one works when you know someone wants an app. It misses the fun part: browsing what your friends have been making on their phones.</p>
+
+    <p>So Hatch ships with <b>Swapshop</b> built in. You open a shop for a group (your flat, your family, a few friends), invite them with a QR code or link, and everyone gets a plank. Put up whichever apps you want to share on your plank. Your friends open Swapshop, see what you made, and tap Get to add it straight to their home screen through Hatch's own Add it? prompt.</p>
+
+    <p>No app store review, no developer account, no public feed chasing strangers' clicks. Just a shelf of things the people you actually know built for themselves.</p>
+
+    <h2>Safe when it comes from someone else</h2>
+    <p>Running code from another person's phone has to be safe by default, even when that person is your friend.</p>
+
+    <p>Every app you receive from someone else arrives locked. It runs in its own isolated runtime, separate from your own apps, with camera, microphone, location, Bluetooth, contacts, calendar, clipboard and files outside its own folder switched off until you explicitly allow each one. A received app can never run commands in the phone's shell. And if someone sends you their whole home screen, Hatch never switches silently: you choose whether to try it, its old permissions are cleared, and Go back returns yours.</p>
+
+    <div class="callout">
+      <h3>The honest trade-off of no server</h3>
+      <p>Because there is no central server sitting in the middle holding a copy of your group's data, shared apps sync whenever people in the group are online together. For a flat's shopping list, a trip splitter or a Swapshop shelf, that works naturally: open the app, it catches up with whoever is awake, and everything stays local.</p>
+      <p>It is not meant to replace global social networks. It is meant for the fifty small things you do with five people you actually see.</p>
+    </div>
+
+    <p>Chores, Trip Split, Shopping List, Group Chat and Swapshop all ship with Hatch so you can try peer-to-peer apps right away, or ask the bar to reshape any of them to fit your group.</p>
+
+    <p><a href="/download/">Download Hatch</a> &middot; <a href="https://github.com/JorikSchellekens/hatch">Read the code</a></p>
+
+    <aside class="more-notes">
+      <h2>More notes</h2>
+      <ul>
+        <li><a href="/blog/a-phone-you-change-by-asking/">Hatch: a phone you change by asking<span>Why every other phone ships finished, and what changes when you put a bar at the bottom of Android.</span></a></li>
+        <li><a href="/blog/almost-everything-is-a-default/">Almost everything is a default<span>Why Hatch's own home screen, drawer and bar are editable too, and how updates merge without wiping your changes.</span></a></li>
+      </ul>
+    </aside>
+  </article>
+  </main>
+<footer class="foot">
+  <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
+  <div class="links">
+    <a href="/blog/">Blog</a>
+    <a href="/download/">Download</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -5,21 +5,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hatch: your phone, your way</title>
-<meta name="description" content="The most modern user experience in the world. Hatch is an Android phone that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
+<meta name="description" content="Every other phone ships finished. Hatch is an Android phone that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hatch">
 <meta property="og:title" content="Hatch: your phone, your way">
-<meta property="og:description" content="The most modern user experience in the world: a phone that rebuilds itself when you ask.">
+<meta property="og:description" content="Every other phone ships finished. Hatch is an Android phone that rebuilds itself when you ask.">
 <meta property="og:url" content="https://hatch.mempoolsurfer.com/">
 <meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="Hatch: say it, it's an app.">
+<meta property="og:image:alt" content="Hatch: your phone, your way. Every other phone ships finished.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hatch: your phone, your way">
-<meta name="twitter:description" content="The most modern user experience in the world: a phone that rebuilds itself when you ask.">
+<meta name="twitter:description" content="Every other phone ships finished. Hatch is an Android phone that rebuilds itself when you ask.">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
-<meta name="theme-color" content="#a0f2de">
+<meta name="theme-color" content="#070d0b">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -28,133 +28,601 @@
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="stylesheet" href="/assets/phone.css">
 <style>
-  h1, h2 { font-weight: 750; letter-spacing: -0.028em; word-spacing: 0.04em; line-height: 0.92; margin: 0; font-stretch: 88%; }
-  .line { font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.4; margin: 1.1rem 0 0; max-width: 22em; }
+  h1, h2 { font-weight: 760; letter-spacing: -0.03em; word-spacing: 0.03em; line-height: 0.93; margin: 0; font-stretch: 89%; }
+  .line { font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.48; margin: 1.2rem 0 0; max-width: 26em; }
 
+  /* ---------- obsidian flagship hero ---------- */
   .hero {
     position: relative; overflow: hidden;
-    background: var(--mint); color: var(--deep);
-    min-height: min(100svh, 980px);
-    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    align-items: center; gap: 2rem;
-    padding: 6.5rem clamp(1.25rem, 5vw, 5rem) 4rem;
+    background:
+      radial-gradient(65% 80% at 78% 36%, rgba(28, 154, 128, 0.34) 0%, transparent 62%),
+      radial-gradient(50% 70% at 14% 92%, rgba(45, 96, 148, 0.26) 0%, transparent 65%),
+      radial-gradient(40% 50% at 45% 0%, rgba(138, 245, 217, 0.1) 0%, transparent 65%),
+      var(--night);
+    color: #f2f7f4;
+    min-height: min(100svh, 960px);
+    display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    align-items: center; gap: 2.5rem;
+    padding: 7.5rem clamp(1.25rem, 6vw, 5.5rem) 4.5rem;
+    border-bottom: 1px solid rgba(138, 245, 217, 0.12);
   }
-  .hero .words { position: relative; z-index: 1; }
-  .hero h1 { font-size: clamp(4.2rem, 10.5vw, 10.5rem); }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(138, 245, 217, 0.035) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(138, 245, 217, 0.035) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(75% 85% at 50% 42%, #000 20%, transparent 100%);
+    -webkit-mask-image: radial-gradient(75% 85% at 50% 42%, #000 20%, transparent 100%);
+  }
+  .hero .words { position: relative; z-index: 2; }
+  .hero .kick {
+    display: inline-flex; align-items: center; gap: 0.55rem;
+    font-weight: 620; font-size: 0.9rem; letter-spacing: 0.01em;
+    padding: 0.42rem 0.95rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.09);
+    border: 1px solid rgba(138, 245, 217, 0.24);
+    color: var(--mint); margin-bottom: 1.65rem;
+  }
+  .hero .kick::before {
+    content: ""; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--mint); box-shadow: 0 0 12px var(--mint);
+    animation: pulse 2.6s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.82); } }
+  .hero h1 { font-size: clamp(4rem, 10vw, 9.6rem); color: #f6fbf9; }
   .hero h1 span { display: block; }
-  .hero .line { font-size: clamp(1.25rem, 2vw, 1.6rem); max-width: 19em; margin-top: 1.6rem; }
-  .hero .cta { margin-top: 2.2rem; }
-  .hero .phone-wrap { justify-self: center; z-index: 1; }
-  .hero-wave { position: absolute; left: 0; bottom: 0; height: 46%; width: 100%; pointer-events: none; }
+  .hero h1 span:last-child {
+    background: linear-gradient(100deg, #8af5d9 0%, #d4fff2 55%, #8fd3ff 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero .line { font-size: clamp(1.2rem, 1.85vw, 1.48rem); max-width: 21em; margin-top: 1.6rem; color: #b7cbc4; }
+  .hero .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem; margin-top: 2.3rem; }
+  .hero .phone-wrap { justify-self: center; z-index: 2; position: relative; }
+  .hero .phone-wrap::before {
+    content: ""; position: absolute; inset: -14%; border-radius: 50%; z-index: -1; pointer-events: none;
+    background: radial-gradient(circle, rgba(138, 245, 217, 0.26) 0%, rgba(56, 138, 178, 0.14) 45%, transparent 72%);
+    filter: blur(24px);
+  }
+  .hero-wave { position: absolute; left: 0; bottom: 0; height: 48%; width: 100%; pointer-events: none; z-index: 1; }
 
+  /* ---------- beats & sections ---------- */
   .beat {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center; gap: clamp(2rem, 6vw, 6rem);
-    padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem);
+    align-items: center; gap: clamp(2.5rem, 6vw, 6.5rem);
+    padding: clamp(5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem);
   }
-  .beat h2 { font-size: clamp(3rem, 7vw, 6.4rem); }
+  .beat h2 { font-size: clamp(2.8rem, 6.4vw, 5.8rem); }
   .beat .phone-wrap, .beat .pair { justify-self: center; }
   .beat.flip .words { order: 2; }
   .beat .said {
-    display: inline-block; margin-top: 1.6rem;
-    font-size: clamp(1.05rem, 1.4vw, 1.2rem); font-weight: 550;
-    padding: 0.55rem 1rem 0.6rem; border-radius: 999px;
-    background: rgba(5, 107, 91, 0.1);
+    display: inline-block; margin-top: 1.65rem;
+    font-size: clamp(1rem, 1.35vw, 1.15rem); font-weight: 600;
+    padding: 0.6rem 1.15rem 0.64rem; border-radius: 999px;
+    background: rgba(11, 122, 104, 0.1); border: 1px solid rgba(11, 122, 104, 0.18);
+    color: var(--deep);
   }
-  .saids { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.6rem; }
+  .saids { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 1.65rem; }
   .saids .said { margin-top: 0; }
   .paper { background: var(--paper); color: var(--ink); }
-  .night { background: var(--night); color: #dee4e0; }
-  .night .said { background: #252b29; color: var(--mint); }
-  .skyb { background: var(--sky); color: #001e30; }
-  .mintb { background: var(--mint); color: var(--deep); }
-  .navr { display: flex; gap: 0.5rem; }
+  .paper .line { color: var(--soft); }
+  .night {
+    background:
+      radial-gradient(60% 70% at 85% 20%, rgba(22, 114, 96, 0.18) 0%, transparent 65%),
+      var(--night);
+    color: #e4eeea;
+    border-top: 1px solid rgba(138, 245, 217, 0.08);
+    border-bottom: 1px solid rgba(138, 245, 217, 0.08);
+  }
+  .night .line { color: #a9bdb6; }
+  .night .said { background: rgba(138, 245, 217, 0.1); border-color: rgba(138, 245, 217, 0.24); color: var(--mint); }
+  .skyb {
+    background: linear-gradient(180deg, #e4f3ff 0%, #d4ecff 100%);
+    color: #062135;
+  }
+  .skyb .said { background: rgba(6, 33, 53, 0.08); border-color: rgba(6, 33, 53, 0.14); color: #062135; }
+  .mintb {
+    background: linear-gradient(160deg, #a7f6e2 0%, #83eed2 100%);
+    color: var(--deep);
+  }
+  .mintb .said { background: rgba(2, 43, 35, 0.1); border-color: rgba(2, 43, 35, 0.16); color: var(--deep); }
   .pair { display: flex; gap: clamp(0.8rem, 2.5vw, 1.6rem); }
 
-  .get {
-    background: var(--deep); color: var(--mint);
-    padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem) clamp(3.5rem, 7vw, 5rem);
-    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 3rem 4rem; align-items: end;
+  /* ---------- manifesto ---------- */
+  .manifesto {
+    background:
+      radial-gradient(55% 60% at 15% 15%, rgba(20, 120, 102, 0.16) 0%, transparent 65%),
+      var(--night-2);
+    color: #e4eeea;
+    padding: clamp(5.5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem);
+    border-bottom: 1px solid rgba(138, 245, 217, 0.1);
   }
-  .get h2 { font-size: clamp(3.4rem, 9vw, 8rem); color: var(--mint); }
-  .get .cta { margin-top: 2rem; }
-  .get .build { margin: 1rem 0 0; font-size: 0.98rem; color: #84d6c3; min-height: 1.5em; }
-  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.1rem; counter-reset: s; }
-  .steps li { display: grid; grid-template-columns: 2.4rem 1fr; gap: 0.8rem; align-items: baseline; font-size: 1.1rem; line-height: 1.4; counter-increment: s; color: #dff7f0; }
-  .steps li::before { content: counter(s); font-weight: 750; font-size: 1.6rem; line-height: 1; color: var(--mint); }
-  .needs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0 0; padding: 0; list-style: none; }
-  .needs li { font-size: 0.98rem; padding: 0.5rem 0.95rem; border-radius: 999px; border: 1px solid rgba(160, 242, 222, 0.35); color: #cfeee6; }
-  .qr { display: flex; align-items: center; gap: 1rem; margin-top: 2rem; color: #cfeee6; font-size: 0.95rem; max-width: 22rem; }
-  .qr .tile { width: 7.2rem; height: 7.2rem; padding: 0.5rem; border-radius: 18px; background: #fff; flex: none; }
-  .qr svg { width: 100%; height: 100%; }
-  footer.foot { background: var(--deep); color: #84d6c3; }
+  .manifesto h2 { font-size: clamp(2.9rem, 7vw, 6.4rem); max-width: 11.5em; color: #f6fbf9; }
+  .manifesto h2 em { font-style: normal; color: var(--mint); }
+  .manifesto .line { color: #abc0b9; max-width: 32em; font-size: clamp(1.15rem, 1.7vw, 1.4rem); }
+  .vs {
+    list-style: none; padding: 0.4rem 1.8rem; margin: 3.2rem 0 0; max-width: 54rem;
+    border-radius: 28px; background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(138, 245, 217, 0.14);
+  }
+  .vs li {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.2rem; align-items: baseline; padding: 1.15rem 0;
+    border-top: 1px solid rgba(138, 245, 217, 0.1);
+    font-size: clamp(1.02rem, 1.4vw, 1.25rem);
+  }
+  .vs .then { color: #7e918a; text-decoration: line-through; text-decoration-color: rgba(126, 145, 138, 0.55); }
+  .vs .now { color: var(--mint); font-weight: 660; }
+  .vs .head { border-top: 0; padding: 1rem 0 0.7rem; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em; }
+  .vs .head span { color: #839991; text-decoration: none; font-weight: 700; }
+  .vs .head span:last-child { color: var(--mint); }
 
+  /* ---------- anything bento prompt grid ---------- */
+  .anything { background: var(--paper); color: var(--ink); padding: clamp(5.5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem); }
+  .anything h2 { font-size: clamp(2.9rem, 6.6vw, 5.8rem); }
+  .anything .line { color: var(--soft); }
+  .asks {
+    list-style: none; padding: 0; margin: 2.8rem 0 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem;
+    max-width: 78rem;
+  }
+  .asks li {
+    display: flex; flex-direction: column; justify-content: space-between; gap: 1rem;
+    font-size: clamp(1.06rem, 1.35vw, 1.22rem); font-weight: 650; line-height: 1.32;
+    letter-spacing: -0.015em;
+    padding: 1.35rem 1.45rem 1.4rem; border-radius: 24px;
+    background: #fff; color: var(--ink);
+    border: 1px solid rgba(16, 23, 21, 0.08);
+    box-shadow: 0 2px 6px rgba(16, 23, 21, 0.03), 0 14px 30px -20px rgba(7, 13, 11, 0.22);
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms ease, box-shadow 180ms ease;
+  }
+  .asks li:hover { transform: translateY(-3px); border-color: rgba(11, 122, 104, 0.34); box-shadow: 0 20px 38px -22px rgba(7, 13, 11, 0.28); }
+  .asks li small {
+    align-self: flex-start; order: -1;
+    font-size: 0.72rem; font-weight: 720; text-transform: uppercase; letter-spacing: 0.07em;
+    padding: 0.24rem 0.62rem; border-radius: 999px;
+    background: rgba(11, 122, 104, 0.09); color: var(--teal);
+  }
+  .asks li.loud {
+    background:
+      radial-gradient(90% 90% at 100% 0%, rgba(28, 154, 128, 0.28) 0%, transparent 65%),
+      var(--night-2);
+    color: #f4faf7; border-color: rgba(138, 245, 217, 0.22);
+    box-shadow: 0 18px 36px -20px rgba(7, 13, 11, 0.55);
+  }
+  .asks li.loud small { background: rgba(138, 245, 217, 0.14); color: var(--mint); }
+  .anything .closer { margin-top: 3.2rem; font-size: clamp(1.5rem, 2.8vw, 2.4rem); font-weight: 740; letter-spacing: -0.025em; max-width: 22em; line-height: 1.12; color: var(--ink); }
+  @media (max-width: 1020px) { .asks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .asks { grid-template-columns: 1fr; } }
 
-  /* examples: what was said, and what came of it */
-  .made { padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
-  .made h2, .rules h2 { font-size: clamp(3rem, 7vw, 6.4rem); max-width: 11em; }
-  .ex { list-style: none; padding: 0; margin: clamp(2.2rem, 5vw, 3.5rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-  .ex li { background: #fff; border-radius: 28px; padding: 1.5rem 1.5rem 1.6rem; display: flex; flex-direction: column; gap: 0.9rem; box-shadow: 0 1px 0 #d6e2dd; }
-  .ex .who { display: flex; align-items: center; gap: 0.6rem; font-size: 0.95rem; font-weight: 650; color: var(--soft); }
-  .ex .who i { width: 1.6rem; height: 1.6rem; border-radius: 50%; flex: none; }
-  .ex q { quotes: "\201C" "\201D"; font-size: clamp(1.35rem, 1.9vw, 1.6rem); font-weight: 650; line-height: 1.2; letter-spacing: -0.015em; color: var(--ink); }
-  .ex p { margin: auto 0 0; font-size: 1.02rem; line-height: 1.45; color: var(--soft); padding-top: 0.9rem; border-top: 1px solid #e3ece8; }
-  .ex .why { align-self: flex-start; font-size: 0.85rem; font-weight: 650; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(5, 107, 91, 0.1); color: var(--deep); }
-  .ex.soc li { background: #1b211f; box-shadow: none; }
-  .ex.soc q { color: #fff; }
-  .ex.soc .who { color: #84d6c3; }
-  .ex.soc p { color: #bec9c5; border-top-color: #2c3431; }
-
-  /* rebuild Hatch itself: before and after */
-  .rebuild { background: var(--night); color: #dee4e0; padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
-  .rebuild h2 { font-size: clamp(3rem, 7vw, 6.4rem); color: #fff; max-width: 11em; }
-  .rebuild .line { color: #bec9c5; max-width: 28em; }
-  .rebuild .said { display: inline-block; margin-top: 1.6rem; font-size: clamp(1.05rem, 1.4vw, 1.2rem); font-weight: 550; padding: 0.55rem 1rem 0.6rem; border-radius: 22px; background: #252b29; color: var(--mint); }
-  .ba { display: flex; justify-content: center; align-items: flex-start; gap: clamp(1rem, 4vw, 4rem); margin-top: clamp(2.5rem, 6vw, 4rem); }
-  .ba figure { margin: 0; display: grid; justify-items: center; gap: 1rem; }
-  .ba figcaption { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #84d6c3; }
-  .ba .arrow { align-self: center; font-size: 2.4rem; color: #3f4946; }
+  /* ---------- rebuild before/after ---------- */
+  .rebuild {
+    background:
+      radial-gradient(70% 60% at 50% 100%, rgba(26, 138, 116, 0.22) 0%, transparent 68%),
+      var(--night);
+    color: #e4eeea;
+    padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem);
+  }
+  .rebuild h2 { font-size: clamp(2.9rem, 6.6vw, 5.8rem); color: #fff; max-width: 11em; }
+  .rebuild .line { color: #abc0b9; max-width: 28em; }
+  .rebuild .said {
+    display: inline-block; margin-top: 1.6rem;
+    font-size: clamp(1rem, 1.35vw, 1.15rem); font-weight: 600;
+    padding: 0.6rem 1.15rem 0.64rem; border-radius: 22px;
+    background: rgba(138, 245, 217, 0.1); border: 1px solid rgba(138, 245, 217, 0.24);
+    color: var(--mint);
+  }
+  .ba { display: flex; justify-content: center; align-items: flex-start; gap: clamp(1.2rem, 4vw, 4rem); margin-top: clamp(2.8rem, 6vw, 4.2rem); }
+  .ba figure { margin: 0; display: grid; justify-items: center; gap: 1.1rem; }
+  .ba figcaption {
+    font-size: 0.78rem; font-weight: 720; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--mint); padding: 0.35rem 0.85rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.08); border: 1px solid rgba(138, 245, 217, 0.18);
+  }
+  .ba .arrow { align-self: center; font-size: 2.4rem; color: var(--mint); opacity: 0.55; }
   .ba .phone-wrap { width: clamp(220px, 25vw, 330px); }
-  .rebuild .note { margin: 2rem auto 0; text-align: center; font-size: 0.95rem; color: #899390; max-width: 40em; }
-  .more { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 2.4rem 0 0; padding: 0; list-style: none; }
-  .more li { font-size: 0.98rem; padding: 0.5rem 0.95rem; border-radius: 999px; border: 1px solid #3f4946; color: #dee4e0; }
-  .more li.coming { color: #899390; border-style: dashed; }
+  .rebuild .note { margin: 2.2rem auto 0; text-align: center; font-size: 0.94rem; color: #849a93; max-width: 42em; }
+  .more { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 2.2rem 0 0; padding: 0; list-style: none; }
+  .more li { margin: 0; }
+  .more button {
+    font: 560 0.96rem/1.35 var(--font); text-align: left; cursor: pointer;
+    padding: 0.62rem 1.05rem; border-radius: 18px;
+    background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(138, 245, 217, 0.18);
+    color: #d7e6e1;
+    transition: transform 160ms ease, background 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  }
+  .more button:hover { transform: translateY(-1px); background: rgba(138, 245, 217, 0.09); border-color: rgba(138, 245, 217, 0.42); color: #fff; }
+  .more button[aria-pressed="true"] {
+    background: var(--mint); color: var(--deep); border-color: var(--mint); font-weight: 700;
+    box-shadow: 0 10px 26px -12px rgba(138, 245, 217, 0.65);
+  }
+  .switcher-hint {
+    display: inline-flex; align-items: center; gap: 0.65rem; margin-top: 1.4rem;
+    font-size: 0.88rem; font-weight: 600; color: #8fb2a7;
+  }
+  .switcher-next {
+    font: 660 0.86rem/1 var(--font); cursor: pointer;
+    padding: 0.45rem 0.9rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.1); border: 1px solid rgba(138, 245, 217, 0.28);
+    color: var(--mint); transition: background 150ms, border-color 150ms;
+  }
+  .switcher-next:hover { background: rgba(138, 245, 217, 0.2); border-color: rgba(138, 245, 217, 0.5); }
 
-  .also { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1.6rem 0 0; padding: 0; list-style: none; font-size: 0.98rem; }
-  .also li { padding: 0.45rem 0.9rem; border-radius: 999px; background: rgba(5, 107, 91, 0.08); color: var(--deep); }
-  .also li:first-child { background: none; padding-left: 0; color: var(--soft); }
+  /* ---------- examples & social cards ---------- */
+  .made { padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem); }
+  .made h2, .rules h2 { font-size: clamp(2.9rem, 6.6vw, 5.8rem); max-width: 11.5em; }
+  .ex { list-style: none; padding: 0; margin: clamp(2.4rem, 5vw, 3.6rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; }
+  .ex li {
+    background: #fff; border-radius: 28px; padding: 1.6rem 1.6rem 1.7rem;
+    display: flex; flex-direction: column; gap: 0.95rem;
+    border: 1px solid rgba(16, 23, 21, 0.08);
+    box-shadow: 0 10px 28px -20px rgba(7, 13, 11, 0.25);
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms ease, border-color 180ms ease;
+  }
+  .ex li:hover { transform: translateY(-3px); border-color: rgba(11, 122, 104, 0.3); box-shadow: 0 22px 42px -24px rgba(7, 13, 11, 0.3); }
+  .ex .who { display: flex; align-items: center; gap: 0.65rem; font-size: 0.94rem; font-weight: 680; color: var(--soft); }
+  .ex .who i { width: 1.55rem; height: 1.55rem; border-radius: 50%; flex: none; box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.3); }
+  .ex q { quotes: "\201C" "\201D"; font-size: clamp(1.3rem, 1.8vw, 1.55rem); font-weight: 700; line-height: 1.22; letter-spacing: -0.018em; color: var(--ink); }
+  .ex p { margin: auto 0 0; font-size: 1rem; line-height: 1.5; color: var(--soft); padding-top: 0.95rem; border-top: 1px solid #e4ede9; }
+  .ex .why { align-self: flex-start; font-size: 0.82rem; font-weight: 680; padding: 0.32rem 0.78rem; border-radius: 999px; background: rgba(11, 122, 104, 0.1); color: var(--teal); }
+  .ex.soc li {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
+    border: 1px solid rgba(138, 245, 217, 0.14); box-shadow: none;
+  }
+  .ex.soc li:hover { border-color: rgba(138, 245, 217, 0.36); background: rgba(138, 245, 217, 0.05); }
+  .ex.soc q { color: #f6fbf9; }
+  .ex.soc .who { color: var(--mint); }
+  .ex.soc p { color: #b5c7c1; border-top-color: rgba(138, 245, 217, 0.12); }
 
-  /* rules */
-  .rules { background: var(--night); color: #dee4e0; padding: clamp(4.5rem, 10vw, 8rem) clamp(1.25rem, 7vw, 8rem); }
+  .also { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin: 2rem 0 0; padding: 0; list-style: none; font-size: 0.95rem; }
+  .also li { padding: 0.45rem 0.95rem; border-radius: 999px; background: #fff; border: 1px solid rgba(16, 23, 21, 0.1); color: var(--ink); font-weight: 560; }
+  .also li:first-child { background: none; border: 0; padding-left: 0; color: var(--soft); font-weight: 600; }
+
+  /* ---------- rules ---------- */
+  .rules {
+    background:
+      radial-gradient(60% 55% at 12% 0%, rgba(26, 134, 114, 0.16) 0%, transparent 65%),
+      var(--night);
+    color: #e4eeea;
+    padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem);
+  }
   .rules h2 { color: #fff; max-width: 12em; }
-  .rules .line { color: #bec9c5; max-width: 30em; }
-  .rl { list-style: none; padding: 0; margin: clamp(2.2rem, 5vw, 3.5rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-  .rl li { background: #1b211f; border-radius: 28px; padding: 1.4rem 1.5rem 1.5rem; }
-  .rl q { display: block; quotes: "\201C" "\201D"; font-size: 1.02rem; line-height: 1.4; color: #a0f2de; margin-bottom: 1.1rem; }
-  .rl dl { margin: 0; display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.55rem 0.8rem; align-items: baseline; }
-  .rl dt { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.09em; color: #84d6c3; }
-  .rl dd { margin: 0; font-size: 1.15rem; font-weight: 600; line-height: 1.3; color: #fff; }
-  .kinds { display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem 1.2rem; margin: 2.6rem 0 0; align-items: baseline; }
-  .kinds h3 { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #84d6c3; }
+  .rules .line { color: #abc0b9; max-width: 30em; }
+  .rl { list-style: none; padding: 0; margin: clamp(2.4rem, 5vw, 3.6rem) 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; }
+  .rl li {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
+    border: 1px solid rgba(138, 245, 217, 0.14);
+    border-radius: 28px; padding: 1.55rem 1.6rem 1.65rem;
+    transition: transform 180ms ease, border-color 180ms ease;
+  }
+  .rl li:hover { transform: translateY(-2px); border-color: rgba(138, 245, 217, 0.34); }
+  .rl q { display: block; quotes: "\201C" "\201D"; font-size: 1rem; line-height: 1.45; color: var(--mint); margin-bottom: 1.2rem; font-weight: 560; }
+  .rl dl { margin: 0; display: grid; grid-template-columns: 3.1rem 1fr; gap: 0.6rem 0.75rem; align-items: baseline; }
+  .rl dt {
+    font-size: 0.68rem; font-weight: 760; letter-spacing: 0.09em; color: var(--deep);
+    background: var(--mint); padding: 0.16rem 0.42rem; border-radius: 6px; text-align: center;
+  }
+  .rl dd { margin: 0; font-size: 1.08rem; font-weight: 600; line-height: 1.35; color: #f4f9f7; }
+  .kinds { display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem 1.2rem; margin: 2.8rem 0 0; align-items: baseline; }
+  .kinds h3 { margin: 0; font-size: 0.78rem; font-weight: 740; letter-spacing: 0.1em; text-transform: uppercase; color: var(--mint); }
   .kinds ul { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
-  .kinds li { font-size: 0.95rem; padding: 0.4rem 0.85rem; border-radius: 999px; border: 1px solid #3f4946; color: #dee4e0; }
-  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 3.2rem 0 0; padding: 2rem 0 0; border-top: 1px solid #2c3431; }
-  .facts h3, .safe b { display: block; margin: 0 0 0.35rem; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+  .kinds li { font-size: 0.92rem; padding: 0.4rem 0.88rem; border-radius: 999px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(138, 245, 217, 0.16); color: #d5e4df; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 3.2rem 0 0; padding: 2.2rem 0 0; border-top: 1px solid rgba(138, 245, 217, 0.12); }
+  .facts h3, .safe b { display: block; margin: 0 0 0.35rem; font-size: 1.18rem; font-weight: 720; letter-spacing: -0.015em; }
   .facts h3 { color: #fff; }
-  .facts p { margin: 0; color: #bec9c5; line-height: 1.5; }
-  .rules .note { margin: 2rem 0 0; font-size: 0.95rem; color: #899390; max-width: 44em; }
+  .facts p { margin: 0; color: #a9bdb6; line-height: 1.55; }
 
-  /* safety */
-  .safe { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: 1.1rem; max-width: 30em; }
-  .safe li { font-size: 1.05rem; line-height: 1.45; padding-left: 1.1rem; border-left: 3px solid rgba(0, 30, 48, 0.25); }
+  /* ---------- safety ---------- */
+  .safe { list-style: none; padding: 0; margin: 2.1rem 0 0; display: grid; gap: 1.15rem; max-width: 30em; }
+  .safe li { font-size: 1.04rem; line-height: 1.48; padding-left: 1.15rem; border-left: 3px solid rgba(2, 43, 35, 0.3); }
+
+  /* ---------- P2P live mesh visualization ---------- */
+  .p2p-viz {
+    position: relative; overflow: hidden;
+    margin: clamp(2.2rem, 4.5vw, 3.2rem) 0 0;
+    padding: clamp(1.8rem, 3.5vw, 2.8rem) clamp(1.2rem, 3vw, 2.4rem) clamp(1.4rem, 3vw, 2rem);
+    border-radius: 32px;
+    background:
+      radial-gradient(55% 75% at 50% 44%, rgba(28, 168, 140, 0.22) 0%, transparent 66%),
+      radial-gradient(45% 60% at 15% 85%, rgba(56, 130, 210, 0.14) 0%, transparent 65%),
+      radial-gradient(45% 60% at 85% 85%, rgba(255, 168, 76, 0.1) 0%, transparent 65%),
+      #080e0c;
+    border: 1px solid rgba(138, 245, 217, 0.18);
+    box-shadow: 0 32px 72px -34px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .p2p-viz::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(138, 245, 217, 0.12) 1px, transparent 1px);
+    background-size: 28px 28px;
+    mask-image: radial-gradient(75% 75% at 50% 48%, #000 15%, transparent 100%);
+    -webkit-mask-image: radial-gradient(75% 75% at 50% 48%, #000 15%, transparent 100%);
+  }
+  .p2p-top {
+    position: relative; z-index: 2;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
+    margin-bottom: 1.6rem;
+  }
+  .p2p-nocloud {
+    display: inline-flex; align-items: center; gap: 0.55rem;
+    padding: 0.42rem 0.9rem; border-radius: 999px;
+    background: rgba(255, 107, 107, 0.08); border: 1px solid rgba(255, 107, 107, 0.25);
+    font-size: 0.82rem; font-weight: 680; color: #ffb3b3; letter-spacing: 0.01em;
+  }
+  .p2p-nocloud svg { width: 18px; height: 18px; }
+  .p2p-try {
+    display: inline-flex; align-items: center; gap: 0.5rem;
+    font-size: 0.84rem; font-weight: 600; color: #8fb2a7;
+  }
+  .p2p-try button {
+    font: 680 0.82rem/1 var(--font); cursor: pointer;
+    padding: 0.45rem 0.9rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.12); border: 1px solid rgba(138, 245, 217, 0.32);
+    color: var(--mint); transition: background 150ms, transform 150ms;
+  }
+  .p2p-try button:hover { background: rgba(138, 245, 217, 0.22); transform: translateY(-1px); }
+
+  .p2p-stage {
+    position: relative; z-index: 2;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(1.4rem, 4vw, 3.2rem); align-items: center;
+    padding: 2.8rem 0 3.2rem;
+  }
+  .p2p-wires {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    overflow: visible; pointer-events: none; z-index: 1;
+  }
+  .p2p-node {
+    position: relative; z-index: 2; cursor: pointer;
+    border-radius: 26px; padding: 7px;
+    background: linear-gradient(155deg, rgba(138, 245, 217, 0.28) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.03) 100%);
+    box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.85);
+    transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), box-shadow 240ms ease;
+  }
+  .p2p-node:hover { transform: translateY(-4px); box-shadow: 0 30px 56px -18px rgba(0, 0, 0, 0.9), 0 0 36px -14px rgba(138, 245, 217, 0.4); }
+  .p2p-node.pulse { box-shadow: 0 26px 52px -18px rgba(0, 0, 0, 0.9), 0 0 42px -8px rgba(138, 245, 217, 0.65); }
+  .p2p-scr {
+    border-radius: 20px; background: #0c1110; padding: 14px 14px 13px;
+    display: grid; gap: 10px;
+  }
+  .p2p-bar { display: flex; align-items: center; justify-content: space-between; }
+  .p2p-who { display: flex; align-items: center; gap: 7px; font-size: 0.9rem; font-weight: 700; color: #f4faf7; }
+  .p2p-who i { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+  .p2p-tag { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #7e968e; }
+  .p2p-rows { display: grid; gap: 6px; }
+  .p2p-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-radius: 11px;
+    background: #141c1a; border: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 0.8rem; color: #d5e4df;
+    transition: background 280ms ease, border-color 280ms ease, color 280ms ease;
+  }
+  .p2p-row b { font-size: 0.74rem; font-weight: 700; color: #7e968e; font-variant-numeric: tabular-nums; }
+  .p2p-row.flash {
+    background: rgba(138, 245, 217, 0.16); border-color: rgba(138, 245, 217, 0.52); color: #fff;
+  }
+  .p2p-row.flash b { color: var(--mint); }
+  .p2p-stat {
+    font-size: 0.72rem; font-weight: 600; color: #7e968e;
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .p2p-stat em { font-style: normal; color: var(--mint); }
+  .p2p-cap {
+    position: relative; z-index: 2;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem 1.4rem;
+    margin-top: 0.6rem; padding-top: 1.1rem;
+    border-top: 1px solid rgba(138, 245, 217, 0.1);
+    font-size: 0.88rem; color: #9db4ac;
+  }
+  .p2p-cap b { color: var(--mint); font-weight: 650; }
+  @media (max-width: 860px) { .p2p-stage, .p2p-cap { grid-template-columns: 1fr; } .p2p-stage { padding: 0.6rem 0 1rem; } .p2p-wires { display: none; } }
+
+  /* ---------- real rendered Hatch screens showcase ---------- */
+  .real-screens {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(1.5rem, 4vw, 3rem); margin-top: clamp(2.8rem, 6vw, 4rem);
+    align-items: start;
+  }
+  .real-frame {
+    margin: 0; display: grid; justify-items: center; gap: 1rem;
+    padding: clamp(1.2rem, 3vw, 2rem); border-radius: 30px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
+    border: 1px solid rgba(138, 245, 217, 0.14);
+  }
+  .real-shot {
+    width: min(100%, 300px); aspect-ratio: 9 / 19.5;
+    border-radius: 36px; overflow: hidden; padding: 8px;
+    background: linear-gradient(155deg, #2b3532 0%, #141918 45%, #0c100f 100%);
+    box-shadow: 0 0 0 1px rgba(138, 245, 217, 0.24) inset, 0 36px 76px -24px rgba(0, 0, 0, 0.78);
+  }
+  .real-shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 28px; display: block; }
+  .real-frame figcaption { text-align: center; }
+  .real-frame figcaption b { display: block; font-size: 1.15rem; font-weight: 700; color: #f6fbf9; }
+  .real-frame figcaption span { display: block; font-size: 0.92rem; color: #9db4ac; margin-top: 0.2rem; }
+  @media (max-width: 860px) { .real-screens { grid-template-columns: 1fr; } }
+
+  /* ---------- serious vs chaos + editing model ---------- */
+  .duality {
+    background:
+      radial-gradient(55% 60% at 15% 15%, rgba(28, 134, 114, 0.14) 0%, transparent 65%),
+      radial-gradient(50% 60% at 88% 85%, rgba(255, 84, 54, 0.12) 0%, transparent 65%),
+      var(--night-2);
+    color: #e6efeb;
+    padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem);
+    border-top: 1px solid rgba(138, 245, 217, 0.1);
+    border-bottom: 1px solid rgba(138, 245, 217, 0.1);
+  }
+  .duality h2 { font-size: clamp(2.9rem, 6.6vw, 5.8rem); color: #f6fbf9; max-width: 12em; }
+  .duality .line { color: #abc0b9; max-width: 32em; }
+  .dual-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(1.5rem, 4vw, 2.5rem); margin-top: clamp(2.6rem, 5vw, 3.8rem);
+  }
+  .dual-card {
+    display: flex; flex-direction: column; gap: 1.5rem;
+    padding: clamp(1.4rem, 3vw, 2.2rem); border-radius: 30px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
+    border: 1px solid rgba(138, 245, 217, 0.14);
+  }
+  .dual-card.chaos-card { border-color: rgba(255, 190, 11, 0.24); }
+  .dual-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  .dual-tag {
+    font-size: 0.74rem; font-weight: 760; letter-spacing: 0.09em; text-transform: uppercase;
+    padding: 0.3rem 0.72rem; border-radius: 999px;
+    background: rgba(138, 245, 217, 0.12); color: var(--mint);
+    border: 1px solid rgba(138, 245, 217, 0.25);
+  }
+  .chaos-card .dual-tag { background: rgba(255, 190, 11, 0.14); color: #ffcf4d; border-color: rgba(255, 190, 11, 0.34); }
+  .dual-card h3 { margin: 0; font-size: clamp(1.45rem, 2.4vw, 1.9rem); font-weight: 740; letter-spacing: -0.02em; color: #f6fbf9; }
+  .dual-card > p { margin: -0.6rem 0 0; color: #adc2bb; font-size: 1rem; line-height: 1.55; }
+
+  /* phone shell for duality mockups */
+  .dphone {
+    width: min(100%, 316px); margin: 0.4rem auto;
+    padding: 9px; border-radius: 42px;
+    background: linear-gradient(155deg, #2b3532 0%, #141918 45%, #0c100f 100%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14) inset, 0 32px 68px -22px rgba(0, 0, 0, 0.8);
+  }
+  .dscreen {
+    border-radius: 33px; overflow: hidden; height: 500px;
+    display: flex; flex-direction: column; position: relative;
+  }
+
+  /* Left phone: Roast & Co. serious loyalty app */
+  .dscreen.sober {
+    background: #f7f4ef; color: #1a1614; padding: 20px 18px 16px; gap: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  }
+  .sober .sb-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #7a6f67; }
+  .sober .sb-brand { font-family: var(--font); font-size: 24px; font-weight: 760; letter-spacing: -0.03em; color: #1a1614; line-height: 1; }
+  .sober .sb-sub { font-size: 12.5px; color: #6e645d; margin-top: 3px; }
+  .sober .sb-card {
+    background: #1a1614; color: #f7f4ef; border-radius: 20px; padding: 16px;
+    display: grid; gap: 12px; box-shadow: 0 14px 28px -16px rgba(26, 22, 20, 0.55);
+  }
+  .sober .sb-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .sober .sb-row b { font-size: 26px; font-weight: 720; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .sober .sb-row span { font-size: 12px; color: #c9beb5; }
+  .sober .stamps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .sober .st { height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .sober .st.on { background: #d4a373; color: #1a1614; }
+  .sober .st.off { border: 1.5px dashed rgba(247, 244, 239, 0.32); color: rgba(247, 244, 239, 0.45); }
+  .sober .sb-note { font-size: 12px; color: #e2d7ce; }
+  .sober .sb-bean {
+    background: #fff; border: 1px solid rgba(26, 22, 20, 0.08); border-radius: 16px;
+    padding: 12px 14px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .sober .sb-bean b { display: block; font-size: 13.5px; color: #1a1614; }
+  .sober .sb-bean small { font-size: 11.5px; color: #7a6f67; }
+  .sober .sb-pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #efe7dc; color: #5c4028; }
+  .sober .sb-cta {
+    margin-top: auto; background: #1a1614; color: #f7f4ef; border-radius: 999px;
+    padding: 13px; text-align: center; font-size: 13.5px; font-weight: 650;
+  }
+
+  /* Right phone: THE LADS v47 chaotic friends chat */
+  .dscreen.chaos {
+    background:
+      repeating-linear-gradient(45deg, rgba(255, 0, 128, 0.06) 0 10px, transparent 10px 20px),
+      #130d24;
+    color: #fff; padding: 14px 13px 12px; gap: 9px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .chaos .ch-hdr {
+    background: #ffea00; color: #111; padding: 7px 10px; border: 2px solid #111;
+    box-shadow: 3px 3px 0 #ff2e93; transform: rotate(-1.2deg);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; font-weight: 900; letter-spacing: -0.02em;
+  }
+  .chaos .ch-ticker {
+    background: #00ff88; color: #051b0e; font-size: 10px; font-weight: 800;
+    padding: 4px 8px; border-radius: 4px; text-transform: uppercase;
+    letter-spacing: 0.04em; white-space: nowrap; overflow: hidden;
+  }
+  .chaos .ch-msgs { display: grid; gap: 7px; }
+  .chaos .m { padding: 7px 10px; font-size: 11.5px; line-height: 1.3; max-width: 88%; }
+  .chaos .m small { display: block; font-size: 9px; font-weight: 800; opacity: 0.78; margin-bottom: 2px; text-transform: uppercase; }
+  .chaos .m.a { background: #ff2e93; color: #fff; border-radius: 14px 14px 14px 2px; border: 2px solid #fff; transform: rotate(0.8deg); }
+  .chaos .m.b { background: #d4d0c8; color: #111; border: 2px outset #fff; font-family: Georgia, serif; justify-self: end; transform: rotate(-1deg); }
+  .chaos .m.c { background: #261b47; color: #8af5d9; border: 1.5px dashed #8af5d9; border-radius: 10px; }
+  .chaos .honk {
+    background: #ff2a2a; color: #fff; border: 3px solid #ffea00;
+    border-radius: 14px; padding: 9px 12px; text-align: center;
+    box-shadow: 0 4px 0 #990000; transform: rotate(1.1deg);
+    font-weight: 900; font-size: 14px; letter-spacing: 0.06em;
+  }
+  .chaos .honk small { display: block; font-size: 9.5px; font-weight: 700; color: #ffea00; letter-spacing: 0.02em; margin-top: 1px; }
+  .chaos .poll {
+    background: #1f143b; border: 1.5px solid #ff2e93; border-radius: 10px;
+    padding: 7px 9px; font-size: 10.5px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .chaos .poll b { color: #ffea00; }
+  .chaos .ch-in {
+    margin-top: auto; display: flex; gap: 6px;
+  }
+  .chaos .ch-in span {
+    flex: 1; background: #0a0614; border: 1.5px solid #00ff88; color: #00ff88;
+    padding: 7px 9px; border-radius: 8px; font-size: 11px;
+  }
+  .chaos .ch-in b {
+    background: #00ff88; color: #051b0e; padding: 7px 11px; border-radius: 8px; font-size: 11px; font-weight: 900;
+  }
+
+  /* Editing model explainer box */
+  .dual-model {
+    margin-top: auto; padding-top: 1.1rem; border-top: 1px solid rgba(138, 245, 217, 0.12);
+    display: grid; gap: 0.45rem;
+  }
+  .dual-model b { font-size: 0.96rem; color: #f6fbf9; }
+  .dual-model p { margin: 0; font-size: 0.94rem; line-height: 1.5; color: #9db4ac; }
+  .editing-note {
+    margin-top: 1.6rem; padding: 1.4rem 1.7rem; border-radius: 22px;
+    background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(138, 245, 217, 0.14);
+    display: grid; grid-template-columns: auto 1fr; gap: 0.6rem 1.4rem; align-items: baseline;
+  }
+  .editing-note strong { font-size: 0.82rem; font-weight: 760; letter-spacing: 0.09em; text-transform: uppercase; color: var(--mint); }
+  .editing-note p { margin: 0; font-size: 0.98rem; line-height: 1.55; color: #bfd2cb; }
+  @media (max-width: 860px) { .dual-grid { grid-template-columns: 1fr; } .editing-note { grid-template-columns: 1fr; } }
+
+  /* ---------- get hatch CTA band ---------- */
+  .get {
+    position: relative; overflow: hidden;
+    background:
+      radial-gradient(60% 90% at 15% 15%, rgba(30, 152, 128, 0.32) 0%, transparent 65%),
+      radial-gradient(50% 80% at 90% 90%, rgba(45, 96, 148, 0.22) 0%, transparent 65%),
+      var(--night);
+    color: #f2f7f4;
+    padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem) clamp(4rem, 7vw, 5.5rem);
+    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 3rem 4.5rem; align-items: end;
+    border-top: 1px solid rgba(138, 245, 217, 0.14);
+  }
+  .get h2 { font-size: clamp(3.4rem, 8.5vw, 7.6rem); color: #f6fbf9; }
+  .get .cta { margin-top: 2rem; }
+  .get .build { margin: 1.1rem 0 0; font-size: 0.96rem; color: var(--mint); min-height: 1.5em; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.15rem; counter-reset: s; }
+  .steps li {
+    display: grid; grid-template-columns: 2.5rem 1fr; gap: 0.9rem; align-items: baseline;
+    font-size: 1.08rem; line-height: 1.45; counter-increment: s; color: #dbe9e4;
+    padding: 1rem 1.2rem; border-radius: 20px;
+    background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(138, 245, 217, 0.12);
+  }
+  .steps li::before { content: counter(s); font-weight: 760; font-size: 1.45rem; line-height: 1; color: var(--mint); }
+  .needs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.2rem 0 0; padding: 0; list-style: none; }
+  .needs li { font-size: 0.94rem; padding: 0.48rem 0.95rem; border-radius: 999px; background: rgba(138, 245, 217, 0.06); border: 1px solid rgba(138, 245, 217, 0.22); color: #cde5dd; }
+  .qr { display: flex; align-items: center; gap: 1.1rem; margin-top: 2.2rem; color: #b7ccc4; font-size: 0.94rem; max-width: 22rem; }
+  .qr .tile {
+    width: 7.2rem; height: 7.2rem; padding: 0.5rem; border-radius: 20px; background: #fff; flex: none;
+    box-shadow: 0 18px 40px -16px rgba(138, 245, 217, 0.35);
+  }
+  .qr svg { width: 100%; height: 100%; }
 
   @media (max-width: 860px) {
-    .hero { grid-template-columns: 1fr; padding-top: 5.2rem; gap: 0; min-height: 0; }
+    .hero { grid-template-columns: 1fr; padding-top: 6rem; gap: 0; min-height: 0; }
     .hero .words { display: contents; }
-    .hero h1 { order: 1; font-size: clamp(3.4rem, 16vw, 5rem); }
-    .hero .phone-wrap { order: 2; width: min(64vw, 300px); margin: 1.6rem 0 0.4rem; }
-    .hero .line { order: 3; margin-top: 1.4rem; font-size: 1.2rem; position: relative; z-index: 1; }
-    .hero .cta { order: 4; justify-self: start; margin-top: 1.4rem; position: relative; z-index: 1; }
+    .hero .kick { order: 0; justify-self: start; margin-bottom: 1rem; }
+    .hero h1 { order: 1; font-size: clamp(3.3rem, 15vw, 4.8rem); }
+    .hero .phone-wrap { order: 2; width: min(64vw, 300px); margin: 1.8rem 0 0.6rem; }
+    .hero .line { order: 3; margin-top: 1.4rem; font-size: 1.16rem; position: relative; z-index: 2; }
+    .hero .actions { order: 4; justify-self: start; margin-top: 1.5rem; position: relative; z-index: 2; }
     .beat, .get { grid-template-columns: 1fr; }
     .beat.flip .words { order: 0; }
     .qr { display: none; }
@@ -167,52 +635,34 @@
     .kinds ul + h3 { margin-top: 0.8rem; }
   }
   @media (min-width: 861px) and (max-width: 1180px) { .ex, .rl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-  .hero .kick { display: inline-block; font-weight: 650; font-size: clamp(0.95rem, 1.2vw, 1.1rem); letter-spacing: 0.01em; padding: 0.4rem 0.85rem; border-radius: 999px; background: rgba(0, 56, 47, 0.1); margin-bottom: 1.4rem; }
-
-  .manifesto { background: var(--night); color: #dee4e0; padding: clamp(5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem); }
-  .manifesto h2 { font-size: clamp(3rem, 7.4vw, 7rem); max-width: 11em; }
-  .manifesto h2 em { font-style: normal; color: var(--mint); }
-  .manifesto .line { color: #bec9c5; max-width: 30em; font-size: clamp(1.2rem, 1.8vw, 1.5rem); }
-  .vs { list-style: none; padding: 0; margin: 3.2rem 0 0; display: grid; gap: 0.6rem; max-width: 52rem; }
-  .vs li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: baseline; padding: 1rem 0; border-top: 1px solid #2f3735; font-size: clamp(1.05rem, 1.5vw, 1.3rem); }
-  .vs .then { color: #8a9692; text-decoration: line-through; text-decoration-color: rgba(138, 150, 146, 0.6); }
-  .vs .now { color: var(--mint); font-weight: 650; }
-  .vs .head { border-top: 0; padding-bottom: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
-  .vs .head span { color: #8a9692; text-decoration: none; font-weight: 600; }
-
-  .anything { background: var(--paper); color: var(--ink); padding: clamp(5rem, 11vw, 9rem) clamp(1.25rem, 7vw, 8rem); }
-  .anything h2 { font-size: clamp(3rem, 7vw, 6.4rem); }
-  .asks { list-style: none; padding: 0; margin: 3rem 0 0; display: flex; flex-wrap: wrap; gap: 0.7rem; max-width: 70rem; }
-  .asks li { font-size: clamp(1.05rem, 1.6vw, 1.4rem); font-weight: 560; padding: 0.7rem 1.15rem 0.75rem; border-radius: 999px; background: rgba(5, 107, 91, 0.1); }
-  .asks li small { display: block; font-size: 0.72em; font-weight: 600; opacity: 0.6; letter-spacing: 0.02em; }
-  .asks li.loud { font-size: clamp(1.3rem, 2.2vw, 1.9rem); background: var(--deep); color: var(--mint); }
-  .anything .closer { margin-top: 3rem; font-size: clamp(1.6rem, 3vw, 2.6rem); font-weight: 750; letter-spacing: -0.02em; max-width: 20em; line-height: 1.1; }
-  @media (max-width: 760px) { .vs li { grid-template-columns: 1fr; gap: 0.2rem; } .vs .head { display: none; } .hero .kick { margin-top: 1rem; } }
-  @media (max-width: 520px) { .navr a[href="#anything"] { display: none; } }
+  @media (max-width: 760px) { .vs { padding: 0.2rem 1.2rem; } .vs li { grid-template-columns: 1fr; gap: 0.2rem; } .vs .head { display: none; } }
+  @media (max-width: 560px) { .navr a[href="#anything"], .navr a[href="#rules"], .navr a[href="#made"] { display: none; } }
 </style>
 </head>
 <body>
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <span class="navr"><a class="small" href="#anything">Anything</a> <a class="small" href="#made">Apps</a> <a class="small" href="#rules">Rules</a> <a class="small" href="#get">Get it</a></span>
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="#anything">Anything</a> <a class="small" href="#made">Apps</a> <a class="small" href="#rules">Rules</a> <a class="small" href="/blog/">Blog</a> <a class="small hi" href="#get">Get Hatch</a></span>
 </nav>
 
 <header class="hero">
   <div class="words">
-    <span class="kick">The most modern user experience in the world</span>
+    <span class="kick">Open source for Android</span>
     <h1><span>Your phone.</span><span>Your way.</span></h1>
     <p class="line">Hatch is an Android phone that rebuilds itself when you ask. The drawer, the home screen, every app, every rule. Say what you want and watch it change.</p>
-    <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
+    <div class="actions">
+      <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
+      <a class="cta ghost" href="/blog/">Read the notes</a>
+    </div>
   </div>
-  <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a budget kept from their bank's notifications, and Budget appears on the home screen."></div>
+  <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a workout log where saying same again repeats their last set, and Gym appears on the home screen."></div>
   <canvas class="hero-wave" id="heroWave" aria-hidden="true"></canvas>
 </header>
 
 <main>
   <section class="manifesto">
     <h2>Every other phone is finished. <em>Yours never is.</em></h2>
-    <p class="line">A billion people get the same phone: the same drawer, the same home screen, the same settings. If you want something different, you file feedback and wait for next year. Hatch is the first phone that changes the moment you ask. That is why we call it the most modern user experience in the world.</p>
+    <p class="line">A billion people get the same phone: the same drawer, the same home screen, the same settings. If you want something different, you file feedback and wait for next year. Hatch is the first phone that changes the moment you ask.</p>
     <ul class="vs">
       <li class="head"><span>Every other phone</span><span>Hatch</span></li>
       <li><span class="then">Someone else decides how it works</span><span class="now">You decide</span></li>
@@ -227,18 +677,18 @@
     <h2>Whatever you want. Really.</h2>
     <p class="line">Not a settings menu. Not a feature request. Just a&nbsp;sentence.</p>
     <ul class="asks">
-      <li class="loud">&ldquo;Put a news feed under my app drawer&rdquo;</li>
-      <li>&ldquo;Different apps first on weekends&rdquo;</li>
-      <li>&ldquo;Make the drawer icons smaller and show every app at once&rdquo;<small>Asked on the first Hatch phone</small></li>
-      <li>&ldquo;Text only. My eight apps, big words&rdquo;</li>
-      <li>&ldquo;Make every app look like an old terminal&rdquo;</li>
-      <li class="loud">&ldquo;When Uber says 2 minutes, play my song. Loud.&rdquo;</li>
-      <li>&ldquo;A budget from my bank&rsquo;s notifications&rdquo;</li>
-      <li>&ldquo;Log a set of squats&rdquo;</li>
-      <li>&ldquo;Silence my phone when a meeting starts&rdquo;</li>
-      <li>&ldquo;Make an app called Fodelo. Make it surprising.&rdquo;<small>Asked on the first Hatch phone</small></li>
-      <li>&ldquo;Work apps from 9 to 5, music and maps after&rdquo;</li>
-      <li class="loud">&ldquo;Add a chart of this week&rdquo;</li>
+      <li class="loud">&ldquo;Keep a budget from my bank&rsquo;s notifications. Tell me if I pass &pound;150 this week.&rdquo;<small>Money, without handing over your bank login</small></li>
+      <li>&ldquo;When I screenshot a flyer or ticket, add it to my calendar&rdquo;<small>Commuter</small></li>
+      <li class="loud">&ldquo;When Uber says my driver is 2 minutes away, say it out loud so I don&rsquo;t miss it.&rdquo;<small>One-sentence phone rule</small></li>
+      <li>&ldquo;Put my life on my home screen: sleep, steps, money left, days to Lisbon&rdquo;<small>Home screen</small></li>
+      <li>&ldquo;Track my cycle. Nothing ever leaves this phone.&rdquo;<small>Private by design</small></li>
+      <li>&ldquo;Log my workouts from the bar. &lsquo;Same again&rsquo; repeats my last set.&rdquo;<small>Gym</small></li>
+      <li>&ldquo;When I&rsquo;m near a pharmacy, remind me to pick up my prescription&rdquo;<small>Nearby places</small></li>
+      <li>&ldquo;Silence my phone when a meeting starts, back on when it ends&rdquo;<small>Work</small></li>
+      <li class="loud">&ldquo;A group chat just for Saturday&rsquo;s party. Delete itself on Sunday night.&rdquo;<small>Friends, no server, auto-expires</small></li>
+      <li>&ldquo;Text only. My eight apps, big words, and today&rsquo;s unlock count.&rdquo;<small>Minimalist</small></li>
+      <li>&ldquo;Put a live news feed right under my app drawer&rdquo;<small>Drawer</small></li>
+      <li>&ldquo;Make every app look like an old terminal&rdquo;<small>Whole phone</small></li>
     </ul>
     <p class="closer">Your drawer, your home screen, your apps, your rules. It is your phone. Do whatever you want with it.</p>
   </section>
@@ -255,20 +705,24 @@
     <p class="note">Sleep and steps come from Health Connect, money left from your Budget app, days to go from your calendar. Each one asks you first.</p>
   </section>
 
-  <section class="beat night">
+  <section class="beat night" id="launcher-studio">
     <div class="words">
       <h2>Or another launcher entirely.</h2>
-      <p class="line">Not a setting. Hatch writes a new home screen to your words.</p>
-      <span class="said">&ldquo;Make my home text only. My eight apps, big words, nothing else.&rdquo;</span>
-      <ul class="more">
-        <li>&ldquo;Make home my day: what&rsquo;s next, the weather, then my apps&rdquo;</li>
-        <li>&ldquo;Work apps from 9 to 5, music and maps after&rdquo;</li>
-        <li>&ldquo;Make every app look like an old terminal&rdquo;</li>
-        <li>&ldquo;Count how often I unlock my phone, and show it on home&rdquo;</li>
-        <li class="coming">Screen time per app: coming</li>
+      <p class="line">Not a setting. Click any prompt to watch Hatch rewrite the home screen to your words.</p>
+      <span class="said" id="studioSaid">&ldquo;Make my home text only. My eight apps, big words, nothing else.&rdquo;</span>
+      <ul class="more" id="studioPicks" role="group" aria-label="Try a home screen prompt">
+        <li><button type="button" data-variant="words" aria-pressed="true">&ldquo;Make my home text only. My eight apps, big words, nothing else.&rdquo;</button></li>
+        <li><button type="button" data-variant="day" aria-pressed="false">&ldquo;Make home my day: what&rsquo;s next, the weather, then my apps&rdquo;</button></li>
+        <li><button type="button" data-variant="shift" aria-pressed="false">&ldquo;Work apps from 9 to 5, music and maps after&rdquo;</button></li>
+        <li><button type="button" data-variant="terminal" aria-pressed="false">&ldquo;Make every app look like an old terminal&rdquo;</button></li>
+        <li><button type="button" data-variant="unlocks" aria-pressed="false">&ldquo;Count how often I unlock my phone, and show it on home&rdquo;</button></li>
       </ul>
+      <div class="switcher-hint">
+        <button type="button" class="switcher-next" id="studioNext">Next style &rarr;</button>
+        <span id="studioCount">1 of 5</span>
+      </div>
     </div>
-    <div class="phone-wrap" data-scene="words" role="img" aria-label="The home screen turns into a plain list of eight app names in big words."></div>
+    <div class="phone-wrap" data-scene="words" role="img" aria-label="Interactive Hatch home screen preview showing different launcher styles."></div>
   </section>
 
   <section class="beat mintb">
@@ -309,8 +763,8 @@
     <h2>Your phone does things when things happen.</h2>
     <p class="line">Say a rule in the bar. Hatch sets it up, and Undo takes it back.</p>
     <ul class="rl">
-      <li><q>When Uber says my driver is 2 minutes away, play my get-up song. Loud.</q>
-        <dl><dt>WHEN</dt><dd>Uber&rsquo;s notification says 2 min or less</dd><dt>DO</dt><dd>Play the song in your music app, volume 80%</dd></dl></li>
+      <li><q>When Uber says my driver is 2 minutes away, say it out loud so I don&rsquo;t miss it.</q>
+        <dl><dt>WHEN</dt><dd>Uber&rsquo;s notification says 2 min or less</dd><dt>DO</dt><dd>Turn volume up and speak it out loud</dd></dl></li>
       <li><q>If I spend more than &pound;150 this week, tell me.</q>
         <dl><dt>WHEN</dt><dd>Budget logs something you spent</dd><dt>IF</dt><dd>More than &pound;150 this week</dd><dt>DO</dt><dd>A heads-up with what you spent</dd></dl></li>
       <li><q>At 8, if I haven&rsquo;t taken my pill, remind me. With a Taken button.</q>
@@ -324,7 +778,7 @@
     </ul>
     <div class="kinds">
       <h3>When</h3>
-      <ul><li>a time or a day</li><li>sunrise, sunset</li><li>arriving or leaving a place</li><li>Wi-Fi</li><li>Bluetooth</li><li>headphones</li><li>charging, battery</li><li>unlocking the phone</li><li>a notification from another app</li><li>a calendar event</li><li>something an app logs</li></ul>
+      <ul><li>a time or a day</li><li>sunrise, sunset</li><li>arriving or leaving a place</li><li>near a pharmacy, cafe or station</li><li>Wi-Fi</li><li>Bluetooth</li><li>headphones</li><li>charging, battery level</li><li>unlocking the phone</li><li>opening or leaving an app</li><li>phone face down or shaken</li><li>a phone call (ringing, missed, ended)</li><li>roaming or going offline</li><li>a notification from another app</li><li>a calendar event</li><li>a new screenshot or photo</li><li>something an app logs</li></ul>
       <h3>Do</h3>
       <ul><li>play music</li><li>speak</li><li>notify</li><li>open an app</li><li>run an app&rsquo;s action</li><li>Do Not Disturb, volume, torch</li><li>a timer or alarm</li><li>hand a job to Claude</li></ul>
     </div>
@@ -350,15 +804,173 @@
 
   <section class="rules" id="friends">
     <h2>With friends. No server.</h2>
-    <p class="line">Apps you share keep their data on your phones, not on a company&rsquo;s. No accounts. They sync whenever someone in the group is online.</p>
+    <p class="line">Apps you share keep their data on your phones, not on a company&rsquo;s. No accounts. They sync directly whenever people in the group are online.</p>
+    <div class="p2p-viz" id="p2pMesh">
+      <div class="p2p-top">
+        <span class="p2p-nocloud">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 18h11a4 4 0 0 0 .5-7.96A5.5 5.5 0 0 0 7.4 8.5 3.7 3.7 0 0 0 6.5 18Z" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="4" x2="20" y2="20" stroke="#ff6b6b" stroke-width="2" stroke-linecap="round"/></svg>
+          No central server &middot; Zero accounts
+        </span>
+        <span class="p2p-try">
+          <span id="p2pStatus">Live sync between 3 phones</span>
+          <button type="button" id="p2pSend">Send update &rarr;</button>
+        </span>
+      </div>
+
+      <div class="p2p-stage">
+        <svg class="p2p-wires" viewBox="0 0 1000 320" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="wireG" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#8af5d9" stop-opacity="0.25"/>
+              <stop offset="50%" stop-color="#8af5d9" stop-opacity="0.95"/>
+              <stop offset="100%" stop-color="#7cc4ff" stop-opacity="0.35"/>
+            </linearGradient>
+            <filter id="orbGlow" x="-80%" y="-80%" width="260%" height="260%">
+              <feGaussianBlur stdDeviation="4.5" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <path id="w12" d="M 160 56 C 245 4, 415 4, 500 56" stroke="url(#wireG)" stroke-width="2.2" fill="none"/>
+          <path id="w23" d="M 500 56 C 585 4, 755 4, 840 56" stroke="url(#wireG)" stroke-width="2.2" fill="none"/>
+          <path id="w13" d="M 160 264 C 340 318, 660 318, 840 264" stroke="url(#wireG)" stroke-width="2" stroke-dasharray="6 7" fill="none" opacity="0.8"/>
+          <path id="w12m" d="M 305 160 L 348 160" stroke="#8af5d9" stroke-opacity="0.45" stroke-width="1.8" stroke-dasharray="3 4"/>
+          <path id="w23m" d="M 652 160 L 695 160" stroke="#8af5d9" stroke-opacity="0.45" stroke-width="1.8" stroke-dasharray="3 4"/>
+          <circle r="5" fill="#8af5d9" filter="url(#orbGlow)"><animateMotion dur="2.2s" begin="-0.6s" repeatCount="indefinite"><mpath href="#w12"/></animateMotion></circle>
+          <circle r="5" fill="#8af5d9" filter="url(#orbGlow)"><animateMotion dur="2.2s" begin="-1.4s" repeatCount="indefinite"><mpath href="#w23"/></animateMotion></circle>
+          <circle r="4.8" fill="#7cc4ff" filter="url(#orbGlow)"><animateMotion dur="3.1s" begin="-1.1s" repeatCount="indefinite"><mpath href="#w13"/></animateMotion></circle>
+        </svg>
+
+        <div class="p2p-node" data-peer="0" role="button" tabindex="0" aria-label="Send an update from Your phone">
+          <div class="p2p-scr">
+            <div class="p2p-bar"><span class="p2p-who"><i></i>You</span><span class="p2p-tag">Local DB</span></div>
+            <div class="p2p-rows">
+              <div class="p2p-row" data-k="0"><span>Tram passes</span><b>&pound;24</b></div>
+              <div class="p2p-row" data-k="1"><span>Bins rotated</span><b>Done</b></div>
+              <div class="p2p-row" data-k="2"><span>Sourdough</span><b>Added</b></div>
+            </div>
+            <div class="p2p-stat"><span>Encrypted P2P</span><em>Direct</em></div>
+          </div>
+        </div>
+
+        <div class="p2p-node" data-peer="1" role="button" tabindex="0" aria-label="Send an update from Sam's phone">
+          <div class="p2p-scr">
+            <div class="p2p-bar"><span class="p2p-who"><i></i>Sam</span><span class="p2p-tag">Local DB</span></div>
+            <div class="p2p-rows">
+              <div class="p2p-row" data-k="0"><span>Tram passes</span><b>&pound;24</b></div>
+              <div class="p2p-row" data-k="1"><span>Bins rotated</span><b>Done</b></div>
+              <div class="p2p-row" data-k="2"><span>Sourdough</span><b>Added</b></div>
+            </div>
+            <div class="p2p-stat"><span>Encrypted P2P</span><em>Direct</em></div>
+          </div>
+        </div>
+
+        <div class="p2p-node" data-peer="2" role="button" tabindex="0" aria-label="Send an update from Alex's phone">
+          <div class="p2p-scr">
+            <div class="p2p-bar"><span class="p2p-who"><i></i>Alex</span><span class="p2p-tag">Local DB</span></div>
+            <div class="p2p-rows">
+              <div class="p2p-row" data-k="0"><span>Tram passes</span><b>&pound;24</b></div>
+              <div class="p2p-row" data-k="1"><span>Bins rotated</span><b>Done</b></div>
+              <div class="p2p-row" data-k="2"><span>Sourdough</span><b>Added</b></div>
+            </div>
+            <div class="p2p-stat"><span>Encrypted P2P</span><em>Direct</em></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="p2p-cap">
+        <span><b>Phone to phone:</b> encrypted sync over Holepunch</span>
+        <span><b>Zero accounts:</b> invite with one link or QR code</span>
+        <span><b>No company in the middle:</b> your data only lives on your phones</span>
+      </div>
+    </div>
     <ul class="ex soc">
       <li><span class="who">Chores</span><q>A chores rota for our flat, turns rotate every week.</q><p>Everyone sees whose turn it is. Tick it off and it moves on, on every phone.</p></li>
       <li><span class="who">Trip Split</span><q>Split costs on our Lisbon trip.</q><p>Who paid what, and who owes whom, worked out on everyone&rsquo;s phone.</p></li>
       <li><span class="who">5-a-side</span><q>Who&rsquo;s in for football on Thursday? Ten spots.</q><p>Friends join from a link and put their name down. The eleventh is first reserve.</p></li>
       <li><span class="who">Shopping List</span><q>A shopping list for the house.</q><p>One list. Anyone adds, anyone ticks off.</p></li>
-      <li><span class="who">Book Club</span><q>Our book club: this month&rsquo;s book, where everyone is up to, a vote for the next.</q><p>A small private club, only for the people in it.</p></li>
-      <li><span class="who">Group Chat</span><q>A chat just for Saturday&rsquo;s party.</q><p>Only the people in it can read it. Nobody sits in the middle.</p></li>
+      <li><span class="who">Swapshop</span><q>A tiny app store for our friends: everyone puts up what they made.</q><p>Ships built in. Add a friend with a link or QR code, see what they made, and tap Get.</p></li>
+      <li><span class="who">Group Chat</span><q>A chat just for Saturday&rsquo;s party. Expire it on Sunday night.</q><p>Only the people in it can read it, nobody sits in the middle, and it cleans itself up when the weekend is over.</p></li>
     </ul>
+    <div class="real-screens">
+      <figure class="real-frame">
+        <div class="real-shot"><img src="/assets/real/screens/swapshop-dark.png" alt="Hatch Swapshop screen showing friends' shared apps with Get buttons" loading="lazy"></div>
+        <figcaption><b>Swapshop</b><span>Add a friend with a link or QR code, see what they made, tap Get. No server.</span></figcaption>
+      </figure>
+      <figure class="real-frame">
+        <div class="real-shot"><img src="/assets/real/screens/trip-split.png" alt="Hatch Trip Split dark screen showing balances and settlements for a Lisbon trip" loading="lazy"></div>
+        <figcaption><b>Trip Split</b><span>Balances and who pays whom, worked out on every phone in the trip.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="duality" id="models">
+    <h2>Serious software. Or total chaos.</h2>
+    <p class="line">Build a clean loyalty app for your coffee shop, or let your mates wreck a shared chat app at 2 am. You decide who holds the keys.</p>
+    <div class="dual-grid">
+      <article class="dual-card">
+        <div class="dual-head">
+          <span class="dual-tag">One owner &middot; Everyone follows</span>
+        </div>
+        <h3>A real loyalty app for your shop</h3>
+        <p>Skip the £99/month SaaS vendor and the App Store review queue. Share one link at the counter and update your menu or rewards straight from your phone.</p>
+        <div class="dphone" role="img" aria-label="Roast and Co. specialty coffee loyalty app showing 7 of 9 stamps and today's single origin bean.">
+          <div class="dscreen sober">
+            <div class="sb-top"><span>Shoreditch</span><span>Member</span></div>
+            <div>
+              <div class="sb-brand">Roast &amp; Co.</div>
+              <div class="sb-sub">Coffee stamp card</div>
+            </div>
+            <div class="sb-card">
+              <div class="sb-row"><b>7 / 9</b><span>2 more for a free flat white</span></div>
+              <div class="stamps">
+                <span class="st on">&#10003;</span><span class="st on">&#10003;</span><span class="st on">&#10003;</span><span class="st on">&#10003;</span><span class="st on">&#10003;</span>
+                <span class="st on">&#10003;</span><span class="st on">&#10003;</span><span class="st off">8</span><span class="st off">9</span><span class="st off">Free</span>
+              </div>
+              <div class="sb-note">Updated by the shop &middot; always in sync</div>
+            </div>
+            <div class="sb-bean">
+              <div><b>Ethiopia Guji</b><small>On pour-over today</small></div>
+              <span class="sb-pill">New roast</span>
+            </div>
+            <div class="sb-cta">Show card at the till</div>
+          </div>
+        </div>
+        <div class="dual-model">
+          <b>How editing works: you own it, customers follow.</b>
+          <p>Only you edit the app. When you change the seasonal bean, tweak the layout, or run a rainy-day 2-for-1, every customer's phone gets the update automatically. Nobody else can mess with it.</p>
+        </div>
+      </article>
+
+      <article class="dual-card chaos-card">
+        <div class="dual-head">
+          <span class="dual-tag">Everyone edits &middot; Free-for-all</span>
+        </div>
+        <h3>Or go ballistic with your mates</h3>
+        <p>Give a group of friends an editable chat app and see what survives Friday night. Mismatched fonts, a pointless HONK button, a live kebab vote, and a debt ticker.</p>
+        <div class="dphone" role="img" aria-label="A chaotic friends messaging app called THE LADS v47 with mismatched bubbles, a giant red HONK button, a kebab poll, and a debt ticker.">
+          <div class="dscreen chaos">
+            <div class="ch-hdr"><span>THE LADS&trade; v47</span><span>EDITED 2m AGO</span></div>
+            <div class="ch-ticker">BREAKING: DAVE STILL OWES SAM &pound;4 &middot; FROG COUNT: 312</div>
+            <div class="ch-msgs">
+              <div class="m a"><small>Alex</small>who changed the font to georgia and put a 90s border on my messages</div>
+              <div class="m b"><small>Sam</small>it builds character. also press the button</div>
+              <div class="m c"><small>Dave</small>i added a kebab counter and made the bar neon green</div>
+            </div>
+            <div class="honk">PRESS TO HONK<small>42 HONKS TODAY (SAM: 39)</small></div>
+            <div class="poll"><span>TONIGHT: <b>KEBAB 4</b> vs PUB 1</span><span>+1</span></div>
+            <div class="ch-in"><span>say something dumb...</span><b>SEND</b></div>
+          </div>
+        </div>
+        <div class="dual-model">
+          <b>How editing works: everyone has the remote.</b>
+          <p>Every friend in the group can ask Hatch to mutate the app: add buttons, wreck the theme, invent inside-joke counters, and pass the new version around. And if someone breaks it at 2 am, Undo still brings it back.</p>
+        </div>
+      </article>
+    </div>
+    <div class="editing-note">
+      <strong>The editing model</strong>
+      <p>Every Hatch app is plain code with a full undo history. Share it as a <b>published link</b> when you want one owner and automatic updates for everyone else, or open it up to your friends so everyone can fork, remix, and push chaos back into the group.</p>
+    </div>
   </section>
 
   <section class="beat paper flip">
@@ -390,7 +1002,7 @@
     <ul class="needs">
       <li>Android 10 or newer</li>
       <li>Runs on your own Claude subscription</li>
-      <li>Early: tried on one phone so far</li>
+      <li>Early: daily-driven on Samsung phones so far</li>
       <li>Not in any app store</li>
     </ul>
   </section>
@@ -398,10 +1010,52 @@
 
 <footer class="foot">
   <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-  <p>Served by Caddy from one small machine.</p>
+  <div class="links">
+    <a href="/blog/">Blog</a>
+    <a href="/download/">Download</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
 </footer>
 
 <script src="/assets/phone.js"></script>
 <script src="/assets/release.js"></script>
+<script>
+(function () {
+  var mesh = document.getElementById('p2pMesh');
+  if (!mesh) return;
+  var nodes = Array.prototype.slice.call(mesh.querySelectorAll('.p2p-node'));
+  var status = document.getElementById('p2pStatus');
+  var btn = document.getElementById('p2pSend');
+  var events = [
+    { from: 0, row: 0, text: 'You logged Tram passes -> synced directly to Sam & Alex' },
+    { from: 1, row: 1, text: 'Sam ticked Bins rotated -> synced directly to You & Alex' },
+    { from: 2, row: 2, text: 'Alex added Sourdough -> synced directly to You & Sam' }
+  ];
+  var step = 0;
+  function fire(fromIdx) {
+    var ev = fromIdx != null ? events[fromIdx % events.length] : events[step++ % events.length];
+    if (status) status.textContent = ev.text;
+    nodes.forEach(function (n, i) {
+      var delay = i === ev.from ? 0 : 280 + i * 110;
+      setTimeout(function () {
+        n.classList.add('pulse');
+        var r = n.querySelector('.p2p-row[data-k="' + ev.row + '"]');
+        if (r) r.classList.add('flash');
+        setTimeout(function () {
+          n.classList.remove('pulse');
+          if (r) r.classList.remove('flash');
+        }, 900);
+      }, delay);
+    });
+  }
+  if (btn) btn.addEventListener('click', function () { fire(); });
+  nodes.forEach(function (n) {
+    n.addEventListener('click', function () { fire(parseInt(n.dataset.peer, 10) || 0); });
+  });
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setInterval(function () { fire(); }, 3400);
+  }
+})();
+</script>
 </body>
 </html>

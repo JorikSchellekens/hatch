@@ -67,7 +67,7 @@ export type PhoneState = {
 };
 
 /** Android settings rules may need; openSettings shows the owner the switch. */
-export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos';
+export type RuleNeed = 'notifications' | 'notificationAccess' | 'usageAccess' | 'backgroundLocation' | 'location' | 'exactAlarm' | 'dndAccess' | 'calendar' | 'bluetooth' | 'photos' | 'phone';
 
 export type HatchAutomations = {
   /** Replaces this app's rules from code (not those in rules.json). Throws with the problems if one is invalid. */

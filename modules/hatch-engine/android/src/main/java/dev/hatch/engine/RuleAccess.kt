@@ -34,7 +34,7 @@ import java.io.File
 object RuleAccess {
   private const val TAG = Rules.TAG
 
-  val KINDS = listOf("notifications", "notificationAccess", "usageAccess", "backgroundLocation", "location", "exactAlarm", "dndAccess", "calendar", "bluetooth", "photos")
+  val KINDS = listOf("notifications", "notificationAccess", "usageAccess", "backgroundLocation", "location", "exactAlarm", "dndAccess", "calendar", "bluetooth", "photos", "phone")
 
   /** Reading every picture (not only picked ones): screenshots and photos as they are taken. */
   val PHOTOS_PERMISSION: String get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -61,6 +61,7 @@ object RuleAccess {
     "bluetooth" -> Build.VERSION.SDK_INT < 31 || granted(ctx, Manifest.permission.BLUETOOTH_CONNECT)
     // "Selected photos only" (Android 14) does not see new screenshots: it counts as not allowed.
     "photos" -> granted(ctx, PHOTOS_PERMISSION)
+    "phone" -> granted(ctx, Manifest.permission.READ_PHONE_STATE)
     else -> false
   }
 
@@ -74,12 +75,13 @@ object RuleAccess {
     val t = r.optJSONObject("when") ?: JSONObject()
     when (t.optString("type")) {
       "notification" -> out.add("notificationAccess")
-      "appOpened" -> if (t.optString("package").isNotEmpty()) out.add("usageAccess")
+      "appOpened", "appClosed" -> if (t.optString("package").isNotEmpty()) out.add("usageAccess")
       "place" -> out.add("backgroundLocation")
       "wifi", "sun" -> out.add("location")
       "calendar" -> out.add("calendar")
       "bluetooth" -> out.add("bluetooth")
       "media" -> out.add("photos")
+      "call" -> out.add("phone")
     }
     if (t.optString("type") in Rules.TIMED) out.add("exactAlarm")
     val ifs = r.optJSONArray("if") ?: JSONArray()
@@ -161,6 +163,7 @@ object RuleAccess {
       "calendar" -> ask(Manifest.permission.READ_CALENDAR)
       "bluetooth" -> if (Build.VERSION.SDK_INT >= 31) ask(Manifest.permission.BLUETOOTH_CONNECT) else false
       "photos" -> ask(PHOTOS_PERMISSION)
+      "phone" -> ask(Manifest.permission.READ_PHONE_STATE)
       else -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
     }
   }

@@ -195,9 +195,10 @@ rules you did not make, and only change the ones you were asked to.
   `interval {minutes >= 15}`, `sun {event "sunrise"|"sunset", offset? minutes}`,
   `place {place, on "arrive"|"leave"}` (a place the person saved in Automations) or `place {kind: "pharmacy", on}` (near any pharmacy; also supermarket, cafe, station, gym, park, atm and more),
   `wifi {on "connect"|"disconnect", ssid?}`, `bluetooth {on, device?}`, `charging {on: true|false}`,
-  `battery {below}`, `screen {on "on"|"off"|"unlock"}`, `headphones {on "connect"|"disconnect"}`,
-  `appOpened {package}` (an Android app: opened from anywhere with usage access, else only
-  from Hatch's home) or `{app}` (a Hatch app id),
+  `battery {below | above}`, `screen {on "on"|"off"|"unlock"}`, `headphones {on "connect"|"disconnect"}`,
+  `appOpened {package}` / `appClosed {package}` (an Android app: from anywhere with usage access, else only
+  from Hatch's home; `{app}` for a Hatch app), `orientation {on "faceDown"|"faceUp"}`, `shake {}`,
+  `call {on "ringing"|"answered"|"ended"|"missed"}`, `network {on "roaming"|"offline"|"online"}`,
   `notification {package, label?, contains?, match?, number?, every?}` (another app's notifications),
   `calendar {on "start"|"end", before? minutes, contains?}`, `media {kind "screenshot"|"photo"}` (a new picture: `{path}`, `{uri}`), `data {collection, app?}` (a record was added to this app's collection, or `app`'s),
   `event {name, app?}` (an app emitted it), `manual {}` (only Run now).
@@ -787,22 +788,34 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
 
 ### The rules
 
-- **Type is the layout.** The answer in `variant="hero"` (64, light) or
-  `display`, its unit beside it in `title` `onSurfaceVariant`, labels in `label`
-  `onSurfaceVariant`. Three sizes on a screen, not six. Changing numbers use
-  `fontVariant: ['tabular-nums']`.
-- **Draw the point of the app.** The signature is your own drawing with
-  `react-native-svg` (paths, arcs, clip paths, gradients) or Views, in theme
-  colours, not a kit widget. Use `Ring`, `BarChart`, `Sparkline` only for
-  secondary detail.
-- **The app's own colour.** Wrap the root in `<ThemeProvider seed={COLOR}>`,
-  `const COLOR` = the hex in `app.json` `color` (the only hex in the app). Then
-  only theme roles: `primary` for the signature and the one main action,
-  tints of it (`primary` with `opacity`, `primaryContainer`) for the rest,
-  `tertiary` for a second meaning (owing, overdue). Never `'white'`, `'black'`.
-- **Space.** Screen edges `space.lg`, `space.xl` or more between blocks; let the
-  signature breathe. Group with space and quiet labels, not with a card around
-  everything. Spacing tokens only (4, 8, 12, 16, 24, 32).
+- **Six principles of modern mobile UI (Monzo, Revolut, Flighty, Things 3, Linear):**
+  1. **Weight over size.** Lead with ONE bold, tight-tracked hero figure
+     (`variant="hero"`, `tabular-nums`, with its currency/unit like `£412`),
+     paired with muted secondary context (`of £1,200`) right beside it. Never
+     render spindly thin numbers or omit units.
+  2. **Clear surface separation.** Put related content on crisp elevated cards
+     (`surfaceContainerLow` + `borderWidth: 1`, `borderColor: outlineVariant`,
+     `radius.md`) over the quiet `surface` canvas (`#F7F7F5` light / `#09090B`
+     dark). Separate rows inside a card with `1px` `outlineVariant` hairlines.
+     Never leave headings, charts and lists floating in one flat ungrouped soup.
+  3. **90% neutral, 10% colour.** Keep backgrounds, cards and text strictly
+     neutral. Reserve `primary` for the single main action, progress bar fill or
+     active state; use `error` only for real warnings (overdue, owing).
+  4. **Self-explanatory data at a glance.** Label every bar and metric directly
+     with the real name (`You`, `Sam`, `Alex` or `M T W T F S S`), never cryptic
+     initials separated by 200 px of empty air.
+  5. **Unmistakable affordance.** Primary actions use high-contrast filled
+     controls (`primary` / `onPrimary`), and inputs have visible `1px` borders
+     and clear placeholders (`£0.00`, `Dinner, flights...`), never dead grey
+     blobs.
+  6. **Scannable tabular alignment.** Consistent row height (`52` to `60` dp),
+     left title + muted subtitle, right-aligned bold `tabular-nums` figure, on a
+     strict 4/8 px spacing grid.
+- **One sharp accent.** Wrap the root in `<ThemeProvider seed={COLOR}>`, where
+  `COLOR` matches `app.json` `color`.
+- **Draw the point of the app.** The signature is your own crisp visual (a
+  clean progress bar + 7-day rounded bar chart in subtle tracks, a balance bar
+  card, a drawn dial), not a stock Paper widget.
 - **Motion that means something.** Values move to new values with the spatial
   spring (`theme.motion.spring.spatial` with Reanimated `withSpring`): the
   water rises, the dial settles, a new row `Appear`s. Nothing over 500 ms, no
@@ -828,8 +841,9 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
   fixed heights on text. Every icon-only control has an `accessibilityLabel`.
 - **Labels and numbers never truncate.** No "Gram…": give the field room (its own row, `flex: 1`), shorten the label ("g in"), or stack label above value.
 
-**Avoid** (each makes an app look generic):
+**Avoid** (each makes an app look like a 2018 Material template):
 - a tinted `Hero` card on top of a stack of `Card`s and a `List`, on every app;
+- smearing `primaryContainer` tint across every card or row;
 - a row of `SegmentedButtons` or `Chip`s as the main control (a drawn dial,
   big tappable numbers or a stepper read better);
 - an empty state that is only an icon in a circle with a sentence;
@@ -867,7 +881,7 @@ you pictures of it. Fix what fails; do not explain it.
 
 1. Can I name the signature, and is it the most striking thing on screen?
 2. Is the answer the biggest text, in `hero` or `display`?
-3. Is it in the app's own colour, with one accent, and nothing from the Avoid list?
+3. Are the surfaces crisp neutrals with one sharp accent, and nothing from the Avoid list?
 4. Do the empty, loading, error and full states each look designed?
 5. Do presses feel physical (Press, haptics) and do changing values move?
 6. Is every label and number shown in full, with no "…", in the narrowest column?
@@ -876,32 +890,28 @@ you pictures of it. Fix what fails; do not explain it.
 
 ### The logo: `icon.svg`
 
-Any SVG. The file decides how Hatch shows it:
+Design a bold, flat 2D graphic brand mark like Monzo, Spotify, Stripe, Notion,
+Things or Linear. Never draw 3D shading, fake drop shadows, muddy gradients or
+literal cartoon clipart.
 
-- **Glyph** (the default, the easy path): no colours in the file. Hatch draws it
-  in white on a two-tone gradient tile of `color`, with a soft shadow, sized and
-  centred for you. Best when one bold shape says it.
-- **Full icon**: give it its own colours (any fill or gradient other than plain
-  black or white). The SVG is then the whole icon: fill the square `viewBox`
-  edge to edge with a background; the phone only rounds it to its icon shape.
-  Pick this when the idea needs colour or layers (a red tomato with a green
-  stalk, a sun behind a cloud, a two-letter monogram).
-
-Either way it must read at 48 px, next to Spotify and Monzo:
-
-- **One idea, drawn for this app**, not the category symbol (wallet, timer,
-  leaf, cart, chat bubble). Budget: a pie with one slice pulled out. Pomodoro: a
-  tomato whose body is a timer sector. Cutting down a habit: a waning moon.
-- **2 to 4 bold shapes**, nothing thin, no small details. Text: 1 to 4 letters,
-  at least a fifth of the icon tall. Full icon: subject inside the middle circle
-  (round masks cut the corners), clearly lighter or darker than its background.
+- **Full flat icon (`viewBox="0 0 128 128"`):** Fill the square edge to edge
+  with ONE crisp solid canvas: a vibrant brand hue (`#FF5436`, `#5B4BFF`,
+  `#FFBE0B`, `#0084FF`, `#12B76A`), pure white (`#FFFFFF`), or pure ink
+  (`#111315`). Then draw ONE razor-sharp 2D geometric mark in 1 or 2
+  high-contrast inks inside the middle 70% (so round/squircle masks never clip
+  it).
+- **Pure graphic design, not illustration.** Flat 2D vector geometry, clean
+  negative space, crisp strokes with `stroke-linecap="round"`, or a bold
+  monogram. Zero `<radialGradient>`, zero fake 3D bevels, zero drop shadows.
+- **Instant pop on a dark wallpaper:** Every icon must read clearly at 48 px
+  next to Spotify, Monzo and Notion.
+- **Glyph fallback:** an uncoloured `icon.svg` still works (Hatch draws it in
+  white on a tile of `color`), and a shipped `icon.png` is drawn directly.
 - Refused only when it cannot be drawn: scripts, `<image>`, links outside the
-  file, over 200 KB. Then the icon shows the Material Symbol in `app.json` `icon`,
-  so pick a fitting one. Anything else is drawn, and Hatch may send notes on how
-  it reads at home-screen size: fix what you agree with.
-- Read `.hatch/icon.png` (Hatch's render). If it reads as a stock icon, redraw it.
-- `color`: a saturated mid-tone hue for the subject (not grey, near-black or
-  pastel). It colours the glyph tile and the app.
+  file, over 200 KB.
+- Read `.hatch/icon.png` (Hatch's render). If it looks muddy or busy, strip it
+  back to clean flat geometry.
+- `color`: the app's single crisp accent hex (used for `primary` in the app).
 - Asked for a new icon: redraw `icon.svg` (and `color` if asked); change nothing else.
 
 ## Memory

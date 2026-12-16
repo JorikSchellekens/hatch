@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hatch: a phone you change by asking</title>
-<meta name="description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta name="description" content="Every other phone ships finished. Hatch is an Android home screen that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Hatch">
 <meta property="og:title" content="Hatch: a phone you change by asking">
-<meta property="og:description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta property="og:description" content="Every other phone ships finished. Hatch is an Android home screen that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
 <meta property="og:url" content="https://hatch.mempoolsurfer.com/blog/a-phone-you-change-by-asking/">
 <meta property="og:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hatch: a phone you change by asking">
-<meta name="twitter:description" content="Hatch is an Android home screen that makes the small apps you ask for. Today it is free and open source.">
+<meta name="twitter:description" content="Every other phone ships finished. Hatch is an Android home screen that rebuilds itself when you ask: the drawer, the home screen, every app, every rule.">
 <meta name="twitter:image" content="https://hatch.mempoolsurfer.com/assets/og.png">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#070d0b">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -26,53 +26,86 @@
 </head>
 <body class="page">
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="22" height="30">Hatch</a>
-  <a class="small" href="/#get">Get it</a>
+  <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
+  <span class="navr"><a class="small" href="/blog/">Blog</a> <a class="small hi" href="/#get">Get Hatch</a></span>
 </nav>
   <header class="top">
-    <h1>Hatch: a phone you change by asking</h1>
-    <p class="when">6 December 2026, by Jorik Schellekens</p>
+    <div class="top-inner">
+      <a class="crumb" href="/blog/">&larr; All notes</a>
+      <h1>Hatch: a phone you change by asking</h1>
+      <p class="when">Updated 14 December 2026 &middot; Jorik Schellekens</p>
+    </div>
   </header>
   <main>
   <article>
 
-    <p>Hatch is a home screen for Android. It looks like a normal one, and it is one: your apps, the drawer, widgets, a wallpaper. The difference is the bar at the bottom.</p>
-    <p>Type in it, or hold it and talk. Say "count my glasses of water today". Claude makes the app on your phone, and it lands on your home screen, working. Say "make the buttons bigger" and it changes.</p>
-    <p>Today Hatch is free and open source, and you can <a href="/download/">download it</a>.</p>
+    <p class="lead">A billion people carry the same phone: the same home screen, the same app drawer, the same handful of settings someone else decided you are allowed to touch. If you want your phone to work differently, you file feedback and hope next year's update agrees with you.</p>
 
-    <h2>Why</h2>
-    <p>Most of the small apps I want don't exist, or they come with an account, ads and features I don't need. A water counter. A score keeper for one board game. A magic 8-ball. Each is an afternoon of code, and I never had the afternoon.</p>
-    <p>Claude can write them now. What was missing was a place on the phone where asking turns into an app you can tap, change and keep. So I made the home screen that place.</p>
+    <p>Hatch is an Android home screen built on the opposite idea. It looks and feels like a normal launcher: your apps, your widgets, your wallpaper. The difference is the bar at the bottom. Type in it, or hold it and talk, and Hatch rewrites the phone to match what you asked for.</p>
 
-    <h2>What works today</h2>
-    <ul>
-      <li><b>A real launcher.</b> Hatch is the home screen and the app drawer, with your normal apps in it.</li>
-      <li><b>Ask in the bar.</b> Typed, or held to talk. The app shows up on your home screen and runs.</li>
-      <li><b>Ask again to change it.</b> Every change is a card in Changes, with a picture and a short line. Go back to any earlier version, or remove just one change.</li>
-      <li><b>The home screen is an app too.</b> "Make the bar smaller" works the same way, and it can be undone the same way.</li>
-      <li><b>Use an app without opening it.</b> Say "add a glass" in the bar and it's added, with Undo.</li>
-      <li><b>Automations, asked for.</b> "Every day at 9, tell me how many glasses I've had." There's no settings screen for them.</li>
-      <li><b>Overnight.</b> While your phone charges, Hatch may make one small improvement to an app you use. It shows up in Changes and can be undone. Turn it off for any app.</li>
-      <li><b>The phone next to you.</b> Send an app you made to a nearby phone. You can send your whole home screen too, and the other person chooses whether to try it.</li>
+    <p>That does not mean "makes little novelty widgets". Nobody needs another tip calculator or a magic 8-ball. It means replacing the subscriptions, ad-ridden utilities and missing glue you have been putting up with for years, with software shaped to one person: you.</p>
+
+    <h2>Things you used to pay for, or couldn't get at all</h2>
+    <p>A lot of the apps people pay for every month are not complicated. They are a small screen, a little storage and a reminder, wrapped in an account wall, a yearly subscription and a company server holding your private data. Others simply do not exist in any store because they only make sense for one person's routine.</p>
+
+    <ul class="prompts">
+      <li>&ldquo;Keep a budget from my bank's notifications.&rdquo;</li>
+      <li>&ldquo;Log my workouts. 'Same again' repeats my last set.&rdquo;</li>
+      <li>&ldquo;Track my cycle. Nothing leaves this phone.&rdquo;</li>
+      <li>&ldquo;Remind me at 8 with a Taken button, and tell me when I'm running low.&rdquo;</li>
+      <li>&ldquo;When Uber says my driver is 2 minutes away, say it out loud so I don't miss it.&rdquo;</li>
     </ul>
 
-    <h2>Safe by default</h2>
-    <p>An app can read your steps, calendar, contacts, photos or notifications only if you allow it, per app and per kind. Hatch asks once: Allow once, Always, or No. You can take it back from the app's menu.</p>
-    <p>Apps from other people arrive locked. They run on their own, and Bluetooth, the camera, the mic, location, your files and more stay off until you say yes. They can never use the phone's command line.</p>
-    <p>And everything can be undone, one change at a time. If a change breaks the home screen, Hatch switches to a plain safe home with Undo. Holding the bar for 3 seconds gets you there too.</p>
+    <p>Say any of those in the Hatch bar and about a minute later it is a real Android app sitting on your home screen, with its own icon, its own data on your phone, and its own actions you can trigger straight from the bar without even opening it. Between sets at the gym, with chalk on your hands, you say "same again" and the bar logs set 4.</p>
 
-    <h2>How it's made</h2>
-    <p>Hatch is a fixed Android app built with React Native. Every app you make is plain JavaScript that Hatch loads at run time, so a change doesn't need a new install. The Hatch engine runs on the phone: it talks to Claude, keeps each app's history, and gets the app ready. It uses your own Claude subscription. There's nothing else to pay for.</p>
-    <p>That design is also why Hatch is not on the Play Store: the Play Store does not allow apps that download and run new code. Builds come straight from GitHub instead.</p>
+    <p>On my own phone, the first things I actually kept using were a vaping tracker (Wean Off), a gym log, a deep-focus timer, a trip splitter and a Wi-Fi map. None of them took an afternoon to build. None of them have an account, a subscription or a cloud database.</p>
 
-    <h2>The honest part</h2>
-    <p>It's early. As of today it all works on one phone, a Samsung S22 Ultra. Expect rough edges. If something breaks, your app is as it was, and Hatch says so. If something breaks badly, please <a href="https://github.com/JorikSchellekens/hatch/issues">open an issue</a>.</p>
-    <p>Hatch needs Android 10 or newer and a Claude subscription. <a href="/download/">Download it here</a>, and make one small thing you've wanted for a while.</p>
+    <h2>Not just apps: your phone's rules and your home screen</h2>
+    <p>Making an app is only half of it. Because Hatch lives on the phone as your launcher, the apps you ask for can tie into the phone itself: Health Connect (steps, sleep, heart rate), your calendar, your contacts, your photos, notifications from other apps, your battery, Bluetooth, Wi-Fi and nearby places.</p>
+
+    <p>So you can ask for rules in plain English. "When a meeting starts, silence my phone, and turn sound back on when it ends." "If I spend more than &pound;150 this week, tell me." "When I take a screenshot of an event, add it to my calendar." "When I'm near a pharmacy, remind me to pick up my prescription." There is no ten-screen flowchart editor to learn. Every rule lives inside an app (and shows up in Automations with a single switch), and removing the app removes its rules too.</p>
+
+    <p>Even the home screen and the app drawer are Hatch apps. Tell Hatch "put my life on my home screen: sleep, steps, money left this month, days to Lisbon" and your home screen becomes a dashboard. Tell it "make my home text only: my eight apps as big words, nothing else" and you have a minimal launcher. Tell it "make every app look like an old terminal" and every Hatch app restyles at once. If you hate what it did, tap Undo.</p>
+
+    <h2>How it actually works</h2>
+    <p>Hatch splits cleanly in two:</p>
+    <ul>
+      <li><b>A fixed native shell</b> (Kotlin and React Native) compiled into <code>hatch.apk</code>. It owns the Android launcher plumbing, the permission dialogs, sandboxing for apps from other people, and the rescue screen.</li>
+      <li><b>An on-phone engine</b> that runs Claude Code on your own Claude subscription, bundles each app's TypeScript into plain JavaScript, and keeps a full git history per app.</li>
+    </ul>
+
+    <p>Because every app you make is JavaScript loaded at run time, changing an app or reshaping your home screen never needs a reinstall. Every change becomes a card in Changes with a preview and a short line, so you can step back to any earlier version or undo a single change. You never have to look at git, a terminal or a build log unless you want to.</p>
+
+    <p>Hatch uses your own Claude subscription directly. There is no API key to configure, no Hatch subscription and nothing else to pay for. This architecture is also why Hatch is not on the Play Store: Google does not allow store apps that generate and run new code. Builds come straight from GitHub instead.</p>
+
+    <div class="callout">
+      <h3>What stays locked down</h3>
+      <p><b>Permissions are asked once, per app, in plain words.</b> An app can read your steps, sleep, calendar, clipboard or another app's notifications only when you say Allow once or Always. Take it back any time from the app's menu.</p>
+      <p><b>Apps from other people arrive locked.</b> They run in their own isolated runtime, with camera, mic, location, Bluetooth, files and more off until you allow them. They can never touch the phone's shell.</p>
+      <p><b>You always have a way out.</b> If a change breaks your home screen, Hatch drops into safe mode with Undo. You can also hold the bar for 3 seconds or tap the Hatch rescue tile in Android's Quick Settings.</p>
+    </div>
+
+    <h2>Where it stands today</h2>
+    <p>Hatch is free, open source, and still early. It runs on Android 10 or newer with a Claude subscription, and so far it has been daily-driven on my own Samsung phones. Expect rough edges. When something breaks, Hatch tells you plainly and leaves your app as it was. If something breaks badly, <a href="https://github.com/JorikSchellekens/hatch/issues">open an issue on GitHub</a>.</p>
+
+    <p>If you have an Android phone and a Claude account, <a href="/download/">grab the latest build</a> and ask for one thing you have been paying for, or one thing your phone has never let you change.</p>
+
+    <aside class="more-notes">
+      <h2>More notes</h2>
+      <ul>
+        <li><a href="/blog/almost-everything-is-a-default/">Almost everything is a default<span>Why Hatch's own home screen, drawer and bar are editable too, and how updates merge without wiping your changes.</span></a></li>
+        <li><a href="/blog/with-friends-no-server/">With friends, no server<span>Share an app as a link, sync a flat's chores without an account, and trade apps in Swapshop.</span></a></li>
+      </ul>
+    </aside>
   </article>
   </main>
 <footer class="foot">
   <p>Built and kept by <a href="https://github.com/JorikSchellekens">Jorik Schellekens</a>. One of the tools on <a href="https://mempoolsurfer.com">mempool surfer</a>.</p>
-  <p>Served by Caddy from one small machine.</p>
+  <div class="links">
+    <a href="/blog/">Blog</a>
+    <a href="/download/">Download</a>
+    <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
+  </div>
 </footer>
 </body>
 </html>
