@@ -11,6 +11,7 @@
     "../modules/hatch-launcher/index.ts"
   ],
   "exclude": [
+    "android",
     "src/**/*.test.ts"
   ]
 }
