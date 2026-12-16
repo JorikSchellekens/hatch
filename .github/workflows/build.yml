@@ -27,7 +27,7 @@ jobs:
       # recreated on 2026-12-06 and its run count restarted at 1, while phones
       # already had build 111 from the old repo; the offset keeps every new
       # build above that so Android accepts it as an update.
-      HATCH_VERSION_CODE_OFFSET: 200
+      HATCH_VERSION_CODE_OFFSET: 300
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_MAXSIZE: 2G
       # Gradle downloads the NDK fresh on every run, so its mtime changes and
