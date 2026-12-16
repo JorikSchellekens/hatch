@@ -235,6 +235,8 @@
     background: var(--mint); color: var(--deep); border-color: var(--mint); font-weight: 700;
     box-shadow: 0 10px 26px -12px rgba(138, 245, 217, 0.65);
   }
+  .own { order: 3; grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.4rem clamp(1.5rem, 4vw, 3.5rem); color: #a9bdb6; font-size: 1rem; line-height: 1.5; }
+  .own b { display: block; color: #f4faf7; font-weight: 700; }
   .switcher-hint {
     display: inline-flex; align-items: center; gap: 0.65rem; margin-top: 1.4rem;
     font-size: 0.88rem; font-weight: 600; color: #8fb2a7;
@@ -507,7 +509,7 @@
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: clamp(1.5rem, 4vw, 2.5rem); margin-top: clamp(2.6rem, 5vw, 3.8rem);
   }
-  .dual-card {
+  .dual-card { min-width: 0;
     display: flex; flex-direction: column; gap: 1.5rem;
     padding: clamp(1.4rem, 3vw, 2.2rem); border-radius: 30px;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
@@ -797,6 +799,25 @@
     </ul>
     <ul class="also">
       <li>Made on the first Hatch phone:</li><li>Wean Off (vaping)</li><li>Deep Focus</li><li>Gym</li><li>Trip Split</li><li>Group Chat</li><li>Wi-Fi Map</li>
+    </ul>
+  </section>
+
+  <section class="beat night flip" id="android-apps">
+    <div class="words">
+      <h2>Then fix the apps you already&nbsp;have.</h2>
+      <p class="line">You like the app. One thing about it drives you mad. Say what, and Hatch makes your own version with that one thing changed.</p>
+      <ul class="more" id="appPicks" role="group" aria-label="Try a change to an Android app">
+        <li><button type="button" data-app="podcast" aria-pressed="true">&ldquo;Add a button that skips 90 seconds, for the&nbsp;ads&rdquo;</button></li>
+        <li><button type="button" data-app="bus" aria-pressed="false">&ldquo;Open on my stop, not the&nbsp;map&rdquo;</button></li>
+        <li><button type="button" data-app="photos" aria-pressed="false">&ldquo;Take out Delete. My three-year-old loves this&nbsp;app.&rdquo;</button></li>
+        <li><button type="button" data-app="recipe" aria-pressed="false">&ldquo;Keep the screen on while a recipe is&nbsp;open&rdquo;</button></li>
+      </ul>
+    </div>
+    <div class="phone-wrap" data-scene="android" role="img" aria-label="An Android app before and after one sentence. First, a podcast player gains a button that skips 90 seconds."></div>
+    <ul class="own">
+      <li><b>The original stays.</b>Your version takes its place on your home screen. Go back any time.</li>
+      <li><b>It starts fresh.</b>Android installs it as a new app, so you sign in again.</li>
+      <li><b>Not every app.</b>Hatch leaves banking and payment apps alone, and some apps refuse to run as a copy.</li>
     </ul>
   </section>
 

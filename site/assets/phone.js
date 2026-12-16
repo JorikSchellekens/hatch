@@ -330,6 +330,26 @@
     terminal: { fn: termHome, label: '“Make every app look like an old terminal”' },
     unlocks: { fn: unlockHome, label: '“Count how often I unlock my phone, and show it on home”' }
   };
+  // An Android app before and after one sentence: .was goes, .now comes.
+  var ANDROID_APPS = {
+    podcast: '<div class="aa pod"><div class="art"></div><b>The Night Train</b><small>Episode 41 &middot; 52 min</small><div class="seek"><i></i></div><div class="ctl"><span>&minus;10</span><span class="play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></span><span>+30</span></div><div class="big now">Skip 90 seconds</div></div>',
+    bus: '<div class="aa bus"><div class="map was"><i></i><i></i><i></i><u></u><u></u><u></u></div><div class="stop now"><small>Mill Lane, stop B</small><p><b>38</b><span>Victoria</span><em>2 min</em></p><p><b>19</b><span>Battersea</span><em>6 min</em></p><p><b>38</b><span>Victoria</span><em>11 min</em></p><p><b>341</b><span>Waterloo</span><em>14 min</em></p></div></div>',
+    photos: '<div class="aa pho"><div class="pic"></div><div class="acts"><span>Share</span><span>Edit</span><span class="was">Delete</span></div></div>',
+    recipe: '<div class="aa rec"><b>Lemon pasta</b><small>Serves 2 &middot; 20 min</small><ol><li>Boil the pasta in salted water.</li><li>Melt the butter with the lemon zest.</li><li>Keep a cup of the water.</li><li>Toss it all until glossy.</li></ol><div class="dim was"></div><div class="lit now">Screen stays on</div></div>'
+  };
+  function showAndroidApp(p, key) {
+    clearTimeout(p.appTimer);
+    var s = p.screen;
+    s.innerHTML = '';
+    var w = h('div', 'android-app', ANDROID_APPS[key]);
+    s.appendChild(w);
+    s.appendChild(h('div', 'sbar', '<span>9:41</span><span><i></i></span>'));
+    s.appendChild(h('div', 'cam'));
+    s.appendChild(h('div', 'bubble', MARK));
+    if (still) { w.classList.add('done'); return; }
+    w.classList.add('working');
+    p.appTimer = setTimeout(function () { w.classList.remove('working'); w.classList.add('done'); }, 1500);
+  }
   function rebuild(p, w, keepDock) { // the old home goes, the new one comes in, piece by piece
     p.screen.classList.add('rebuilding');
     if (keepDock) p.screen.classList.add('keepdock');
@@ -355,6 +375,7 @@
 
   var HOME = ['swapshop', 'tripsplit', 'chores', 'automations', 'shopping', 'gym', 'photos', 'camera'];
   var SCENES = {
+    android: { apps: true },
     make: { len: 12000, stillAt: 9000, build: function (p) {
       p.home(['swapshop', 'tripsplit', 'chores', 'automations', 'shopping', 'groupchat', 'photos', null]);
       var bar = new Bar(p);
@@ -528,6 +549,26 @@
     if (!w) return;
     var def = SCENES[name], p = new Phone(w), q = def.pair && wraps[def.pair] ? new Phone(wraps[def.pair]) : null;
     phones.push(p); if (q) phones.push(q);
+    if (def.apps) {
+      var appPicks = document.querySelectorAll('#appPicks button[data-app]');
+      appPicks.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          appPicks.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+          showAndroidApp(p, btn.dataset.app);
+        });
+      });
+      showAndroidApp(p, 'podcast');
+      if (!still) { // play the first change when it is first seen
+        var seen = new IntersectionObserver(function (es) {
+          if (es.some(function (e) { return e.isIntersecting; })) {
+            seen.disconnect();
+            showAndroidApp(p, document.querySelector('#appPicks [aria-pressed="true"]').dataset.app);
+          }
+        }, { threshold: 0.4 });
+        seen.observe(w);
+      }
+      return;
+    }
     if (def.interactive) {
       def.build(p);
       var picks = document.querySelectorAll('#studioPicks button[data-variant]');
