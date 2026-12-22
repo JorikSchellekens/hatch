@@ -5,7 +5,7 @@ import type React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch, TEST_RUN_BLOCKED } from './hatch';
-import { detachApp } from './resources';
+import { createResourceScope, detachApp, onRelease, type OnRelease } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
 import { makeJsxDevRuntime, type Track } from './jsxDev';
@@ -88,15 +88,26 @@ export function evaluateBundle(appId: string, code: string, denied?: Set<string>
  * touching the version on screen (its sockets stay open): the Hatch bar's
  * actions (SPEC 6.8). Same module scope rules as an app load.
  */
-export function evaluateHeadless(appId: string, code: string): { exports: any; seq: number | null } {
-  const r = evaluateInto(appId, code);
-  return { exports: r.exports, seq: r.seq };
+export function evaluateHeadless(appId: string, code: string, fresh: boolean) {
+  const scope = createResourceScope();
+  const unregister = fresh ? undefined : onRelease(appId, scope.release);
+  const release = () => {
+    unregister?.();
+    scope.release();
+  };
+  try {
+    const r = evaluateInto(appId, code, undefined, undefined, scope.onRelease);
+    return { exports: r.exports, get released() { return scope.released; }, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
-function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): Omit<LoadedApp, 'evalMs'> & { exports: any } {
+function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions, release?: OnRelease): Omit<LoadedApp, 'evalMs'> & { exports: any } {
   const { console: appConsole, write } = makeAppConsole(appId);
-  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
-  const guards = makeGuards(appId, write);
+  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun, release });
+  const guards = makeGuards(appId, write, release);
   const cache: Record<string, unknown> = {};
   const req = (name: string): unknown => {
     if (name === 'hatch') return hatch;
@@ -123,10 +134,13 @@ function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: 
   const fn = new Function(
     'require', 'module', 'exports', 'console', 'global',
     'setTimeout', 'setInterval', 'requestAnimationFrame', 'setImmediate', 'queueMicrotask',
+    'clearTimeout', 'clearInterval', 'cancelAnimationFrame', 'clearImmediate',
     body
   );
   const t = guards.timers;
-  fn(req, module, module.exports, appConsole, globalThis, t.setTimeout, t.setInterval, t.requestAnimationFrame, t.setImmediate, t.queueMicrotask);
+  const c = guards.clearTimers;
+  fn(req, module, module.exports, appConsole, globalThis, t.setTimeout, t.setInterval, t.requestAnimationFrame, t.setImmediate, t.queueMicrotask,
+    c.clearTimeout, c.clearInterval, c.cancelAnimationFrame, c.clearImmediate);
   const exp = module.exports;
   const Component = exp && (exp.default ?? exp);
   if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {

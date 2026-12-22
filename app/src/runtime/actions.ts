@@ -1,7 +1,7 @@
 // Runs a mini-app's action without opening it (SPEC 6.8): the Hatch bar's
 // "add a glass", and hatchd's runAction (automations). The app's bundle is
-// evaluated in this React instance without mounting anything (cached per
-// build), and `export const actions[id](params)` is called with a time limit.
+// evaluated without mounting anything, and `export const actions[id](params)`
+// is called with a time limit. Interactive actions cache the bundle per build.
 //
 // A result is a string ("6 glasses today") or {text, undo}. Undo closures are
 // kept here for the bar's 10 s Undo.
@@ -10,9 +10,11 @@ export type ActionOutcome =
   | { ok: true; text: string; undo: (() => void | Promise<void>) | null; ms: number }
   | { ok: false; error: 'received' | 'missing' | 'timeout' | 'failed'; detail?: string; ms: number };
 
+type Evaluation = { exports: any; released?: boolean; release?(): void };
+
 export type RunnerDeps = {
   readBundle(appId: string): Promise<string>;
-  evaluate(appId: string, code: string): { exports: any };
+  evaluate(appId: string, code: string, fresh: boolean): Evaluation;
   /** True for an app from someone else (Hatch's private received list). */
   isReceived(appId: string): boolean;
   log?(appId: string, line: string): void;
@@ -45,15 +47,17 @@ export type ActionContext = { via: 'bar' | 'rule' | 'app'; rule?: string; event?
 
 export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT_MS) {
   // appId -> the bundle text it was evaluated from, and its exports.
-  const cache = new Map<string, { code: string; exports: any }>();
+  const cache = new Map<string, { code: string; app: Evaluation }>();
 
-  async function exportsOf(appId: string) {
+  async function load(appId: string, fresh: boolean) {
     const code = await deps.readBundle(appId);
+    if (fresh) return deps.evaluate(appId, code, true);
     const have = cache.get(appId);
-    if (have && have.code === code) return have.exports;
-    const { exports } = deps.evaluate(appId, code);
-    cache.set(appId, { code, exports });
-    return exports;
+    if (have && have.code === code && !have.app.released) return have.app;
+    const app = deps.evaluate(appId, code, false);
+    have?.app.release?.();
+    cache.set(appId, { code, app });
+    return app;
   }
 
   /**
@@ -66,17 +70,18 @@ export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT
     const ms = () => Date.now() - t0;
     // Checked here too, not only in hatchd: a received app's code must never run in this instance.
     if (deps.isReceived(appId)) return { ok: false, error: 'received', ms: ms() };
-    let fn: unknown;
+    const fresh = context.via === 'rule';
+    let app: Evaluation | undefined;
     try {
-      const exp = await exportsOf(appId);
-      fn = exp?.actions?.[actionId];
+      app = await load(appId, fresh);
     } catch (e) {
       deps.log?.(appId, `action ${actionId}: could not load the app: ${String((e as Error)?.message ?? e)}`);
       return { ok: false, error: 'failed', detail: String((e as Error)?.message ?? e), ms: ms() };
     }
-    if (typeof fn !== 'function') return { ok: false, error: 'missing', ms: ms() };
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
+      const fn = app.exports?.actions?.[actionId];
+      if (typeof fn !== 'function') return { ok: false, error: 'missing', ms: ms() };
       const result = await Promise.race([
         Promise.resolve().then(() => (fn as (p: Record<string, unknown>, c: ActionContext) => unknown)(params, context)),
         new Promise((_, reject) => {
@@ -84,17 +89,24 @@ export function createActionRunner(deps: RunnerDeps, limitMs = ACTION_TIME_LIMIT
         }),
       ]);
       const r = normalizeResult(result);
-      return { ok: true, ...r, ms: ms() };
+      return { ok: true, ...r, undo: fresh ? null : r.undo, ms: ms() };
     } catch (e) {
       const timeout = e instanceof TimeoutError;
       deps.log?.(appId, `action ${actionId} ${timeout ? `took longer than ${limitMs} ms` : `failed: ${String((e as Error)?.stack ?? e)}`}`);
       return { ok: false, error: timeout ? 'timeout' : 'failed', detail: timeout ? undefined : String((e as Error)?.message ?? e), ms: ms() };
     } finally {
       if (timer) clearTimeout(timer);
+      if (fresh) app.release?.();
     }
   }
 
-  return { run, forget: (appId: string) => cache.delete(appId) };
+  return {
+    run,
+    forget(appId: string) {
+      cache.get(appId)?.app.release?.();
+      return cache.delete(appId);
+    },
+  };
 }
 
 class TimeoutError extends Error {}

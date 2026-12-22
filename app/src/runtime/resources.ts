@@ -6,6 +6,32 @@
 
 const releasers = new Map<string, Set<() => void>>();
 
+export type OnRelease = (fn: () => void) => () => void;
+
+/** A headless evaluation owns its resources independently of the app's screen. */
+export function createResourceScope() {
+  const callbacks = new Set<() => void>();
+  let released = false;
+  const onRelease: OnRelease = (fn) => {
+    if (released) fn();
+    else callbacks.add(fn);
+    return () => { callbacks.delete(fn); };
+  };
+  return {
+    onRelease,
+    get released() { return released; },
+    release() {
+      released = true;
+      for (const fn of callbacks) {
+        try {
+          fn();
+        } catch {}
+      }
+      callbacks.clear();
+    },
+  };
+}
+
 export function onRelease(appId: string, fn: () => void): () => void {
   let set = releasers.get(appId);
   if (!set) releasers.set(appId, (set = new Set()));

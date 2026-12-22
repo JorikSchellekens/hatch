@@ -11,11 +11,14 @@
 // A caught error goes to crashApp (friendly crash screen) and is not
 // rethrown, so it never reaches RN's fatal handler.
 import { crashApp } from './errors';
+import type { OnRelease } from './resources';
 
 type Fn = (...args: any[]) => any;
 
-export function makeGuards(appId: string, log: (level: string, args: unknown[]) => void) {
+export function makeGuards(appId: string, log: (level: string, args: unknown[]) => void, release?: OnRelease) {
   const cache = new WeakMap<Fn, Fn>();
+  let released = false;
+  release?.(() => { released = true; });
 
   const onAsyncError = (e: unknown) => log('error', ['Error in an async handler:', e]);
 
@@ -28,6 +31,7 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
     const hit = cache.get(fn);
     if (hit) return hit as T;
     const wrapped = function (this: unknown, ...args: unknown[]) {
+      if (released) return;
       try {
         const r = fn.apply(this, args);
         // A rejected promise from an async handler is logged (so auto-fix can
@@ -37,7 +41,8 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
         }
         return r;
       } catch (e) {
-        crashApp(appId, e);
+        if (release) onAsyncError(e);
+        else crashApp(appId, e);
         return undefined;
       }
     } as unknown as T;
@@ -69,6 +74,53 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
     setImmediate: (fn: Fn, ...a: unknown[]) => (globalThis as any).setImmediate(guard(fn), ...a),
     queueMicrotask: (fn: () => void) => queueMicrotask(guard(fn)),
   };
+  const clearTimers = {
+    clearTimeout,
+    clearInterval,
+    cancelAnimationFrame: (id: number) => cancelAnimationFrame(id),
+    clearImmediate: (id: number) => (globalThis as any).clearImmediate(id),
+  };
+  if (release) {
+    // Pair the timers injected into a headless bundle with its own cancellation
+    // functions, so completed and explicitly canceled timers leave the scope.
+    const track = (
+      schedule: (fn: Fn, ...args: any[]) => any,
+      cancel: (id: any) => void,
+      repeat = false,
+    ) => {
+      const pending = new Map<any, () => void>();
+      return {
+        schedule(fn: Fn, ...args: any[]) {
+          const id = schedule((...values: any[]) => {
+            if (!repeat) {
+              pending.get(id)?.();
+              pending.delete(id);
+            }
+            fn(...values);
+          }, ...args);
+          pending.set(id, release(() => { cancel(id); pending.delete(id); }));
+          return id;
+        },
+        cancel(id: any) {
+          pending.get(id)?.();
+          pending.delete(id);
+          cancel(id);
+        },
+      };
+    };
+    const timeout = track(timers.setTimeout, clearTimeout);
+    const interval = track(timers.setInterval, clearInterval, true);
+    const frame = track(timers.requestAnimationFrame, clearTimers.cancelAnimationFrame);
+    const immediate = track(timers.setImmediate, clearTimers.clearImmediate);
+    timers.setTimeout = timeout.schedule;
+    timers.setInterval = interval.schedule;
+    timers.requestAnimationFrame = frame.schedule;
+    timers.setImmediate = immediate.schedule;
+    clearTimers.clearTimeout = timeout.cancel;
+    clearTimers.clearInterval = interval.cancel;
+    clearTimers.cancelAnimationFrame = frame.cancel;
+    clearTimers.clearImmediate = immediate.cancel;
+  }
 
   function wrapReact(React: any) {
     const createElement = (type: unknown, props: unknown, ...children: unknown[]) =>
@@ -84,5 +136,5 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
     };
   }
 
-  return { guard, timers, wrapReact, wrapJsxRuntime };
+  return { guard, timers, clearTimers, wrapReact, wrapJsxRuntime };
 }

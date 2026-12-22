@@ -1,0 +1,9 @@
+{
+  "id": "interval-probe",
+  "name": "Interval Probe",
+  "icon": "schedule",
+  "color": "#2B8CB5",
+  "entry": "index.tsx",
+  "origin": "local",
+  "actions": [{ "id": "logTime", "title": "Log the time", "phrases": ["log the time"] }]
+}

@@ -13,7 +13,7 @@ import { onOpen, openTargetOf, type OpenTarget } from '../../../packages/kit/src
 import { appWorker } from '../../../packages/kit/src/worker';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
-import { onRelease } from './resources';
+import { onRelease, type OnRelease } from './resources';
 import { createBleFor, createNetFor } from './hardware';
 import { createNearby, createShare, isHatchLink } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
@@ -43,7 +43,8 @@ function ensureChannel() {
   return channelReady;
 }
 
-export function createHatch(appId: string, log: (level: string, args: unknown[]) => void, opts?: { dryRun?: boolean }) {
+export function createHatch(appId: string, log: (level: string, args: unknown[]) => void, opts?: { dryRun?: boolean; release?: OnRelease }) {
+  const release: OnRelease = opts?.release ?? ((fn) => onRelease(appId, fn));
   const notYet = (what: string) => () => {
     throw new Error(`hatch.${what} is not available yet in this version of Hatch`);
   };
@@ -138,14 +139,16 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   // The app's own worker (SPEC 6.10); native scopes it to this app.
   // The worker stops when the app closes or reloads (resources.ts).
   const worker = appWorker(appId);
-  onRelease(appId, () => {
+  // The native worker is shared by app ID. Ending a headless action must not stop the screen's worker.
+  if (!opts?.release) release(() => {
     try {
       worker.stop();
     } catch {}
   });
 
   // Rules (SPEC 6.9): live triggers end when the app closes or reloads (resources.ts).
-  const automations = appRules(appId, { release: (fn) => onRelease(appId, fn) });
+  const automations = appRules(appId, { release });
+  const ble = createBleFor(appId, release);
 
   const api = {
     app,
@@ -154,7 +157,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     data,
     groups,
     launcher: (launcherApi ??= createLauncher()),
-    ble: createBleFor(appId),
+    ble,
     nearby,
     share,
     health: personal.health,
@@ -163,7 +166,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     photos: personal.photos,
     notifications: personal.notifications,
     wifiDirect: notYet('wifiDirect'),
-    net: createNetFor(appId),
+    net: createNetFor(release),
     worker,
     automations,
     fs: notYet('fs'),
