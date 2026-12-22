@@ -147,6 +147,7 @@ export default function HomeHost() {
   useMorning();
   useHomeVisible();
   const generation = React.useRef(0);
+  const loadRequest = React.useRef(0);
   const current = React.useRef<State>(state);
   current.current = state;
   const loadedKey = React.useRef<string | null>(null);
@@ -208,6 +209,7 @@ export default function HomeHost() {
 
   const load = React.useCallback(
     async (reason: 'open' | 'reload') => {
+      const request = ++loadRequest.current;
       if (!HatchRuntime.hasAllFilesAccess()) {
         setAccess(false);
         goSafe('noAccess', null);
@@ -217,6 +219,7 @@ export default function HomeHost() {
       const t0 = Date.now();
       try {
         const code = await HatchRuntime.readBundle(HOME);
+        if (request !== loadRequest.current) return;
         const key = codeKey(code);
         if (reason === 'reload' && key === loadedKey.current && current.current.kind === 'ready') {
           // Same code, rebuilt because a .json changed: just re-read the layout.
@@ -232,6 +235,7 @@ export default function HomeHost() {
         tryBuild(app);
         log.write('info', [`[hatch] home ${reason}: read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`]);
       } catch (e) {
+        if (request !== loadRequest.current) return;
         const text = errorText(e);
         log.write('error', [`[hatch] home ${reason} failed:`, e]);
         engine.reportRender(HOME, false, text);
@@ -251,6 +255,9 @@ export default function HomeHost() {
     if (crashed.kind === 'safe' && crashed.reason === 'crashes') engine.reportCrash(HOME, crashed.error ?? 'Home crashed twice within 30 seconds.');
     // New, changed or restored mini-apps: the home app refreshes its icons.
     const offEngine = engine.onMessage((m) => {
+      // The engine announces the bundle after writing it. Use that signal
+      // as well as the file watcher so Home can pick up the new version.
+      if (m.type === 'bundled' && m.appId === HOME) load('reload');
       if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
         emit('home:miniAppsChanged', m.appId ?? null);
       }
@@ -299,6 +306,7 @@ export default function HomeHost() {
       }
     });
     return () => {
+      loadRequest.current++;
       HatchRuntime.unwatchBundle(HOME);
       subs.forEach((s) => s.remove());
       offs.forEach((off) => off());

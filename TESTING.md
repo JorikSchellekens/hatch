@@ -8,6 +8,24 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Home reload and permission retry
+
+1. Ask for a visible Home layout edit from the conversation sheet. After the
+   turn finishes, close the sheet and confirm that Home has updated without
+   restarting Hatch. Go back from Changes and confirm the older layout returns.
+2. Use a Home customization that reads steps. With Health Connect already
+   allowing steps for Hatch, choose No on Hatch's own prompt. Read steps again
+   and confirm the denial is remembered during this run.
+3. In Home's Permissions sheet, select **Ask again for your steps** and tap
+   Done. The original prompt should appear. Choose No again, reopen Permissions
+   and verify that retry is still available. Cancel the sheet with a retry row
+   checked and verify that no prompt opens. Then retry and choose Always. The
+   steps read should succeed.
+4. Repeat the retry with a second permission denied in the same app. Select
+   only one row and confirm that only the selected permission prompts again.
+
+---
+
 ## Phone-wide performance
 
 Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.

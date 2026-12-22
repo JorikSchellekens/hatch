@@ -1,6 +1,12 @@
 # Hatch progress
 
 ## Status
+- Home also reloads when hatchd announces its new bundle. On Pixel 7 a
+  committed Home edit was visible after restarting even though the live
+  launcher had kept the old layout.
+- The Permissions sheet lists session denials as unchecked Ask again rows.
+  Select one and tap Done to see the original permission prompt. The decision
+  remains per app and per permission. See TESTING.md for the device checks.
 - 2026-12-11: The engine starts once after an update (branch fix/engine-start, hatchd 0.8.21).
   Build 249 -> 258 on the S23: hatchd merged the built-in apps (a Claude turn for home) before it
   opened its socket, EngineV2 gave up after 60 s ("did not report ready"), the bar's reconnect
