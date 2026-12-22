@@ -160,6 +160,7 @@ object Copy {
 
   fun grantsTitle(name: String) = "What $name can use" // grants.title
   fun grantsEmpty(name: String) = "$name hasn't asked for anything yet." // grants.empty
+  fun grantsRetry(ctx: Context, capability: String) = "Ask again for ${thing(ctx, capability)}" // grants.retry
   const val GRANTS_DONE = "Done" // grants.done
 
   /** One line per allowed thing in the Permissions list (grants.title). */

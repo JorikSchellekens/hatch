@@ -62,7 +62,7 @@ class HatchGrantsModule : Module() {
       Grants.revoke(context, appId, capability)
     }
 
-    /** "Permissions" in an app's menu: what it may use, untick to take back. Resolves when closed. */
+    /** Permissions in an app's menu. Resolves after the sheet and any requested prompts close. */
     AsyncFunction("manage") Coroutine { appId: String ->
       requireLocal()
       if (!HatchPaths.isValidId(appId)) return@Coroutine false

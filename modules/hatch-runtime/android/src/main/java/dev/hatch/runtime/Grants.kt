@@ -244,27 +244,50 @@ object Grants {
 
   /**
    * "Permissions" in the app's menu: what this app was allowed ("Always"),
-   * ticked. Untick and tap Done to take it back; the next use asks again.
+   * ticked. Untick to take it back. Tick a denied permission to ask again.
    */
   fun manage(activity: Activity, appId: String, done: () -> Unit = {}) {
     val ctx = activity.applicationContext
-    val name = appName(ctx, appId)
     val json = saved(ctx, appId)
     val caps = json.keys().asSequence().filter { json.optBoolean(it, false) }.sorted().toList()
+    val sessionKey = if (ReceivedApps.isReceived(ctx, appId)) Instances.RECEIVED_PREFIX + appId else LOCAL_SESSION + appId
+    val denied = synchronized(this) {
+      session[sessionKey].orEmpty().filter { (cap, allowed) -> !allowed && !savedHas(json, cap) }.keys.sorted()
+    }
+    val name = appName(ctx, appId)
     val b = Dialogs.builder(activity).setTitle(Copy.grantsTitle(name))
-    if (caps.isEmpty()) {
+    if (caps.isEmpty() && denied.isEmpty()) {
       b.setMessage(Copy.grantsEmpty(name)).setPositiveButton(Copy.GRANTS_DONE) { _, _ -> }
       b.setOnDismissListener { done() }
       b.show()
       return
     }
-    val keep = BooleanArray(caps.size) { true }
-    val labels = caps.map { Copy.grantLabel(ctx, it) }.toTypedArray<CharSequence>()
-    b.setMultiChoiceItems(labels, keep) { _, i, on -> keep[i] = on }
+    val checked = BooleanArray(caps.size + denied.size) { it < caps.size }
+    val labels = caps.map { Copy.grantLabel(ctx, it) } + denied.map { Copy.grantsRetry(ctx, it) }
+    var retry = emptyList<String>()
+    b.setMultiChoiceItems(labels.toTypedArray<CharSequence>(), checked) { _, i, on -> checked[i] = on }
       .setPositiveButton(Copy.GRANTS_DONE) { _, _ ->
-        caps.forEachIndexed { i, cap -> if (!keep[i]) revoke(ctx, appId, cap) }
+        caps.forEachIndexed { i, cap -> if (!checked[i]) revoke(ctx, appId, cap) }
+        retry = denied.filterIndexed { i, _ -> checked[caps.size + i] }
       }
-      .setOnDismissListener { done() }
+      .setOnDismissListener {
+        if (retry.isEmpty()) done()
+        else scope.launch {
+          try {
+            for (cap in retry) {
+              val stillDenied = synchronized(this@Grants) { session[sessionKey]?.get(cap) == false }
+              if (!stillDenied || savedHas(saved(ctx, appId), cap)) continue
+              // Keep the denial in place until the user answers. A refresh in
+              // the background cannot turn it into another prompt or a grant.
+              val answer = CompletableDeferred<Boolean>()
+              ask(ctx, sessionKey, appId, listOf(cap), answer)
+              answer.await()
+            }
+          } finally {
+            done()
+          }
+        }
+      }
       .show()
   }
 

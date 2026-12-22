@@ -1025,12 +1025,15 @@ Sharing links is never allowed for apps from other people.
 | `home.menu.permissions` | Permissions |
 | `grants.title` | What {name} can use |
 | `grants.empty` | {name} hasn't asked for anything yet. |
+| `grants.retry` | Ask again for {thing} |
 | `grants.done` | Done |
 
 Each allowed thing is a ticked line: the `ask.row.*` name ("Health Connect",
 "Contacts", "Notifications from WhatsApp"), "Calendar" for reading and
 "Calendar: add events" for adding. Health kinds get a line each
 (`grants.healthKind`: "Health Connect: steps", "Health Connect: heart rate"). Untick and tap Done to take it back.
+Permissions declined during this run have an unchecked **Ask again** row. Tick
+the row and tap Done to bring back the permission prompt.
 
 ### Health Connect privacy screen
 
