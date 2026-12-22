@@ -8,6 +8,34 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Timed automations with the screen off
+
+Build `examples/interval-probe` with `node hatchd/bundler/bundle.mjs examples/interval-probe`
+and copy the app directory to `/sdcard/Hatch/apps/interval-probe` on the device running
+the updated Hatch build. Open Interval Probe to register its rule. Confirm Hatch has
+Android's **Alarms & reminders** access if Automations asks for it.
+
+1. Record the displayed next run. Close and reopen Interval Probe several times before
+   the first run. Its next run should stay fixed even though every open calls
+   `hatch.automations.set`.
+2. Leave the screen off and unplugged for a 24-hour run. Open and close Interval Probe
+   a few times. Review its runs in Automations and compare timestamps in
+   `adb logcat -s HatchRules` or the app's `Interval probe` log. A full day has 96
+   nominal slots. Check for duplicate runs, gaps, and drift using each run's
+   `due` and `lateMs`.
+3. During a separate controlled pass, close Hatch screens, then use
+   `adb shell am kill dev.hatch` and confirm the process exited before the next run.
+   Turn the screen off and use `adb shell dumpsys deviceidle force-idle`.
+   Confirm the next scheduled rule wakes Hatch. Restore normal idle behavior with
+   `adb shell dumpsys deviceidle unforce`.
+4. Schedule a one-off rule for a near-future time and switch the test device off before
+   it fires. Start and unlock the device after the scheduled time. Check that the
+   one-off appears exactly once in the run log and the interval resumes without a burst.
+5. With Gym Pulse available, exercise the interval in isolation from its one-off
+   and unlock workarounds. Close the mini-app and check for one saved crowd record
+   per run. Confirm the log has no `hatch.net closed, using fetch` entries during
+   the test.
+
 ## Phone-wide performance
 
 Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.

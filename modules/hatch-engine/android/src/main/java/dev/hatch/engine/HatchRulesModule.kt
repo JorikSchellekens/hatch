@@ -91,7 +91,7 @@ class HatchRulesModule : Module() {
       Unit
     }
 
-    /** Rules as JSON: the app's own, or every app's with `all` (auto:manage). Each with on, missing permissions, last and next run. */
+    /** Rules as JSON: the app's own, or every app's with `all` (auto:manage), including the next scheduled run. */
     AsyncFunction("list") Coroutine { claimed: String?, all: Boolean ->
       val app = caller(claimed)
       if (all && !canManage(app)) throw notAllowed("Seeing every app's automations needs permission")
@@ -101,14 +101,14 @@ class HatchRulesModule : Module() {
       val now = System.currentTimeMillis()
       for (r in Rules.all(ctx)) {
         if (!all && Rules.appOf(r) != app) continue
-        val key = Rules.keyOf(r)
-        val last = Rules.lastRun(ctx, key)
+        val on = Rules.isOn(r, ov)
         val o = JSONObject(r.toString())
-          .put("on", Rules.isOn(r, ov))
+          .put("on", on)
           .put("missing", JSONArray(Rules.missing(ctx, r)))
           .put("access", JSONArray(RuleAccess.lacking(ctx, r)))
           .put("appName", Rules.appName(Rules.appOf(r)))
-        if (Rules.typeOf(r) in Rules.TIMED) Rules.nextFire(ctx, r, maxOf(last, now))?.let { o.put("next", it) }
+        o.remove("registeredAt")
+        if (on) Rules.nextScheduled(ctx, r, st, now)?.let { o.put("next", it) }
         out.put(o)
       }
       out.toString()

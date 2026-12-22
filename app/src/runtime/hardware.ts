@@ -6,7 +6,7 @@ import HatchNet from '../../../modules/hatch-core/net';
 import HatchBle from '../../../modules/hatch-core/ble';
 import { createBle, createBleHub, type PermissionKind, type PlxManagerLike } from './ble';
 import { createNet } from './net';
-import { onRelease } from './resources';
+import type { OnRelease } from './resources';
 
 let manager: BleManager | null = null;
 const getManager = () => (manager ??= new BleManager()) as unknown as PlxManagerLike;
@@ -34,10 +34,10 @@ async function permissions(kind: PermissionKind) {
   }
 }
 
-export function createNetFor(appId: string) {
-  return createNet(HatchNet, (fn) => onRelease(appId, fn));
+export function createNetFor(release: OnRelease) {
+  return createNet(HatchNet, release);
 }
 
-export function createBleFor(appId: string) {
-  return createBle(appId, { manager: getManager, hub, native: HatchBle, permissions }, (fn) => onRelease(appId, fn));
+export function createBleFor(appId: string, release: OnRelease) {
+  return createBle(appId, { manager: getManager, hub, native: HatchBle, permissions }, release);
 }

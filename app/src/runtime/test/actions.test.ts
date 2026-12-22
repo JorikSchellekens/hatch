@@ -1,6 +1,8 @@
 // The headless action runner (SPEC 6.8): cache per build, time limit, results, refusals.
 import { expect, test } from 'bun:test';
 import { createActionRunner, normalizeResult } from '../actions';
+import { createNet, type NetNativeLike } from '../net';
+import { createResourceScope, onRelease, releaseApp } from '../resources';
 
 function deps(bundles: Record<string, string>, received: string[] = []) {
   const evaluated: string[] = [];
@@ -45,6 +47,44 @@ test('refuses apps from other people without loading them', async () => {
   const r = await createActionRunner(d).run('gift', 'zap');
   expect(r).toMatchObject({ ok: false, error: 'received' });
   expect(evaluated).toEqual([]);
+});
+
+test('rule actions get fresh network resources even when the screen closes mid-run', async () => {
+  const native = {
+    addListener: () => ({ remove() {} }),
+    http: async () => ({ status: 200, headers: {}, body: '', url: 'https://example.org' }),
+  } as unknown as NetNativeLike;
+  const screen = createNet(native, (fn) => onRelease('water', fn));
+  const headless: ReturnType<typeof createNet>[] = [];
+  const runner = createActionRunner({
+    readBundle: async () => '',
+    isReceived: () => false,
+    evaluate: () => {
+      const scope = createResourceScope();
+      const net = createNet(native, scope.onRelease);
+      headless.push(net);
+      let calls = 0;
+      return {
+        exports: {
+          actions: {
+            async check() {
+              await net.http({ url: 'https://example.org' });
+              releaseApp('water');
+              await net.http({ url: 'https://example.org' });
+              return ++calls;
+            },
+          },
+        },
+        release: scope.release,
+      };
+    },
+  });
+  const context = { via: 'rule' } as const;
+  expect(await runner.run('water', 'check', {}, context)).toMatchObject({ ok: true, text: '1' });
+  await expect(screen.http({ url: 'https://example.org' })).rejects.toThrow('closed');
+  expect(await runner.run('water', 'check', {}, context)).toMatchObject({ ok: true, text: '1' });
+  expect(headless).toHaveLength(2);
+  for (const net of headless) await expect(net.http({ url: 'https://example.org' })).rejects.toThrow('closed');
 });
 
 test('missing action, thrown error and time limit', async () => {

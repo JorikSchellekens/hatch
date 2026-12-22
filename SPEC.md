@@ -945,7 +945,11 @@ process) and never through hatchd (Bun would start on every fire). Watchers are 
 while some enabled rule or live subscription needs them:
 - Time, once, interval, sun and calendar: **one** exact alarm at the earliest next fire
   (`setExactAndAllowWhileIdle`, `USE_EXACT_ALARM`), re-armed after boot, clock and time-zone
-  changes and updates. Sun times come from the last known location (no extra fix); calendar
+  changes and updates. Intervals keep a saved schedule across rule reloads. Hatch dispatches
+  an overdue rule once on recovery and resumes its schedule. Alarm delivery starts a short-lived
+  foreground service for due work, with WorkManager as the fallback if Android refuses the start.
+  Each rule action evaluates the app in its own headless scope with the app's existing grants.
+  Sun times come from the last known location (no extra fix); calendar
   starts are read for the next 24 hours, and a calendar change re-arms.
 - Place: Google Play services geofencing (`GeofencingClient`). Play services location is
   already in the APK (expo-location depends on it) and the S23 has it; geofences are

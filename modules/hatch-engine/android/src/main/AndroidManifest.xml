@@ -44,6 +44,11 @@
     <receiver android:name="dev.hatch.engine.UpdateInstallReceiver" android:exported="false" />
     <!-- Rules: the alarm, registry changes, notification buttons, Wi-Fi and places (explicit intents only). -->
     <receiver android:name="dev.hatch.engine.RuleReceiver" android:exported="false" />
+    <service
+      android:name="dev.hatch.engine.RuleAlarmService"
+      android:exported="false"
+      android:stopWithTask="false"
+      android:foregroundServiceType="dataSync" />
     <!-- Bluetooth connects and disconnects: off until a rule needs it (RuleWatchers.watchBluetooth). -->
     <receiver
       android:name="dev.hatch.engine.RuleBluetoothReceiver"

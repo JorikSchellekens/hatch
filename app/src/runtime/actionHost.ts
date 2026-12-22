@@ -11,7 +11,7 @@ import { evaluateHeadless, makeAppConsole } from './loader';
 let installed = false;
 let shared: ReturnType<typeof createActionRunner> | null = null;
 
-/** One runner per React instance: the bar's actions and the automations' headless task share its cache. */
+/** One runner per React instance. Only interactive actions use its cache. */
 export function actionRunner() {
   if (!shared) shared = makeRunner();
   return shared;
@@ -38,7 +38,7 @@ setAppsDeps({
 function makeRunner() {
   return createActionRunner({
     readBundle: (id) => HatchRuntime.readBundle(id),
-    evaluate: (id, code) => evaluateHeadless(id, code),
+    evaluate: evaluateHeadless,
     isReceived: (id) => {
       try {
         return HatchGrants.receivedInfo(id) != null;

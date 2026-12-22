@@ -669,6 +669,8 @@ object EngineV2 {
               line == "@@hatch:ready" -> {
                 gotReady.set(true)
                 worker.execute { onReady(p, t0) }
+                // A restart may leave timed work due even with an unchanged registry.
+                try { Rules.changed(app) } catch (e: Exception) { Log.w(TAG, "rules", e) }
               }
               line == "@@hatch:wake:1" -> busy(true)
               line == "@@hatch:wake:0" -> busy(false)

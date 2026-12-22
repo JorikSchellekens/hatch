@@ -1,6 +1,7 @@
 // Per-app error attribution (SPEC 6.4): errors in a mini-app's event handlers
 // and timers reach crashApp with that app's id, and never escape.
 import { expect, test, mock } from 'bun:test';
+import { createResourceScope } from '../resources';
 
 const crashes: { appId: string; message: string }[] = [];
 mock.module('../errors', () => ({
@@ -13,6 +14,20 @@ const { makeGuards } = await import('../guard');
 
 const logs: unknown[][] = [];
 const g = makeGuards('tip-splitter', (_level, args) => logs.push(args));
+
+test('disposing a headless scope cancels its timers and queued callbacks', async () => {
+  const scope = createResourceScope();
+  const { timers, clearTimers } = makeGuards('tip-splitter', () => {}, scope.onRelease);
+  const runs: string[] = [];
+  const canceled = timers.setTimeout(() => runs.push('canceled'), 0);
+  clearTimers.clearTimeout(canceled);
+  timers.setTimeout(() => runs.push('timeout'), 0);
+  timers.setInterval(() => runs.push('interval'), 0);
+  timers.queueMicrotask(() => runs.push('microtask'));
+  scope.release();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(runs).toEqual([]);
+});
 
 test('an error thrown in an on* handler is attributed and swallowed', () => {
   crashes.length = 0;
