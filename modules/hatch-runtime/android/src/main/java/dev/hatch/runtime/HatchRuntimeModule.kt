@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference
 
 class HatchRuntimeModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val watchers = HashMap<String, BundleWatcher>()
   private var themeWatcher: android.os.FileObserver? = null
@@ -156,7 +156,9 @@ class HatchRuntimeModule : Module() {
       try {
         // A received app sees only itself.
         val only = if (locked) (ownAppId() ?: "/") else null
-        val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) && (only == null || it.name == only) } ?: emptyList()
+        // One only being tried is not on this phone yet (design/SHARING.md), except to itself.
+        val tried = if (only == null) ReceivedApps.trials(context).keys else emptySet()
+        val dirs = HatchPaths.apps.listFiles()?.filter { it.isDirectory && HatchPaths.isValidId(it.name) && it.name !in tried && (only == null || it.name == only) } ?: emptyList()
         val iconStyle = AppIcon.style()
         dirs.sortedBy { it.name }.map { dir ->
           val id = dir.name

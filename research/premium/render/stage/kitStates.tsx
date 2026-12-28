@@ -1,7 +1,8 @@
 // Every kit control in every state, a screen each (screens.mjs `kit-*`).
 import React from 'react';
 import { View } from 'react-native';
-import { AppBar, Button, Card, Chip, Dialog, EmptyState, Icon, IconButton, List, ListItem, Progress, Screen, SegmentedButtons, Slider, NumberField, Switch, Text, TextField } from '@hatch/kit';
+import { AppBar, Button, Card, Chip, Dialog, EmptyState, GroupSwitch, InviteButton, Icon, IconButton, List, ListItem, Progress, Screen, SegmentedButtons, Slider, NumberField, Switch, Text, TextField } from '@hatch/kit';
+import { setBackend } from '../../../../packages/kit/src/records';
 
 const nop = () => {};
 const Row = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{children}</View>;
@@ -54,5 +55,26 @@ export function Asking() {
   return (
     <><AppBar title="Dialog" /><Screen><Text>Behind</Text></Screen>
       <Dialog visible title="Delete this trip?" body="Its 14 expenses go with it. This can't be undone." confirm={{ label: 'Delete', onPress: nop }} cancel={{ label: 'Keep it', onPress: nop }} onDismiss={nop} /></>
+  );
+}
+
+// A group with people in it (scene.me: 'maker', 'use' or 'look'), over a scripted data engine.
+const day = 86400000;
+function flat(me: string) {
+  const p = (id: string, name: string, role: string, online: boolean) => ({ id, name, me: id === me, online, creator: role === 'maker', role, invitedBy: role === 'look' ? 'use' : role === 'use' ? 'maker' : null });
+  const members = [p('maker', 'Jorik', 'maker', true), p('use', 'Sam', 'use', true), p('look', 'Grandma Annelies', 'look', false)];
+  return { id: 'g', name: 'Flat 3', appId: 'kit', appName: 'Chores', me, creator: 'maker', members, role: me, canChange: me !== 'look', online: 2, lastSync: null, writable: true, removed: false };
+}
+export function People() {
+  const { me = 'maker', links = 1 } = (globalThis as any).__SCENE;
+  React.useState(() => setBackend({
+    onEvent: () => nop,
+    requestAccess: async () => true,
+    call: async (m: string) => (m === 'list' ? [flat(me)] : m === 'info' ? flat(me) : m === 'invites' ? Array.from({ length: links }, (_, i) => ({ id: `l${i}`, role: i ? 'look' : 'use', expires: new Date(2027, 0, 4).getTime(), mine: true })) : m === 'invite' ? { link: `https://hatch.mempoolsurfer.com/a/0123456789abcdef#${'x'.repeat(520)}`, code: `https://hatch.mempoolsurfer.com/a/0123456789abcdef#${'x'.repeat(230)}`, expires: Date.now() + 7 * day } : null),
+  }));
+  return (
+    <GroupSwitch name="Chores" title="Share the chores">
+      {(g, back) => (<><AppBar title={g.name} onBack={back} /><Screen scroll><InviteButton groupId={g.id} variant="text" /><List><ListItem title="Take out the bins" supporting="Sam's turn" icon="trash-can-outline" /><ListItem title="Water the plants" supporting="Your turn" icon="sprout" /></List></Screen></>)}
+    </GroupSwitch>
   );
 }

@@ -94,3 +94,13 @@ test('the touch on the bar starts the process the request then uses', async () =
   engine.warm({ appId: 'home', chat: true });
   expect(engine.pool.procs.get('home').sessionId).toBe(before);
 });
+
+test('a timer that is a millisecond early by the clock still closes it', async () => {
+  const pool = new WarmPool({});
+  pools.push(pool);
+  pool.onScreen(true);
+  pool.warm('a', path.join(root, 'apps', 'a'), apps.session('a'), {});
+  pool.onScreen(false);
+  pool.leftAt += 60_000; // the clock says it is not time yet
+  await until(() => !pool.procs.has('a'));
+});

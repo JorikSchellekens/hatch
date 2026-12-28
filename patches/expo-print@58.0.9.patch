@@ -1,0 +1,13 @@
+diff --git a/android/src/main/java/expo/modules/print/PrintPDFRenderTask.kt b/android/src/main/java/expo/modules/print/PrintPDFRenderTask.kt
+index d1e413e1035546906db487176493579bbad15f26..f47ef1739111bf772ed4a939a258b33ae4626c49 100644
+--- a/android/src/main/java/expo/modules/print/PrintPDFRenderTask.kt
++++ b/android/src/main/java/expo/modules/print/PrintPDFRenderTask.kt
+@@ -39,6 +39,8 @@ internal class PrintPDFRenderTask(private val context: Context, private val opti
+ 
+     val html = options.html ?: ""
+     webView = WebView(context)
++    // Hatch patch: the page sees no more than the app that prints it.
++    expo.modules.kotlin.services.AppGuard.get().closePage(webView)
+     val settings = webView.settings
+     settings.defaultTextEncodingName = "UTF-8"
+     webView.webViewClient = webViewClient

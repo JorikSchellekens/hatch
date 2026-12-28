@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class HatchNetModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val pool: ExecutorService = Executors.newCachedThreadPool()
   private val resolver: ExecutorService = Executors.newSingleThreadExecutor()

@@ -12,7 +12,7 @@
 // nothing. Versions older than the previous one are cleared after an append.
 //
 // The link carries the core key and the secret in the fragment
-// (link.js makeShareLink). The receiver joins the core's discovery topic as a
+// (link.js). The receiver joins the core's discovery topic as a
 // client, reads the last block (the header), downloads the chunks with
 // progress events, opens the box, checks the sha256 and writes the zip into
 // <dir>/incoming/. The caller (Hatch) runs the same checks as a .hatch file.
@@ -27,7 +27,7 @@ import crypto from 'hypercore-crypto';
 import sodium from 'sodium-native';
 import fs from 'fs';
 import path from 'path';
-import { makeShareLink, parseShareLink } from './link.js';
+import { makeLink, parseAppLink } from './link.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
@@ -89,14 +89,16 @@ export class Shares {
    * @param {string} o.dir
    * @param {string} o.linkBase
    * @param {() => string} o.me     the sender's name, for the link
+   * @param {(bytes) => {by, sig}} [o.sign]  signs links as this phone
    * @param {(e:object)=>void} o.onEvent
    */
-  constructor({ store, swarm, dir, linkBase, me, onEvent, followEvery = 60000 }) {
+  constructor({ store, swarm, dir, linkBase, me, sign, onEvent, followEvery = 60000 }) {
     this.store = store;
     this.swarm = swarm;
     this.dir = dir;
     this.linkBase = linkBase;
     this.me = me;
+    this.sign = sign;
     this.onEvent = onEvent;
     this.index = {}; // share key -> { appId, scope, secret, version, sha256, name, at, start } or { appId, scope, stopped }
     this.open = new Map(); // share key -> core
@@ -154,7 +156,7 @@ export class Shares {
 
   _link(k, core) {
     const rec = this.index[k];
-    return makeShareLink(this.linkBase, { id: hex(core.discoveryKey).slice(0, 16), key: core.key, secret: unhex(rec.secret), name: rec.name, from: this.me() });
+    return makeLink(this.linkBase, { id: hex(core.discoveryKey).slice(0, 16), key: core.key, secret: unhex(rec.secret), name: rec.name, from: this.me(), icon: rec.icon, color: rec.color, sign: this.sign });
   }
 
   /**
@@ -163,7 +165,7 @@ export class Shares {
    * and secret, so it can be rotated without touching the direct link.
    * Re-sharing after the app changed appends the new version; the link stays the same.
    */
-  async share(appId, { path: from, base64, name, version, scope = null }) {
+  async share(appId, { path: from, base64, name, version, icon = null, color = null, scope = null }) {
     if (typeof appId !== 'string' || !APP_ID_RE.test(appId)) throw new ShareError('BAD_ARGS', 'Not a valid app id');
     if (scope != null && !/^[0-9a-f]{64}$/.test(scope)) throw new ShareError('BAD_ARGS', 'Not a valid group id');
     const zip = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
@@ -184,6 +186,8 @@ export class Shares {
       this.index[k] = rec;
     }
     rec.name = String(name || appId).slice(0, 80);
+    rec.icon = icon;
+    rec.color = color;
     const core = await this._seed(k, { flush: true });
     const sum = sha256(zip);
     // Same code (same version, or the same bytes): nothing new to serve. A zip packed twice differs
@@ -253,19 +257,9 @@ export class Shares {
     for (let i = 0; i < h.blocks; i++) parts.push(await core.get(h.start + i, { wait: false }));
     const zip = parts.every(Boolean) ? open(b4a.concat(parts), key) : null;
     if (!zip) throw new ShareError('BAD_APP', 'The app is not complete on this phone');
-    const next = await this.share(appId, { base64: zip.toString('base64'), name: rec.name, version: rec.version, scope: toScope });
+    const next = await this.share(appId, { base64: zip.toString('base64'), name: rec.name, version: rec.version, icon: rec.icon, color: rec.color, scope: toScope });
     await this.stop(appId, { scope: fromScope });
     return next;
-  }
-
-  /**
-   * Reads a share link without fetching: what the "shared with you" sheet
-   * shows. `from` is only what the link says; `known` is true when it is the
-   * name of someone in a group on this phone.
-   */
-  async peek(link, knownNames = new Set()) {
-    const p = parseShareLink(link);
-    return { id: p.id, name: p.name, from: p.from, known: !!p.from && knownNames.has(p.from) };
   }
 
   /**
@@ -274,8 +268,7 @@ export class Shares {
    * Emits {type:'shareProgress', id, got, total} while blocks arrive.
    */
   fetch(link, opts = {}) {
-    const p = parseShareLink(link);
-    if (hex(crypto.discoveryKey(p.key)).slice(0, 16) !== p.id) throw new ShareError('BAD_LINK', 'That share link is damaged');
+    const p = parseAppLink(link);
     const running = this.fetching.get(p.id);
     if (running) return running;
     const run = this._fetch(p, opts).finally(() => this.fetching.delete(p.id));
@@ -483,8 +476,7 @@ export class Shares {
   /** Starts following a share for an installed app (its id on this phone). */
   async follow(link, { appId, version = null } = {}) {
     if (typeof appId !== 'string' || !APP_ID_RE.test(appId)) throw new ShareError('BAD_ARGS', 'Not a valid app id');
-    const p = parseShareLink(link);
-    if (hex(crypto.discoveryKey(p.key)).slice(0, 16) !== p.id) throw new ShareError('BAD_LINK', 'That share link is damaged');
+    const p = parseAppLink(link);
     await this.unfollow(appId);
     this.follows[appId] = { id: p.id, key: hex(p.key), secret: hex(p.secret), version, at: Date.now() };
     this._saveFollows();

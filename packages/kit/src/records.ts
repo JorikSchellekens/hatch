@@ -69,7 +69,10 @@ export type Db = {
   };
 };
 
-export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean };
+/** What a person can do with what is in a group: change it, or only look. Who made the group ("maker") can always do everything. */
+export type GroupRole = 'use' | 'look';
+
+export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null };
 
 export type GroupInfo = {
   id: string;
@@ -79,6 +82,10 @@ export type GroupInfo = {
   /** This phone's member id. */
   me: string;
   creator: string | null;
+  /** What you can do here. */
+  role: GroupRole | 'maker';
+  /** False when your writes would not count: you can only look, or you are not in it any more. */
+  canChange: boolean;
   members: GroupMember[];
   /** Members online now, you included. */
   online: number;
@@ -90,8 +97,11 @@ export type GroupInfo = {
   removed: boolean;
 };
 
+/** A link to a group that still works. */
+export type OpenInvite = { id: string; role: GroupRole; expires: number; mine: boolean };
+
 export type Invite = {
-  /** https://hatch.mempoolsurfer.com/j/... Send it any way you like. */
+  /** https://hatch.mempoolsurfer.com/a/... Send it any way you like. */
   link: string;
   /** The link as a QR code: an SVG path in a size x size box (draw with <InviteQr />). */
   qr: { path: string; size: number };
@@ -105,8 +115,14 @@ export type Groups = {
   create(opts: { name: string }): Promise<GroupInfo>;
   info(groupId: string): Promise<GroupInfo>;
   members(groupId: string): Promise<GroupMember[]>;
-  /** A link (and QR code) that lets people join for 7 days, or `days`. Anyone in the group who is online lets them in. */
-  invite(groupId: string, opts?: { days?: number }): Promise<Invite>;
+  /** A link (and QR code) that lets people join for 7 days, or `days`, as someone who can use it (default) or only look. Anyone online who can use it lets them in. */
+  invite(groupId: string, opts?: { days?: number; role?: GroupRole }): Promise<Invite>;
+  /** Links to this group that still work. */
+  invites(groupId: string): Promise<OpenInvite[]>;
+  /** Stops a link: one you made, or any if you made the group. */
+  uninvite(groupId: string, inviteId: string): Promise<void>;
+  /** What someone can do from now on (only who made the group). What they added stays; "look" also stops every open link. */
+  setRole(groupId: string, memberId: string, role: GroupRole): Promise<void>;
   /** Joins from a link someone sent (Hatch also opens invite links itself: app.json "handles": {"invite": true}). */
   join(link: string): Promise<GroupInfo>;
   rename(groupId: string, name: string): Promise<void>;
@@ -136,6 +152,10 @@ type BareNative = {
 };
 type DataNative = { requestAccess(appId: string, owner: string): Promise<boolean> };
 
+const ONLY_LOOK = 'You can look, not change anything here.'; // group.onlyLook
+/** Android's own small message. Loaded when needed: this file also runs where there is no screen. */
+const toast = (text: string) => (require('react-native') as typeof import('react-native')).ToastAndroid.show(text, 0);
+
 function nativeBackend(): Backend {
   const listeners = new Set<(e: EngineEvent) => void>();
   let sub: { remove(): void } | null = null;
@@ -146,7 +166,15 @@ function nativeBackend(): Backend {
     return n;
   };
   return {
-    call: async (m, args, appId, ns) => JSON.parse(await need().engineCall(m, JSON.stringify(args), appId, ns)),
+    call: async (m, args, appId, ns) => {
+      try {
+        return JSON.parse(await need().engineCall(m, JSON.stringify(args), appId, ns));
+      } catch (e) {
+        // Someone who can only look tried to change something: said here, so every app says it.
+        if ((e as { code?: string })?.code === 'ERR_DATA_READ_ONLY') toast(ONLY_LOOK);
+        throw e;
+      }
+    },
     onEvent(fn) {
       listeners.add(fn);
       if (!sub) {
@@ -666,9 +694,12 @@ export function groups(appId: string): Groups {
     info: (id) => call('info', id),
     members: async (id) => ((await call('info', id)) as GroupInfo).members,
     invite: async (id, opts) => {
-      const r = await call('invite', id, { days: opts?.days ?? 7 });
-      return { link: r.link, expires: r.expires, qr: qrPath(r.link) };
+      const r = await call('invite', id, { days: opts?.days ?? 7, role: opts?.role ?? 'use' });
+      return { link: r.link, expires: r.expires, qr: qrPath(r.code) };
     },
+    invites: (id) => call('invites', id),
+    uninvite: async (id, invite) => void (await call('uninvite', id, invite)),
+    setRole: async (id, member, role) => void (await call('setRole', id, member, role)),
     join: (link) => call('join', link),
     rename: async (id, name) => void (await call('rename', id, name)),
     remove: async (id, member) => void (await call('remove', id, member)),
@@ -704,6 +735,18 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
   }
   return 'Only you are here now';
 }
+
+// ---- groups after a restore (Hatch's own screens only) ------------------------------
+
+/**
+ * Groups a restored phone is not back in yet (SPEC 13): it asks the others to let it
+ * in as a new device, which needs one of their phones to be on.
+ */
+export const waitingGroups = {
+  list: async (): Promise<{ id: string; name: string; appId: string }[]> => ((await be().call('waitingGroups', [], null, null)) as { id: string; name: string; appId: string }[] | null) ?? [],
+  /** Nobody answers any more: a new group with what this phone had, to invite people to again. */
+  startAgain: async (id: string): Promise<void> => void (await be().call('startGroupAgain', [id], null, null)),
+};
 
 // ---- the owner's devices (Hatch's own screens only) --------------------------------
 

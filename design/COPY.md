@@ -25,8 +25,10 @@ are the real ones or not there.
 | `start.wish.title` | What do you want on your phone? |
 | `start.wish.body` | Say it, and Hatch makes it. You can change it by asking, too. |
 | `start.look` | Look around first |
+| `start.restore` | Restore |
 | `start.yours` | You asked for |
 | `start.yours.change` | Change |
+| `start.sent` | Opens next |
 | `start.folder.title` | Keep it on this phone |
 | `start.folder.body` | Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch. |
 | `start.folder.button` | Allow the folder |
@@ -104,7 +106,7 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 | `setup.claude.off` | Signed out. Tap to sign in. |
 | `setup.claude.on` | Signed in |
 | `setup.backup` | Google's backup |
-| `setup.backup.why` | Saves Hatch's settings. It doesn't save your apps. |
+| `setup.backup.why` | Saves Hatch's settings. Your apps are saved by Backup, in Home settings. |
 | `setup.home.name` | Home screen |
 | `setup.home.why` | Home always comes back to Hatch |
 | `setup.notifications.name` | Notifications |
@@ -289,6 +291,8 @@ Fallback lines, used when there is no paraphrase or for each step:
 | Key | String |
 |---|---|
 | `bar.done` | Done |
+| `bar.done.knob` | {label}: {value} (a knob turned without Claude: "Tile size: bigger", "Names under icons: off") |
+| `changes.keptFirst` | Keep {name} as it was arranged (in Changes: what the person had moved by hand, kept on its own before a knob changes the same file) |
 | `bar.done.newApp` | {name} is ready |
 | `bar.done.answer` | (Claude's one-line answer, for questions that change nothing) |
 | `bar.done.remembered` | Saved for all your apps: {preference} |
@@ -814,7 +818,6 @@ share sheet has Quick Share for a phone next to you.)
 
 | Key | String |
 |---|---|
-| `receive.body` | It starts locked, and asks before it uses anything on your phone. |
 | `receive.add` | Add it |
 | `receive.no` | No thanks |
 | `receive.added` | {name} is on your home screen. |
@@ -823,6 +826,7 @@ share sheet has Quick Share for a phone next to you.)
 | `receive.home.title` | {sender} sent you their home screen. Try it? |
 | `receive.home.file.title` | Try this home screen? |
 | `receive.home.body` | It becomes your home screen, so it can open your apps like your own home screen does. Your apps and data stay. Go back any time from Changes. |
+| `receive.home.body.look` | Hatch can't check who sent this, so you get only how it looks: icons, colours, the bar. Nothing in it runs. Go back any time from Changes. |
 | `receive.home.try` | Try it |
 | `receive.home.theirLayout` | Use their layout too |
 | `receive.home.no` | Not now |
@@ -839,8 +843,13 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.message` | {sender} shared {name} with you: {link} |
 | `link.message.noSender` | Here's {name}, an app for Hatch: {link} |
 | `link.share.failed` | That didn't work. Try again, or share it as a file. |
-| `link.title` | {sender} shared {name}. Add it? |
-| `link.title.unknown` | Someone shared {name}. Add it? |
+| `link.title` | {sender} shared {name} |
+| `link.title.unknown` | Someone shared {name} |
+| `link.home` | a home screen |
+| `link.body` | Try it first, then keep it if you like it. It's your own copy: nothing of theirs is in it, and it asks before it uses anything on your phone. |
+| `link.try` | Try it |
+| `link.trying` | Trying {name} |
+| `link.keep` | Keep it |
 | `link.says` | The link says it's from {sender}. Hatch can't check that. |
 | `link.stopped` | They stopped sharing this app. |
 | `links.title` | Shared link for {name} |
@@ -853,18 +862,18 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.progress` | {percent}% of {size} |
 | `link.away.title` | {sender}'s phone isn't reachable right now |
 | `link.away.body` | Ask them to open Hatch, or to send the app as a file. |
-| `link.bad` | That link isn't a Hatch app, or it's damaged. |
+| `link.bad` | That isn't a Hatch link, or it's damaged. |
 | `link.notAnApp` | That link didn't bring a Hatch app. |
-| `link.unavailable` | This version of Hatch can't open app links yet. Update Hatch first. |
-| `link.page.title` | {sender} shared {name} on Hatch |
-| `link.page.body` | Open this link on an Android phone with Hatch, and Hatch asks if you want to add it. |
+| `link.unavailable` | This version of Hatch can't open links yet. Update Hatch first. |
+| `link.page.title` | {name}, or the group |
+| `link.page.body` | The link says it's from {sender}. You can try it before you keep it. It's your own copy, with nothing in it yet. |
 
-`link.title` names the sender only when that name is someone in a group on this
-phone; otherwise the title is `link.title.unknown` and the body starts with
+`link.title` names the sender only when the phone that signed the link is in a group
+on this phone; otherwise the title is `link.title.unknown` and the body starts with
 `link.says` (a link's names are text anyone can write). The close button of
 `links.*` is `crash.close`. `home.menu.noUpdates` is a disabled row on an app
 whose sender stopped sharing it, or whose group moved on without this phone.
-The body under `link.title` is `receive.body`; Add is `receive.add`. After an
+The body under `link.title` is `link.body`. After an
 update from the sender, the notification is `group.update.title` /
 `group.update.body` / `group.update.undo`, the same as group apps. Try again and
 Later are `group.join.retry` and `group.join.later`.
@@ -872,20 +881,20 @@ Later are `group.join.retry` and `group.join.later`.
 ### Groups: apps you share with friends (SPEC 6.10)
 
 Calm and short. A group is "the group" or its name ("Trip to Lisbon"); members
-are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
+are "people" or their names. Never "peers", "sync", "swarm", "node" or "key", and
+never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 
 | Key | String |
 |---|---|
 | `group.invite.button` | Add someone |
 | `group.invite.title` | Add someone to {group} |
-| `group.invite.body` | Send them this link. They need Hatch. The link works for 7 days. |
-| `group.invite.share` | Send the link |
-| `group.invite.copy` | Copy link |
-| `group.invite.copied` | Link copied |
+| `group.invite.share` | Send a link |
+| `group.invite.code` | Show the code |
 | `group.invite.message` | Join {group} on Hatch: {link} |
 | `group.join.title` | {sender} invited you to {group} |
 | `group.join.title.noSender` | You're invited to {group} |
-| `group.join.body` | You'll get {app} and what the group shares. It starts locked, like any app from someone else. |
+| `group.join.body` | You can see and change what's in it, together. You get {app} with it, which asks before it uses anything on your phone. |
+| `group.join.body.look` | You can look at what's in it, not change it. You get {app} with it, which asks before it uses anything on your phone. |
 | `group.join.nameAsk` | What should your friends see? |
 | `group.join.nameHint` | Your name |
 | `group.join.yes` | Join |
@@ -901,8 +910,6 @@ are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
 | `group.join.failed.body` | Nothing changed on your phone. Try again in a moment. |
 | `group.join.retry` | Try again |
 | `group.join.later` | Later |
-| `group.join.badLink` | That link isn't a Hatch invite. |
-| `group.join.unavailable` | This version of Hatch can't join groups yet. Update Hatch first. |
 | `group.status.online` | {n} of {total} here now |
 | `group.status.justYou` | Just you so far |
 | `group.status.onlyYou` | Only you are here now |
@@ -911,14 +918,34 @@ are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
 | `group.status.connecting` | Catching up… |
 | `group.status.offline` | Offline. Your changes go out when you're back. |
 | `group.status.removed` | You're no longer in this group. What you had stays on your phone. |
-| `group.members.title` | People |
-| `group.members.you` | You |
-| `group.members.here` | Here now |
-| `group.members.away` | Away |
-| `group.members.remove` | Remove from group |
-| `group.members.remove.confirm` | Remove {name}? They keep what they've seen, but won't see anything new. |
-| `group.leave` | Leave group |
-| `group.leave.confirm` | Leave {group}? Your phone keeps what you have. |
+| `group.role.use` | Can use it |
+| `group.role.look` | Can only look |
+| `group.role.maker` | started this |
+| `group.role.theMaker` | started this, makes the app |
+| `group.role.use.body` | They can see and change what is in it, and add people. |
+| `group.role.look.body` | They can see what is in it, and change nothing. |
+| `group.role.nowLook` | They can see what is in it, and change nothing. What they added stays. |
+| `group.role.app` | Only {you} can change the app itself for everyone. |
+| `group.onlyLook` | You can look, not change anything here. |
+| `group.people` | Who's here |
+| `group.people.you` | You |
+| `group.people.someone` | Someone |
+| `group.people.here` | here now |
+| `group.people.back` | Back |
+| `group.links` | Links that still work |
+| `group.links.until` | For anyone who has it, until {date} |
+| `group.links.stop` | Stop |
+| `group.remove` | Remove |
+| `group.remove.title` | Remove {name}? |
+| `group.remove.body` | Nothing new reaches them, and links to this group stop working. What they already have stays on their phone. |
+| `group.invitedBy` | Invited by {name}. |
+| `group.invitedBy.you` | Invited by you. |
+| `group.leave` | Leave |
+| `group.leave.title` | Leave {group}? |
+| `group.leave.body` | Nothing new arrives. What you have stays on your phone. |
+| `share.copy.body` | They get their own copy, with nothing of yours in it. When you change the app, theirs changes too. |
+| `share.group` | Add someone to mine |
+| `home.menu.stopUpdates` | Stop updates |
 | `group.update.title` | {sender} changed {app} |
 | `group.update.body` | Your copy is up to date. Undo puts the old one back on this phone. |
 | `group.update.undo` | Undo |
@@ -1072,10 +1099,6 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.phones.remove` | Remove this phone |
 | `settings.friends` | Apps from friends |
 | `settings.friends.empty` | Apps your friends send you show up here. |
-| `settings.safe` | Keep your apps safe |
-| `settings.safe.backup` | Back up to Google |
-| `settings.safe.last` | Last backed up {time} |
-| `settings.safe.restore` | Restore from Google |
 | `settings.claude` | Claude |
 | `settings.claude.signedIn` | Signed in |
 | `settings.claude.signIn` | Sign in to Claude |
@@ -1208,3 +1231,84 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `kit.needsAccess.line` | Allow {setting} to show {what} here ({what} defaults to "this"; settings: notifications, notification access, usage access, location all the time, location, alarms, Do Not Disturb access, the calendar, nearby devices, photos) |
 | `kit.needsAccess.allow` | Allow |
 | `toast.copied` | Copied |
+
+## Backup and restore
+
+Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones are Android notifications (Backup.kt).
+
+| Key | String |
+|---|---|
+| `backup.title` | Backup |
+| `backup.body` | Your apps, their data, your home screen and automations, saved every night while the phone charges. Without it, they are only on this phone. |
+| `backup.on` | Turn on backup |
+| `backup.off` | Turn off |
+| `backup.off.title` | Turn off backup? |
+| `backup.off.body` | New changes will only be on this phone. The backups you have stay where they are. |
+| `backup.now` | Back up now |
+| `backup.running` | Backing up |
+| `backup.last` | Last backup: {at} |
+| `backup.none` | No backup yet |
+| `backup.where` | In {place} |
+| `backup.change` | Choose another place |
+| `backup.place.body` | Pick a place that is not only on this phone, so you still have it if the phone is lost. |
+| `backup.folder` | A folder |
+| `backup.folder.to` | On this phone, a memory card, or a cloud app that shows up there. |
+| `backup.folder.from` | The folder you chose, or the "Hatch backup" folder in it. |
+| `backup.file` | Google Drive or another cloud app |
+| `backup.file.to` | You save two files, one after the other. Hatch writes them in turn, so one is always whole. |
+| `backup.file.from` | Open one of the two "Hatch backup" files. |
+| `backup.code.title` | Keep this code |
+| `backup.code.body` | It opens your backup on a new phone. Keep it away from this phone: on paper, in a password app, or with someone you trust. If you lose both the phone and the code, nobody can open the backup, Hatch included. |
+| `backup.code.copy` | Copy |
+| `backup.code.copied` | Copied |
+| `backup.code.share` | Send it to yourself |
+| `backup.code.shareText` | My Hatch recovery code: {code} |
+| `backup.code.kept` | I've kept it. Turn on |
+| `backup.code.done` | Done |
+| `backup.code.show` | Show the code |
+| `backup.ok` | OK |
+| `backup.cancel` | Not now |
+| `backup.close` | Close |
+| `backup.restore` | Restore from a backup |
+| `backup.restore.files` | Hatch keeps your apps in its own folder on the phone. Allow that first, then come back here. |
+| `backup.restore.files.button` | Allow |
+| `backup.restore.pick` | Where is your backup? |
+| `backup.restore.phones` | Which phone do you want back? |
+| `backup.restore.aPhone` | A phone |
+| `backup.restore.enter` | {phone}, {at}. Type the recovery code you kept when you turned on backup. |
+| `backup.restore.label` | Recovery code |
+| `backup.restore.next` | Next |
+| `backup.restore.apps` | {n} apps, {n} from other people |
+| `backup.restore.older` | The newest backup is damaged. This is the one before it. |
+| `backup.restore.replaces` | This phone already has {n} apps of yours. The backup takes the place of your apps, their data and your home screen. You can go back for 7 days. |
+| `backup.restore.fresh` | Your home screen, apps and what they keep come back. Apps ask again for what they may use, and you sign in to Claude again. |
+| `backup.restore.yours` | Only restore a backup you made yourself. |
+| `backup.restore.replace` | Replace what is here |
+| `backup.restore.go` | Restore |
+| `backup.restore.working` | Getting your apps back, {percent}%. Keep Hatch open. It starts again when it is done. |
+| `backup.restore.failed` | The backup couldn't be put back. Everything is as it was. |
+| `backup.restored` | Your backup from {at} is back. What was here before is kept for 7 days. |
+| `backup.undo` | Go back to before |
+| `backup.undo.title` | Go back to before the restore? |
+| `backup.undo.body` | What you changed since then goes away. Hatch starts again. |
+| `backup.keep` | Keep it this way |
+| `backup.waiting` | Hatch joins these groups again as soon as someone in them has Hatch open. If nobody is left, start again with what you had. |
+| `backup.waiting.again` | Start again |
+| `backup.error.place` | Hatch can't reach that place. Check that it is there, or choose it again. |
+| `backup.error.full` | The place you chose is full. Make room there, or choose another. |
+| `backup.error.room` | There isn't enough room on this phone. Free some up and try again. Nothing was changed. |
+| `backup.error.short` | That code is too short. It has 20 letters and numbers. |
+| `backup.error.typo` | That code isn't right. Check each letter and number. |
+| `backup.error.wrong` | That code belongs to another backup. |
+| `backup.error.none` | There's no Hatch backup there. |
+| `backup.error.newer` | That backup was made by a newer Hatch. Update Hatch, then try again. |
+| `backup.error.cut` | That file isn't whole. Try the other of the two. |
+| `backup.error.damaged` | That backup is damaged. Nothing was changed. |
+| `backup.error.restore` | That didn't work. Nothing was changed. Try again. |
+| `backup.error.backup` | The last backup didn't work. Hatch tries again the next time the phone charges. |
+| `notify.backup.channel` | Backup |
+| `notify.backup.place` | Hatch can't reach the place you chose. Choose it again in Home settings. |
+| `notify.backup.full` | The place you chose is full. Make room there, or choose another in Home settings. |
+| `notify.backup.other` | Hatch tries again the next time the phone charges. |
+| `notify.backup.title` | Hatch couldn't back up |
+| `notify.backup.running` | Backing up |

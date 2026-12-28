@@ -1,0 +1,19 @@
+{
+  "iconSize": { "label": "Icons", "say": ["icons", "app icons"], "type": "number", "min": 40, "max": 72, "step": 8, "at": "layout.json#grid.iconSize" },
+  "names": {
+    "label": "Names under icons",
+    "say": ["names under icons", "names under the icons", "icon names", "app names", "icon labels", "labels"],
+    "type": "switch",
+    "at": "layout.json#grid.labels"
+  },
+  "date": { "label": "Date and alarm", "say": ["date", "date and alarm", "date at the top"], "type": "switch", "at": "layout.json#glance" },
+  "barSize": { "label": "Hatch bar", "say": ["bar", "hatch bar"], "type": "number", "min": 0.7, "max": 1.3, "step": 0.15, "at": "ui.json#bar.size" },
+  "barPlace": {
+    "label": "Hatch bar",
+    "say": ["bar", "hatch bar"],
+    "type": "choice",
+    "options": { "left": ["left"], "center": ["middle", "center", "centre"], "right": ["right"] },
+    "at": "ui.json#bar.align"
+  },
+  "barWords": { "label": "Words in the bar", "say": ["words in the bar", "bar words", "bar"], "type": "text", "max": 24, "at": "ui.json#bar.idleLabel" }
+}

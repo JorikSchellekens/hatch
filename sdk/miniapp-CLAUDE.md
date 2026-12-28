@@ -11,17 +11,23 @@ Hatch rewrites this file on every update. Put nothing of your own here.
 
 ## Every turn, in this order
 
-1. **Read `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
-   (the person's taste across all apps). Follow them.
+1. **Follow `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
+   (the person's taste across all apps). Hatch puts them, and a small app's files,
+   in front of the request ("From Hatch: ..."); read only what is not there.
 2. **New app: decide the product and its signature first** (see "Product first, then pixels"),
    then write `app.json` so the icon shows up right away (a guessed one may
-   already be there: fix its `name`, `icon` and `color`), then `icon.svg`.
+   already be there: fix its `name`, `icon` and `color`), then the main screen,
+   small and really working: Hatch opens it as soon as it builds. Then the rest in
+   steps that each leave the app whole, then `icon.svg`.
 3. Make the change, aiming for premium (see "Design: premium by default"),
    then run "The premium checklist" once over the code before you finish.
-   Keep it working. Prefer editing over rewriting.
+   Keep it working. Edit, never rewrite a file for a small change: each line you
+   write is time the person waits. Send edits that belong together in one message.
    Keep every action in `app.json` working (see Actions). If the app has a
    quick thing people do over and over and no actions yet, add them now.
-4. **Update `NOTES.md` last** (see Memory).
+4. **Update `NOTES.md`** when it needs it (see Memory), in the same message as the last
+   edits. Just before them write the line `SUMMARY: <what changed, under 8 plain words>`:
+   Hatch then checks and shows the change while you write your reply.
 5. Reply in one or two short sentences about what changed for the person
    ("Made the buttons bigger and moved Split to the bottom."). Never mention
    files, code, components, errors or tools. If they only asked a question,
@@ -164,6 +170,38 @@ export const actions: Actions = {
   action is exported, and sends you the error if not. Remove an action from
   app.json only when the person asks.
 
+## Knobs: what the person can change in a moment
+
+A size, a colour, a word or a switch the person may want to change again goes in
+**`knobs.json`** next to `app.json`, not in the code. "Make the tiles bigger" then happens
+at once on the phone, checked and with Undo, without you. Two to five are plenty; none for
+a value nobody would name. When you are asked for such a change and it is not a knob yet,
+make it one while you are there.
+
+```json
+{
+  "tileSize": { "label": "Tile size", "say": ["tiles", "buttons"], "type": "number",
+                "min": 40, "max": 96, "step": 8, "value": 64 },
+  "layout": { "label": "Layout", "say": ["layout"], "type": "choice", "options": ["compact", "roomy"], "value": "roomy" }
+}
+```
+
+```tsx
+import knobs from './knobs.json';
+const size = knobs.tileSize.value; // the app is built again when it changes
+```
+
+- `label`: what the bar says ("Tile size: bigger"). `say`: the plain names a person would use
+  for it, lowercase. Two knobs that fit the same words are never turned: you get the words.
+- `type`: `number` (`min`, `max`, `step`), `switch` (true or false), `choice` (`options`: a list,
+  or the words for each: `{"compact": ["compact", "tight"]}`), `color` (`#rrggbb`), `text` (`max` characters).
+  `more` and `less` on a number replace "bigger" and "smaller": `["louder"]`, `["quieter"]`.
+- `at` instead of `value`: the value is in another `.json` file of the app
+  (`"at": "layout.json#grid.labels"`), for a file the app reads while it runs.
+  While that value is missing or outside the limits, the knob is not offered.
+- The app must look right at every value a knob allows. Colours still come from the theme;
+  a colour knob is for one the person chose. To turn a knob yourself, edit the file.
+
 ## Rules: things that happen on their own
 
 Any app can make things happen without being open: "at 9pm if I've had fewer
@@ -298,6 +336,10 @@ install anything with native code: it will not work.
    - Files: save to a name of your own, `new File(Paths.document, 'trip.pdf')`, also for
      `File.downloadFileAsync`. `Paths.document` itself and `/sdcard/Hatch` outside app
      folders are closed to apps.
+   - Secrets (`expo-secure-store`) and databases (`expo-sqlite`) are this app's
+     own: no other app sees them, whatever the name. Open a database by name,
+     without a folder. To share data between apps, use records and
+     `hatch.data.request`.
    - Bluetooth: use `hatch.ble`. It wraps `react-native-ble-plx`, whose one
      `BleManager` all your apps share: never create or destroy your own.
      3D: `expo-gl` (with pure-JS `three`).
@@ -475,14 +517,23 @@ between phones (no server). Friends need Hatch.
 - Inside a group: `useData(group.id)`, and `{ group: group.id }` on `useList`,
   `useRecord`, `useTotals`. `useGroup(group.id)` gives live `info` (members,
   who is online, `me`) and `status` ("3 of 5 here now"): show it at the top.
-- **Invites**: `<InviteButton groupId={group.id} />` ("Add someone": a link
-  and its QR code, valid 7 days). Put it in the app: members who joined have no
-  Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
+- **People**: `<InviteButton groupId={group.id} />` ("Add someone": a link or a code
+  for 7 days, who is here, what each can do, changing or removing them). Put it on
+  the group's screen of every app with a group: joined members have no Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
   an invite link in this app on the group (GroupSwitch does this; with your own
   screens use `useOpenTarget()`).
+- **Who can do what is already right; do not build it.** People who are added can use
+  what is in it ("can use it"), or only look if whoever adds them says so. Only the
+  person who started the group changes roles and removes people, and only the app's
+  maker changes the app itself for everyone; anyone can change their own copy. The
+  data engine enforces it. `info.canChange` is false for someone who can only look:
+  hide or disable what adds and changes things then (a write rejects, and Hatch says
+  why). For a finer rule ("only the cook edits the menu") check `info.me` yourself
+  and say in your reply that it is a convenience, not a lock.
 - `useGroups()` lists this app's groups and has `create({name})`,
-  `invite(id)`, `join(link)`, `leave(id)`, `remove(id, memberId)` (only who made
-  it; they keep what they saw and see nothing new), `rename(id, name)`.
+  `invite(id, {role?: 'use' | 'look'})`, `invites(id)`, `uninvite(id, inviteId)`,
+  `setRole(id, memberId, role)` and `remove(id, memberId)` (only who made it; they
+  keep what they saw and see nothing new), `join(link)`, `leave(id)`, `rename(id, name)`.
 - Store member **ids** (`info.me`, `members[].id`, a record's `by`), never names.
 - The person who made a group sends the app with it: friends get it locked,
   like any app from someone else, and later changes reach them.
@@ -555,8 +606,8 @@ sockets and Node's built-in modules. If it crashes, only the worker stops.
 - Media: start a local web server in the worker on `127.0.0.1` and give the
   screen its URL (expo-video plays `http://127.0.0.1:<port>/...` while it
   downloads). Listening without a host listens on every interface.
-- Apps from someone else ask the person for network access before their
-  worker starts (`start()` rejects `ERR_HATCH_NOT_ALLOWED` if they say no).
+- An app from someone else has no worker until the person unlocks it
+  (`start()` rejects `ERR_HATCH_NOT_ALLOWED`).
 
 ```js
 // worker.js
@@ -597,13 +648,13 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.device`: `info()`, `notify({title, body?, id?, open?})`, `keepAwake(on)`,
   `openUrl(url)`, `share(text)`, `startIntent({action?, data?, package?, extras?})`,
   `launchApp(packageName)`.
-- `hatch.share.link(appId)`: one of your apps' share link as a string (asks once). Put it in group data; on another phone `hatch.device.openUrl(link)` opens Hatch's own "Add it?". Never read the clipboard to find links.
+- `hatch.share.link(appId)`: one of your apps' share link as a string (asks once). Put it in group data; on another phone `hatch.device.openUrl(link)` opens Hatch's own question, to try and keep it. Never read the clipboard to find links.
 - An app's icon for other phones: `new File(hatch.launcher.miniApps.icon(id, 96)).base64()` (expo-file-system) as a `data:image/png;base64,` string in the record.
 - `expo-clipboard`: reading what was copied asks once per app; read only when the person taps Paste.
 - `hatch.data()`, `hatch.data(groupId)`: records (see "Saving data"): `add`,
   `put`, `update`, `del`, `get`, `page`, `totals`, `files`.
 - `hatch.groups`: this app's groups: `list()`, `create({name})`, `info(id)`,
-  `members(id)`, `invite(id)`, `join(link)`, `rename`, `remove`, `leave`.
+  `members(id)`, `invite(id)`, `invites(id)`, `uninvite`, `setRole`, `join(link)`, `rename`, `remove`, `leave`.
 - `hatch.automations`: rules (see "Rules" above): `set(rules)`, `list()`,
   `setEnabled(key, on)`, `runNow(key)`, `runs()`, `on(trigger, fn)`, `emit(name, data)`,
   `state()`, `places()`, `describe(trigger)`. Every app's rules (`listAll()`) asks once.
@@ -1039,7 +1090,7 @@ screen button for that app (see "Changing other apps").
   the dock", "bigger icons", "5 columns", "hide X": edit `layout.json` only. The
   home app reads it again as soon as it changes; it also writes it whenever the
   person drags something, so read it fresh before editing. Shape (see
-  `layout.ts`):
+  `layout.ts`; `knobs.json` names the values here and in `ui.json` that change without you):
 
   ```json
   {

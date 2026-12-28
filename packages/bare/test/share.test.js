@@ -10,9 +10,9 @@ import b4a from 'b4a';
 import createTestnet from 'hyperdht/testnet.js';
 import { setup, start, until } from './helpers.js';
 import hcrypto from 'hypercore-crypto';
-const parseShareLinkTopic = (key) => hcrypto.discoveryKey(key);
+const topicOf = (key) => hcrypto.discoveryKey(key);
 import { spawnProcess, bareBin } from './client.js';
-import { parseShareLink, makeShareLink } from '../src/link.js';
+import { parseAppLink, makeLink } from '../src/link.js';
 
 const zipOf = (n, seed = 1) => {
   // Random bytes: a zip is already compressed, so this is the honest size.
@@ -27,7 +27,7 @@ test('share: the sender serves, a receiver with the link fetches; a wrong secret
   const zip = zipOf(1024 * 1024 + 123);
   const s = await a.shareApp('tip-splitter', { base64: zip.toString('base64'), name: 'Tip Splitter', version: 'v1' });
   assert.match(s.link, /^https:\/\/hatch\.mempoolsurfer\.com\/a\/[0-9a-f]{16}#/);
-  assert.deepEqual(await b.sharePeek(s.link), { id: s.id, name: 'Tip Splitter', from: 'Jorik', known: false }, 'Jorik is not in a group with b: the name is only what the link says');
+  assert.deepEqual(await b.linkPeek(s.link), { kind: 'app', id: s.id, name: 'Tip Splitter', icon: null, color: null, group: null, role: null, from: 'Jorik', known: false, mine: false, here: null }, 'Jorik is not in a group with b: the name is only what the link says');
   // The same app shares under the same link, and an unchanged package is not appended again.
   const again = await a.shareApp('tip-splitter', { base64: zip.toString('base64'), name: 'Tip Splitter', version: 'v1' });
   assert.equal(again.link, s.link);
@@ -45,11 +45,11 @@ test('share: the sender serves, a receiver with the link fetches; a wrong secret
   assert.ok(progress.length > 2 && progress.at(-1).got === progress.at(-1).total, 'progress events up to the end');
 
   // The core key and topic without the secret: the blocks do not open.
-  const p = parseShareLink(s.link);
-  const forged = makeShareLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: b4a.alloc(32, 9), name: 'Tip Splitter' });
+  const p = parseAppLink(s.link);
+  const forged = makeLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: b4a.alloc(32, 9), name: 'Tip Splitter' });
   await assert.rejects(b.shareFetch(forged, { reach: 20000 }), (e) => e.code === 'BAD_SECRET');
   // A share id that does not match the key: refused before any network.
-  const wrongId = makeShareLink('https://hatch.mempoolsurfer.com', { id: '0000000000000000', key: p.key, secret: p.secret });
+  const wrongId = makeLink('https://hatch.mempoolsurfer.com', { id: '0000000000000000', key: p.key, secret: p.secret });
   assert.throws(() => b.shareFetch(wrongId), (e) => e.code === 'BAD_LINK');
   assert.deepEqual(a.shareList().map((x) => x.appId), ['tip-splitter']);
 });
@@ -99,7 +99,7 @@ test('stop sharing: new fetches get STOPPED, followers keep their copy and hear 
   assert.equal(await a.shareStop('hello'), false, 'already stopped');
   assert.deepEqual(a.shareList(), []);
   // The secret is gone from the sender's records.
-  assert.ok(!fs.readFileSync(path.join(a.dir, 'shares.json'), 'utf-8').includes(b4a.toString(parseShareLink(link).secret, 'hex')));
+  assert.ok(!fs.readFileSync(path.join(a.dir, 'shares.json'), 'utf-8').includes(b4a.toString(parseAppLink(link).secret, 'hex')));
   await until(() => b.events.find((e) => e.type === 'shareStopped' && e.appId === 'hello'), 20000, 'shareStopped');
   assert.deepEqual(b.shareFollowList(), [], 'the follow ended');
   // Nobody new can fetch it, now or after the sender restarts.
@@ -123,7 +123,7 @@ test('authenticity: only the share core\'s key can feed a follower, even someone
   const { link } = await a.shareApp('notes', { base64: zipOf(20 * 1024).toString('base64'), name: 'Notes', version: 'n1' });
   await b.shareFetch(link, { reach: 20000 });
   await b.shareFollow(link, { appId: 'notes', version: 'n1' });
-  const p = parseShareLink(link);
+  const p = parseAppLink(link);
   // Mallory has the whole link but not the core's signing key: the core is not writable for her.
   const theirs = mallory.store.get({ key: p.key });
   await theirs.ready();
@@ -139,7 +139,7 @@ test('authenticity: only the share core\'s key can feed a follower, even someone
   sodium.crypto_generichash(k, b4a.from('hatch-share-v1'), p.secret);
   const evil = zipOf(1024, 9);
   await fake.append([seal(evil, k), seal(b4a.from(JSON.stringify({ v: 1, start: 0, blocks: 1, size: evil.length, sha256: 'x', name: 'Notes', from: 'Jorik', version: 'evil' })), k)]);
-  mallory.swarm.join(parseShareLinkTopic(p.key), { server: true, client: false });
+  mallory.swarm.join(topicOf(p.key), { server: true, client: false });
   await new Promise((r) => setTimeout(r, 3000));
   assert.ok(!b.events.some((e) => e.type === 'shareUpdate' && e.version === 'evil'), 'no version from another writer');
   // The real sender still gets through.
@@ -209,13 +209,13 @@ test(`share between two groups processes (${runtime}): fetched with the link, re
   const file = path.join(da, 'out.hatch');
   fs.writeFileSync(file, zip);
   const s = await a.call('shareApp', 'tip-splitter', { path: file, name: 'Tip Splitter' });
-  assert.equal((await b.call('sharePeek', s.link)).from, 'Jorik');
+  assert.equal((await b.call('linkPeek', s.link)).from, 'Jorik');
   const t0 = Date.now();
   const got = await b.call('shareFetch', s.link, { reach: 20000 });
   console.log(`  ${runtime}: fetched ${zip.length} bytes in ${Date.now() - t0} ms between processes`);
   assert.deepEqual(fs.readFileSync(got.path), zip);
-  const p = parseShareLink(s.link);
-  const forged = makeShareLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: b4a.alloc(32, 7) });
+  const p = parseAppLink(s.link);
+  const forged = makeLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: b4a.alloc(32, 7) });
   await assert.rejects(b.call('shareFetch', forged, { reach: 20000 }), (e) => e.code === 'BAD_SECRET');
   // Apps cannot share or fetch: only Hatch can.
   await assert.rejects(b.callAs('tip-splitter', 'shareFetch', s.link), /cannot call shareFetch/);

@@ -46,8 +46,7 @@ object ReceivedApps {
   private fun read(context: Context): JSONObject = record(file(context)) ?: JSONObject()
 
   @Synchronized
-  private fun write(context: Context, json: JSONObject) {
-    val f = file(context)
+  private fun write(f: File, json: JSONObject) {
     val tmp = File(f.parentFile, f.name + ".tmp")
     tmp.writeText(json.toString())
     tmp.renameTo(f)
@@ -71,6 +70,12 @@ object ReceivedApps {
     return (0 until own.length()).none { own.optString(it) == id } || saysReceived(id)
   }
 
+  /** Every id either record has. Removed apps too: entries are never taken out. */
+  fun known(context: Context): List<String> {
+    val own = record(ownFile(context))?.optJSONArray("ids")
+    return read(context).keys().asSequence().toList() + (0 until (own?.length() ?: 0)).map { own!!.optString(it) }
+  }
+
   fun any(context: Context): Boolean = read(context).let { r -> r.keys().asSequence().any { r.optJSONObject(it)?.opt("local") != true } }
 
   fun info(context: Context, id: String): Info? {
@@ -81,15 +86,39 @@ object ReceivedApps {
     return Info(id, name, o?.optString("from") ?: "")
   }
 
+  // ---- trying an app before keeping it (design/SHARING.md) ----
+
+  /** The link a tried app came with ({link, version, at}), until the person keeps it. Written only here, never by the app. */
+  fun trial(context: Context, id: String): JSONObject? = read(context).optJSONObject(id)?.optJSONObject("trial")
+
+  fun trials(context: Context): Map<String, JSONObject> = read(context).let { r ->
+    r.keys().asSequence().mapNotNull { id -> r.optJSONObject(id)?.optJSONObject("trial")?.let { id to it } }.toMap()
+  }
+
+  /** The app a link brought here. From Hatch's own record: an app cannot say it is another one. */
+  fun fromShare(context: Context, share: String): String? = read(context).let { r ->
+    r.keys().asSequence().firstOrNull { r.optJSONObject(it)?.optString("share") == share && isReceived(context, it) && HatchPaths.bundle(it).isFile }
+  }
+
+  fun endTrial(context: Context, id: String) = endTrial(file(context), id)
+
+  /** Nothing else of the app changes: it stays someone else's, under the id its files and records are kept by. */
+  @Synchronized
+  internal fun endTrial(f: File, id: String) {
+    val json = record(f) ?: return
+    if (json.optJSONObject(id)?.remove("trial") != null) write(f, json)
+  }
+
   /** The name an ask shows: for an app from someone else the one it arrived with, not one it gave itself since. */
   fun displayName(context: Context, id: String): String = info(context, id)?.name ?: nameOf(HatchPaths.appDir(id), id)
 
-  /** Unlock (SPEC 13): the app becomes local and runs in the shared instance from its next open. */
+  /** Unlock (SPEC 13): the app becomes local and runs in the shared instance from its next open. Its data comes along. */
   @Synchronized
   fun unlock(context: Context, id: String) {
     val json = read(context)
+    AppStores.unlocked(id)
     json.put(id, JSONObject().put("local", true).put("at", System.currentTimeMillis()))
-    write(context, json)
+    write(file(context), json)
     patchManifest(id) { it.put("origin", "local") }
   }
 
@@ -99,7 +128,7 @@ object ReceivedApps {
     val json = record(file(context)) ?: return
     if (json.has(id)) return
     json.put(id, JSONObject().put("local", true).put("at", System.currentTimeMillis()))
-    write(context, json)
+    write(file(context), json)
   }
 
   // ---- packing ----
@@ -207,21 +236,23 @@ object ReceivedApps {
 
   /**
    * Installs an unpacked app as received and locked. If the id is taken, the
-   * app gets the next free id ("tip-splitter-2"). Returns the installed id.
+   * app gets the next free id ("tip-splitter-2"). Taken too: an id a removed app
+   * kept data or permissions under. Returns the installed id.
+   * [share]: the link it came with. [trial]: only being tried. [used]: more ids to leave alone.
    */
   @Synchronized
-  fun install(context: Context, pkg: Package, from: String): String {
+  fun install(context: Context, pkg: Package, from: String, share: String? = null, trial: JSONObject? = null, used: Set<String> = emptySet()): String {
     var id = pkg.id
     var n = 2
-    while (HatchPaths.appDir(id).exists()) {
+    while (id in used || HatchPaths.appDir(id).exists() || AppStores.holds(context, id)) {
       val base = pkg.id.take(60)
       id = "$base-$n"
       n += 1
     }
     // The record first: there is no moment when the app is there and nothing says it is someone else's.
     val json = read(context)
-    json.put(id, JSONObject().put("name", pkg.name).put("from", from).put("at", System.currentTimeMillis()))
-    write(context, json)
+    json.put(id, JSONObject().put("name", pkg.name).put("from", from).put("at", System.currentTimeMillis()).put("share", share).put("trial", trial))
+    write(file(context), json)
     val dest = HatchPaths.appDir(id)
     dest.parentFile?.mkdirs()
     if (!pkg.dir.renameTo(dest)) {
@@ -231,6 +262,15 @@ object ReceivedApps {
     }
     patchManifest(id) { it.put("id", id).put("origin", "received").put("from", from) }
     return id
+  }
+
+  /** Takes an app that was only tried off this phone, with all it kept. When that throws it is still a tried one, and goes the next time. */
+  fun removeTried(context: Context, id: String) {
+    if (trial(context, id) == null) return
+    val dir = HatchPaths.appDir(id)
+    delete(dir.parentFile ?: return, dir)
+    AppStores.forget(context, id)
+    endTrial(context, id)
   }
 
   private fun patchManifest(id: String, edit: (JSONObject) -> Unit) {

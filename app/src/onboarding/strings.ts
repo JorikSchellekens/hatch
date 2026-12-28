@@ -4,10 +4,12 @@ export const O = {
   wishTitle: 'What do you want on your phone?', // start.wish.title
   wishBody: 'Say it, and Hatch makes it. You can change it by asking, too.', // start.wish.body
   look: 'Look around first', // start.look
+  restore: 'Restore', // start.restore
 
   // Your words, while the last things are done.
   yours: 'You asked for', // start.yours
   change: 'Change', // start.yours.change
+  sent: 'Opens next', // start.sent
 
   folderTitle: 'Keep it on this phone', // start.folder.title
   folderBody: 'Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch.', // start.folder.body
@@ -77,7 +79,7 @@ export const O = {
   claudeOff: 'Signed out. Tap to sign in.', // setup.claude.off
   claudeOn: 'Signed in', // setup.claude.on
   backup: "Google's backup", // setup.backup
-  backupWhy: "Saves Hatch's settings. It doesn't save your apps.", // setup.backup.why
+  backupWhy: "Saves Hatch's settings. Your apps are saved by Backup, in Home settings.", // setup.backup.why
   perms: {
     home: { name: 'Home screen', why: 'Home always comes back to Hatch' }, // setup.home
     notifications: { name: 'Notifications', why: 'Tells you when something is ready' }, // setup.notifications

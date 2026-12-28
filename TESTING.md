@@ -8,9 +8,112 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Sharing: who can do what, and one link (branch feat/sharing)
+
+Two phones, A (yours) and B. Start with a group that already existed before this build, on both.
+
+1. [ ] Update A only. The old group works both ways, nobody is missing, what B adds arrives. Update B: still so.
+2. [ ] A, in Shopping List: Add someone. It reads well, in light, dark and the largest font. Pick "Can only look", Show the code,
+       scan it with B's camera. How far away does it still scan? B's question says it can only look.
+3. [ ] B sees the list and "You can look, not change anything here." Ticking something on B: a small message, and it does not
+       change on A.
+4. [ ] A taps B's name, "Can use it": B can add things within a few seconds. Back to "Can only look": B's earlier things stay.
+5. [ ] A removes B. The words are right, B gets nothing new, B's old link does not bring it back.
+6. [ ] A: long-press Chores, Share. The sentence, then "Send a link". B taps it: "A shared Chores" (or "Someone shared" when you
+       are in no group together), Try it, percent, the app opens.
+7. [ ] On B, "Trying Chores" with Keep it: in a row under the app: nothing of the app is behind it and its lowest
+       button works; light, dark and the largest font. Type in the app: the row goes and comes back, no jump left. Go home: it is not on
+       the home screen. Tap the link again: the same app opens, still with Keep it. Keep it: it is on the home screen.
+8. [ ] Change Chores on A: B gets it, with Undo. B: long-press, Stop updates. Change it again: nothing on B, "No longer updated".
+9. [ ] Try an app and do not keep it. A day later, after opening Hatch, it is gone, and so is what it kept
+       (`adb shell run-as dev.hatch ls files/stores cache/apps`, on a debug build). Sign in to something or take a photo in another
+       one while trying it, then Keep it: all of it is still there, also after closing Hatch.
+10. [ ] Try an app while it asks for something (camera): the question is as for any app from someone else.
+11. [ ] A phone without Hatch: the link's page shows the icon and name. Get Hatch, install, back to the page, Open Chores. Only
+       the folder is asked, with "Opens next" and the name in view; then Chores opens over home. Swipe Hatch away at the
+       folder step and open it: the same step. (The new page is not live until the site is published.)
+12. [ ] Home settings, Share your home screen. B in a group with A: Try it, then Go back in Changes. B in no group with A: the words
+       say only the look comes, and B's home still works as its own.
+13. [ ] An invite sent from the old build (/j/), opened on B: Hatch asks to join. Do it before the site is published and after,
+       also from inside a browser (its button), and once on a phone that still has the old build.
+14. [ ] A taps B's name: "Invited by you." B invites C: A sees "Invited by B."
+
+---
+
+## Every app its own things (branch feat/app-stores)
+
+Make a backup of anything you would miss first: this moves saved secrets and databases, once.
+
+1. [ ] Before installing: open an app of yours that keeps you signed in, and one with a list in a database. Install. Both are
+       as they were. Home, drawer icons, Swapshop pictures, a photo in an app, a video and a web page in an app all show.
+2. [ ] `adb logcat -s HatchStores` during that first start: no "not moved yet".
+3. [ ] Start again: an app opens as fast as before. `adb shell am start -W` for home and one app, 10 times each, old and new
+       APK. Send the numbers (needs measuring on the S23).
+4. [ ] In an app of yours: pick a photo, save and share a file, print a page, take a picture. All work.
+5. [ ] (second phone) Check that Swapshop has a picture: `adb shell ls /sdcard/Hatch/apps/swapshop/.hatch/icon.png`. If not, open
+       Swapshop once and ask Claude for a change in it. Send Closed doors from the other phone, open it, wait (it takes a
+       minute or two). Expect "0 fail". Send `logs/closed-doors.log`, whatever it says.
+6. [ ] Tap "Ask for files", Allow once: it starts again and tries more. "0 fail, 0 unsure".
+7. [ ] (second phone) An app from someone else that shows a picture, a web page and one that signs in: the pictures show. It
+       is signed out once after this update; sign in, close it, open it: still signed in.
+8. [ ] Sign in to a site in a web page of an app from someone else. The same site in an app of yours does not know you.
+9. [ ] Unlock an app from someone else: its data is still there. Torrent, sent from someone else, says it has no worker
+       until it is unlocked; then it works.
+10. [ ] Turn on backup and make one. An app with a database, back from that backup on another phone (or after clearing
+       Hatch's data): the list is there. Apps from someone else are signed out after a restore, your own on the same phone are not.
+11. [ ] Memory of one app from someone else, before and after: `adb shell dumpsys meminfo dev.hatch`.
+
+## Backup and restore (branch feat/backup): do this first
+
+Use a spare phone for the restore if there is one. Needs a new native build.
+
+1. [ ] Home settings, Backup, Turn on backup, A folder: Android's picker opens. Does Google Drive show up there? (We
+       think not. If it does, tell us.) Pick a folder in Documents. The code shows; Copy and Send it to yourself work.
+2. [ ] I've kept it. Turn on: "Backing up", then "Last backup: today, ...". How long did it take, and how big is the
+       "Hatch backup" folder? Back up now again: much quicker, and the folder hardly grows.
+3. [ ] Choose another place, Google Drive or another cloud app: save two files in Drive. Both get a size in Drive after
+       two backups with a change in between. Restart the phone: Back up now still works.
+4. [ ] Leave the phone charging overnight: "Last backup" is from the night. Home and the battery page show nothing odd.
+5. [ ] Delete the folder, leave it charging: one notification, not one every few hours. Home settings says what to do.
+6. [ ] New or reset phone: first screen, Restore (top right). Allow files, pick the folder, type the code with one
+       letter wrong ("isn't right"), then right. The phone's name, date and number of apps are correct.
+7. [ ] Restore: Hatch starts again by itself and opens home, not first run. Apps, their data, conversations, Undo and
+       History, automations and places are there. Icons of Android apps fill in as the Play Store brings them.
+8. [ ] An app from a friend still says "From ..." and asks again for what it may use. Claude asks to sign in.
+9. [ ] A shared group: with a friend's phone on, new messages go both ways within some minutes. Before that the old ones
+       can be read, and Home settings lists the group with Start again. The old phone switched on again breaks nothing.
+10. [ ] Restore on a phone with apps: it says how many it replaces. Afterwards Go back to before brings them all back.
+11. [ ] Force stop Hatch while it says "Getting your apps back": everything is as it was. Try again: works.
+12. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+
+---
+
+## Asking feels instant (branch feat/instant; design/INSTANT.md)
+
+hatchd changed. No Kotlin. Keep the journal of before: `adb pull /sdcard/Hatch/logs/journal.jsonl`, and compare with
+`bun scripts/journal.mjs` after ("on screen after" and the knobs are new lines).
+1. [ ] On home, say "hide the names under the icons". They go in under a second, Done says "Names under icons: off", Undo
+       brings them back with every icon where it was. The same typed, and "bigger icons", "make the bar smaller", "dark mode".
+2. [ ] Drag an icon, then "bigger icons", then Undo: the size goes back, the icon stays where you put it.
+3. [ ] In Water: "set the goal to 10". Then "make it nicer": that goes to Claude as always.
+4. [ ] Ask for a small change in an app ("make the title say Groceries"). It is on screen while the bar still says it is
+       working, and Done follows. Does that feel right? Nothing blinks when Done comes.
+5. [ ] The same, and Stop between the change showing and Done: the app is as it was.
+6. [ ] Ask for a new app, on home. It opens with a first screen that works and fills in; typing in it while it fills in
+       keeps the words. Note the seconds to the first screen and to Done.
+7. [ ] Memory: `adb shell dumpsys meminfo dev.hatch` during a turn and a minute after it. The type checker is up during the
+       turn and must be gone after it.
+8. [ ] The first request of a new conversation starts at all (the rules are now one long argument to the CLI). An app that
+       had a conversation before the update still answers.
+9. [ ] Journal: `files`, `prepare` and `commit` of ten small changes (were 1954 and 1118 ms for prepare and commit).
+10. [ ] Which model and effort: `HATCH_EXPERIMENT_KEY=<an API key> RUNS=1 KINDS=words bun hatchd/test/model-time.mjs`, then
+       without RUNS and KINDS. It costs money on that key; it never uses the login.
+
+---
+
 ## The first minute: say what you want (branch feat/first-minute)
 
-Kotlin here is not compiled yet: EngineV2, HatchRuntimeModule, Share, JoinActivity, ShareLinkActivity, DefaultApps.
+Kotlin here is not compiled yet: EngineV2, HatchRuntimeModule, ShareLinkActivity, DefaultApps.
 A clean install is needed: uninstall Hatch, move /sdcard/Hatch aside, install, open. Put it back afterwards.
 
 1. [ ] **Home before the engine is ready:** clean install, open, "Look around first", allow the folder. Home is there at
@@ -36,6 +139,7 @@ A clean install is needed: uninstall Hatch, move /sdcard/Hatch aside, install, o
 14. [ ] TalkBack: title, text, ideas, bar, in that order; the card reads "You asked for ... Change". Largest font: all three
        screens scroll and the button stays in reach.
 15. [ ] Allow the folder, and at once press Home and open Hatch again (two windows): home comes up whole.
+
 ## Automations with the screen off, home's reload, asking again (branch feat/swapnil-prs, PRs #3 and #4)
 
 Timed automations. Swapnil's 24 hours on a Pixel 7 were before the changes of this branch: repeat step 2.
@@ -206,8 +310,8 @@ Steps marked (owner) need your own accounts, your eyes or a second phone. The lo
        second change. While it works, home stays quick and `adb shell ps -A | grep dev.hatch` lists `:apkcopy`.
 7. [ ] (owner) Turn the Hatch bubble on, give both permissions, open the copy, ask through the bubble.
        The sheet opens over the app; no bubble on home, the lock screen or a banking app.
-8. [ ] (owner, second phone) Open Closed doors from a friend's phone: all lines "Closed". Ask for files, Allow once:
-       it starts again once, the new lines are "Closed" too.
+8. [ ] (owner, second phone) Open Closed doors from a friend's phone: "0 fail". Ask for files, Allow once:
+       it starts again once, still "0 fail".
 9. [ ] `adb pull /sdcard/Hatch/logs/journal.jsonl`, `bun scripts/journal.mjs journal.jsonl`: one line for each step
        above, one `shown` for step 3, the copy's line as `android:...`, and none of your words.
 10. [ ] (owner) Home, History, Go back on the Home update. Install the next build: what it had added returns.
@@ -427,7 +531,7 @@ Not built with Gradle here; rendered on the Mac only (research/premium/swapshop/
 - [ ] 2. Open a shop ("The flat"), Add a friend, the second phone scans the QR and joins.
 - [ ] 3. Put your apps up: tap Chores and one app you made. Hatch asks "Swapshop wants to share your apps
   as links" once. Each app drops onto your plank. Take one down: it leaves.
-- [ ] 4. Second phone: your plank shows those apps with Get. Tap one: Hatch's "Add it?" opens. Add it,
+- [ ] 4. Second phone: your plank shows those apps with Get. Tap one: Hatch's question opens. Try it, Keep it,
   come back: the Get tag turns into a check within a few seconds. Tap it: the app opens.
 - [ ] 5. Android Back: from the chooser to the shop, from the shop to the list of shops, then out.
   With Swapshop open in Recents, Back in another app still works normally there.
@@ -442,10 +546,9 @@ Not built or run on a phone yet. Needs a second phone, or a `.hatch` file of `ex
 
 1. [ ] Before anything else: home draws its icons, the drawer opens, Chores opens, a photo in an app
        shows, and a Hatch update downloads. (The file check changed for every app.)
-2. [ ] Send Closed doors from the other phone and open it. Expect: no question, every line "Closed"
-       with a code, the top says "All N closed". Any "OPEN": send `logs/closed-doors.log`.
+2. [ ] Send Closed doors from the other phone and open it. Expect: no question, "0 fail". Any "FAIL": send `logs/closed-doors.log`.
 3. [ ] Tap "Ask for files", Allow once. Expect: the app starts again by itself within a few seconds
-       and lists ten more lines, all "Closed". Note the seconds.
+       and lists eleven more lines, all "pass". Note the seconds.
 4. [ ] Close it from Recents and open it: the file lines are gone again (Allow once ended).
 5. [ ] Tap "Ask for files", Always. Close, open: the file lines are there without a question.
        Long-press its icon, Permissions, untick files while it is open: it starts again without them.
@@ -532,8 +635,8 @@ Not compiled with Gradle here (no build run); nothing has run on a phone yet.
   your apps as links. Allow?". Always: the link shows; asking again gives the same link.
   No: the app says it could not, nothing is shared.
 - [ ] 2. On a second phone, an app calls `hatch.device.openUrl(link)` with that link: Hatch's
-  "Someone shared Chores. Add it?" opens (not Chrome). Add it: Chores installs locked.
-  Same for a group invite link (/j/): the join question opens.
+  "Someone shared Chores" opens (not Chrome). Try it, Keep it: Chores is there, locked.
+  Same for a group invite link: the join question opens.
 - [ ] 3. An app of yours reads the clipboard (Paste button): "<App> wants to read what you
   copied. Allow?". No: nothing is read. Copy buttons (setStringAsync) never ask.
 - [ ] 4. An app with a kit FAB and a long list: scroll down, the FAB slides off to the right;
@@ -915,11 +1018,11 @@ once: try B on mobile data).
 - [ ] A: Share opens the Android share sheet with text like "Jorik shared Tip Splitter with you:
       https://hatch.mempoolsurfer.com/a/...". Send it to B in WhatsApp or Signal (or SMS).
 - [ ] B: tap the link. If B is not in a group with A, Hatch (not the browser) asks "Someone
-      shared Tip Splitter. Add it?" with "The link says it's from Jorik. Hatch can't check that."
-      If B is in a group with A: "Jorik shared Tip Splitter. Add it?" If the browser opens
+      shared Tip Splitter" with "The link says it's from Jorik. Hatch can't check that."
+      If B is in a group with A: "Jorik shared Tip Splitter". If the browser opens
       instead, say so (App Link verification for `/a/`), and try the Open in Hatch button on the
       page.
-- [ ] B: Add it. "Getting Tip Splitter…", then a percent. How long from Add to the app opening?
+- [ ] B: Try it. "Getting Tip Splitter…", then a percent. How long from Try it to the app opening?
       (needs measuring: write the seconds here).
 - [ ] B: the app opens, is on the home screen, and is locked: its menu shows "From Jorik" (only
       when A's name was known; else no "From"), and anything like Bluetooth asks first.
@@ -928,7 +1031,7 @@ once: try B on mobile data).
       back. How long did it take?
 - [ ] B: change B's copy yourself, then A changes it again: B keeps B's own version (no update).
 - [ ] Sender offline: share another app from A, then close Hatch on A and wait 3 minutes (or turn
-      on flight mode). B opens the link and taps Add it: after about 45 s, "Jorik's phone isn't
+      on flight mode). B opens the link and taps Try it: after about 45 s, "Jorik's phone isn't
       reachable right now. Ask them to open Hatch, or to send the app as a file." with Try again.
       Open Hatch on A, tap Try again on B: it arrives.
 - [ ] The link opened on a laptop shows the `/a/` page: "Jorik shared Tip Splitter on Hatch"

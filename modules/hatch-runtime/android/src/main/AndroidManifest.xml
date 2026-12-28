@@ -66,25 +66,8 @@
       </intent-filter>
     </activity>
 
-    <!-- Group invite links (SPEC 6.10): an Android App Link, verified through
-         https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
-    <activity
-      android:name="dev.hatch.runtime.JoinActivity"
-      android:exported="true"
-      android:excludeFromRecents="true"
-      android:noHistory="false"
-      android:theme="@android:style/Theme.Translucent.NoTitleBar">
-      <intent-filter android:autoVerify="true">
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="https" />
-        <data android:host="hatch.mempoolsurfer.com" />
-        <data android:pathPrefix="/j/" />
-      </intent-filter>
-    </activity>
-
-    <!-- Share links for one app (SPEC 6.5): /a/<id>#<secret>, the same verified App Link host. -->
+    <!-- Hatch links (design/SHARING.md): an app, or a place in a group. /a/<id>#<payload>, an Android App
+         Link verified through https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
     <activity
       android:name="dev.hatch.runtime.ShareLinkActivity"
       android:exported="true"
@@ -98,6 +81,8 @@
         <data android:scheme="https" />
         <data android:host="hatch.mempoolsurfer.com" />
         <data android:pathPrefix="/a/" />
+        <!-- Invites from a Hatch before December 2026. -->
+        <data android:pathPrefix="/j/" />
       </intent-filter>
     </activity>
 

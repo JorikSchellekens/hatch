@@ -10,16 +10,17 @@
 //   - only groups that belong to it.
 const HATCH = new Set([
   'put', 'update', 'del', 'write', 'get', 'records', 'totals', 'catalog', 'filePut', 'fileGet',
-  'info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
+  'info', 'list', 'create', 'invite', 'invites', 'uninvite', 'setRole', 'linkPeek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
   'devices', 'deviceInvite', 'joinDevice', 'removeDevice',
+  'exportData', 'waitingGroups', 'startGroupAgain', 'forget',
   'setMe', 'suspend', 'resume', 'catchUp', 'importReport',
-  'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'shareApp', 'shareList', 'shareStop', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
 ]);
 const DATA = new Set(['put', 'update', 'del', 'write', 'get', 'records', 'totals', 'filePut']);
-const GROUP = new Set(['info', 'invite', 'leave', 'remove', 'rename']);
+const GROUP = new Set(['info', 'invite', 'invites', 'uninvite', 'setRole', 'leave', 'remove', 'rename']);
 
 /** Calls that need nothing but this phone's own data, which is open first (engine.js start). */
-const OWN = new Set(['catalog', 'devices', 'deviceInvite', 'setMe', 'peek', 'importReport', 'suspend', 'resume']);
+const OWN = new Set(['catalog', 'devices', 'deviceInvite', 'setMe', 'importReport', 'suspend', 'resume']);
 
 /** The groups open after the owner's own data: a call waits for the one it is about, or for all. */
 function opened(engine, m, a) {
@@ -32,11 +33,12 @@ function opened(engine, m, a) {
 
 /** Calls that read or change only what is on this phone: they never wake the network. */
 const QUIET = new Set([
-  'get', 'records', 'totals', 'catalog', 'info', 'list', 'peek', 'appInfo', 'devices', 'setMe', 'bind', 'importReport', 'suspend', 'resume', 'catchUp',
-  'shareList', 'sharePeek', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'get', 'records', 'totals', 'catalog', 'info', 'list', 'linkPeek', 'invites', 'appInfo', 'devices', 'setMe', 'bind', 'importReport', 'suspend', 'resume', 'catchUp',
+  'shareList', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'exportData', 'waitingGroups', 'startGroupAgain', 'forget',
 ]);
 /** Writes: the network wakes for a while after one, when someone else is in the scope. */
-const WRITES = new Set(['put', 'update', 'del', 'write', 'filePut', 'rename', 'setApp']);
+const WRITES = new Set(['put', 'update', 'del', 'write', 'filePut', 'rename', 'setApp', 'setRole', 'uninvite']);
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 

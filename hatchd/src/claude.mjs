@@ -205,7 +205,21 @@ export function turnPolicy({ appId, dir, received = false, open = [], closed = n
   });
 }
 
-const SYSTEM_APPEND = (appId, { received = false } = {}) =>
+/** One argument may be 128 KB on Linux; past this Claude reads the file itself. */
+const RULES_MAX = 120_000;
+/** ../CLAUDE.md, put before Claude so no turn spends a round reading it. Null: not there, or too big. */
+function rulesText() {
+  try {
+    const text = fs.readFileSync(path.join(config.apps, 'CLAUDE.md'), 'utf8');
+    return Buffer.byteLength(text) <= RULES_MAX ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+// The rules come first and are the same for every app; what is this app's own comes after them.
+const SYSTEM_APPEND = (appId, { received = false, rules = null } = {}) =>
+  (rules ? `# ../CLAUDE.md, whole (do not read the file again)\n\n${rules}\n\n# This conversation\n\n` : '') +
   `You are building and changing the Hatch mini-app "${appId}". Your working directory is its folder. ` +
   `Follow ../CLAUDE.md exactly. ` +
   // The same words for every turn of an app, whatever is open to it: the parts a turn may
@@ -218,7 +232,10 @@ const SYSTEM_APPEND = (appId, { received = false } = {}) =>
   // Owner 2026-12-07: Claude removes an app when asked ("Delete it please"), never the owner by hand.
   `When the person asks to remove or delete ${received ? 'this app' : 'this app or another of their apps'}, do it: end your reply with a line "REMOVE APP: <app id>" ("this" for this app, see "Removing apps" in ../CLAUDE.md); never tell them to do it by hand. ` +
   // The visual history shows this line on the change's card (SPEC 4.4).
-  `When you changed the app, end your reply with one last line "SUMMARY: <what changed, in under 8 plain words>", e.g. "SUMMARY: Weekly chart of your glasses".`;
+  `When you change the app, write one line "SUMMARY: <what changed, in under 8 plain words>", e.g. "SUMMARY: Weekly chart of your glasses".`;
+
+/** In a stream_event line: Claude's message is over, so no more tool calls come in it (measured, CLI 2.1.337 and 2.1.358). */
+const MESSAGE_END = '"event":{"type":"message_stop"';
 
 /** Classifies a stream-json event into what hatchd cares about. */
 export function interpret(m) {
@@ -312,7 +329,9 @@ export class ClaudeProcess {
       '--output-format', 'stream-json',
       '--verbose',
       this.resume ? '--resume' : '--session-id', this.sessionId,
-      '--append-system-prompt', SYSTEM_APPEND(this.appId, { received: this.received }),
+      '--append-system-prompt', SYSTEM_APPEND(this.appId, { received: this.received, rules: rulesText() }),
+      '--exclude-dynamic-system-prompt-sections', // this app's folder and history go after the rules, so the cache holds for every app
+      '--include-partial-messages', // only for where a message of Claude's ends (MESSAGE_END)
     ];
     const { model, effort } = turnModel();
     this.asked = model;
@@ -330,6 +349,10 @@ export class ClaudeProcess {
         const line = buf.slice(0, i).trim();
         buf = buf.slice(i + 1);
         if (!line) continue;
+        if (line.startsWith('{"type":"stream_event"')) {
+          if (line.includes(MESSAGE_END)) this.turn?.onEvent({ kind: 'said' });
+          continue;
+        }
         let m;
         try {
           m = JSON.parse(line);
@@ -447,10 +470,11 @@ export class WarmPool {
     }
   }
 
-  reap() {
+  /** `gone`: the timer of onScreen(false) ran. It can be a millisecond early by this clock, so it is not measured again. */
+  reap(gone = false) {
     const now = Date.now();
     const busy = this.busy();
-    const left = this.leftAt !== null && now - this.leftAt >= config.leaveCloseMs;
+    const left = gone || (this.leftAt !== null && now - this.leftAt >= config.leaveCloseMs);
     for (const [id, p] of this.procs) {
       if (!p.turn && !busy.has(id) && (left || now - p.lastUsed > config.idleCloseMs)) {
         p.stop();
@@ -466,7 +490,7 @@ export class WarmPool {
     this.leftAt = on ? null : Date.now();
     if (on) return;
     this.leaving = setTimeout(() => {
-      this.reap();
+      this.reap(true);
       globalThis.Bun?.gc(true); // what builds left behind (Mac, after building every example: 140 to 125 MB, 66 once esbuild had stopped)
     }, config.leaveCloseMs);
     this.leaving.unref?.();

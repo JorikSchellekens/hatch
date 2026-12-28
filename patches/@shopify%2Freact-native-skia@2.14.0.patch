@@ -1,0 +1,42 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index d924d071ca63f18b798a3c9bb64ebf9456f5e005..a5b31e830a569a9a85269f0fd920f0bfd4557e5e 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -230,6 +230,7 @@ repositories {
+ dependencies {
+     //noinspection GradleDynamicVersion
+     implementation 'com.facebook.react:react-native:+'  // From node_modules
++    implementation project(':expo-modules-core') // Hatch patch: AppGuard
+ }
+ 
+ // Package all the cpp code in a flattened directory structure
+diff --git a/android/src/main/java/com/reactnative/skia/PlatformContext.java b/android/src/main/java/com/reactnative/skia/PlatformContext.java
+index 2ae917fcd597d7c99fc5f669545b426109b1f208..3cbd6d69cfbe43f0905b69e9dfda2be338d4b91d 100644
+--- a/android/src/main/java/com/reactnative/skia/PlatformContext.java
++++ b/android/src/main/java/com/reactnative/skia/PlatformContext.java
+@@ -67,6 +67,11 @@ public class PlatformContext {
+             return getStreamAsBytes(mContext.getResources().openRawResource(resourceId));
+         }
+ 
++        // Hatch patch: only files this app may read.
++        if (expo.modules.kotlin.services.AppGuard.refuses(mContext, sourceUri)) {
++            return null;
++        }
++
+         // We should try to open a connection and return a stream to download this
+         // object
+         URI uri = null;
+diff --git a/android/src/main/java/com/reactnative/skia/RNSkVideo.java b/android/src/main/java/com/reactnative/skia/RNSkVideo.java
+index 24b5e11978b111a0ee102f88cee7efb3fd040a43..b0cf03ec59571faf89c3baf7a31bad5bef764560 100644
+--- a/android/src/main/java/com/reactnative/skia/RNSkVideo.java
++++ b/android/src/main/java/com/reactnative/skia/RNSkVideo.java
+@@ -49,7 +49,8 @@ public class RNSkVideo {
+     private double lastFrameTimeMs = 0;
+ 
+     RNSkVideo(Context context, String localUri) {
+-        this.uri = Uri.parse(localUri);
++        // Hatch patch: only files this app may read. The empty address fails like a missing video.
++        this.uri = expo.modules.kotlin.services.AppGuard.refuses(context, localUri) ? Uri.EMPTY : Uri.parse(localUri);
+         this.context = context;
+         this.initializeReader();
+     }

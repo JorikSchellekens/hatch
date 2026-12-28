@@ -7,7 +7,7 @@ import React from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import hatch, { type Shortcut } from 'hatch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
+import { Dialog, Divider, groups, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
 import type { CopyTarget } from './appCopyIntent';
 
 const L = hatch.launcher;
@@ -44,6 +44,11 @@ const T = {
   shareFile: 'Share as file', // home.menu.shareFile
   share: 'Share', // home.menu.share
   sharedLinks: 'Shared links', // home.menu.sharedLinks
+  stopUpdates: 'Stop updates', // home.menu.stopUpdates
+  shareTitle: (n: string) => `Share ${n}`, // link.share.title
+  shareBody: 'They get their own copy, with nothing of yours in it. When you change the app, theirs changes too.', // share.copy.body
+  shareSend: 'Send a link', // group.invite.share
+  shareGroup: 'Add someone to mine', // share.group
 };
 
 export type MenuTarget =
@@ -53,7 +58,6 @@ export type MenuTarget =
 
 type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null; /** A second, quieter line (why a row is off). */ detail?: string };
 
-/** The floating menu card, kept on screen next to `rect`. */
 /** Does the app have a live share link? (Received apps cannot be shared: no.) */
 function sharedLinks(appId: string): boolean {
   try {
@@ -63,6 +67,15 @@ function sharedLinks(appId: string): boolean {
   }
 }
 
+function followsMaker(appId: string): boolean {
+  try {
+    return hatch.share.follows(appId);
+  } catch {
+    return false;
+  }
+}
+
+/** The floating menu card, kept on screen next to `rect`. */
 function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () => void; children: React.ReactNode }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -164,6 +177,13 @@ export function ItemMenu(props: {
   const [shortcuts, setShortcuts] = React.useState<Shortcut[]>([]);
   const [confirmDelete, setConfirmDelete] = React.useState<{ id: string; name: string } | null>(null);
 
+  // Share says first what they get. For an app with groups, the other thing people mean is one tap away.
+  const [sharing, setSharing] = React.useState<{ id: string; name: string; groups: boolean } | null>(null);
+  const share = (id: string, name: string) => {
+    setSharing({ id, name, groups: false });
+    groups(id).list().then((g) => g.some((x) => !x.removed) && setSharing((s) => s && { ...s, groups: true }), () => {});
+  };
+
   const t = useTheme();
   const item = target?.kind === 'item' ? target.item : null;
   React.useEffect(() => {
@@ -236,10 +256,11 @@ export function ItemMenu(props: {
       if (target.noUpdates) top.push({ icon: 'update', label: T.noUpdates, onPress: () => {}, disabled: true });
       rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => L.miniApps.changeIt(item.id)) });
       // Share sends a link (SPEC 6.5); Share as file is the fallback (COPY "link.*").
-      rows.push({ icon: 'share-variant-outline', label: T.share, onPress: close(() => void hatch.share.shareLink(item.id).catch(() => 'failed')) });
+      rows.push({ icon: 'share-variant-outline', label: T.share, onPress: close(() => share(item.id, item.label)) });
       rows.push({ icon: 'file-send-outline', label: T.shareFile, onPress: close(() => void hatch.share.shareFile(item.id).catch(() => {})) });
       // Only while the app has a live link: when it was made, and Stop sharing.
       if (sharedLinks(item.id)) rows.push({ icon: 'link-variant', label: T.sharedLinks, onPress: close(() => void hatch.share.manageLinks(item.id).catch(() => 'none')) });
+      if (followsMaker(item.id)) rows.push({ icon: 'update', label: T.stopUpdates, onPress: close(() => void hatch.share.stopUpdates(item.id).catch(() => {})) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
       rows.push({ icon: 'shield-check-outline', label: T.permissions, onPress: close(() => void L.miniApps.permissions(item.id).catch(() => false)) });
       last.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
@@ -275,6 +296,31 @@ export function ItemMenu(props: {
           <MenuRow key={`a${i}`} row={r} />
         ))}
       </MenuCard>
+      <Dialog
+        visible={!!sharing}
+        title={sharing ? T.shareTitle(sharing.name) : ''}
+        body={T.shareBody}
+        confirm={{
+          label: T.shareSend,
+          onPress: () => {
+            if (sharing) void hatch.share.shareLink(sharing.id).catch(() => 'failed');
+            setSharing(null);
+          },
+        }}
+        alt={
+          sharing?.groups
+            ? {
+                label: T.shareGroup,
+                onPress: () => {
+                  L.miniApps.open(sharing.id);
+                  setSharing(null);
+                },
+              }
+            : undefined
+        }
+        cancel={{ label: T.close, onPress: () => setSharing(null) }}
+        onDismiss={() => setSharing(null)}
+      />
       <Dialog
         visible={!!confirmDelete}
         title={confirmDelete ? T.deleteTitle(confirmDelete.name) : ''}

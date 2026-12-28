@@ -5,8 +5,8 @@
 // (owner, 2026-12-06: "why are there two?"). The A1 grid below is only a
 // fallback for builds without showHome or when the hand-over fails.
 import React from 'react';
-import * as Application from 'expo-application';
 import { Alert, AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Text, tokens, toneOf, useHatchBarInset, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../modules/hatch-runtime';
@@ -50,6 +50,15 @@ function shareMenu(tile: Tile) {
     { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
     permissions,
   ], { cancelable: true });
+}
+
+/** A backup was just put back (SPEC 13): this person knows Hatch, and their home is there. */
+function cameBack(): boolean {
+  try {
+    return requireOptionalNativeModule<{ status(): { restored: string | null } }>('HatchBackup')?.status().restored === 'done';
+  } catch {
+    return false;
+  }
 }
 
 /** The owner's own apps (not the shipped ones); null when Hatch cannot read its folder yet. */
@@ -115,7 +124,10 @@ export default function Grid() {
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [setupSkipped, setSetupSkipped] = React.useState(false);
   // First run or not (onboarding/flow.ts isFirstRun); null: the apps are being counted.
-  const [first, setFirst] = React.useState<boolean | null>(() => (isOnboarded() ? false : null));
+  const [first, setFirst] = React.useState<boolean | null>(() => {
+    if (!isOnboarded() && cameBack()) setOnboarded();
+    return isOnboarded() ? false : null;
+  });
   React.useEffect(() => {
     if (first !== null) return;
     let live = true;
@@ -142,8 +154,6 @@ export default function Grid() {
     });
     return () => sub.remove();
   }, []);
-  // A link that opened Hatch before it was set up: it opens over home.
-  const link = React.useRef<string | null>(null);
   const goHome = React.useCallback(() => {
     setOpen(null);
     setFirst(false);
@@ -187,8 +197,8 @@ export default function Grid() {
     let live = true;
     (HatchLauncher?.showHome?.() ?? Promise.resolve(false)).then(
       (ok) => {
-        if (link.current) HatchRuntime.startIntent({ action: 'android.intent.action.VIEW', data: link.current, package: Application.applicationId ?? 'dev.hatch' });
-        link.current = null;
+        // A link tapped before Hatch had its folder opens over home.
+        HatchShare.openWaitingLink();
         if (live && !ok) setHandOver('failed');
       },
       () => live && setHandOver('failed')
@@ -203,8 +213,7 @@ export default function Grid() {
   if (first)
     return (
       <FirstRun
-        onFinish={(to) => {
-          link.current = to;
+        onFinish={() => {
           goHome();
           refresh();
         }}
