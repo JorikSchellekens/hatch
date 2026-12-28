@@ -26,7 +26,7 @@ export function heroTop(windowHeight: number, insetTop: number) {
 }
 
 /** The lifted wave: centre line this far below the status bar, amplitude scaled by `amp`. */
-export const HERO_LIFT = { cy: 44, amp: 0.5 };
+export const HERO_LIFT = { cy: 60, amp: 0.5 };
 
 /** Where screen content starts under the lifted wave. */
 export function liftedContentTop(insetTop: number, gap: number) {
@@ -54,7 +54,8 @@ function build(b: SkPathBuilder, layer: number, t: number, g: Geo, progress: num
   let started = false;
   for (let x = 0; x <= end + 0.01; x += W8.sampleStep) {
     const xx = Math.min(x, end);
-    const env = Math.pow(Math.sin((Math.PI * xx) / w), 1.5);
+    // While it fills, its end comes down to the flat line still to go.
+    const env = Math.pow(Math.sin((Math.PI * xx) / w), 1.5) * (progress < 0 ? 1 : Math.min(1, (end - xx) / 48));
     const y = cy + A * L.amp * env * Math.sin(2 * Math.PI * ((L.k * xx) / w - L.speed * t) + L.phase);
     if (!started) {
       b.moveTo(x0 + xx, y);

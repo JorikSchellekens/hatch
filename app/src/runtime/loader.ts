@@ -4,11 +4,15 @@
 import type React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
-import { createHatch, TEST_RUN_BLOCKED } from './hatch';
-import { detachApp } from './resources';
+import { createHatch } from './hatch';
+import { deniedModule } from './denied';
+import { detachApp, ownersOf } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
-import { makeJsxDevRuntime, type Track } from './jsxDev';
+import { keptLibrary } from './keptLibrary';
+import { keepViewsOf, makeJsxDevRuntime, type Track } from './jsxDev';
+import { Keeper, keptReact, type Version } from '../../../packages/kit/src/keep';
+import type { Code } from './versions';
 import { gateClipboard } from './clipboard';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 
@@ -17,6 +21,8 @@ export type LoadedApp = {
   evalMs: number;
   /** Build number from the bundle's "// hatch-bundle <seq>" first line (hatchd), if any. */
   seq: number | null;
+  /** For the app's Keeper (packages/kit/src/keep.tsx). */
+  version: Version;
 };
 
 const nativeConsole = console;
@@ -43,44 +49,45 @@ function safeJson(v: unknown) {
   }
 }
 
-function deniedModule(name: string, real: Record<string, unknown>, testRun = false) {
-  const deny = () => {
-    throw new Error(`Not allowed: ${name}. The owner said no to this app using it.`);
-  };
-  // In a test run a library is left out, not refused at the app: listeners get
-  // a no-op subscription and other calls a rejected promise, so a render or an
-  // effect never crashes on it (testRun.ts). Components (CameraView) draw nothing;
-  // permission hooks (useCameraPermissions) answer "not allowed".
-  const notAllowed = () => Promise.resolve({ granted: false, status: 'denied', canAskAgain: false });
-  const leftOut = (k: string) =>
-    /^[A-Z]/.test(k)
-      ? () => null
-      : /^use[A-Z]/.test(k)
-        ? () => [null, notAllowed, notAllowed]
-        : /^add\w*Listener$/.test(k)
-        ? () => ({ remove() {} })
-        : () => Promise.reject(new Error(`${TEST_RUN_BLOCKED}: ${name}.${k}`));
-  const stub: Record<string, unknown> = {};
-  for (const k of Object.keys(real)) stub[k] = typeof real[k] === 'function' ? (testRun ? leftOut(k) : deny) : real[k];
-  return stub;
-}
-
-/** Options for a self-test run (SPEC 4.4): side effects off, gated libraries refuse. */
-/** track: record usage (SPEC 4.4) through the jsx-dev-runtime; local apps only, never in a test run. */
+/**
+ * dryRun: a self-test run (SPEC 4.4), side effects off, gated libraries refuse.
+ * track: record usage (SPEC 4.4) through the jsx-dev-runtime; local apps only, never in a test run.
+ */
 export type EvalOptions = { dryRun?: boolean; track?: Track };
 
-export function evaluateBundle(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): LoadedApp {
-  const t0 = Date.now();
-  // Sockets and BLE connections of the version on screen close only if this one loads.
-  const previous = detachApp(appId);
-  try {
-    const { exports: _exports, ...loaded } = evaluateInto(appId, code, denied, opts);
-    previous.release();
-    return { ...loaded, evalMs: Date.now() - t0 };
-  } catch (e) {
-    previous.restore();
-    throw e;
+/**
+ * The code of one open app. Versions that come in under the screen share the same
+ * `hatch`, modules and open connections; a fresh start gets new ones.
+ */
+export class AppCode {
+  readonly keeper: Keeper;
+  private session: Session | null = null;
+
+  constructor(private appId: string, private opts?: EvalOptions) {
+    this.keeper = new Keeper(ownersOf(appId));
   }
+
+  evaluate = ({ code, denied }: Code, fresh: boolean): LoadedApp => {
+    const t0 = Date.now();
+    const { appId } = this;
+    if (!fresh && this.session) {
+      this.session.denied = denied;
+      const r = run(appId, code, this.session, this.keeper, false);
+      return { ...r, evalMs: Date.now() - t0 };
+    }
+    // Sockets and BLE connections of the version on screen close only if this one loads.
+    const previous = detachApp(appId);
+    try {
+      const session = makeSession(appId, denied, this.opts);
+      const r = run(appId, code, session, this.keeper, true);
+      this.session = session;
+      previous.release();
+      return { ...r, evalMs: Date.now() - t0 };
+    } catch (e) {
+      previous.restore();
+      throw e;
+    }
+  };
 }
 
 /**
@@ -89,51 +96,73 @@ export function evaluateBundle(appId: string, code: string, denied?: Set<string>
  * actions (SPEC 6.8). Same module scope rules as an app load.
  */
 export function evaluateHeadless(appId: string, code: string): { exports: any; seq: number | null } {
-  const r = evaluateInto(appId, code);
-  return { exports: r.exports, seq: r.seq };
+  return run(appId, code, makeSession(appId));
 }
 
-function evaluateInto(appId: string, code: string, denied?: Set<string>, opts?: EvalOptions): Omit<LoadedApp, 'evalMs'> & { exports: any } {
+/** What an app's code runs with: its own `hatch`, console, timers and module map. */
+type Session = { denied?: Set<string>; args(keep: object | null): [names: string[], values: unknown[]] };
+
+function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOptions): Session {
   const { console: appConsole, write } = makeAppConsole(appId);
   const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
   const guards = makeGuards(appId, write);
-  const cache: Record<string, unknown> = {};
+  const cache = new Map<string, unknown>();
+  const cached = (key: string, get: () => unknown) => {
+    if (!cache.has(key)) cache.set(key, get());
+    return cache.get(key);
+  };
+  const s: Session = { denied: firstDenied, args };
   const req = (name: string): unknown => {
     if (name === 'hatch') return hatch;
-    if (name in cache) return cache[name];
     const get = hostModules[name];
     if (!get) throw new Error(`"${name}" is not available in Hatch. Use @hatch/kit, the preinstalled libraries, or a pure-JS package.`);
-    if (denied?.has(name)) return (cache[name] = deniedModule(name, get() as Record<string, unknown>, opts?.dryRun));
-    // Reading what was copied asks the owner once per app (clipboard.ts); copying stays open.
-    if (name === 'expo-clipboard') return (cache[name] = gateClipboard(get() as Record<string, unknown>, () => HatchGrants.checkFor(appId, 'clipboard'), opts?.dryRun));
-    // This app's own React and jsx-runtime tag its event handlers (guard.ts).
-    if (name === 'react') return (cache[name] = guards.wrapReact(get()));
-    if (name === 'react/jsx-runtime') return (cache[name] = guards.wrapJsxRuntime(get()));
-    // Bundles built with jsxDev (point-at sources): the same guarded runtime, plus hatchSource.
-    if (name === 'react/jsx-dev-runtime') return (cache[name] = makeJsxDevRuntime(req('react/jsx-runtime') as any, opts?.dryRun ? undefined : opts?.track));
-    return (cache[name] = get());
+    if (s.denied?.has(name)) return cached(`no ${name}`, () => deniedModule(name, opts?.dryRun));
+    return cached(name, () => {
+      // Reading what was copied asks the owner once per app (clipboard.ts); copying stays open.
+      if (name === 'expo-clipboard') return gateClipboard(get() as Record<string, unknown>, () => HatchGrants.checkFor(appId, 'clipboard'), opts?.dryRun);
+      // This app's own React and jsx-runtime tag its event handlers (guard.ts); its hooks keep the person's place (keep.tsx).
+      if (name === 'react') return keptReact(guards.wrapReact(get()));
+      if (name === 'react/jsx-runtime') return guards.wrapJsxRuntime(get());
+      // Bundles built with jsxDev (point-at sources): the same guarded runtime, plus hatchSource.
+      if (name === 'react/jsx-dev-runtime') return makeJsxDevRuntime(req('react/jsx-runtime') as any, opts?.dryRun ? undefined : opts?.track);
+      const real = get();
+      keepViewsOf(name, real);
+      return keptLibrary(appId, name, real);
+    });
   };
-  const module = { exports: {} as any };
-  // The sourceURL comment names the bundle in stack traces so errors can be
-  // traced back to the app that threw them.
-  const body = `${code}\n//# sourceURL=hatch-app/${appId}/app.js`;
-  // eslint-disable-next-line no-new-func
-  // `global` is not defined on RN 0.88's Hermes, but plenty of npm code uses it.
-  // The timer parameters shadow the globals for this app's code only (guard.ts).
-  const fn = new Function(
-    'require', 'module', 'exports', 'console', 'global',
-    'setTimeout', 'setInterval', 'requestAnimationFrame', 'setImmediate', 'queueMicrotask',
-    body
-  );
-  const t = guards.timers;
-  fn(req, module, module.exports, appConsole, globalThis, t.setTimeout, t.setInterval, t.requestAnimationFrame, t.setImmediate, t.queueMicrotask);
-  const exp = module.exports;
-  const Component = exp && (exp.default ?? exp);
-  if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') {
-    throw new Error('index.tsx must default-export a React component');
+  function args(keep: object | null): [string[], unknown[]] {
+    const t = guards.timers;
+    const require = (name: string) => (keep && name === '@hatch/keep' ? keep : req(name));
+    return [
+      // `global` is not defined on RN 0.88's Hermes, but plenty of npm code uses it.
+      // The timer parameters shadow the globals for this app's code only (guard.ts).
+      ['require', 'console', 'global', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'setImmediate', 'queueMicrotask', 'clearTimeout', 'clearInterval', 'cancelAnimationFrame'],
+      [require, appConsole, globalThis, t.setTimeout, t.setInterval, t.requestAnimationFrame, t.setImmediate, t.queueMicrotask, t.clearTimeout, t.clearInterval, t.cancelAnimationFrame],
+    ];
   }
-  const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
-  return { Component, seq: Number.isFinite(seq) ? seq : null, exports: exp };
+  return s;
+}
+
+function run(appId: string, code: string, session: Session): { exports: any; seq: number | null };
+function run(appId: string, code: string, session: Session, keeper: Keeper, fresh: boolean): Omit<LoadedApp, 'evalMs'>;
+function run(appId: string, code: string, session: Session, keeper?: Keeper, fresh = true) {
+  const start = (keep: object | null) => {
+    const module = { exports: {} as any };
+    const [names, values] = session.args(keep);
+    // The sourceURL comment names the bundle in stack traces so errors can be
+    // traced back to the app that threw them.
+    // eslint-disable-next-line no-new-func
+    new Function('module', 'exports', ...names, `${code}\n//# sourceURL=hatch-app/${appId}/app.js`)(module, module.exports, ...values);
+    const exp = module.exports;
+    const Component = exp && (exp.default ?? exp);
+    if (typeof Component !== 'function' && typeof Component?.$$typeof !== 'symbol') throw new Error('index.tsx must default-export a React component');
+    return { exports: exp, Component };
+  };
+  const found = /^\/\/ hatch-bundle (\d+)/.exec(code);
+  const seq = found ? Number(found[1]) : null;
+  if (!keeper) return { exports: start(null).exports, seq };
+  const { version, result } = keeper.evaluate(start, fresh);
+  return { Component: result.Component, seq, version };
 }
 
 /** App id named in an error's stack via the sourceURL marker, if any. */

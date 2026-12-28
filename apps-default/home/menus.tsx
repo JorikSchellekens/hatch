@@ -6,7 +6,9 @@
 import React from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import hatch, { type Shortcut } from 'hatch';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Dialog, Divider, Icon, Text, useHaptics, useTheme, type LauncherItem, type Point } from '@hatch/kit';
+import type { CopyTarget } from './appCopyIntent';
 
 const L = hatch.launcher;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -17,6 +19,9 @@ const T = {
   uninstall: 'Uninstall', // home.menu.uninstall
   hide: 'Hide', // home.menu.hide
   changeIt: 'Change it', // home.menu.changeIt
+  cantChange: (name: string) => `Hatch can't change ${name}`, // copy.refused.title
+  redoCopy: 'Update your copy', // home.menu.redoCopy
+  backToOriginal: 'Back to the original', // home.menu.backToOriginal
   history: 'History', // home.menu.history
   permissions: 'Permissions', // home.menu.permissions
   delete: 'Delete', // home.menu.delete
@@ -32,6 +37,7 @@ const T = {
   settings: 'Home settings', // home.edit.settings
   addToHome: 'Add to home screen', // PLACEHOLDER
   remove: 'Remove', // PLACEHOLDER
+  removeFromHome: 'Remove from Home', // home.menu.removeFromHome
   moveOut: 'Move to home screen', // PLACEHOLDER
   resize: 'Resize', // PLACEHOLDER
   widgetSettings: 'Widget settings', // PLACEHOLDER
@@ -45,7 +51,7 @@ export type MenuTarget =
   | { kind: 'widget'; widgetId: number; key: string; rect: Rect }
   | { kind: 'folder'; key: string; name: string; rect: Rect };
 
-type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null };
+type Row = { icon: string; label: string; onPress: () => void; disabled?: boolean; image?: string | null; /** A second, quieter line (why a row is off). */ detail?: string };
 
 /** The floating menu card, kept on screen next to `rect`. */
 /** Does the app have a live share link? (Received apps cannot be shared: no.) */
@@ -59,6 +65,7 @@ function sharedLinks(appId: string): boolean {
 
 function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () => void; children: React.ReactNode }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [size, setSize] = React.useState({ w: 260, h: 0 });
   // The menu pops from the icon: scale and fade from the icon's centre (spatialFast spring, native driver).
@@ -71,7 +78,7 @@ function MenuCard({ rect, onClose, children }: { rect: Rect | null; onClose: () 
   if (!rect) return null;
   const left = Math.max(t.space.sm, Math.min(width - size.w - t.space.sm, rect.x + rect.width / 2 - size.w / 2));
   const below = rect.y + rect.height + t.space.xs;
-  const top = below + size.h > height - 96 ? Math.max(t.space.xl, rect.y - size.h - t.space.xs) : below;
+  const top = below + size.h > height - 96 ? Math.max(insets.top + t.space.xs, rect.y - size.h - t.space.xs) : below;
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={T.close} />
@@ -120,9 +127,16 @@ function MenuRow({ row }: { row: Row }) {
       })}
     >
       {row.image ? <Image source={{ uri: row.image }} style={{ width: 24, height: 24 }} /> : <Icon name={row.icon} size={22} color="onSurfaceVariant" />}
-      <Text style={{ flexShrink: 1 }} numberOfLines={2}>
-        {row.label}
-      </Text>
+      <View style={{ flexShrink: 1, paddingVertical: row.detail ? t.space.sm : 0 }}>
+        <Text style={{ flexShrink: 1 }} numberOfLines={2}>
+          {row.label}
+        </Text>
+        {row.detail ? (
+          <Text variant="small" color="onSurfaceVariant" numberOfLines={3}>
+            {row.detail}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -138,12 +152,19 @@ export function ItemMenu(props: {
   onRemoveWidget: (id: number) => void;
   onDeleted: (id: string) => void;
   onToast: (msg: string) => void;
+  canEditCopy: (key: string) => boolean;
+  onEditCopy: (target: CopyTarget) => void;
+  /** For an app copy's row: the original it stands in for, and whether that was updated since. */
+  copyOf: (key: string) => { original: string; originalUpdated: boolean } | null;
+  onRedoCopy: (original: string, name: string, user?: number) => void;
+  onRevertCopy: (original: string, name: string, user?: number) => void;
 }) {
   const { target, onClose } = props;
   const h = useHaptics();
   const [shortcuts, setShortcuts] = React.useState<Shortcut[]>([]);
   const [confirmDelete, setConfirmDelete] = React.useState<{ id: string; name: string } | null>(null);
 
+  const t = useTheme();
   const item = target?.kind === 'item' ? target.item : null;
   React.useEffect(() => {
     setShortcuts([]);
@@ -158,12 +179,30 @@ export function ItemMenu(props: {
     };
   }, [item?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Whether Hatch may change this Android app, asked as the menu opens (gap 8): a refused app
+  // shows "Hatch can't change X" with the reason, before anyone types.
+  const [refusal, setRefusal] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setRefusal(null);
+    if (!item || item.type !== 'app' || !L.appCopies.refusal || !props.canEditCopy(item.key)) return;
+    let live = true;
+    const pkg = props.copyOf(item.key)?.original ?? item.package;
+    L.appCopies.refusal(pkg).then(
+      (why) => live && setRefusal(why ?? null),
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [item?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const close = (fn?: () => void) => () => {
     onClose();
     fn?.();
   };
 
   const rows: Row[] = [];
+  const last: Row[] = [];
   const top: Row[] = [];
   if (target?.kind === 'item' && item) {
     if (item.type === 'app') {
@@ -175,7 +214,20 @@ export function ItemMenu(props: {
           onPress: close(() => L.apps.launchShortcut(s.package, s.id, { user: s.user, rect: target.rect })),
         });
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { activity: item.activity, user: item.user, rect: target.rect })) });
-      rows.push({ icon: 'delete-outline', label: T.uninstall, onPress: close(() => L.apps.uninstall(item.package, item.user)) });
+      // One "Change it", as for Hatch apps (gap 6): the original and its copy alike.
+      const copy = props.copyOf(item.key);
+      if (copy || props.canEditCopy(item.key)) {
+        const pkg = copy?.original ?? item.package;
+        if (refusal) rows.push({ icon: 'creation', label: T.cantChange(item.label), detail: refusal, onPress: () => {}, disabled: true });
+        else rows.push({ icon: 'creation', label: T.changeIt, onPress: close(() => props.onEditCopy({ pkg, name: item.label, user: item.user })) });
+      }
+      if (copy) {
+        if (copy.originalUpdated) {
+          rows.push({ icon: 'update', label: T.redoCopy, onPress: close(() => props.onRedoCopy(copy.original, item.label, item.user)) });
+        }
+        rows.push({ icon: 'backup-restore', label: T.backToOriginal, onPress: close(() => props.onRevertCopy(copy.original, item.label, item.user)) });
+      }
+      last.push({ icon: 'delete-outline', label: T.uninstall, onPress: close(() => L.apps.uninstall(item.package, item.user)) });
       rows.push({ icon: 'eye-off-outline', label: T.hide, onPress: close(() => props.onHide(item.key, item.label)) });
     } else if (item.type === 'mini') {
       // Received from another phone: who sent it (no action).
@@ -190,25 +242,31 @@ export function ItemMenu(props: {
       if (sharedLinks(item.id)) rows.push({ icon: 'link-variant', label: T.sharedLinks, onPress: close(() => void hatch.share.manageLinks(item.id).catch(() => 'none')) });
       rows.push({ icon: 'history', label: T.history, onPress: close(() => L.miniApps.showHistory(item.id, item.label)) });
       rows.push({ icon: 'shield-check-outline', label: T.permissions, onPress: close(() => void L.miniApps.permissions(item.id).catch(() => false)) });
-      rows.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
+      last.push({ icon: 'delete-outline', label: T.delete, onPress: close(() => setConfirmDelete({ id: item.id, name: item.label })) });
     } else {
       rows.push({ icon: 'information-outline', label: T.appInfo, onPress: close(() => L.apps.info(item.package, { user: item.user })) });
     }
     if (target.inFolder) rows.push({ icon: 'folder-move-outline', label: T.moveOut, onPress: close(() => props.onMoveOutOfFolder(target.inFolder!, target.key)) });
-    else if (target.onHome) rows.push({ icon: 'close', label: T.remove, onPress: close(() => props.onRemoveFromHome(target.key)) });
+    else if (target.onHome) rows.push({ icon: 'close', label: T.removeFromHome, onPress: close(() => props.onRemoveFromHome(target.key)) });
     else rows.push({ icon: 'plus', label: T.addToHome, onPress: close(() => props.onAddToHome(item)) });
+    rows.push(...last); // what takes the app off the phone comes last
   } else if (target?.kind === 'widget') {
     const info = L.widgets.info(target.widgetId);
     if (!info || info.resizeHorizontal || info.resizeVertical) rows.push({ icon: 'resize', label: T.resize, onPress: close(() => props.onResizeWidget(target.widgetId)) });
     if (info?.reconfigurable) rows.push({ icon: 'cog-outline', label: T.widgetSettings, onPress: close(() => L.widgets.reconfigure(target.widgetId)) });
     rows.push({ icon: 'close', label: T.remove, onPress: close(() => props.onRemoveWidget(target.widgetId)) });
   } else if (target?.kind === 'folder') {
-    rows.push({ icon: 'close', label: T.remove, onPress: close(() => props.onRemoveFromHome(target.key)) });
+    rows.push({ icon: 'close', label: T.removeFromHome, onPress: close(() => props.onRemoveFromHome(target.key)) });
   }
 
   return (
     <>
       <MenuCard rect={target ? target.rect : null} onClose={onClose}>
+        {item ? (
+          <Text variant="label" color="onSurfaceVariant" numberOfLines={1} accessibilityRole="header" style={{ paddingHorizontal: t.space.lg, paddingVertical: t.space.sm }}>
+            {item.label}
+          </Text>
+        ) : null}
         {top.map((r, i) => (
           <MenuRow key={`s${i}`} row={r} />
         ))}

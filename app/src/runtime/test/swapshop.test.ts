@@ -2,7 +2,7 @@
 // which plank, what can go up.
 import { expect, test } from 'bun:test';
 import { ID_RE } from '../../../../packages/bare/src/scope.js';
-import { gotFrom, peopleLine, planks, recordId, shopLine, shareIdOf, shelvable, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
+import { gotFrom, peopleLine, planks, recordId, shopLine, shareIdOf, shelvable, shopRows, staleFields, type LocalApp, type ShelvedRecord } from '../../../../apps-default/swapshop/logic';
 
 const link = (id: string) => `https://hatch.mempoolsurfer.com/a/${id}#eyJ2IjoxfQ`;
 const A = 'a1b2c3d4e5f60718';
@@ -74,4 +74,25 @@ test('record ids fit the data engine with real member ids (64 hex): put up faile
   // planks still finds your own record under the new id.
   const mine = { id: recordId(me, 'chores'), app: 'chores', name: 'Chores', color: null, icon: null, link: link(A), owner: me, by: me };
   expect(planks([mine], [{ id: me, name: 'Jo', me: true }], []).mine.map((r) => r.app)).toEqual(['chores']);
+});
+
+test('the shop as one list: a name, then its apps with the card ends marked; got follows the link', () => {
+  const apps = [app('x', { origin: 'received', shareId: A })];
+  const p = planks(
+    [rec('sam', 'plants', link(B)), rec('sam', 'water', link(A)), rec('alex', 'one', link(A)), rec('me', 'chores', link(B))],
+    members,
+    apps
+  );
+  expect(shopRows(p, apps).map((r) => (r.kind === 'head' ? [r.title, r.count] : [r.r.app, r.first, r.last, r.kind === 'app' ? r.got : 'mine']))).toEqual([
+    ['Sam', 2],
+    ['plants', true, false, false],
+    ['water', false, true, true],
+    ['Alex', 1],
+    ['one', true, true, true],
+    ['Shared by you', null],
+    ['chores', true, true, 'mine'],
+  ]);
+  const keys = shopRows(p, apps).map((r) => r.key);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(shopRows({ friends: [], mine: [] }, [])).toEqual([]);
 });

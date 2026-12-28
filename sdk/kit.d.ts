@@ -35,8 +35,12 @@ declare module '@hatch/kit' {
     radius: { sm: number; md: number; lg: number; full: number };
     motion: {
       duration: { short: number; medium: number; long: number };
+      /** Android's own keyboard timing; useKeyboardRide uses it. */
+      keyboard: { duration: number; show: readonly [number, number, number, number]; hide: readonly [number, number, number, number] };
       easing: Record<'standard' | 'standardDecelerate' | 'standardAccelerate' | 'emphasized' | 'emphasizedDecelerate' | 'emphasizedAccelerate', readonly [number, number, number, number]>;
-      spring: Record<'spatial' | 'spatialFast' | 'effects', { mass: number; stiffness: number; damping: number }>;
+      /** spatial: after a flick or for something arriving; settle: after a tap, no bounce; spatialFast: presses; effects: opacity, colour. */
+      spring: Record<'spatial' | 'spatialFast' | 'effects' | 'settle', { mass: number; stiffness: number; damping: number }>;
+      press: { icon: number; control: number };
     };
     dark: boolean;
   };
@@ -88,6 +92,13 @@ declare module '@hatch/kit' {
   export function AppBar(props: { title: string; onBack?: () => void; actions?: { icon: string; onPress: () => void; label: string }[] }): React.JSX.Element;
   /** Bottom space the Hatch bar needs (navigation inset + 64 dp; the inset only with "bar": "hidden"). */
   export function useHatchBarInset(): number;
+  /**
+   * The keyboard in this window: [its height in dp from the bottom edge (0: none), an invisible
+   * element to render in the same window (inside a Modal, inside it)]. `where` names you in the log.
+   */
+  export function useKeyboardInset(where: string, onHide?: () => void): [number, React.ReactNode];
+  /** Goes to `rest` in step with the keyboard (dp from the bottom, worked out from useKeyboardInset) whenever it changes: `translateY: -ride.value`. */
+  export function useKeyboardRide(rest: number): import('react-native-reanimated').SharedValue<number>;
   /** While `on`, the Hatch bar's idle pill fades away (your own search is showing); back when off or unmounted. */
   export function useHatchBarAside(on: boolean): void;
 
@@ -96,7 +107,7 @@ declare module '@hatch/kit' {
   export function Text(props: RNTextProps & { variant?: TextVariant; color?: TextColor }): React.JSX.Element;
   export function Card(props: { children?: React.ReactNode; onPress?: () => void; variant?: 'default' | 'filled' } & Layout): React.JSX.Element;
   export function List(props: { children?: React.ReactNode } & Layout): React.JSX.Element;
-  export function ListItem(props: { title: string; supporting?: string; icon?: string; trailing?: React.ReactNode; onPress?: () => void }): React.JSX.Element;
+  export function ListItem(props: { title: string; supporting?: string; /** Lines `supporting` may take (2). Give an explanation room for all of it. */ lines?: number; icon?: string; trailing?: React.ReactNode; onPress?: () => void }): React.JSX.Element;
   export function Section(props: { title?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
   /** With an icon: drawn as a small illustration (tinted disc, accent dots); `plain` for the bare icon. */
   /** With `icon`: a ghost of the content to come with the icon on a tile. `art`: your own drawing instead (a faded preview of the real screen). */
@@ -170,7 +181,8 @@ declare module '@hatch/kit' {
   /** Haptics by meaning. Apps use tap, toggle, done and error; the rest are the Hatch bar's own. */
   export type HapticName =
     | 'tap' | 'toggle' | 'done' | 'error' | 'expand' | 'talkStart' | 'talkSend' | 'needsYou'
-    | 'pointEnter' | 'pointTarget' | 'undo' | 'safeMode' | 'born';
+    | 'pointEnter' | 'pointTarget' | 'undo' | 'safeMode' | 'born'
+    | 'hold' | 'drop' | 'tick';
   export function useHaptics(): Record<HapticName, () => void>;
   export function playHaptic(name: HapticName): void;
 
@@ -193,7 +205,7 @@ declare module '@hatch/kit' {
   /** Progress ring for 0..1 with anything in the middle (a count, time left). */
   export function Ring(props: { value: number; size?: number; thickness?: number; color?: 'primary' | 'tertiary' | 'secondary'; children?: React.ReactNode } & Layout): React.JSX.Element;
   /** Makes anything a tactile control: sinks on press with a spring and plays a haptic (`tap` by default, false for none). */
-  export function Press(props: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; accessibilityLabel?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
+  export function Press(props: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; hitSlop?: number; accessibilityLabel?: string; children?: React.ReactNode } & Layout): React.JSX.Element;
   /** Fades and lifts children in on first show; pass `index` in lists (only the first 3 stagger). */
   export function Appear(props: { index?: number; children?: React.ReactNode } & Layout): React.JSX.Element;
 
@@ -215,7 +227,7 @@ declare module '@hatch/kit' {
   /** The Hatch wave: three layered sine strokes in the theme colours. */
   export function Wave(props: WaveProps): React.JSX.Element;
   /** The Hatch mark: three short still waves (the idle bar's mark). Static, cheap. */
-  export function WaveMark(props: { width: number; height: number; style?: StyleProp<ViewStyle> }): React.JSX.Element;
+  export function WaveMark(props: { width: number; height: number; /** Every stroke in one colour. */ color?: string; style?: StyleProp<ViewStyle> }): React.JSX.Element;
 
   // ---- data (SPEC 6.6): records in the personal scope or a group ----------
   // Personal scope: this app's records, synced to the owner's other devices.
@@ -328,7 +340,7 @@ declare module '@hatch/kit' {
 
   /** Anything that sits in a grid cell, the dock, a folder or the drawer. */
   export type LauncherItem =
-    | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
+    | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean; /** An app copy: the original it stands in for (its ring and status follow the original). */ copyOf?: string }
     | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
     | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
@@ -359,7 +371,10 @@ declare module '@hatch/kit' {
     item: LauncherItem;
     look?: IconLook;
     label?: boolean;
+    /** Default: useWallpaperInk(). */
     labelColor?: string;
+    /** Lines the name may take (default 1). */
+    labelLines?: 1 | 2;
     dot?: number;
     showDotCount?: boolean;
     badge?: boolean;
@@ -373,6 +388,8 @@ declare module '@hatch/kit' {
   };
   /** 56 dp icon in the system shape, one-line label, dot, mini-app badge. */
   export function AppIcon(props: AppIconProps): React.JSX.Element;
+  /** Ink for text and marks drawn straight on the wallpaper: white, or dark on a pale wallpaper. Live. */
+  export function useWallpaperInk(): { dark: boolean; color: string; text: import('react-native').TextStyle };
 
   // ---- "being made" (driven by the Hatch bar; AppIcon draws it) --------
   export type MakingState = 'making' | 'ready' | null;
@@ -408,11 +425,17 @@ declare module '@hatch/kit' {
     t: number;
     /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
     unasked?: boolean;
+    /** An Android app's first copy failed: no copy to open, so its line offers Try again. */
+    retry?: boolean;
   };
   export type AppStatusLook = { working: 'ring' | 'none'; ready: 'dot' | 'ring' | 'none'; bar: boolean; notify: boolean };
   export const APP_STATUS_LOOK: AppStatusLook;
   /** Host only (the Hatch bar keeps it up to date). */
   export function setAppStatus(items: AppStatusItem[], look?: AppStatusLook): void;
+  /** Host only: called when an icon opens an app with a ready or needs mark. */
+  export function setStatusOpened(fn: ((id: string) => void) | null): void;
+  /** An icon opened the app behind this status id (launchItem does it): its ready or needs mark goes. */
+  export function statusOpened(id: string | null): void;
   /** One app's state (working, ready until opened or 12 hours, needs you until opened), or null. */
   export function useAppStatus(id: string | null | undefined): AppStatusItem | null;
   export function useAppStatuses(): { items: AppStatusItem[]; look: AppStatusLook };
@@ -422,6 +445,8 @@ declare module '@hatch/kit' {
     items: AppStatusItem[],
     skip?: (e: AppStatusItem) => boolean
   ): { top: AppStatusItem; others: number; working: number } | null;
+  /** The status id an icon shows: a mini-app's id, or "android:<original package>" for an Android app (its copy too). */
+  export function statusIdOf(item: { type: string; id?: string; package?: string; copyOf?: string }): string | null;
   /** Asks every icon on screen to measure itself again (after scrolling). */
   export function requestRemeasure(): void;
 
@@ -475,7 +500,7 @@ declare module '@hatch/kit' {
   }): React.JSX.Element;
 
   /** Closed folder: a circle with up to 4 previews. */
-  export function FolderIcon(props: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; dot?: number; pressed?: boolean }): React.JSX.Element;
+  export function FolderIcon(props: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; dot?: number; pressed?: boolean }): React.JSX.Element;
   /** Open folder card, grows from `from`. */
   export function Folder<T extends LauncherItem>(props: {
     open: boolean;
@@ -504,7 +529,8 @@ declare module '@hatch/kit' {
   /** A-Z app list with letter headers and a fast scroller. Filters by `query`. */
   export function Drawer<T extends LauncherItem>(props: DrawerProps<T>): React.JSX.Element;
   /** The A-Z letter scrubber for a list's right edge: calls onLetter as the finger moves over it. */
-  export function LetterScroller(props: { letters: string[]; onLetter: (letter: string) => void; bottomInset: number }): React.JSX.Element;
+  /** A-Z strip over the right edge of a long list (24 dp wide, drawn after the list). `top`: dp to keep clear above. */
+  export function LetterScroller(props: { letters: string[]; onLetter: (letter: string) => void; top?: number; bottomInset: number }): React.JSX.Element;
   /** Name contains, initials, or letters in order. */
   export function matchesQuery(label: string, query: string): boolean;
   /**

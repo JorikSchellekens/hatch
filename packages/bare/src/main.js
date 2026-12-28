@@ -1,6 +1,6 @@
 // Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
 // WorkerHost on the phone):
-//   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url]
+//   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url] [--asleep 1]
 //     (the data engine: personal data, groups, devices, and share links: route.js)
 //   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
 // stdout carries frames (frames.js) only; console output goes to stderr, which
@@ -38,8 +38,8 @@ async function groups() {
     return { host, port: Number(port) };
   });
   // --legacy: Hatch's files/hatch, where apps kept their data before the one data layer (legacy.js).
-  const engine = new Engine({ dir: args.dir, legacyRoot: args.legacy ?? null, swarm, linkBase: args['link-base'], onEvent: (ev) => send({ ev }) });
-  const ready = engine.ready();
+  const engine = new Engine({ dir: args.dir, legacyRoot: args.legacy ?? null, swarm, linkBase: args['link-base'], asleep: args.asleep === '1', onEvent: (ev) => send({ ev }) });
+  const ready = engine.start();
   const call = (msg) => route(engine, msg);
   const decoder = new Decoder(async (msg) => {
     if (msg.m === 'close' && msg.as == null) {
@@ -51,11 +51,11 @@ async function groups() {
       await ready;
       if (msg.m === 'hello') return send({ id: msg.id, r: { device: engine.device, me: engine.me } });
       const r = await call(msg);
-      send({ id: msg.id, r: r ?? null });
+      send({ id: msg.id, r: r ?? null }); // an answer too big to send becomes the error below
     } catch (err) {
       send({ id: msg.id, e: { code: err?.code ?? 'ERROR', message: String(err?.message ?? err) } });
     }
-  }, () => {});
+  }, () => {}, (why) => console.error(`skipped: ${why}`));
   input.on('data', (c) => decoder.push(c));
   input.on('end', async () => {
     await engine.close().catch(() => {});
@@ -90,7 +90,8 @@ async function worker() {
     },
     (meta, bytes) => {
       for (const f of listeners.bytes) f(bytes, meta.meta ?? {});
-    }
+    },
+    (why) => console.error(`skipped: ${why}`)
   );
   input.on('data', (c) => decoder.push(c));
   input.on('end', () => exit(0));

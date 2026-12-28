@@ -32,6 +32,7 @@ import dev.hatch.runtime.Grants
 import dev.hatch.runtime.GroupsEngine
 import dev.hatch.runtime.HatchPaths
 import dev.hatch.runtime.Instances
+import dev.hatch.runtime.Journal
 import dev.hatch.runtime.ReceivedApps
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -779,7 +780,26 @@ object Rules {
       f.writeText((lines + rec.toString()).joinToString("\n", postfix = "\n"))
     } catch (_: Exception) {
     }
+    note(rec)
     logListeners.forEach { runCatching { it(rec) } }
+  }
+
+  /** The run in Hatch's journal: done, or why not. A switch, or a condition that was not met, is no failure and no line. */
+  private fun note(rec: JSONObject) {
+    val rule = mapOf("rule" to rec.optString("name").ifEmpty { rec.optString("key").substringAfter('/') })
+    val app = rec.optString("app").ifEmpty { null }
+    val skipped = rec.optString("skipped")
+    when {
+      skipped == "state" || (skipped.isEmpty() && !rec.has("ok")) -> {}
+      skipped.isNotEmpty() -> Journal.note("rule", app, "failed", skipped, "it did not run: $skipped", rule)
+      rec.optBoolean("ok") -> Journal.note("rule", app, "done", more = rule)
+      else -> Journal.note("rule", app, "failed", "step", rec.optString("error").ifEmpty { stepError(rec) }, rule)
+    }
+  }
+
+  private fun stepError(rec: JSONObject): String {
+    val steps = rec.optJSONArray("steps") ?: return "a step failed"
+    return (0 until steps.length()).mapNotNull { steps.optJSONObject(it) }.firstOrNull { !it.optBoolean("ok", true) }?.optString("error")?.ifEmpty { null } ?: "a step failed"
   }
 
   fun runs(ctx: Context, limit: Int = 50, key: String? = null, app: String? = null): List<JSONObject> = try {

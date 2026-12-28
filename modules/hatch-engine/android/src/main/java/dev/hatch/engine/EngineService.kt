@@ -97,14 +97,14 @@ class EngineService : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
       // PLACEHOLDER copy: COPY.md has no key for this channel or notification yet.
-      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Hatch engine", NotificationManager.IMPORTANCE_LOW))
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Making and changing apps", NotificationManager.IMPORTANCE_LOW))
     }
     val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
       PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
     val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
     return b.setSmallIcon(android.R.drawable.stat_notify_sync)
-      .setContentTitle("Hatch engine") // settings.engine
+      .setContentTitle("Hatch")
       // hatchd's line for what works now ("Making Tip Splitter…", "2 changes working…"), AppNotices.
       .setContentText(AppNotices.workingText ?: "Working on your app…") // bar.away.*; fallback PLACEHOLDER
       .setOnlyAlertOnce(true)

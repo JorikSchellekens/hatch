@@ -47,6 +47,8 @@ export const tokens = {
   touch: { min: 48 },
 
   motion: {
+    // Android's own keyboard, so what rides on it keeps step (InsetsController.java, no animation callback).
+    keyboard: { duration: 200, show: [0, 0, 0.2, 1], hide: [0.4, 0, 1, 1] },
     duration: { short: 150, medium: 300, long: 500 },
     // Use as Easing.bezier(...tokens.motion.easing.emphasized)
     easing: {
@@ -63,7 +65,11 @@ export const tokens = {
       spatial:     { mass: 1, stiffness: 380, damping: 31 },  // ~0.8 damping ratio
       spatialFast: { mass: 1, stiffness: 800, damping: 51 },  // ~0.9 damping ratio
       effects:     { mass: 1, stiffness: 1600, damping: 80 }, // ~1.0, critically damped
+      // Something that changes by itself or after a tap: arrives without a bounce.
+      settle:      { mass: 1, stiffness: 380, damping: 39 },  // ~1.0
     },
+    // How far a thing sinks under the finger. Small things sink more, or it does not show.
+    press: { icon: 0.92, control: 0.97 },
   },
 
   // The Hatch bar. Sizes in dp, times in ms.
@@ -184,6 +190,9 @@ export const tokens = {
     safeMode:    { android: 'LONG_PRESS',     expo: 'impact:heavy' },
     born:        { android: 'CONTEXT_CLICK',  expo: 'impact:light' },  // a new app's icon lands
     toggle:      { android: 'TOGGLE_ON',      expo: 'selection' },
+    hold:        { android: 'LONG_PRESS',     expo: 'impact:medium' }, // a long press took hold
+    drop:        { android: 'GESTURE_END',    expo: 'impact:light' },  // a dragged thing landed
+    tick:        { android: 'SEGMENT_TICK',   expo: 'selection' },     // one step along a dial or letter strip
   },
 
   // "Needs you" amber. Generate with material-color-utilities from attention.seed,
@@ -215,6 +224,7 @@ export const tokens = {
   home: {
     columns: 4, rows: 5, dockSlots: 4,
     iconSize: 56, labelGap: 4, cellPaddingX: 8,
+    labelOverhang: 32,      // a name may be this much wider than its icon before it is cut
     badgeSize: 16, dotSize: 8,
     readyDotSize: 10,       // ready / needs you, until the app is opened (home/ui.json status.ready "dot")
   },

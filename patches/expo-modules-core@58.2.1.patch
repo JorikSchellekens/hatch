@@ -1,0 +1,32 @@
+diff --git a/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt b/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
+index 69149e9..da0df34 100644
+--- a/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
++++ b/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
+@@ -12,8 +12,25 @@ open class FilePermissionService : Service {
+     WRITE
+   }
+ 
+-  open fun getPathPermissions(context: Context, path: String): EnumSet<Permission> =
+-    getInternalPathPermissions(path, context) ?: getExternalPathPermissions(path)
++  /**
++   * Hatch patch: what no app may reach, in any React instance (Hatch's own private folders).
++   * Set by Hatch when its process starts; until then nothing is allowed.
++   */
++  fun interface Guard {
++    fun refuses(context: Context, path: String, permission: Permission): Boolean
++  }
++
++  companion object {
++    @Volatile
++    var guard: Guard? = null
++  }
++
++  open fun getPathPermissions(context: Context, path: String): EnumSet<Permission> {
++    val guard = guard ?: return EnumSet.noneOf(Permission::class.java)
++    val allowed = getInternalPathPermissions(path, context) ?: getExternalPathPermissions(path)
++    allowed.removeAll { guard.refuses(context, path, it) }
++    return allowed
++  }
+ 
+   private fun getInternalPathPermissions(path: String, context: Context): EnumSet<Permission>? {
+     return try {

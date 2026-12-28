@@ -1,19 +1,25 @@
 // The resting Hatch bar inside apps (design/DESIGN.md 5.2a): a short piece of
-// the wave that keeps breathing. Front layer only, one gentle crest drifting
+// the wave. It moves while Hatch works (lineMoves.ts) and else lies still. Front layer only, one gentle crest drifting
 // left to right, tapered ends, with a soft blurred glow drawn first.
 import React from 'react';
 import { type StyleProp, type ViewStyle } from 'react-native';
-import { BlurMask, Canvas, Path, useClock, usePathValue } from '@shopify/react-native-skia';
+import { BlurMask, Canvas, Path, usePathValue } from '@shopify/react-native-skia';
 import { useReducedMotion } from 'react-native-reanimated';
 import { tokens, useTheme } from '@hatch/kit';
+import { useClockWhile } from '../../../packages/kit/src/onScreen';
+import { LINE_SETTLE_MS } from './lineMoves';
 
 const R = tokens.wave.resting;
 
-export default function RestingLine({ still = false, style }: { still?: boolean; style?: StyleProp<ViewStyle> }) {
+/**
+ * `visible`: the app's window is in front. `moving`: lineMoves. Hidden or at rest, the
+ * line asks for no frames.
+ */
+export default function RestingLine({ visible, moving, still = false, style }: { visible: boolean; moving: boolean; still?: boolean; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
-  const clock = useClock();
   // "Remove animations" on: the line is drawn still (DESIGN 4, 5.2a).
   const frozen = useReducedMotion() || still;
+  const clock = useClockWhile(visible && !frozen, { moving, settle: LINE_SETTLE_MS });
   const { width: cw, height: ch } = R.canvas;
   const path = usePathValue((b) => {
     'worklet';

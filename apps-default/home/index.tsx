@@ -6,9 +6,9 @@
 // Rules (miniapp-CLAUDE.md): never remove the drawer or the ability to open
 // apps; after any change, make sure it still renders.
 import React from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { scheduleOnUI } from 'react-native-worklets';
+import { Pressable, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { Extrapolation, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import hatch, { type InstalledApp, type MiniApp } from 'hatch';
@@ -20,6 +20,7 @@ import {
   FolderIcon,
   Text,
   Toast,
+  WaveMark,
   WidgetSlot,
   dotKey,
   launchItem,
@@ -37,6 +38,7 @@ import {
   useSwipeArea,
   tokens,
   useTheme,
+  useWallpaperInk,
   type AppGridHandle,
   type IconLook,
   type ItemHandlers,
@@ -62,8 +64,11 @@ import {
 } from './layout';
 import { Glance } from './glance';
 import { HomeDrawer } from './drawer';
-import { dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
+import { dragDistance, dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
+import { AppCopy, startCopyChange } from './appCopy';
+import { appCopyIntent, canEditCopy, type CopyTarget } from './appCopyIntent';
+import { moveShortcuts, shortcutPackages } from './copyShortcuts';
 import { WidgetPicker } from './widgets';
 import { HomeSettings } from './settings';
 
@@ -72,10 +77,12 @@ const L = hatch.launcher;
 const FIRST_FRAME_CAP_MS = 500;
 /** The drawer's spring (`spatial`). */
 const DRAWER_SPRING = tokens.motion.spring.spatial;
+/** The small Hatch mark on your mini-apps' icons: always in the drawer; true shows it on home too. */
+const MARK_ON_HOME = false;
 type Rect = { x: number; y: number; width: number; height: number };
 
 const T = {
-  noMatch: (q: string) => `No apps called "${q}"`, // drawer.noMatch
+  noMatch: (q: string) => `No apps called “${q}”`, // drawer.noMatch
   make: (q: string) => `Make: ${q}`, // drawer.make
   ask: (q: string) => `Ask: ${q}`, // drawer.ask
   search: 'Search apps or ask Hatch', // drawer.search
@@ -210,7 +217,8 @@ export default function Home() {
   const h = useHaptics();
   const insets = useSafeAreaInsets();
   const barInset = useHatchBarInset();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  const ink = useWallpaperInk();
   const apps = useInstalledApps();
   const minis = useMiniApps();
   const counts = useNotificationCounts();
@@ -227,13 +235,23 @@ export default function Home() {
   const [drawerPrepared, setDrawerPrepared] = React.useState(false);
   // One search on screen: while the drawer is open its field is the search, so
   // the Hatch bar's idle pill fades away (typing in the bar still shows the bar).
-  useHatchBarAside(drawerOpen);
   // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
   // read it on the UI thread.
   const drawerP = useSharedValue(0);
+  // It leaves with the drawer's first dp and comes back once the drawer is below it (2 % is under the
+  // pill), whichever way a finger throws it, so the two never overlap.
+  const [raised, setRaised] = React.useState(false);
+  useAnimatedReaction(
+    () => drawerP.value,
+    (p, was) => {
+      if (p > 0.02 !== (was ?? 0) > 0.02 || (p > 0 && !was)) scheduleOnRN(setRaised, p > 0.02 || p > (was ?? 0));
+    }
+  );
+  useHatchBarAside(raised);
   const openedByQuery = React.useRef(false);
   const [folder, setFolder] = React.useState<{ id: string; from: Rect } | null>(null);
   const [menu, setMenu] = React.useState<MenuTarget | null>(null);
+  const [copyTarget, setCopyTarget] = React.useState<CopyTarget | null>(null);
   const [editAt, setEditAt] = React.useState<Point | null>(null);
   const [picker, setPicker] = React.useState(false);
   const [settings, setSettings] = React.useState(false);
@@ -252,7 +270,7 @@ export default function Home() {
     (r: IconRef): Resolved | null => {
       if (r.type === 'app') {
         const a = appByKey.get(r.key);
-        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work } : null;
+        return a ? { type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited, copyOf: a.copyOf } : null;
       }
       if (r.type === 'mini') {
         const m = miniById.get(r.id);
@@ -283,67 +301,56 @@ export default function Home() {
   const drawerItems = React.useMemo<Resolved[]>(() => {
     const hidden = new Set(layout?.hidden ?? []);
     const out: Resolved[] = [];
-    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work });
+    for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited, copyOf: a.copyOf });
     for (const m of minis ?? []) out.push({ type: 'mini', key: miniKey(m.id), id: m.id, label: m.name, color: m.color, ready: m.ready, iconStamp: m.iconStamp ?? undefined });
     return out;
   }, [apps, minis, layout?.hidden]);
 
   // ---- drawer -----------------------------------------------------------
 
-  // Every spring for the drawer: `spatial`, with the finger's speed carried in
-  // and no overshoot past fully open or closed.
-  const springDrawer = React.useCallback(
-    (open: boolean, velocity = 0) => {
-      scheduleOnUI(
-        (to: number, v: number) => {
-          'worklet';
-          drawerP.value = withSpring(to, { ...DRAWER_SPRING, velocity: v, overshootClamping: true });
-        },
-        open ? 1 : 0,
-        velocity
-      );
-    },
-    [drawerP]
-  );
-
+  /** What else changes when the drawer starts to open or close. */
+  const drawerSet = React.useCallback((open: boolean) => {
+    if (open) setDrawerPrepared(true);
+    setDrawerOpen(open);
+    if (!open) {
+      openedByQuery.current = false;
+      setTyped('');
+    }
+  }, []);
   const animateDrawer = React.useCallback(
-    (open: boolean, velocity = 0) => {
-      if (open) setDrawerPrepared(true);
-      setDrawerOpen(open);
-      if (!open) {
-        openedByQuery.current = false;
-        setTyped('');
-      }
-      springDrawer(open, velocity);
+    (open: boolean) => {
+      drawerSet(open);
+      drawerP.value = withSpring(open ? 1 : 0, { ...DRAWER_SPRING, overshootClamping: true });
     },
-    [springDrawer]
+    [drawerP, drawerSet]
   );
 
-  /** The finger moved `dist` dp toward open (up) or closed (down): follow it on the curve. */
-  const track = React.useCallback(
-    (dist: number, opening: boolean) => {
-      scheduleOnUI(
-        (d: number, o: boolean, h: number) => {
-          'worklet';
-          const p = dragProgress(Math.max(0, d), h);
-          drawerP.value = o ? p : 1 - p;
-        },
-        dist,
-        opening,
-        height
-      );
-    },
-    [drawerP, height]
-  );
+  // Where the drawer was when the finger took it (as a drag distance), so a drawer caught
+  // while it moves carries on from there, either way. `slop`: what the finger had moved by then.
+  const grip = useSharedValue<{ at: number; slop: number } | null>(null);
 
-  /** Release: snap by flick speed first, then by position, and spring from the finger's speed. */
-  const release = React.useCallback(
-    (dist: number, vy: number, opening: boolean) => {
-      const p = dragProgress(Math.max(0, dist), height);
-      const open = settleAfterDrag(opening, p, vy);
-      animateDrawer(open, progressVelocity(Math.max(0, dist), vy, height));
+  /**
+   * The finger moved `dist` dp toward open (up) or closed (down): the drawer follows it on the
+   * curve. With a release speed `vy` it settles instead, by flick first, then by position.
+   */
+  const follow = React.useCallback(
+    (dist: number, opening: boolean, vy?: number) => {
+      scheduleOnUI(() => {
+        'worklet';
+        const g = (grip.value ??= { at: dragDistance(opening ? drawerP.value : 1 - drawerP.value, height), slop: dist });
+        if (vy === undefined) {
+          const p = dragProgress(g.at + dist - g.slop, height);
+          drawerP.value = opening ? p : 1 - p;
+          return;
+        }
+        grip.value = null;
+        const d = Math.max(0, g.at + dist);
+        const open = settleAfterDrag(opening, dragProgress(d, height), vy);
+        drawerP.value = withSpring(open ? 1 : 0, { ...DRAWER_SPRING, velocity: progressVelocity(d, vy, height), overshootClamping: true });
+        scheduleOnRN(drawerSet, open);
+      });
     },
-    [animateDrawer, height]
+    [drawerP, drawerSet, grip, height]
   );
 
   // While a vertical swipe is under way the pages do not scroll sideways: a
@@ -357,36 +364,28 @@ export default function Home() {
         setSwiping(phase === 'move');
       }
       if (phase === 'move') {
-        track(-dy, true);
+        follow(-dy, true);
         return;
       }
       // Swipe down on home: the notification shade (Pixel).
-      if (dy > 0 && (dy > 80 || vy > 800)) {
+      if (dy > 0 && (dy > 80 || vy > 800) && drawerP.value < 0.02) {
+        grip.value = null;
         drawerP.value = 0;
         if (!L.system.expandNotifications()) setToast(null);
         return;
       }
-      release(-dy, vy, true);
+      follow(-dy, true, vy);
     },
-    [track, release, drawerP]
+    [follow, drawerP, grip]
   );
 
   const swipeArea = useSwipeArea(onSwipeUp);
 
   // The grab handle: drag down to close, from any scroll position.
-  const onHandleDrag = React.useCallback(
-    (phase: 'move' | 'end', dy: number, vy: number) => {
-      if (phase === 'move') {
-        track(dy, false);
-        return;
-      }
-      release(dy, vy, false);
-    },
-    [track, release]
-  );
+  const onHandleDrag = React.useCallback((phase: 'move' | 'end', dy: number, vy: number) => follow(dy, false, phase === 'end' ? vy : undefined), [follow]);
 
   // The list pulled down at its top (drawer.tsx moved the drawer with the finger): settle.
-  const onPullEnd = React.useCallback((dist: number, vy: number) => release(dist, vy, false), [release]);
+  const onPullEnd = React.useCallback((dist: number, vy: number) => follow(dist, false, vy), [follow]);
 
   // The Hatch bar is the search box: typing filters the drawer live.
   React.useEffect(
@@ -404,10 +403,19 @@ export default function Home() {
 
   const results = React.useMemo(() => (query.trim() ? drawerItems.filter((i) => matchesQuery(i.label, query)) : []), [drawerItems, query]);
 
-  // Enter in the bar: open the app if the text names one; otherwise it goes to Claude.
+  // Edits of installed Android apps have their own review flow. A bare typed
+  // app name opens the app.
   React.useEffect(
     () =>
-      L.search.onSubmit((text) => {
+      L.search.onSubmit((text, input) => {
+        const copy = appCopyIntent(text, apps ?? [], (minis ?? []).map((app) => app.name));
+        if (copy) {
+          // The words are there: the change starts as a turn in the bar at once (no sheet to wait on).
+          void startCopyChange(copy).then((r) => r === 'ask' && setCopyTarget(copy));
+          animateDrawer(false);
+          return true;
+        }
+        if (input === 'voice') return false;
         const q = text.trim().toLocaleLowerCase();
         if (!q) return false;
         const exact = drawerItems.find((i) => i.label.toLocaleLowerCase() === q);
@@ -418,8 +426,64 @@ export default function Home() {
         animateDrawer(false);
         return true;
       }),
-    [drawerItems, animateDrawer]
+    [apps, minis, drawerItems, animateDrawer]
   );
+
+  // An app copy stands in for its original: pinned shortcuts of the original move to the
+  // copy when it has the same shortcut, and back when the copy steps aside.
+  const copyPairs = React.useRef(new Map<string, string>()); // copy package -> original
+  React.useEffect(() => {
+    if (!apps || !layout) return;
+    const now = new Map<string, string>();
+    for (const a of apps) if (a.copyOf && a.active !== false) now.set(a.package, a.copyOf);
+    const pinned = shortcutPackages(layout);
+    const moves: { from: string; to: string }[] = [];
+    for (const [copy, original] of now) if (pinned.has(original)) moves.push({ from: original, to: copy });
+    for (const [copy, original] of copyPairs.current) if (!now.has(copy) && pinned.has(copy)) moves.push({ from: copy, to: original });
+    copyPairs.current = now;
+    if (!moves.length) return;
+    let live = true;
+    (async () => {
+      for (const { from, to } of moves) {
+        const theirs = await L.apps.shortcuts(to).catch(() => []);
+        const ids = new Set(theirs.map((x) => x.id));
+        if (!live || !ids.size) continue;
+        setLayout((l) => {
+          const { layout: next, moved } = moveShortcuts(l, from, to, (id) => ids.has(id));
+          for (const m of moved) {
+            L.apps.pinShortcut(to, m.shortcutId, true, m.user);
+            L.apps.pinShortcut(from, m.shortcutId, false, m.user);
+          }
+          return next;
+        });
+      }
+    })();
+    return () => { live = false; };
+  }, [apps]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** "Back to the original": the copy steps aside, then Android offers to uninstall it. */
+  const revertCopy = React.useCallback(async (original: string, name: string, user?: number) => {
+    try {
+      const copy = await L.appCopies.revert(original);
+      setToast(`Back to the original ${name}. Android asks whether to remove your copy.`); // home.copy.reverted
+      L.apps.uninstall(copy, user);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Couldn’t go back to the original.');
+    }
+  }, []);
+
+  /** The original was updated: make the copy again from it, with the same requests for the person to review. */
+  const redoCopy = React.useCallback(async (original: string, name: string, user?: number) => {
+    try {
+      const asked = await L.appCopies.redo(original);
+      const prompt = asked.length
+        ? `${name} was updated. Make these changes again:\n${asked.map((a) => `- ${a}`).join('\n')}` // home.copy.redo
+        : '';
+      setCopyTarget({ pkg: original, name, user, prompt });
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Couldn’t update your copy.');
+    }
+  }, []);
 
   // ---- home button and back ---------------------------------------------
 
@@ -814,6 +878,15 @@ export default function Home() {
 
   // Home fades and scales back a little as the drawer comes up (LAUNCHER_FEATURES 7),
   // from the same progress value as the drawer.
+  // The clock and battery change colour when the drawer reaches them, not before.
+  const [covered, setCovered] = React.useState(false);
+  useAnimatedReaction(
+    () => drawerP.value * height > height - insets.top / 2,
+    (now, was) => {
+      if (now !== (was ?? false)) scheduleOnRN(setCovered, now);
+    },
+    [height, insets.top]
+  );
   const homeStyle = useAnimatedStyle(() => ({
     opacity: interpolate(drawerP.value, [0, 1], [1, 0], Extrapolation.CLAMP),
     transform: [{ scale: interpolate(drawerP.value, [0, 1], [1, 0.94], Extrapolation.CLAMP) }],
@@ -824,8 +897,10 @@ export default function Home() {
 
   if (!layout) return <View style={styles.fill} />;
 
+  // Large text: names take two lines where the cell has room for them.
+  const labelLines = fontScale > 1.15 && cellH >= layout.grid.iconSize + tokens.home.labelGap + 2 * t.type.small.lineHeight * fontScale + t.space.sm ? 2 : 1;
   const renderIcon = (i: Resolved, state: { pressed: boolean; lifted: boolean }, label = layout.grid.labels) => (
-    <AppIcon item={i} look={look} label={label} dot={dotOf(i)} pressed={state.pressed} lifted={state.lifted} />
+    <AppIcon item={i} look={look} label={label} badge={MARK_ON_HOME ? undefined : false} labelLines={labelLines} dot={dotOf(i)} pressed={state.pressed} lifted={state.lifted} />
   );
 
   const renderCell = (cell: Cell, size: { width: number; height: number }, state: { pressed: boolean; lifted: boolean }) => {
@@ -844,7 +919,7 @@ export default function Home() {
     if (cell.type === 'folder') {
       const items = cell.items.map(resolve).filter((x): x is Resolved => !!x);
       const dots = items.reduce((n, i) => n + dotOf(i), 0);
-      return <FolderIcon items={items} name={cell.name} look={look} label={layout.grid.labels} dot={dots} pressed={state.pressed} />;
+      return <FolderIcon items={items} name={cell.name} look={look} label={layout.grid.labels} labelLines={labelLines} dot={dots} pressed={state.pressed} />;
     }
     const r = resolve(cell);
     return r ? renderIcon(r, state) : null;
@@ -853,21 +928,27 @@ export default function Home() {
   const menuOpen = !!menu;
 
   return (
-    <View style={[styles.fill, { opacity: shown ? 1 : 0 }]}>
-      {/* Top and bottom scrims: keep the status bar, dock and Hatch bar crisp on any wallpaper. */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0)']}
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 64 }}
-      />
-      <LinearGradient
-        pointerEvents="none"
-        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.38)']}
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: barInset + 132 }}
-      />
+    <View collapsable={false} style={[styles.fill, { opacity: shown ? 1 : 0 }]}>
+      {/* The clock and battery: dark on the light drawer or a pale wallpaper, light otherwise. */}
+      <StatusBar barStyle={(covered || settings ? !t.dark : ink.dark) ? 'dark-content' : 'light-content'} />
+      {/* Top and bottom scrims: keep the status bar, dock and Hatch bar crisp. Dark ink needs none. */}
+      {ink.dark ? null : (
+        <>
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0)']}
+            style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 64 }}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.38)']}
+            style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: barInset + 132 }}
+          />
+        </>
+      )}
       {/* The drawer opens from anywhere on home: gaps, the dock, page dots, At a Glance, icons. */}
       <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]} {...swipeArea}>
-        {layout.glance ? <Glance /> : <View style={{ height: t.space.xl }} />}
+        {layout.glance ? <Glance inset={(width / layout.grid.columns - layout.grid.iconSize) / 2} /> : <View style={{ height: t.space.xl }} />}
         <View style={styles.fill} onLayout={(e) => setGridBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           <AppGrid
             ref={grid}
@@ -889,15 +970,8 @@ export default function Home() {
           slots={layout.grid.columns}
           handlers={dockHandlers}
           onLayoutRect={(r) => (dockRect.current = r)}
-          style={{
-            marginBottom: barInset,
-            marginHorizontal: t.space.md,
-            paddingVertical: t.space.xs,
-            borderRadius: 28,
-            backgroundColor: 'rgba(10, 18, 16, 0.34)',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.14)',
-          }}
+          // No panel: the four icons keep the grid's columns, with room above the open bar.
+          style={{ marginBottom: barInset, paddingVertical: t.space.md }}
           renderItem={(c, state) => {
             const r = c.ref && resolve(c.ref);
             return r ? renderIcon(r, state, false) : <View style={{ height: layout.grid.iconSize }} />;
@@ -905,10 +979,10 @@ export default function Home() {
         />
       </Animated.View>
 
-      {/* The drawer: full-screen surface at 96 %, over the wallpaper. */}
+      {/* The drawer: a full, solid surface (see-through, its icons and words greyed too). */}
       <Animated.View
         pointerEvents={drawerOpen ? 'auto' : 'none'}
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, opacity: 0.96, paddingTop: insets.top }, drawerStyle]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, paddingTop: insets.top }, drawerStyle]}
       >
         <HomeDrawer
           prepared={drawerPrepared}
@@ -916,7 +990,7 @@ export default function Home() {
           query={query}
           columns={layout.grid.columns}
           handlers={drawerHandlers}
-          renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} holdsFirstFrame={false} />}
+          renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} labelLines={fontScale > 1.15 ? 2 : 1} holdsFirstFrame={false} />}
           bottomInset={barInset}
           progress={drawerP}
           height={height}
@@ -961,10 +1035,11 @@ export default function Home() {
                 accessibilityRole="button"
                 style={({ pressed }) => [
                   styles.make,
-                  { marginHorizontal: t.space.lg, borderRadius: t.radius.md, backgroundColor: pressed ? t.colors.secondaryContainer : t.colors.surfaceContainerHigh },
+                  { marginHorizontal: t.space.lg, gap: t.space.md, borderRadius: t.radius.md, backgroundColor: pressed ? t.colors.surfaceContainerHighest : t.colors.surfaceContainerHigh },
                 ]}
               >
-                <Text variant="title" color="primary" numberOfLines={2}>
+                <WaveMark width={28} height={20} />
+                <Text numberOfLines={2} style={{ flex: 1 }}>
                   {isAsk(query.trim()) ? T.ask(query.trim()) : T.make(query.trim())}
                 </Text>
               </Pressable>
@@ -984,7 +1059,7 @@ export default function Home() {
           if (!id) return;
           setLayout((l) => ({ ...l, pages: l.pages.map((p) => ({ items: p.items.map((i) => (i.type === 'folder' && i.id === id ? { ...i, name } : i)) })) }));
         }}
-        renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} />}
+        renderItem={(i, state) => <AppIcon item={i} look={look} badge={MARK_ON_HOME ? undefined : false} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} />}
         handlers={folderHandlers}
       />
 
@@ -1020,7 +1095,19 @@ export default function Home() {
         }}
         onDeleted={(id) => setLayout((l) => removeKey(l, miniKey(id)))}
         onToast={setToast}
+        canEditCopy={(key) => {
+          const app = appByKey.get(key);
+          return !!app && canEditCopy(app);
+        }}
+        onEditCopy={setCopyTarget}
+        copyOf={(key) => {
+          const app = appByKey.get(key);
+          return app?.copyOf ? { original: app.copyOf, originalUpdated: app.originalUpdated === true } : null;
+        }}
+        onRedoCopy={(original, name, user) => void redoCopy(original, name, user)}
+        onRevertCopy={(original, name, user) => void revertCopy(original, name, user)}
       />
+      {copyTarget ? <AppCopy key={copyTarget.pkg} target={copyTarget} onClose={() => setCopyTarget(null)} /> : null}
       <EditMenu
         at={editAt}
         open={!!editAt && !menuOpen}
@@ -1047,6 +1134,6 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  make: { paddingHorizontal: 16, paddingVertical: 16, marginTop: 8, minHeight: 56, justifyContent: 'center' },
+  make: { paddingHorizontal: 16, paddingVertical: 16, marginTop: 8, minHeight: 56, flexDirection: 'row', alignItems: 'center' },
   remove: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 12 },
 });

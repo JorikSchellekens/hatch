@@ -11,16 +11,16 @@ import type { AwayLine } from './awayLine';
 const DOT = tokens.bar.limitDot;
 const BREATHE_MS = tokens.wave.limitDots.breathe;
 
-export default function AwayDot({ tone, accessibilityLabel }: { tone: AwayLine['tone']; accessibilityLabel?: string }) {
+export default function AwayDot({ tone, visible, accessibilityLabel }: { tone: AwayLine['tone']; visible: boolean; accessibilityLabel?: string }) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const a = useSharedValue(1);
   React.useEffect(() => {
-    if (tone === 'working' && !reduced) {
+    if (tone === 'working' && visible && !reduced) {
       a.value = 1;
       a.value = withRepeat(withTiming(0.35, { duration: BREATHE_MS / 2, easing: Easing.inOut(Easing.sin) }), -1, true);
     } else a.value = 1;
-  }, [tone, reduced, a]);
+  }, [tone, visible, reduced, a]);
   const style = useAnimatedStyle(() => ({ opacity: a.value }));
   const color = tone === 'needs' ? t.colors.attention : t.colors.primary;
   return (

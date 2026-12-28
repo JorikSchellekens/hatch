@@ -38,6 +38,7 @@ module.exports = {
       'expo-background-task',
       '@react-native-community/datetimepicker',
       './plugins/withHatch',
+      './plugins/withMountOrder',
       './plugins/withHatchLauncher',
       './plugins/withHatchSplash',
       // v2 engine: bundled runtime in jniLibs, hatchd asset, backup excludes.

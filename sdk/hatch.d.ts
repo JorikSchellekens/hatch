@@ -441,6 +441,16 @@ declare module 'hatch' {
     installed: number;
     /** Hatch's own app list and settings. */
     hatch: boolean;
+    /** An app copy made with Hatch: the original's package. It stands in for the original (same label and key). */
+    copyOf?: string;
+    /** Changed with Hatch: draw the Hatch dot. */
+    edited?: boolean;
+    /** False after "Back to the original" (only listed with { all: true }). */
+    active?: boolean;
+    /** The original was updated since the copy was made. */
+    originalUpdated?: boolean;
+    /** With { all: true }: this original is hidden behind its copy. */
+    replacedBy?: string;
   };
 
   export type IconOptions = {
@@ -549,8 +559,52 @@ declare module 'hatch' {
     | 'layoutChanged' | 'miniAppsChanged' | 'query';
 
   export type HatchLauncher = {
+    /** Personal copies of installed Android apps, changed by Claude. Only available on Hatch home. */
+    appCopies: {
+      /** The note before an app's first copy ("it starts fresh") was accepted for this app, or it has a copy already. */
+      acknowledged(pkg: string): boolean;
+      acknowledge(pkg: string): void;
+      /** Why Hatch won't change this app (banking or payment, checks for copies, system app), or null. Ask before the person types. */
+      refusal(pkg: string): Promise<string | null>;
+      /**
+       * Changes the app (an ordinary Android app; its copy once there is one) as a normal
+       * turn: the Hatch bar shows it working, asks when the change adds permissions, and
+       * ends in Done with Undo, or says why not. Returns at once (the turn's id).
+       */
+      change(pkg: string, name: string, text: string, user?: number): string;
+      /** Hands the built copy to Android's installer (a notification when home is not in front). */
+      install(pkg: string): Promise<void>;
+      /** "Back to the original": the copy stops standing in; resolves to its package, for uninstall. */
+      revert(pkg: string): Promise<string>;
+      /** The original was updated: start the copy again; resolves to the earlier requests. */
+      redo(pkg: string): Promise<string[]>;
+      /** Open the phone's speech input. Resolves to null when it is cancelled. */
+      dictate(): Promise<string | null>;
+    };
+    /**
+     * The Hatch bubble: a small bubble over the Android app on screen; a tap opens the Hatch
+     * bar for that app. Off until the person turns it on (show the explanation first). It
+     * needs two Android special permissions the person grants in Settings: Display over
+     * other apps (overlaySettings) and Usage access (usageSettings). Home screen only.
+     */
+    bubble: {
+      /**
+       * on: turned on; explained: the explanation was shown and accepted once; canDraw and
+       * usage: the two permissions; hidden: packages it is hidden on; why: why it shows or not
+       * right now ("show", "off", "no_overlay", "no_usage", "hatch", "refused", ...).
+       */
+      status(): { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+      setOn(on: boolean): { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+      /** Shows it again on every app it was hidden on. */
+      showEverywhere(): void;
+      /** Opens Android's "Display over other apps" screen for Hatch. */
+      overlaySettings(): boolean;
+      /** Opens Android's "Usage access" screen. */
+      usageSettings(): boolean;
+    };
     apps: {
-      list(): Promise<InstalledApp[]>;
+      /** Copies stand in for their originals; { all: true } lists every app (Settings). */
+      list(opts?: { all?: boolean }): Promise<InstalledApp[]>;
       /** A cached PNG file URI, or null if the app is gone. */
       icon(pkg: string, opts?: IconOptions): Promise<string | null>;
       /** Opens the app, growing it out of `rect`. */
@@ -596,7 +650,7 @@ declare module 'hatch' {
     ask(text: string): string;
     /** The Hatch engine, for Settings: which engine runs, and the open source parts it ships. */
     engine: {
-      info(): { engine: 'v2' | 'termux'; phase: 'idle' | 'downloading' | 'preparing' | 'starting' | 'ready' | 'failed'; fellBack: boolean; claudeVersion: string | null };
+      info(): { engine: 'v2' | 'termux'; phase: 'idle' | 'downloading' | 'preparing' | 'starting' | 'ready' | 'failed'; fellBack: boolean; /** While fellBack: the phone, the build and why, to show and to send by hand. */ fallback: string | null; claudeVersion: string | null };
       licences(): { notice: string; components: { name: string; version: string; licence: string; source: string; binary: string }[] };
     };
     widgets: {
@@ -659,7 +713,7 @@ declare module 'hatch' {
     takePinRequests(): PinRequest[];
     search: {
       /** Enter in the Hatch bar on home. Return true if handled (nothing goes to Claude). */
-      onSubmit(fn: (text: string) => boolean): () => void;
+      onSubmit(fn: (text: string, input: 'text' | 'voice') => boolean): () => void;
     };
     on(event: LauncherEvent, fn: (payload: any) => void): () => void;
   };

@@ -10,7 +10,8 @@ import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { waveMarkStrokes } from './waveGeom';
 
-export function WaveMark({ width, height, style }: { width: number; height: number; style?: StyleProp<ViewStyle> }) {
+/** `color`: every stroke in one colour, for a mark drawn on the wallpaper. */
+export function WaveMark({ width, height, color, style }: { width: number; height: number; color?: string; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
   const strokes = React.useMemo(() => waveMarkStrokes(width, height).map((s) => ({ ...s, path: Skia.Path.MakeFromSVGString(s.d) })), [width, height]);
   const colour = (role: string) => (t.colors as Record<string, string>)[role];
@@ -18,7 +19,7 @@ export function WaveMark({ width, height, style }: { width: number; height: numb
     <Canvas style={[{ width, height }, style]} pointerEvents="none">
       {strokes.map((s) =>
         s.path ? (
-          <Path key={s.layer} path={s.path} style="stroke" strokeWidth={s.stroke} strokeCap="round" strokeJoin="round" color={colour(tokens.wave.layers[s.layer].color)} opacity={s.alpha} />
+          <Path key={s.layer} path={s.path} style="stroke" strokeWidth={s.stroke} strokeCap="round" strokeJoin="round" color={color ?? colour(tokens.wave.layers[s.layer].color)} opacity={s.alpha} />
         ) : null
       )}
     </Canvas>

@@ -32,23 +32,18 @@ export function dragProgress(dist: number, screenH: number): number {
   return 1 - Math.pow(1 - x, DRAWER_CURVE);
 }
 
+/** The drag that shows `p` (dragProgress backwards): where a finger is when it catches the drawer part way. */
+export function dragDistance(p: number, screenH: number): number {
+  'worklet';
+  return DRAWER_FULL_DRAG * screenH * (1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 1 / DRAWER_CURVE));
+}
+
 /** How fast progress moves per dp of finger at `dist` (the curve's slope). */
 function slope(dist: number, screenH: number): number {
   'worklet';
   const full = DRAWER_FULL_DRAG * screenH;
   const x = Math.min(1, Math.max(0, dist / full));
   return (DRAWER_CURVE * Math.pow(1 - x, DRAWER_CURVE - 1)) / full;
-}
-
-/**
- * Where to settle on release. `p` is the progress now; `vy` is the finger's
- * release speed in dp/s (negative = up).
- */
-export function settleOpen(p: number, vy: number): boolean {
-  'worklet';
-  if (vy <= -DRAWER_FLICK) return true;
-  if (vy >= DRAWER_FLICK) return false;
-  return p > DRAWER_SNAP;
 }
 
 /**

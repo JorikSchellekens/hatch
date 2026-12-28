@@ -13,9 +13,11 @@ export const S = {
   polishing: 'Polishing the details…', // bar.status.polishing
   queued: 'Next in line…', // bar.status.queued
   queuedBusy: 'Two apps are being made. Yours is next.', // bar.status.queuedBusy
-  chooseQuestion: 'New app, or change your home screen?', // bar.choose.question
-  chooseNew: 'Make a new app', // bar.choose.newApp
-  chooseHome: 'Change my home screen', // bar.choose.home
+  askChange: (name) => `Also change ${name}?`, // bar.choose.change
+  askRemove: (name) => `Also remove ${name}?`, // bar.choose.remove
+  yes: 'Yes', // bar.choose.yes
+  no: 'No', // bar.choose.no
+  remembered: (lines) => `Saved for all your apps: ${lines.join('. ')}`, // bar.done.remembered
   gaveUp: "That change didn't work, so your app is as it was. Try saying it another way.", // bar.error.gaveUp
   couldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
   fixingIt: 'Fixing it…', // bar.error.fixing
@@ -53,6 +55,7 @@ export const S = {
   noticeInterrupted: 'It stopped before it was done. Ask again to finish it.', // notify.needs.interrupted
   noticeSignIn: 'Sign in to Claude to finish it.', // notify.needs.signin
   noticeLimit: 'Claude needs a break. Ask again a bit later.', // notify.needs.limit
+  noticeQuestion: 'It has a question for you.', // notify.needs.question
   // After a Hatch update (COPY.md "Getting fixed", SPEC 3.3)
   updateFixText: 'Fix after the Hatch update', // fixing.request (the request shown in the chat and History)
   updateMerge: 'Bring in the Hatch update', // fixing.merge.request (a built-in app's update merged with the owner's changes, in the chat)
@@ -93,7 +96,6 @@ export function sheetStep(tool) {
 function changedStep(file) {
   if (/(NOTES|PREFERENCES)\.md$/.test(file)) return null;
   if (/app\.json$/.test(file)) return { kind: 'changed', part: 'the icon' };
-  if (/theme\.json$/.test(file)) return { kind: 'changed', part: 'the look' };
   return { kind: 'changed', part: partFor(file) };
 }
 
@@ -146,7 +148,6 @@ export function stepLine(tool) {
     case 'NotebookEdit':
       if (/app\.json$/.test(file)) return S.icon;
       if (/(NOTES|PREFERENCES)\.md$/.test(file)) return null;
-      if (/theme\.json$/.test(file)) return S.changingPart('the look');
       return S.changingPart(partFor(file));
     case 'Bash': {
       // Claude sometimes writes files through the shell; describe what it does, not that it ran a command.

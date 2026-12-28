@@ -3,8 +3,9 @@
 // (at most once per screen, for listening, loading or a celebration).
 import React from 'react';
 import { type StyleProp, type ViewStyle } from 'react-native';
-import { Canvas, Path, type SkPathBuilder, useClock, usePathValue } from '@shopify/react-native-skia';
+import { Canvas, Path, type SkPathBuilder, usePathValue } from '@shopify/react-native-skia';
 import { useSharedValue, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
+import { OnScreen, useClockWhile } from './onScreen';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
 import { waveInsetX, waveSampleStep } from './waveGeom';
@@ -53,7 +54,7 @@ export type WaveProps = {
 /** The Hatch wave. Colours come from the theme (primary, tertiary, secondary). */
 export function Wave({ width, height, amplitude = W.working.A, kick = 0, breathe = true, alpha = 1, style }: WaveProps) {
   const t = useTheme();
-  const clock = useClock();
+  const clock = useClockWhile(React.useContext(OnScreen));
   const A = useSharedValue(amplitude);
   const boost = useSharedValue(0);
   const boostAt = useSharedValue(0);

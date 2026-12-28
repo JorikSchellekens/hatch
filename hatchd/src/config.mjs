@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.8.26';
+export const VERSION = '0.8.70';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -50,14 +50,16 @@ export const bareRuntime = process.versions.bun ? ['--config=/dev/null', '--no-e
 // Files inside an app must not steer git: git runs as hatchd, and a turn or an app from
 // someone else can put a whole repository in its folder, whose config names programs
 // (core.fsmonitor, filters) that a plain `git status` outside it starts.
-export const SAFE_GIT = { 'core.fsmonitor': 'false', 'core.hooksPath': '/dev/null', 'diff.ignoreSubmodules': 'dirty', 'submodule.recurse': 'false' };
+// safe.directory: the repo is owned by another uid on Android, and git refuses such a
+// repo ("dubious ownership") unless command-scope config (-c, GIT_CONFIG_*) trusts it.
+export const SAFE_GIT = { 'safe.directory': '*', 'core.fsmonitor': 'false', 'core.hooksPath': '/dev/null', 'diff.ignoreSubmodules': 'dirty', 'submodule.recurse': 'false' };
 
 export const config = {
   get root() {
     return rootNow();
   },
   // hatchd's own entry file (one bundled file on the phone): the checks and Claude's
-  // check tool start it again with --check-app / --check-mcp. HATCHD_ENTRY: tests.
+  // turn tools start it again with --check-app / --turn-tools. HATCHD_ENTRY: tests.
   get entry() {
     return process.env.HATCHD_ENTRY || process.argv[1];
   },
@@ -89,8 +91,12 @@ export const config = {
   effort: process.env.HATCH_EFFORT || null,
   classifyModel: process.env.HATCH_CLASSIFY_MODEL || 'haiku',
   maxWorking: 2, // SPEC 4.1: at most 2 apps working at once
-  maxWarm: 3, // the app on screen plus up to 2 recently used (SPEC 4.2)
+  // Claude processes kept without a change to make (SPEC 4.2): the one last used or warmed.
+  maxWarm: 1,
   idleCloseMs: 10 * 60 * 1000,
+  // How long Hatch must be off the screen before that one is closed too: a photo
+  // picker, a permission question or the sign-in tab is not leaving.
+  leaveCloseMs: Number(process.env.HATCH_LEAVE_CLOSE_MS || 20 * 1000),
   renderWaitMs: Number(process.env.HATCH_RENDER_WAIT_MS || 6000),
 };
 
@@ -109,6 +115,26 @@ export function turnModel() {
   return { model: model === 'default' ? null : model, effort: effort || null };
 }
 
+/**
+ * `env` with SAFE_GIT as environment config (GIT_CONFIG_COUNT: command scope, like -c), so it
+ * also holds in the git a git starts and the git Claude runs. Unchanged when it is there already.
+ */
+export function gitSafeEnv(env) {
+  let n = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10) || 0;
+  const last = {}; // git takes the last value of a key
+  for (let i = 0; i < n; i++) last[env[`GIT_CONFIG_KEY_${i}`]] = env[`GIT_CONFIG_VALUE_${i}`];
+  const missing = Object.entries(SAFE_GIT).filter(([k, v]) => last[k] !== v);
+  if (!missing.length) return env;
+  const out = { ...env };
+  for (const [k, v] of missing) {
+    out[`GIT_CONFIG_KEY_${n}`] = k;
+    out[`GIT_CONFIG_VALUE_${n}`] = v;
+    n++;
+  }
+  out.GIT_CONFIG_COUNT = String(n);
+  return out;
+}
+
 /** Environment for every claude child: no paid-API fallbacks (SPEC 4.1). */
 export function claudeEnv() {
   const env = {};
@@ -118,15 +144,13 @@ export function claudeEnv() {
     if (/^ANTHROPIC_/.test(k) || (/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR')) continue;
     env[k] = v;
   }
-  // The CLI runs git in the app's folder: a repository inside it must not name programs to run (git.mjs SAFE_GIT).
-  Object.entries(SAFE_GIT).forEach(([k, v], i) => Object.assign(env, { [`GIT_CONFIG_KEY_${i}`]: k, [`GIT_CONFIG_VALUE_${i}`]: v }));
-  env.GIT_CONFIG_COUNT = String(Object.keys(SAFE_GIT).length);
   // "@/path" in a prompt opens no file: prompts quote text others wrote (claude.mjs).
   env.CLAUDE_CODE_DISABLE_ATTACHMENTS = '1';
   // Claude Code's auto memory stays on (owner 2026-12-08: memory across apps is useful). It sits
   // at the git root, <root>/apps, so all apps share one (measured 2026-12-08); Forget everything
   // leaves it alone.
-  return env;
+  // The CLI runs git in the app's folder: a repository inside it must not name programs to run.
+  return gitSafeEnv(env);
 }
 
 /** Full argv for a claude invocation in `cwd`. */

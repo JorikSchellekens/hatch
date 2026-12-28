@@ -73,7 +73,7 @@ export function AppFace({ uri, name, color, size = ICON, dim }: { uri: string | 
   const t = useTheme();
   const r = Math.round(size * 0.3);
   return (
-    <View style={{ width: size, height: size, opacity: dim ? 0.45 : 1 }}>
+    <View collapsable={false} style={{ width: size, height: size, opacity: dim ? 0.45 : 1 }}>
       {uri ? (
         <Image source={{ uri }} style={{ width: size, height: size, borderRadius: r }} />
       ) : (

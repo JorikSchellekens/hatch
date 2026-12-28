@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
@@ -116,6 +117,8 @@ object Grants {
     } else capabilities.first()
 
   private const val LOCAL_SESSION = "local:"
+  /** A call that asked keeps waiting this long while its app starts again. A bound, not a measured time. */
+  private const val RESTART_WAIT_MS = 5_000L
 
   private const val TAG = "HatchGrants"
   private val main = Handler(Looper.getMainLooper())
@@ -182,11 +185,14 @@ object Grants {
     if (mine) {
       main.post { ask(ctx, sessionKey, appId, asked, deferred) }
     }
-    return try {
+    val yes = try {
       deferred.await()
     } finally {
       synchronized(this) { if (pending[key] === deferred) pending.remove(key) }
     }
+    // The library behind it comes with a new instance: this one is about to go, so its call waits for that.
+    if (yes && locked && Instances.allowChanged(appId, capability, true)) delay(RESTART_WAIT_MS)
+    return yes
   }
 
   /** Callback form of [checkGrant] for code that is not in a coroutine. */
@@ -231,8 +237,14 @@ object Grants {
     JSONObject()
   }
 
-  @Synchronized
   fun revoke(context: Context, appId: String, capability: String?) {
+    forget(context, appId, capability)
+    // An app from someone else that is open loses the library too, not only the answer.
+    for (c in if (capability == null) GatedModules.CAPABILITIES else setOf(capability)) if (Instances.allowChanged(appId, c, false)) break
+  }
+
+  @Synchronized
+  private fun forget(context: Context, appId: String, capability: String?) {
     val json = saved(context, appId)
     if (capability == null) json.keys().asSequence().toList().forEach { json.remove(it) } else json.remove(capability)
     write(context, appId, json)

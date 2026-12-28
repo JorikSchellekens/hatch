@@ -15,6 +15,7 @@ import {
   useData,
   useGroup,
   useHaptics,
+  Toast,
   useList,
   useTheme,
 } from '@hatch/kit';
@@ -41,6 +42,8 @@ function Household({ group, back }: { group: GroupInfo; back: () => void }) {
   const g = useGroup(group.id);
   const items = useList<Item>('items', { group: group.id, order: 'id', limit: 500 });
 
+  const [cleared, setCleared] = React.useState<typeof items.items>([]);
+
   const add = async (raw: string) => {
     const clean = raw.trim();
     if (!clean) return;
@@ -48,7 +51,7 @@ function Household({ group, back }: { group: GroupInfo; back: () => void }) {
   };
 
   const toggle = (item: Item & { id: string }) => {
-    haptics.tap();
+    haptics.toggle();
     void db.update('items', item.id, { done: !item.done });
   };
 
@@ -106,13 +109,14 @@ function Household({ group, back }: { group: GroupInfo; back: () => void }) {
               </Text>
               <Press
                 onPress={() => {
-                  haptics.tap();
+                  setCleared(got);
                   got.forEach((i) => void db.del('items', i.id));
                 }}
+                hitSlop={12}
                 style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: t.colors.surfaceContainerHigh }}
               >
                 <Text variant="label" color="primary">
-                  Clear got
+                  Clear
                 </Text>
               </Press>
             </View>
@@ -122,6 +126,18 @@ function Household({ group, back }: { group: GroupInfo; back: () => void }) {
           </View>
         ) : null}
       </Screen>
+      <Toast
+        message={cleared.length ? `${cleared.length} cleared` : null}
+        onDismiss={() => setCleared([])}
+        action={{
+          label: 'Undo',
+          onPress: () => {
+            haptics.undo();
+            cleared.forEach(({ id, at, name, done, qty }) => void db.put('items', id, { name, done, ...(qty == null ? {} : { qty }) }, { at }));
+            setCleared([]);
+          },
+        }}
+      />
     </>
   );
 }
@@ -130,6 +146,7 @@ function Row({ item, onToggle }: { item: Item; onToggle: () => void }) {
   const t = useTheme();
   return (
     <Press
+      haptic={false}
       onPress={onToggle}
       accessibilityLabel={`${item.name}, ${item.done ? 'got' : 'needed'}`}
       style={{
@@ -140,7 +157,6 @@ function Row({ item, onToggle }: { item: Item; onToggle: () => void }) {
         paddingVertical: 14,
         borderRadius: t.radius.lg,
         backgroundColor: item.done ? t.colors.surfaceContainerLow : t.colors.surfaceContainer,
-        opacity: item.done ? 0.65 : 1,
       }}
     >
       <View
@@ -200,13 +216,14 @@ function Composer({ onAdd }: { onAdd: (name: string) => void }) {
       <TextInput
         value={name}
         onChangeText={setName}
-        placeholder="Milk, sourdough, lemons..."
+        placeholder="Milk, sourdough, lemons…"
         placeholderTextColor={t.colors.onSurfaceVariant}
         returnKeyType="done"
         onSubmitEditing={submit}
         style={inputStyle}
       />
       <Press
+        haptic={false}
         onPress={submit}
         disabled={!ready}
         accessibilityLabel="Add item"

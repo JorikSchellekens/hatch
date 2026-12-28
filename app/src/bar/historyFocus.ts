@@ -80,3 +80,24 @@ export function cardText(item: CardSource, overnight: (what: string, why: string
   if (!summary || summary === item.message.trim()) return { line: item.message, asked: null };
   return { line: summary, asked: item.message };
 }
+
+/** What an Undo or Go back commit went back to ("12ab34^" for an Undo), or null for any other change. */
+export const wentBackIn = (message: string): string | null => /^Go back to ([0-9a-f]+\^?)$/.exec(message.trim())?.[1] ?? null;
+
+/**
+ * The change the app is at now. `rows`: newest first, `to` set on an Undo or Go
+ * back. After an Undo that is the change before the undone one, not the newest.
+ * -1: at none of them (the first change was undone).
+ */
+export function currentRow(rows: { commit: string | null; to: string | null }[]): number {
+  let i = rows.length ? 0 : -1;
+  while (i >= 0 && rows[i].to) {
+    const to = rows[i].to as string;
+    const id = to.replace('^', '');
+    const at = rows.findIndex((r, k) => k > i && !!r.commit && (r.commit.startsWith(id) || id.startsWith(r.commit)));
+    if (at < 0) return i; // older than the list
+    i = to.endsWith('^') ? at + 1 : at;
+    if (i >= rows.length) return -1;
+  }
+  return i;
+}

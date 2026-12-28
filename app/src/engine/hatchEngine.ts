@@ -7,6 +7,7 @@ const idle: EngineStatus = {
   phase: 'idle',
   engine: 'v2',
   fellBack: false,
+  fallback: null,
   progress: null,
   reason: null,
   detail: null,

@@ -1,9 +1,13 @@
-// One git repo at <root>/apps (SPEC 4.3). Every call passes
-// safe.directory=* because /sdcard is owned by another uid on Android.
+// One git repo at <root>/apps (SPEC 4.3). Every git hatchd runs goes through
+// git() below: the repo is owned by another uid on Android (/sdcard, or files an
+// older engine wrote), and git refuses such a repo ("dubious ownership") unless
+// safe.directory says otherwise. Files in the repo must not steer git either (hooks,
+// filters, a nested repository's config). SAFE_GIT settles both, passed twice: -c for
+// this git, and as environment config (gitSafeEnv) for every git that one starts.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { config, SAFE_GIT } from './config.mjs';
+import { config, SAFE_GIT, gitSafeEnv } from './config.mjs';
 
 const safeArgs = Object.entries(SAFE_GIT).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 // .git/info/attributes wins over every .gitattributes: none can rewrite files on the way in or out of a commit.
@@ -34,22 +38,33 @@ const cleanApp = (appId) => {
   return git(['clean', '-ffdqx', ...HATCH_IGNORED.flatMap((x) => ['-e', x]), '--', `${appId}/`], { allowFail: true });
 };
 
-export function git(args, { cwd = config.apps, allowFail = false } = {}) {
+/**
+ * Runs git. Resolves {ok, code, stdout, stderr}; rejects on failure unless allowFail.
+ * buffer: stdout as a Buffer (file contents), not text. input: what it reads on stdin.
+ */
+export function git(args, { cwd = config.apps, allowFail = false, buffer = false, input, env } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(
+    const p = execFile(
       'git',
-      ['-c', 'safe.directory=*', '-c', 'core.fileMode=false', ...safeArgs, ...args],
-      { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      ['-c', 'core.fileMode=false', ...safeArgs, ...args],
+      { cwd, maxBuffer: 64 * 1024 * 1024, encoding: buffer ? 'buffer' : 'utf8', env: gitSafeEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', ...env }) },
       (err, stdout, stderr) => {
         if (err && !allowFail) {
-          err.message = `git ${args[0]}: ${(stderr || err.message).trim()}`;
+          err.message = `git ${args[0]}: ${(String(stderr) || err.message).trim()}`;
           return reject(err);
         }
-        resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) });
+        const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+        resolve({ ok: !err, code, stdout: buffer ? stdout : String(stdout), stderr: String(stderr) });
       }
     );
+    if (input === undefined) return;
+    p.stdin.on('error', () => {});
+    p.stdin.end(input);
   });
 }
+
+/** git with `input` on stdin and bytes out; throws when it fails. */
+export const gitBytes = (args, { input, env } = {}) => git(args, { input, env, buffer: true }).then((r) => r.stdout);
 
 /**
  * Every write to a repo (add, commit, reset, checkout, clean, apply) runs inside
@@ -251,7 +266,14 @@ export async function hasCommits(appId) {
   return (await history(appId, 1)).length > 0;
 }
 
-/** Throws away uncommitted changes to one app (used when a turn is stopped). */
+/** The commit a request landed as (trailer Hatch-Request), short, or null: it never did. */
+export async function landed(requestId) {
+  if (!requestId) return null;
+  const r = await git(['log', '-n1', '--format=%h', '--fixed-strings', `--grep=Hatch-Request: ${requestId}`], { allowFail: true });
+  return r.ok ? r.stdout.trim() || null : null;
+}
+
+/** Throws away uncommitted changes to one app that never worked or never was committed as it is. */
 export function discard(appId) {
   return withRepo(() => discardNow(appId));
 }
@@ -371,18 +393,12 @@ export function appsChangedBetween(before, after) {
  * taken: committed files from HEAD, then the files that were uncommitted then.
  * Ignored files (.hatch/, dist/) stay. A folder that did not exist then is removed.
  */
-export function revertToDirty(appId, before, existed = true) {
-  return withRepo(() => revertToDirtyNow(appId, before, existed));
-}
-
-/** One shared file (PREFERENCES.md) as it was when `before` (dirtyFiles) was taken. */
-export function revertFile(file, before) {
+export function revertToDirty(appId, before, existed = true, keep = []) {
   return withRepo(async () => {
-    const f = path.join(config.apps, file);
-    const data = before.get(file);
-    if (data != null) return fs.writeFileSync(f, data);
-    const r = data === null ? { ok: false } : await git(['checkout', '-q', 'HEAD', '--', file], { allowFail: true });
-    if (!r.ok) fs.rmSync(f, { force: true });
+    // `keep`: files under the app that are not the turn's to put back (the layout the person dragged meanwhile).
+    const kept = keep.filter((f) => f.startsWith(`${appId}/`)).map((f) => path.join(config.apps, f)).filter((f) => fs.existsSync(f)).map((f) => [f, fs.readFileSync(f)]);
+    await revertToDirtyNow(appId, before, existed);
+    for (const [f, data] of kept) fs.writeFileSync(f, data);
   });
 }
 
@@ -472,6 +488,32 @@ export async function removedOrigins() {
     }
   }
   return [...out].map(([appId, origin]) => ({ appId, origin }));
+}
+
+/**
+ * The newest change of appId's after `commit`, when it is the only one: {commit, look,
+ * added, removed}, else null. `look`: the theme change that landed with it (Hatch-Look);
+ * `added`/`removed`: the lines it changed in `file` (PREFERENCES.md). Undoing one change
+ * takes these back with it; going back further leaves what every app shares as it is.
+ */
+export async function onlyChangeSince(appId, commit, file) {
+  const r = await git(['log', '--format=%x1e%H%x1f%b%x1f', '--name-only', `${commit}..HEAD`], { allowFail: true });
+  if (!r.ok) return null;
+  const mine = r.stdout
+    .split('\x1e')
+    .filter((x) => x.trim())
+    .map((rec) => {
+      const [hash, body = '', names = ''] = rec.split('\x1f');
+      const trailer = (k) => body.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim() ?? null;
+      const linked = trailer('Hatch-Apps')?.split(/[,\s]+/) ?? [];
+      const own = trailer('Hatch-From') === appId || linked.includes(appId) || names.split('\n').some((n) => n.startsWith(`${appId}/`));
+      return own ? { commit: hash.trim(), look: trailer('Hatch-Look') } : null;
+    })
+    .filter(Boolean);
+  if (mine.length !== 1) return null;
+  const diff = (await git(['show', '--format=', '-U0', mine[0].commit, '--', file], { allowFail: true })).stdout.split('\n');
+  const lines = (sign, head) => diff.filter((l) => l.startsWith(sign) && !l.startsWith(head) && l.slice(1).trim()).map((l) => l.slice(1));
+  return { ...mine[0], added: lines('+', '+++'), removed: lines('-', '---') };
 }
 
 /** Short hashes of commits in `range` that touched appId/, newest first. */

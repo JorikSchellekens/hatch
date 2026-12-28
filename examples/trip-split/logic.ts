@@ -43,4 +43,4 @@ export function settleUp(bal: Record<string, number>): { from: string; to: strin
   return out;
 }
 
-export const money = (cents: number) => (cents < 0 ? '-' : '') + (Math.abs(cents) / 100).toFixed(2);
+export const money = (cents: number) => (cents < 0 ? '-' : '') + (Math.abs(cents) / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',');

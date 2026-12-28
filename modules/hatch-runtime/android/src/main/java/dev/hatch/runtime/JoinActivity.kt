@@ -110,6 +110,7 @@ class JoinActivity : Activity() {
         finish()
       } catch (e: Exception) {
         Log.w(TAG, "join failed: ${e.message}")
+        Journal.failed("share", null, e, mapOf("what" to "group"))
         slow.cancel()
         progress.dismiss()
         val code = (e as? GroupsEngine.GroupsException)?.code

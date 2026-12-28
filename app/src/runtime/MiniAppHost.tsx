@@ -5,10 +5,11 @@
 // bar and no engine: it never gets the hatchd token.
 //
 // Errors (SPEC 3.3, 6.2, 6.4):
-//   - A new build that fails within RENDER_SETTLE_MS of loading (render,
-//     effect, timer or handler) is reported to hatchd (auto-fix), and the app
-//     goes back to its last good build if it has one: a broken bundle never
-//     replaces a working one.
+//   - A new build comes in under the screen that is there, at a calm moment
+//     (versions.ts). If it fails within SETTLE_MS (render, effect, timer or
+//     handler) it starts once from the beginning; if it fails again it is
+//     reported to hatchd (auto-fix), and the last good build comes back with what
+//     the person had: a broken bundle never replaces a working one.
 //   - Any later error shows the friendly crash screen with Undo and Fix it.
 //   - Getting fixed (SPEC 3.3): every error that shows the crash screen is
 //     told to hatchd; within a day of a Hatch update it starts one fix
@@ -21,14 +22,18 @@ import { GestureHandlerRootView, GestureDetector, useLongPressGesture } from 're
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, HatchAppProvider, HatchBarProvider, Text, ThemeProvider, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
-import { BLOCKED_FOR_RECEIVED, evaluateBundle, GATED_MODULES, gatedRequires, makeAppConsole, type LoadedApp } from './loader';
+import { AppCode, BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires, makeAppConsole, type LoadedApp } from './loader';
+import { Versions, type Shown } from './versions';
+import { setHeld } from './heldVersions';
+import { KeepPlace } from '../../../packages/kit/src/keep';
+import { busyUntil, forgetTyped, noteBusy, onBusy } from '../../../packages/kit/src/busy';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import { emit, on } from './bus';
 import { registerSurface } from './errors';
 import { releaseApp } from './resources';
 import { S } from '../strings';
 import HatchBar from '../bar/HatchBar';
-import Reveal from '../bar/Reveal';
+import Reveal, { beforeSwap } from '../bar/Reveal';
 import { catchUpSnap, registerSnapView } from '../bar/snaps';
 import * as engine from '../engine/client';
 import { markScratch } from '../../../packages/kit/src/app';
@@ -36,6 +41,9 @@ import { setOpenTarget } from '../../../packages/kit/src/openTarget';
 import { reportEvent, reportReady, SELFTEST_DENIED, selfTestId } from './selfTest';
 import * as usage from './usage';
 import { trackAppVisible } from './appVisibility';
+import { useStatusIcons } from '../ui/statusIcons';
+import OnScreenProvider from './OnScreenProvider';
+import { memoryShort, noteHidden } from './putAway';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 import { appRules } from '../../../packages/kit/src/rules';
@@ -56,12 +64,11 @@ function publishToGroups(appId: string) {
 // One value per JS runtime: identical ids in two apps' logs mean they share one instance.
 const RUNTIME_ID = Math.random().toString(36).slice(2, 10);
 
-/** A build counts as good once it has run this long without an error. */
-const RENDER_SETTLE_MS = 1000;
-
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; app: LoadedApp; generation: number }
+  | { kind: 'ready'; shown: Shown<LoadedApp> }
+  /** Hidden, and its screen given back (putAway.ts). */
+  | { kind: 'away' }
   | { kind: 'error'; error: Error };
 
 class AppErrorBoundary extends React.Component<
@@ -81,8 +88,8 @@ class AppErrorBoundary extends React.Component<
 }
 
 /** Render results go to hatchd for auto-fix (SPEC 4.3); received apps never talk to the engine. */
-function reportRender(received: boolean, appId: string, ok: boolean, error?: string, seq?: number | null) {
-  if (!received) engine.reportRender(appId, ok, error, seq);
+function reportRender(received: boolean, appId: string, ok: boolean, error?: string, seq?: number | null, held?: boolean, waitedMs?: number) {
+  if (!received) engine.reportRender(appId, ok, error, seq, held, waitedMs);
 }
 
 function errorText(e: Error) {
@@ -107,7 +114,7 @@ function CrashScreen({ appId, name, error, onRetry, received }: { appId: string;
   return (
     <View style={[styles.center, { backgroundColor: t.colors.surface, padding: t.space.xl, gap: t.space.md }]}>
       <Text variant="headline" style={styles.textCenter}>{S.crashTitle(name)}</Text>
-      <Text color="onSurfaceVariant" style={styles.textCenter}>{undoTo ? S.crashBody : S.crashBodyNoUndo}</Text>
+      <Text color="onSurfaceVariant" style={styles.textCenter}>{received ? S.crashBodyReceived : undoTo ? S.crashBody : S.crashBodyNoUndo}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm, marginTop: t.space.lg }}>
         {undoTo ? (
           <Button
@@ -129,7 +136,7 @@ function CrashScreen({ appId, name, error, onRetry, received }: { appId: string;
             engine.fixApp(appId, errorText(error));
           }}
         />}
-        <Button title={S.retry} variant="text" onPress={onRetry} />
+        <Button title={S.retry} variant={received ? 'filled' : 'text'} onPress={onRetry} />
         <Button title={S.crashClose} variant="text" onPress={() => HatchRuntime.closeApp(appId)} />
       </View>
     </View>
@@ -144,6 +151,18 @@ function FirstPaint({ onDone }: { onDone: () => void }) {
   }, []);
   return null;
 }
+
+/** Under the theme, so it follows light and dark. */
+function StatusIcons({ appId }: { appId: string }) {
+  useStatusIcons(appId, useTheme().dark);
+  return null;
+}
+
+// Once per React instance: every local app's window is in this one.
+HatchRuntime.addListener('onMemoryShort', (e) => {
+  const ids = memoryShort(e.all);
+  if (ids.length) console.log(`[hatch] short of memory: put away ${ids.join(', ')}`);
+});
 
 function Blank() {
   const t = useTheme();
@@ -193,6 +212,8 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
     return () => sub.remove();
   }, [appId, selfTest]);
   const [manifest, setManifest] = React.useState<Manifest>({});
+  /** It may go on while hidden (app.json background), or that is not known yet. */
+  const goesOn = React.useRef(true);
   // Getting fixed after a Hatch update (never for an app from someone else or a test run).
   const fix = useUpdateFix(received ? null : appId);
   // The app's own view (not the bar), for the timeline's pictures.
@@ -203,87 +224,68 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
     return () => registerSnapView(appId, null);
   }, [appId, selfTest]);
   const name = manifest.name ?? appId;
-  const generation = React.useRef(0);
   const tracker = React.useMemo(() => (received ? undefined : usage.makeTracker(appId)), [appId, received]);
   const current = React.useRef<State>(state);
   current.current = state;
-  // The last build that ran RENDER_SETTLE_MS without an error.
-  const lastGood = React.useRef<LoadedApp | null>(null);
-  // The build being tried: reported once, ok or not.
-  const trial = React.useRef<{ app: LoadedApp; reported: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
-
   // First render time per version, for "What Hatch learns" (SPEC 4.4).
   const shownAt = React.useRef(0);
-  const showApp = React.useCallback((app: LoadedApp) => {
-    shownAt.current = Date.now();
-    generation.current += 1;
-    setState({ kind: 'ready', app, generation: generation.current });
-  }, []);
-
-  /** Shows a freshly loaded build and starts its settle window. */
-  const tryBuild = React.useCallback(
-    (app: LoadedApp) => {
-      if (trial.current?.timer) clearTimeout(trial.current.timer);
-      showApp(app);
-      const tr = { app, reported: false, timer: null as ReturnType<typeof setTimeout> | null };
-      trial.current = tr;
-      tr.timer = setTimeout(() => {
-        if (trial.current !== tr || tr.reported) return;
-        tr.reported = true;
-        lastGood.current = app;
-        reportRender(received, appId, true, undefined, app.seq);
+  /** The app's window is in front: only then is there someone to wait for. */
+  const seen = React.useRef(true);
+  const [versions] = React.useState(() => {
+    const code = new AppCode(appId, { dryRun: selfTest, track: received ? undefined : tracker });
+    const showHeld = () => v.now();
+    const v: Versions<LoadedApp> = new Versions<LoadedApp>({
+      keeper: code.keeper,
+      evaluate: code.evaluate,
+      draw: (shown) => {
+        shownAt.current = Date.now();
+        setState({ kind: 'ready', shown });
+      },
+      report: (r) => reportRender(received, appId, r.ok, r.error && errorText(r.error), r.seq, r.held, r.waitedMs),
+      settled: () => {
         if (selfTest) reportReady(appId, true);
         else if (!received) catchUpSnap(appId);
-      }, RENDER_SETTLE_MS);
-    },
-    [appId, showApp, received, selfTest]
-  );
+      },
+      failed: (error, stage) => {
+        if (stage === 'load') makeAppConsole(appId).write('error', ['[hatch] load failed:', error]);
+        if (selfTest) reportReady(appId, false, error);
+        setState({ kind: 'error', error });
+      },
+      before: (rebuilt) => (selfTest ? Promise.resolve() : beforeSwap(appId, rebuilt)),
+      busyUntil: () => (seen.current ? busyUntil(appId) : 0),
+      onBusy,
+      held: (on) => !received && setHeld(appId, on ? showHeld : null),
+    });
+    return v;
+  });
 
   /** Every error from this app's code ends up here. */
   const onAppError = React.useCallback(
     (error: Error) => {
       makeAppConsole(appId).write('error', ['[hatch] error:', error]);
       if (!received) usage.recorder(appId)?.error(String(error?.message ?? error));
-      const tr = trial.current;
-      if (selfTest) {
-        // Settling: the test learns the app did not open. Later: a tap threw.
-        if (tr && !tr.reported) {
-          tr.reported = true;
-          if (tr.timer) clearTimeout(tr.timer);
-          reportReady(appId, false, error);
-        } else reportEvent(appId, error);
-        setState({ kind: 'error', error });
-        return;
-      }
-      if (tr && !tr.reported) {
-        // A new build broke while settling: tell hatchd (it auto-fixes once),
-        // and keep the last good build on screen if there is one.
-        tr.reported = true;
-        if (tr.timer) clearTimeout(tr.timer);
-        reportRender(received, appId, false, errorText(error), tr.app.seq);
-        if (lastGood.current && lastGood.current !== tr.app) {
-          showApp(lastGood.current);
-          return;
-        }
-      } else if (!received) {
-        // After a Hatch update this starts one fix (Getting fixed); otherwise hatchd ignores it.
-        const cur = current.current;
-        engine.reportCrash(appId, errorText(error), cur.kind === 'ready' ? cur.app.seq : null);
-      }
+      const cur = current.current;
+      if (versions.error(error)) return; // a new build: tried again, put back, or failed() above
+      if (selfTest) reportEvent(appId, error);
+      // After a Hatch update this starts one fix (Getting fixed); otherwise hatchd ignores it.
+      else if (!received) engine.reportCrash(appId, errorText(error), cur.kind === 'ready' ? cur.shown.app.seq : null);
       setState({ kind: 'error', error });
     },
-    [appId, showApp, received, selfTest]
+    [appId, versions, received, selfTest]
   );
 
   const load = React.useCallback(
-    async (reason: 'open' | 'reload') => {
+    /** `clean`: from the beginning (the app asked, or Try again), not under the screen that is there. */
+    async (reason: 'open' | 'new build' | 'start again') => {
       const t0 = Date.now();
       try {
         const apps = await HatchRuntime.listApps();
         const entry = apps.find((a) => a.id === appId);
         if (entry?.manifest) {
           try {
-            setManifest(JSON.parse(entry.manifest));
+            const m = JSON.parse(entry.manifest);
+            goesOn.current = m.background !== false && m.background !== undefined;
+            setManifest(m);
           } catch {}
         }
         const code = await HatchRuntime.readBundle(realId);
@@ -296,28 +298,28 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
             if (!(await HatchGrants.check(GATED_MODULES[mod]))) denied.add(mod);
           }
         }
-        const app = evaluateBundle(appId, code, denied, { dryRun: selfTest, track: received ? undefined : tracker });
-        tryBuild(app);
+        await versions.offer({ code, denied }, reason !== 'new build');
+        const cur = current.current;
         makeAppConsole(appId).write('info', [
-          `[hatch] ${reason} (runtime ${RUNTIME_ID}): read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`,
+          `[hatch] ${reason} (runtime ${RUNTIME_ID}): ${Date.now() - t0} ms${cur.kind === 'ready' ? `, build ${cur.shown.app.seq ?? '-'} on screen (eval ${cur.shown.app.evalMs} ms)` : ''}, ${code.length} chars`,
         ]);
       } catch (e) {
         const error = e instanceof Error ? e : new Error(String(e));
         makeAppConsole(appId).write('error', [`[hatch] ${reason} failed:`, error]);
         reportRender(received, appId, false, errorText(error));
         if (selfTest) reportReady(appId, false, error);
-        // A broken bundle never replaces a working one (SPEC 6.2).
-        if (reason === 'reload' && current.current.kind === 'ready') return;
+        if (current.current.kind === 'ready') return;
         setState({ kind: 'error', error });
       }
     },
-    [appId, realId, tryBuild, received, selfTest, tracker]
+    [appId, realId, versions, received, selfTest]
   );
 
   // The first screen (the app, a crash or Getting fixed) is committed, so its
   // views are queued for the UI thread: let the window draw (MiniAppActivity
   // holds the first draw so an open never shows a half-built app). Once.
-  const ready = state.kind !== 'loading';
+  // Again when it comes back from being put away: the window waits for its screen then too.
+  const ready = state.kind !== 'loading' && state.kind !== 'away';
   React.useEffect(() => {
     if (!ready || selfTest) return;
     try {
@@ -352,44 +354,68 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
   // Mounted is not on screen: a window started behind another app never resumed (appVisibility.ts).
   React.useEffect(() => {
     if (received) return;
+    let back: (() => void) | null = null;
     const stop = trackAppVisible(appId, HatchRuntime, (visible) => {
+      seen.current = visible;
+      back?.();
+      back = null;
+      if (visible) versions.wake(); // put away while hidden: the same screen again
+      else {
+        versions.now(); // nobody is looking: a version that waited comes in
+        back = noteHidden({
+          appId,
+          since: Date.now(),
+          calm: () => (current.current.kind === 'ready' && !goesOn.current ? versions.calm : null),
+          changing: () => engine.changing(appId),
+          putAway: () => {
+            if (!versions.rest()) return false;
+            setState({ kind: 'away' });
+            HatchRuntime.putAway?.(appId);
+            return true;
+          },
+        });
+      }
       engine.appVisible(appId, visible);
       if (visible) usage.sessionStart(appId);
       else usage.sessionEnd(appId);
     });
-    return stop; // reports "not visible" if it was
-  }, [appId, received]);
+    return () => {
+      stop(); // reports "not visible" if it was
+      back?.();
+      forgetTyped(appId);
+    };
+  }, [appId, received, versions]);
 
   React.useEffect(() => {
     load('open');
     if (!selfTest) HatchRuntime.watchBundle(appId);
     const subs = selfTest
-      ? [HatchRuntime.addListener('onSelfTest', (e) => e.testId === appId && e.action === 'reset' && load('reload'))]
+      ? [HatchRuntime.addListener('onSelfTest', (e) => e.testId === appId && e.action === 'reset' && load('start again'))]
       : [
           HatchRuntime.addListener('onBundleChanged', (e) => {
             if (e.appId !== appId) return;
-            load('reload');
+            load('new build');
             publishToGroups(appId);
           }),
-          HatchRuntime.addListener('onReloadRequest', (e) => e.appId === appId && load('reload')),
+          HatchRuntime.addListener('onReloadRequest', (e) => e.appId === appId && load('start again')),
         ];
     if (!selfTest) publishToGroups(appId);
-    const offReload = on('app:reload', (id: string) => id === appId && load('reload'));
+    const offReload = on('app:reload', (id: string) => id === appId && load('start again'));
     const offCrash = registerSurface(appId, onAppError);
     return () => {
+      versions.end();
       releaseApp(appId); // close the app's sockets and BLE connections
       if (!selfTest) HatchRuntime.unwatchBundle(appId);
       subs.forEach((s) => s.remove());
       offReload();
       offCrash();
-      if (trial.current?.timer) clearTimeout(trial.current.timer);
     };
-  }, [appId, load, onAppError, selfTest]);
+  }, [appId, load, onAppError, selfTest, versions]);
 
   // The fix landed (or the app went back to before the update): load it again.
   const fixState = fix?.state;
   React.useEffect(() => {
-    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'error') load('reload');
+    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'error') load('start again');
   }, [fixState, load]);
 
   // Two-finger long-press anywhere in the app opens the bar (SPEC 4.0; the
@@ -402,15 +428,18 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
   });
 
   let body: React.ReactNode;
-  if (state.kind === 'loading') body = <Blank />;
+  if (state.kind === 'loading' || state.kind === 'away') body = <Blank />;
   else if (state.kind === 'error' && selfTest) body = <Blank />;
   else if (state.kind === 'error' && showsFixing(fix)) body = <GettingFixed item={fix} target="app" name={name} onClose={() => HatchRuntime.closeApp(appId)} />;
-  else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('reload')} received={received} />;
+  else if (state.kind === 'error') body = <CrashScreen appId={appId} name={name} error={state.error} onRetry={() => load('start again')} received={received} />;
   else {
-    const C = state.app.Component;
+    const { app, epoch, swap } = state.shown;
+    const C = app.Component;
     body = (
-      <AppErrorBoundary key={state.generation} onError={onAppError}>
-        <C />
+      <AppErrorBoundary key={epoch} onError={onAppError}>
+        <KeepPlace keeper={versions.keeper} version={swap}>
+          <C />
+        </KeepPlace>
         {received ? null : <FirstPaint onDone={() => usage.recorder(appId)?.opened(Date.now() - shownAt.current)} />}
       </AppErrorBoundary>
     );
@@ -421,6 +450,8 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaProvider>
         <ThemeProvider>
+          <OnScreenProvider appId={appId} received={received}>
+          {selfTest ? null : <StatusIcons appId={realId} />}
           <GestureDetector gesture={twoFinger}>
             <View
               ref={appView}
@@ -429,8 +460,15 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
               // Sees every touch start without taking it: the resting bar
               // comes back on a touch near it (DESIGN 5.2a).
               // Dead taps (SPEC 4.4): a short touch after which no handler ran.
-              onTouchStart={received ? undefined : (e) => usage.touchStart(appId, e.nativeEvent.pageX, e.nativeEvent.pageY)}
-              onTouchEnd={received ? undefined : (e) => usage.touchEnd(appId, e.nativeEvent.pageX, e.nativeEvent.pageY)}
+              onTouchStart={(e) => {
+                noteBusy(appId, 'touch', true);
+                if (!received) usage.touchStart(appId, e.nativeEvent.pageX, e.nativeEvent.pageY);
+              }}
+              onTouchEnd={(e) => {
+                noteBusy(appId, 'touch', e.nativeEvent.touches.length > 0);
+                if (!received) usage.touchEnd(appId, e.nativeEvent.pageX, e.nativeEvent.pageY);
+              }}
+              onTouchCancel={() => noteBusy(appId, 'touch')}
               onStartShouldSetResponderCapture={(e) => {
                 emit('bar:touch', { appId, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
                 return false;
@@ -442,9 +480,10 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
             </View>
           </GestureDetector>
           {/* A new version: the wash and the afterglow (INTERACTION 3.6). */}
-          {!received && state.kind === 'ready' ? <Reveal appId={appId} generation={state.generation} /> : null}
+          {!received && state.kind === 'ready' ? <Reveal appId={appId} generation={state.shown.swap} /> : null}
           {/* Host-rendered, outside the mini-app's tree (SPEC 4.0). */}
           {received ? null : <HatchBar appId={appId} hidden={hidden} name={name} />}
+          </OnScreenProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

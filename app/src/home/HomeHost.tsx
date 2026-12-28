@@ -6,7 +6,8 @@
 // (transparent root) and draws the Hatch bar above it. Safe mode (SPEC 3.3):
 //   - the home bundle fails to load, or throws while rendering: switch to the
 //     built-in fallback home (SafeHome) at once, unless a new build broke while
-//     settling and an older good build is on screen (that one stays);
+//     settling and an older good build was on screen (that one comes back,
+//     runtime/versions.ts);
 //   - native crashes of this instance are counted in HomeHost.kt; 2 within
 //     30 s and the next start goes straight to the fallback;
 //   - holding the Hatch bar for 3 s opens the same menu on any home screen.
@@ -23,14 +24,18 @@ import React from 'react';
 import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { HatchAppProvider, HatchBarProvider, ThemeProvider, wallpaperSeed } from '@hatch/kit';
-import { useThemeOverrides } from '../../../packages/kit/src/theme';
+import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import { HatchShare } from '../../../modules/hatch-runtime/sharing';
-import { evaluateBundle, makeAppConsole, type LoadedApp } from '../runtime/loader';
+import { AppCode, makeAppConsole, type LoadedApp } from '../runtime/loader';
+import { Versions, type Shown } from '../runtime/versions';
+import { heldFor, setHeld } from '../runtime/heldVersions';
+import { KeepPlace } from '../../../packages/kit/src/keep';
+import { busyUntil, noteBusy, onBusy } from '../../../packages/kit/src/busy';
 import { emit, on } from '../runtime/bus';
 import { installGlobalErrorHandler, registerSurface } from '../runtime/errors';
+import { releaseApp } from '../runtime/resources';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
 import HatchEngine from '../../../modules/hatch-engine';
@@ -39,28 +44,24 @@ import * as rescue from '../rescue/actions';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
 import WhatsNew from '../onboarding/WhatsNew';
+import { watchMiniApps } from '../runtime/launcher';
 import { installNotifyTaps } from '../runtime/notifyTaps';
+import LiveTheme from './LiveTheme';
+import BubbleBridge from '../bubble/BubbleBridge';
 
 const HOME = 'home';
-/** A build counts as good once it has run this long without an error. */
-const RENDER_SETTLE_MS = 1000;
 /** Holding the Hatch bar this long opens the safe-mode menu (SPEC 3.3). */
 
 installGlobalErrorHandler();
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; app: LoadedApp; generation: number }
+  | { kind: 'ready'; shown: Shown<LoadedApp> }
   | { kind: 'safe'; reason: SafeReason; error: string | null };
 
 function errorText(e: unknown) {
   const err = e instanceof Error ? e : new Error(String(e));
   return String(err.stack || err).slice(0, 2000);
-}
-
-/** The bundle without hatchd's "// hatch-bundle <seq>" banner, which changes every build. */
-function codeKey(code: string) {
-  return code.replace(/^\/\/ hatch-bundle \d+\n/, '');
 }
 
 class HomeErrorBoundary extends React.Component<{ onError: (e: Error) => void; children: React.ReactNode }, { error: Error | null }> {
@@ -111,30 +112,22 @@ function useMorning() {
 function useHomeVisible() {
   React.useEffect(() => {
     engine.appVisible('home', AppState.currentState === 'active');
+    const hidden = () => {
+      engine.appVisible('home', false);
+      heldFor(HOME)?.(); // nobody is looking: a version that waited comes in
+    };
     if (!HatchLauncher) return;
     const subs = [
       HatchLauncher.addListener('onHomeShown', () => engine.appVisible('home', true)),
-      HatchLauncher.addListener('onHomeHidden', () => engine.appVisible('home', false)),
+      HatchLauncher.addListener('onHomeHidden', hidden),
       // Older shells have no onHomeHidden: going to the background still counts.
-      AppState.addEventListener('change', (a) => a !== 'active' && engine.appVisible('home', false)),
+      AppState.addEventListener('change', (a) => a !== 'active' && hidden()),
     ];
     return () => subs.forEach((x) => x.remove());
   }, []);
 }
 
 /** The kit theme, following live wallpaper colour changes (no activity recreate). */
-function LiveTheme({ children }: { children: React.ReactNode }) {
-  const o = useThemeOverrides();
-  const [seed, setSeed] = React.useState(wallpaperSeed);
-  React.useEffect(() => {
-    if (!HatchLauncher) return;
-    const sub = HatchLauncher.addListener('onColorsChanged', () => setSeed(wallpaperSeed()));
-    return () => sub.remove();
-  }, []);
-  // theme.json's seed still wins over the wallpaper (DESIGN 10).
-  return <ThemeProvider seed={o.seed ?? seed}>{children}</ThemeProvider>;
-}
-
 export default function HomeHost() {
   React.useEffect(installNotifyTaps, []);
   const [access, setAccess] = React.useState(() => HatchRuntime.hasAllFilesAccess());
@@ -146,68 +139,52 @@ export default function HomeHost() {
   const fix = useUpdateFix(HOME);
   useMorning();
   useHomeVisible();
-  const generation = React.useRef(0);
   const current = React.useRef<State>(state);
   current.current = state;
-  const loadedKey = React.useRef<string | null>(null);
-  const lastGood = React.useRef<LoadedApp | null>(null);
-  const trial = React.useRef<{ app: LoadedApp; reported: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const log = React.useMemo(() => makeAppConsole(HOME), []);
 
-  const goSafe = React.useCallback((reason: SafeReason, error: string | null) => {
-    if (trial.current?.timer) clearTimeout(trial.current.timer);
-    setState({ kind: 'safe', reason, error });
-  }, []);
+  const goSafe = React.useCallback((reason: SafeReason, error: string | null) => setState({ kind: 'safe', reason, error }), []);
 
-  const showApp = React.useCallback((app: LoadedApp) => {
-    generation.current += 1;
-    setState({ kind: 'ready', app, generation: generation.current });
-  }, []);
-
-  const tryBuild = React.useCallback(
-    (app: LoadedApp) => {
-      if (trial.current?.timer) clearTimeout(trial.current.timer);
-      showApp(app);
-      const tr = { app, reported: false, timer: null as ReturnType<typeof setTimeout> | null };
-      trial.current = tr;
-      tr.timer = setTimeout(() => {
-        if (trial.current !== tr || tr.reported) return;
-        tr.reported = true;
-        lastGood.current = app;
-        engine.reportRender(HOME, true, undefined, app.seq);
-      }, RENDER_SETTLE_MS);
-    },
-    [showApp]
-  );
+  const [versions] = React.useState(() => {
+    const code = new AppCode(HOME);
+    const showHeld = () => v.now();
+    const v: Versions<LoadedApp> = new Versions<LoadedApp>({
+      keeper: code.keeper,
+      evaluate: code.evaluate,
+      draw: (shown) => setState({ kind: 'ready', shown }),
+      report: (r) => engine.reportRender(HOME, r.ok, r.error && errorText(r.error), r.seq, r.held, r.waitedMs),
+      failed: (e, stage) => {
+        const text = errorText(e);
+        if (stage === 'load') log.write('error', ['[hatch] home failed to load:', e]);
+        else HatchLauncher?.recordHomeCrash(text);
+        goSafe(stage, text);
+      },
+      busyUntil: () => (engine.isVisible(HOME) ? busyUntil(HOME) : 0),
+      onBusy,
+      held: (on) => setHeld(HOME, on ? showHeld : null),
+      // Same code, rebuilt because a .json changed: just re-read the layout.
+      same: () => emit('home:layoutChanged', null),
+    });
+    return v;
+  });
 
   /** Every error from the home app's code ends up here. */
   const onHomeError = React.useCallback(
     (error: Error) => {
-      const text = errorText(error);
       log.write('error', ['[hatch] home error:', error]);
-      const crash = HatchLauncher?.recordHomeCrash(text);
-      const tr = trial.current;
-      if (tr && !tr.reported) {
-        tr.reported = true;
-        if (tr.timer) clearTimeout(tr.timer);
-        engine.reportRender(HOME, false, text, tr.app.seq);
-        // A new build broke while settling: the last good one stays (SPEC 6.2).
-        if (lastGood.current && lastGood.current !== tr.app && !crash?.safe) {
-          showApp(lastGood.current);
-          return;
-        }
-      } else {
-        // Broke after it settled: after a Hatch update this starts one fix (Getting fixed).
-        const cur = current.current;
-        engine.reportCrash(HOME, text, cur.kind === 'ready' ? cur.app.seq : null);
-      }
+      const cur = current.current;
+      if (versions.error(error)) return; // a new build: tried again, put back, or failed() above
+      const text = errorText(error);
+      HatchLauncher?.recordHomeCrash(text);
+      // After a Hatch update this starts one fix (Getting fixed).
+      engine.reportCrash(HOME, text, cur.kind === 'ready' ? cur.shown.app.seq : null);
       goSafe('render', text);
     },
-    [goSafe, log, showApp]
+    [goSafe, log, versions]
   );
 
   const load = React.useCallback(
-    async (reason: 'open' | 'reload') => {
+    async (reason: 'open' | 'new build' | 'start again') => {
       if (!HatchRuntime.hasAllFilesAccess()) {
         setAccess(false);
         goSafe('noAccess', null);
@@ -217,30 +194,23 @@ export default function HomeHost() {
       const t0 = Date.now();
       try {
         const code = await HatchRuntime.readBundle(HOME);
-        const key = codeKey(code);
-        if (reason === 'reload' && key === loadedKey.current && current.current.kind === 'ready') {
-          // Same code, rebuilt because a .json changed: just re-read the layout.
-          emit('home:layoutChanged', null);
-          return;
-        }
-        if (current.current.kind === 'safe' && reason === 'reload' && current.current.reason === 'crashes') {
+        if (current.current.kind === 'safe' && reason !== 'open' && current.current.reason === 'crashes') {
           // Crash-loop safe mode: a new build (Undo, Fix it, Reset) gets a fresh chance.
           HatchLauncher?.clearHomeCrashes();
         }
-        const app = evaluateBundle(HOME, code);
-        loadedKey.current = key;
-        tryBuild(app);
-        log.write('info', [`[hatch] home ${reason}: read+eval ${Date.now() - t0} ms (eval ${app.evalMs} ms, ${code.length} chars, build ${app.seq ?? '-'})`]);
+        await versions.offer({ code }, reason !== 'new build');
+        const cur = current.current;
+        log.write('info', [`[hatch] home ${reason}: ${Date.now() - t0} ms${cur.kind === 'ready' ? `, build ${cur.shown.app.seq ?? '-'} on screen (eval ${cur.shown.app.evalMs} ms)` : ''}, ${code.length} chars`]);
       } catch (e) {
         const text = errorText(e);
         log.write('error', [`[hatch] home ${reason} failed:`, e]);
         engine.reportRender(HOME, false, text);
         // A broken bundle never replaces a working one (SPEC 6.2).
-        if (reason === 'reload' && current.current.kind === 'ready') return;
+        if (current.current.kind === 'ready') return;
         goSafe('load', text);
       }
     },
-    [goSafe, log, tryBuild]
+    [goSafe, log, versions]
   );
 
   // Engine connection and default apps (home may be the first Hatch screen ever shown).
@@ -250,20 +220,12 @@ export default function HomeHost() {
     const crashed = current.current;
     if (crashed.kind === 'safe' && crashed.reason === 'crashes') engine.reportCrash(HOME, crashed.error ?? 'Home crashed twice within 30 seconds.');
     // New, changed or restored mini-apps: the home app refreshes its icons.
-    const offEngine = engine.onMessage((m) => {
-      if (m.appId !== HOME && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
-        emit('home:miniAppsChanged', m.appId ?? null);
-      }
-      // One request changed several apps (apps: [...]): the others changed too.
-      if ((m.type === 'done' || m.type === 'restored') && Array.isArray(m.apps)) {
-        for (const other of m.apps) if (other !== m.appId && other !== HOME) emit('home:miniAppsChanged', other);
-      }
-    });
+    watchMiniApps();
     if (HatchRuntime.hasAllFilesAccess()) {
       const engineFiles = HatchRuntime.installEngineFiles().catch(() => {});
       HatchRuntime.installDefaults().then(
         async (installed) => {
-          if (installed.includes(HOME)) load('reload');
+          if (installed.includes(HOME)) load('new build');
           // Built-in apps already here follow this APK (hatchd/src/defaults.mjs); a new
           // home bundle reloads through the bundle watcher.
           await engineFiles;
@@ -272,14 +234,10 @@ export default function HomeHost() {
         () => {}
       );
     }
-    // A received app was added (Nearby or a .hatch file): redraw.
-    const shareSub = HatchShare.addListener('onAppsChanged', (e) => emit('home:miniAppsChanged', e?.appId ?? null));
     // The owner chose to try a home screen someone sent (SPEC 6.5): hatchd swaps it in as one
     // change with Go back (hatchd also picks it up at its next start if this is missed).
     const homeSub = HatchShare.addListener('onHomeShared', () => engine.send({ type: 'applySharedHome' }));
     return () => {
-      offEngine();
-      shareSub.remove();
       homeSub.remove();
     };
   }, [load]);
@@ -288,14 +246,14 @@ export default function HomeHost() {
     if (current.current.kind !== 'safe' || current.current.reason !== 'crashes') load('open');
     HatchRuntime.watchBundle(HOME);
     const subs = [
-      HatchRuntime.addListener('onBundleChanged', (e) => e.appId === HOME && load('reload')),
-      HatchRuntime.addListener('onReloadRequest', (e) => e.appId === HOME && load('reload')),
+      HatchRuntime.addListener('onBundleChanged', (e) => e.appId === HOME && load('new build')),
+      HatchRuntime.addListener('onReloadRequest', (e) => e.appId === HOME && load('start again')),
     ];
-    const offs = [on('app:reload', (id: string) => id === HOME && load('reload')), registerSurface(HOME, onHomeError)];
+    const offs = [on('app:reload', (id: string) => id === HOME && load('start again')), registerSurface(HOME, onHomeError)];
     // Back to the front after granting files access in Settings.
     const appState = AppState.addEventListener('change', (s) => {
       if (s === 'active' && current.current.kind === 'safe' && current.current.reason === 'noAccess' && HatchRuntime.hasAllFilesAccess()) {
-        HatchRuntime.installDefaults().finally(() => load('reload'));
+        HatchRuntime.installDefaults().finally(() => load('start again'));
       }
     });
     return () => {
@@ -303,9 +261,10 @@ export default function HomeHost() {
       subs.forEach((s) => s.remove());
       offs.forEach((off) => off());
       appState.remove();
-      if (trial.current?.timer) clearTimeout(trial.current.timer);
+      versions.end();
+      releaseApp(HOME);
     };
-  }, [load, onHomeError]);
+  }, [load, onHomeError, versions]);
 
   // Back never leaves home: it closes the topmost thing (drawer, folder, menu).
   React.useEffect(() => {
@@ -321,25 +280,28 @@ export default function HomeHost() {
     };
   }, [menu]);
 
-  const safeActions = useSafeActions(() => load('reload'));
+  const safeActions = useSafeActions(() => load('start again'));
 
   // The fix landed (or home went back to before the update): load it again, even if no new bundle arrives.
   const fixState = fix?.state;
   React.useEffect(() => {
-    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'safe' && current.current.reason !== 'noAccess') load('reload');
+    if ((fixState === 'fixed' || fixState === 'reverted') && current.current.kind === 'safe' && current.current.reason !== 'noAccess') load('start again');
   }, [fixState, load]);
 
   let body: React.ReactNode = null;
   if (state.kind === 'ready') {
-    const C = state.app.Component;
+    const { app, epoch, swap } = state.shown;
+    const C = app.Component;
     body = (
-      <HomeErrorBoundary key={state.generation} onError={onHomeError}>
-        <C />
+      <HomeErrorBoundary key={epoch} onError={onHomeError}>
+        <KeepPlace keeper={versions.keeper} version={swap}>
+          <C />
+        </KeepPlace>
       </HomeErrorBoundary>
     );
   } else if (state.kind === 'safe' && state.reason !== 'noAccess' && showsFixing(fix)) {
     // Home broke after a Hatch update: the compiled Getting fixed screen (SPEC 3.3).
-    body = <GettingFixed item={fix} target="home" name="Home" onShippedHome={() => load('reload')} />;
+    body = <GettingFixed item={fix} target="home" name="Home" onShippedHome={() => load('start again')} />;
   } else if (state.kind === 'safe') {
     body = <SafeHome reason={state.reason} error={state.error} actions={safeActions} hasAccess={access} />;
   }
@@ -348,7 +310,12 @@ export default function HomeHost() {
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaProvider>
         <LiveTheme>
-          <View style={styles.fill}>
+          <View
+            style={styles.fill}
+            onTouchStart={() => noteBusy(HOME, 'touch', true)}
+            onTouchEnd={(e) => noteBusy(HOME, 'touch', e.nativeEvent.touches.length > 0)}
+            onTouchCancel={() => noteBusy(HOME, 'touch')}
+          >
             <HatchAppProvider appId={HOME}>
               <HatchBarProvider hidden={false}>{body}</HatchBarProvider>
             </HatchAppProvider>
@@ -364,6 +331,8 @@ export default function HomeHost() {
             <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
+          {/* The Hatch bubble over Android apps: its turns, Undo and look (bubble/BubbleBridge.tsx). */}
+          <BubbleBridge />
         </LiveTheme>
       </SafeAreaProvider>
     </GestureHandlerRootView>

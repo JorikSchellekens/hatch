@@ -1,5 +1,7 @@
 # Every string in Hatch
 
+The word "engine" is ours: people never see it (they see Hatch, or Termux where they have to install it).
+
 Engineering uses these keys and strings as written. Placeholders are in braces:
 `{name}` is an app's name, `{sender}` a person, `{phone}` a phone's name,
 `{time}` a clock time in the phone's format, `{count}` a number, `{query}` what
@@ -27,8 +29,8 @@ one main button.
 
 | Key | String |
 |---|---|
-| `onboarding.engine.title` | First, the Hatch engine |
-| `onboarding.engine.body` | It's the part that makes your apps. It's free and takes about a minute. |
+| `onboarding.engine.title` | First, one helper app |
+| `onboarding.engine.body` | It's called Termux, and it does the work when Hatch makes an app. It's free and takes about a minute. |
 | `onboarding.engine.button` | Get it |
 | `onboarding.engine.downloading` | Downloading… |
 | `onboarding.engine.install` | Tap Install, then come straight back. |
@@ -36,7 +38,7 @@ one main button.
 | `onboarding.engine.failed` | The download stopped. Check your internet and try again. |
 | `onboarding.engine.retry` | Try again |
 | `onboarding.engine.swap.title` | Let's swap one thing |
-| `onboarding.engine.swap.body` | This phone has an older Hatch engine from the Play Store. Hatch needs the newer one. |
+| `onboarding.engine.swap.body` | This phone has an older Termux from the Play Store. Hatch needs the newer one. |
 | `onboarding.engine.swap.step1` | Tap Uninstall on the next screen. |
 | `onboarding.engine.swap.step2` | Then come back and tap Get it. |
 | `onboarding.engine.swap.note` | Android may show it under another name. That's fine. |
@@ -46,18 +48,19 @@ one main button.
 
 | Key | String |
 |---|---|
-| `onboarding.setup.title` | Setting up the engine |
+| `onboarding.setup.title` | Getting Hatch ready |
 | `onboarding.setup.body` | This takes a minute or two. Stay on Wi-Fi if you can. |
 | `onboarding.setup.status.1` | Unpacking… |
 | `onboarding.setup.status.2` | Getting the tools… |
 | `onboarding.setup.status.3` | Teaching it to make apps… |
 | `onboarding.setup.status.4` | Almost there… |
 | `onboarding.setup.paste.title` | One quick step |
-| `onboarding.setup.paste.body` | Tap and hold, then Paste. Then come straight back. |
-| `onboarding.setup.paste.button` | Open it |
+| `onboarding.setup.paste.body` | Hatch copied a line for you. In Termux, tap and hold, choose Paste, then come back here. |
+| `onboarding.setup.paste.button` | Open Termux |
 | `onboarding.setup.paste.comeBack` | Done pasting? Come back to Hatch. |
 | `onboarding.setup.done` | Ready |
-| `onboarding.setup.stuck` | Setup got stuck. Let's try that again. |
+| `onboarding.setup.stuck` | Setup stopped |
+| `onboarding.setup.stuck.body` | Check you're online, then try again. |
 | `onboarding.setup.retry` | Try again |
 
 ### 2 and 3 with the built-in engine: Getting Hatch ready
@@ -79,7 +82,7 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.ready.failed.offline` | You're offline. Connect to the internet and try again. |
 | `onboarding.ready.failed.download` | The download stopped. Check your internet and try again. |
 | `onboarding.ready.failed.storage` | This phone is short on space. Free some up and try again. |
-| `onboarding.ready.failed.other` | Setup got stuck. Let's try that again. |
+| `onboarding.ready.failed.other` | Setup stopped. Check you're online, then try again. |
 | `onboarding.ready.retry` | Try again |
 | `onboarding.perms.restricted` | On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back. |
 | `onboarding.next` | Next |
@@ -94,7 +97,8 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.signin.button` | Sign in |
 | `onboarding.signin.copyCode` | Copy the code, then come back. |
 | `onboarding.signin.success` | You're in |
-| `onboarding.signin.failed` | That didn't go through. |
+| `onboarding.signin.again` | Open sign-in again |
+| `onboarding.signin.failed` | Claude didn't sign you in. Check you're online, then try again. |
 | `onboarding.signin.retry` | Try again |
 | `onboarding.signin.noPlan` | Hatch needs a Claude Pro or Max plan. |
 
@@ -103,6 +107,11 @@ only shown when Hatch falls back to the separate engine.
 | Key | String |
 |---|---|
 | `onboarding.perms.title` | A few permissions |
+| `safe.files.title` | Hatch needs your files |
+| `safe.files.body` | So it can keep your apps on this phone. |
+| `onboarding.perms.one` | One permission |
+| `onboarding.perms.one.button` | Allow |
+| `onboarding.perms.termux` | Let Hatch use Termux, so it can make your apps. |
 | `onboarding.perms.body` | So your apps can do more. You can change these any time in Settings. |
 | `onboarding.perms.button` | Allow everything |
 | `onboarding.perms.skip` | Not now |
@@ -116,7 +125,7 @@ only shown when Hatch falls back to the separate engine.
 | `onboarding.perms.files` | Files: so Hatch can keep your apps on this phone |
 | `onboarding.perms.install` | Install apps: so Hatch can update itself |
 | `onboarding.perms.sleep` | Never sleeping apps: so the phone doesn't pause Hatch |
-| `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch and the Hatch engine. |
+| `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch, and Termux if it is in the list. |
 | `onboarding.perms.itemDone` | |
 | `onboarding.perms.state.todo` | Not yet |
 | `onboarding.perms.state.working` | Waiting for you |
@@ -179,9 +188,10 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.engine.line` | Getting Hatch ready… |
 | `onboarding.engine.readyLine` | Hatch is ready |
 | `onboarding.engine.stuckLine` | Setup got stuck. Tap to try again. |
+| `onboarding.engine.offlineLine` | You're offline. Tap to try again. |
 | `onboarding.signin.waiting` | Getting Hatch ready first… |
 | `onboarding.files.title` | Your apps live on this phone |
-| `onboarding.files.body` | Hatch keeps them in a folder here. Allow it on the next screen, then come back. |
+| `onboarding.files.body` | Hatch keeps them in a folder here and can't work without it. Allow it on the next screen, then come back. |
 | `onboarding.files.button` | Allow |
 | `onboarding.bar.hold` | Hold to talk |
 | `onboarding.bar.orType` | or tap to type |
@@ -241,7 +251,8 @@ to the next setup step. "Close" ends the tour again from Settings.
 | `onboarding.yours.ask` | Apps ask before they use your places, calendar or notifications. |
 | `onboarding.yours.send` | Share an app with a link. Friends get your changes too. |
 | `onboarding.yours.updates` | Hatch updates itself, and your changes come along. |
-| `onboarding.yours.backup` | Back up to Google |
+| `onboarding.yours.backup` | Open Google's backup settings |
+| `onboarding.yours.backup.what` | Google can save Hatch's settings. It doesn't save your apps. |
 | `onboarding.extras.title` | A few more things |
 | `onboarding.extras.body` | Each one opens Android's own screen. Skip any you like. |
 | `onboarding.extras.button` | Allow these |
@@ -321,13 +332,14 @@ A mic sits in every text field Hatch owns. Tap it: the words go into the field a
 | `field.micNeeded` | Allow the microphone in Settings to talk. |
 | `field.unavailable` | Talking isn't set up on this phone. |
 
-### Choosing (when Hatch isn't sure where a request goes)
+### Choosing (a change reaches an app the person did not name)
 
 | Key | String |
 |---|---|
-| `bar.choose.question` | New app, or change your home screen? |
-| `bar.choose.newApp` | Make a new app |
-| `bar.choose.home` | Change my home screen |
+| `bar.choose.change` | Also change {name}? |
+| `bar.choose.remove` | Also remove {name}? |
+| `bar.choose.yes` | Yes |
+| `bar.choose.no` | No |
 
 ### Working: status lines
 
@@ -359,7 +371,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.slow` | This one is taking a bit longer… |
 | `bar.status.queued` | Next in line… |
 | `bar.status.queuedBusy` | Two apps are being made. Yours is next. |
-| `bar.status.waking` | Waking the Hatch engine… |
+| `bar.status.waking` | Waking Hatch up… |
 | `bar.status.checking` | Checking it over… |
 | `bar.status.tryingOut` | Trying your app out… |
 | `bar.status.polishing` | Polishing the details… |
@@ -375,6 +387,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.done` | Done |
 | `bar.done.newApp` | {name} is ready |
 | `bar.done.answer` | (Claude's one-line answer, for questions that change nothing) |
+| `bar.done.remembered` | Saved for all your apps: {preference} |
 | `bar.done.untested` | Done, but Hatch could not test this change first. (the smoke check could not run; Undo as usual) |
 | `bar.done.untestedToo` | {line}. Hatch could not test this change first. (the same, when Done already has its own line) |
 | `bar.done.removed` | Removed {name} (Claude removed an app when asked; several: "Removed Gym and Notes"; Undo brings it back) |
@@ -425,8 +438,12 @@ as the person named it.
 | `bar.away.interrupted` | {name} stopped halfway |
 | `bar.away.signin` | Sign in to finish {name} |
 | `bar.away.limit` | {name} is waiting for Claude |
+| `bar.held.ready` | Your change is ready (it waits while the person is scrolling, typing or in a dialog) |
+| `bar.held.show` | Show |
+| `bar.held.a11yShow` | Your change is ready. Show it now |
+| `bar.away.question` | {name} has a question |
 | `bar.away.open` | Open |
-| `bar.away.tryAgain` | Try again (puts the words back in the bar) |
+| `bar.away.tryAgain` | Try again (a new app: puts the words back in the bar; an Android app whose first copy failed: runs the change again) |
 | `bar.away.a11yOpen` | {line}. Open it |
 | `bar.away.dismiss` | Dismiss (accessibility action; a sideways or downward swipe on the pill does the same) |
 
@@ -492,8 +509,8 @@ as the person named it.
 | `bar.needs.limit` | Claude needs a break. Back at {time}. | Opens the detail below |
 | `bar.needs.limitNoTime` | Claude needs a break. Try again soon. | Opens the detail below |
 | `bar.needs.limit.detail` | You've used your Claude allowance for now. It refills at {time}. All your apps still work. | |
-| `bar.needs.noEngine` | Set up the Hatch engine to make changes | Opens engine setup |
-| `bar.needs.engineDown` | The Hatch engine isn't answering. Tap to restart it. | Restarts it |
+| `bar.needs.noEngine` | Finish setting up to make changes | Opens engine setup |
+| `bar.needs.engineDown` | Can't make changes now. Tap to fix it. | Restarts it |
 | `bar.needs.offline` | You're offline. Your apps still work, but changes need the internet. | |
 | `bar.needs.noPlan` | Hatch needs a Claude Pro or Max plan. | Opens sign-in |
 
@@ -573,6 +590,7 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.seeChange` | See this change (a11y label of a turn's picture: opens that change in Changes, never a Go back) |
 | `sheet.wentBack` | Back to how it was at {time}. |
 | `sheet.stop` | Stop |
+| `bar.choosing.stop` | Stop the change (under the answers, in the bar and the sheet) |
 | `sheet.failed.checks` | That change didn't work, so it was put back. Try saying it another way. |
 | `sheet.failed.limit` | Claude needed a break, so nothing happened. |
 | `sheet.failed.login` | Claude wasn't signed in, so nothing happened. |
@@ -675,6 +693,7 @@ Counts use "1 session" / "2 sessions", "1 time" / "2 times".
 | `crash.title` | {name} hit a snag |
 | `crash.body` | Your last change probably caused it. Undo it, or let Claude fix it. |
 | `crash.bodyNoUndo` | Let Claude take a look and fix it. |
+| `crash.bodyReceived` | Try again. If it keeps happening, ask whoever sent it for a new copy. |
 | `crash.undo` | Undo last change |
 | `crash.fix` | Fix it |
 | `crash.close` | Close |
@@ -711,22 +730,28 @@ line saying what it keeps. No confirm dialogs: Undo covers them.
 | `rescue.undo` | Undo the last home change |
 | `rescue.undo.keeps` | Takes back: {change} |
 | `rescue.undo.none` | No home changes to undo. |
+| `rescue.undo.looking` | Looking for your last change… |
+| `rescue.undo.unknown` | Hatch can't read your changes right now. |
 | `rescue.resetHome` | Reset home screen |
-| `rescue.resetHome.keeps` | Back to how Hatch shipped it. Your apps and their data stay. Undo brings yours back. |
+| `rescue.resetHome.keeps` | Back to how it first looked. Your apps and their data stay. Undo brings yours back. |
+| `rescue.resetHome.noUndo` | Back to how it first looked. Your apps and their data stay. Right now this can't be undone. |
 | `rescue.resetLook` | Reset the look |
 | `rescue.resetLook.keeps` | Colours, corners and text size back to normal. Your apps stay as they are. |
+| `rescue.resetLook.noUndo` | Colours, corners and text size back to normal. Right now this can't be undone. |
 | `rescue.androidHome` | Use Android's home screen for now |
 | `rescue.androidHome.keeps` | Hatch and your apps stay. Pick Hatch there again when you want it back. |
 | `rescue.addTile` | Put Hatch rescue in quick settings |
 | `rescue.addTile.keeps` | Opens this screen from the pull-down, even if home goes blank. |
 | `rescue.addTile.hint` | Pull down twice, tap the pencil, then drag Hatch rescue in. |
 | `rescue.close` | Close |
-| `rescue.working` | Working… |
+| `rescue.working.undo` | Undoing your last change… |
+| `rescue.working.resetHome` | Resetting your home screen… |
+| `rescue.working.resetLook` | Resetting the look… |
 | `rescue.done.undo` | Your home screen is back. |
 | `rescue.done.resetHome` | Home is reset. Undo is at the top if you want yours back. |
-| `rescue.done.resetHomeOffline` | Home is reset. The engine was off, so this reset can't be undone. |
+| `rescue.done.resetHomeOffline` | Home is reset. Hatch couldn't save the old one first, so this can't be undone. |
 | `rescue.done.resetLook` | The look is back to normal. |
-| `rescue.done.resetLookOffline` | The look is back to normal. The engine was off, so this can't be undone. |
+| `rescue.done.resetLookOffline` | The look is back to normal. Hatch couldn't save the old one first, so this can't be undone. |
 | `rescue.undoLook` | Undo |
 | `rescue.failed` | That didn't work. Try again, or use Android's home screen for now. |
 
@@ -778,7 +803,7 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `fixing.tryAgain` | Try again |
 | `fixing.goBack` | Go back to before the update |
 | `fixing.actionFailed` | That didn't work. Try again, or open Rescue. |
-| `fixing.shippedHome` | Use the shipped home for now |
+| `fixing.shippedHome` | Use the original home for now |
 | `fixing.rescue` | Rescue |
 | `fixing.openApp` | Open an app |
 | `fixing.close` | Close |
@@ -791,6 +816,53 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 |---|---|
 | `home.menu.shortcuts` | Shortcuts |
 | `home.menu.appInfo` | App info |
+| `home.menu.redoCopy` | Update your copy |
+| `home.menu.backToOriginal` | Back to the original |
+| `home.copy.reverted` | Back to the original {name}. Android asks whether to remove your copy. |
+| `home.copy.redo` | {name} was updated. Make these changes again: (the earlier requests, one per line) |
+| `copy.refused.title` | Hatch can't change {name} (a menu row, off, with the reason below it) |
+| `copy.first.title` | Changing {name} |
+| `copy.first.body` | Hatch makes your own version of {name} on this phone. It starts fresh, so you'll sign in again. Android asks once to install it. The original stays, and you can go back to it any time. |
+| `copy.first.ok` | Change it |
+| `bar.status.copyBuild` | Getting {name} ready… |
+| `bar.status.fixing` | Fixing a small problem… |
+| `copy.install` | Android asks once to install it |
+| `copy.asks.title` | This change lets {name}: {list} |
+| `copy.asks.yes` | Allow and change |
+| `copy.asks.no` | Don't change |
+| `bar.error.notInstalled` | Android didn't install it. Your app is as it was. |
+| `bar.error.installFailed` | Android couldn't install it. Your app is as it was. |
+| `bar.error.undoFirst` | This was the first change. To undo it, hold {name} and choose Back to the original. |
+| `copy.voice.unavailable` | Voice input is unavailable. You can type here. |
+| `copy.ready.title` | {name} is ready (first install only; Android's confirm opens from it) |
+| `copy.ready.body` | Tap to install it. |
+| `copy.channel` | App copies |
+| `settings.copies` | App copies |
+| `settings.copies.active` | Your copy is in use. Tap to go back to the original. |
+| `settings.copies.inactive` | Not in use. Tap to remove it. |
+| `settings.bubble` | Hatch bubble |
+| `settings.bubble.body` | A small bubble over your Android apps. Tap it to change the app you're in. |
+| `settings.bubble.explain.title` | The Hatch bubble |
+| `settings.bubble.explain.body` | Hatch shows a small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps. |
+| `settings.bubble.explain.asks` | Android asks you for two things first, in its Settings: Display over other apps, so the bubble can show, and Usage access, so Hatch knows which app you're in. Hatch only learns which app is open, never what is on the screen. |
+| `settings.bubble.explain.ok` | Turn it on |
+| `settings.bubble.overlay` | Allow Display over other apps |
+| `settings.bubble.overlay.body` | So the bubble can show over your apps. Find Hatch and turn it on. |
+| `settings.bubble.usage` | Allow Usage access |
+| `settings.bubble.usage.body` | So Hatch knows which app you're in. Find Hatch and turn it on. |
+| `settings.bubble.hidden` | Hidden on {n} apps. Tap to show it on every app again. |
+| `bubble.a11y.working` | Hatch is changing this app |
+| `bubble.a11y.needs` | Hatch has a question about this change |
+| `bubble.needsEngine` | Hatch can't change Android apps on this phone. |
+| `bubble.menu.hideHere` | Hide the bubble on {name} |
+| `bubble.menu.off` | Turn the bubble off |
+| `bubble.menu.offNote` | You can turn it on again in Home settings. |
+| `assist.noApp` | Open an app first, then ask. |
+| `settings.assistant` | Use Hatch as your assistant |
+| `settings.assistant.body` | Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open. |
+| `common.notNow` | Not now |
+| `common.cancel` | Cancel |
+| `common.ok` | OK |
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |
@@ -800,6 +872,7 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `home.menu.noUpdates` | No longer updated |
 | `home.menu.history` | History |
 | `home.menu.delete` | Delete |
+| `home.menu.removeFromHome` | Remove from Home |
 | `home.menu.from` | From {sender} |
 | `home.delete.title` | Delete {name}? |
 | `home.delete.body` | It's removed from this phone. |
@@ -1100,28 +1173,31 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `settings.claude.signedIn` | Signed in |
 | `settings.claude.signIn` | Sign in to Claude |
 | `settings.claude.signOut` | Sign out |
-| `settings.engine` | Hatch engine |
+| `settings.engine` | Hatch |
 | `settings.engine.running` | Running |
 | `settings.engine.asleep` | Asleep |
-| `settings.engine.restart` | Restart the engine |
+| `settings.engine.restart` | Restart Hatch |
 | `settings.about` | About |
 | `settings.about.version` | Version {version} |
 | `settings.about.check` | Check for update |
 | `settings.developer` | Developer |
-| `settings.developer.engine` | Engine |
-| `settings.developer.engine.v2` | Inside Hatch (v2) |
-| `settings.developer.engine.termux` | Termux |
-| `settings.developer.engine.fellBack` | Termux (v2 did not start on this phone) |
+| `settings.developer.engine` | How Hatch runs |
+| `settings.developer.engine.v2` | By itself |
+| `settings.developer.engine.termux` | With Termux |
+| `settings.developer.engine.fellBack` | With Termux (Hatch could not run by itself on this phone) |
+| `settings.developer.fallback.title` | Hatch can't run by itself here yet |
+| `settings.developer.fallback.body` | It uses Termux instead, and tries again after an update or a restart of the phone. When that works, you sign in to Claude once more. Your apps and their data stay. |
+| `settings.developer.fallback.send` | Share the reason |
 | `settings.developer.claude` | Claude Code {version} |
 | `settings.licences` | Open source licences |
-| `settings.licences.body` | The open source parts of the Hatch engine |
+| `settings.licences.body` | The open source parts of Hatch |
 | `settings.licences.source` | Source: {link} |
 | `settings.about.upToDate` | Up to date |
 | `settings.about.available` | A new Hatch is ready |
 | `settings.about.install` | Download and install |
 | `settings.about.downloading` | Downloading… |
 | `settings.dev` | Developer |
-| `settings.dev.openEngine` | Open the Hatch engine |
+| `settings.dev.openEngine` | Open Termux |
 | `settings.dev.appsFolder` | Open apps folder |
 | `settings.dev.logs` | App logs |
 | `settings.dev.steps` | Show every step Claude takes |
@@ -1142,6 +1218,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.needs.interrupted` | It stopped before it was done. Ask again to finish it. |
 | `notify.needs.signin` | Sign in to Claude to finish it. |
 | `notify.needs.limit` | Claude needs a break. Ask again a bit later. |
+| `notify.needs.question` | It has a question for you. |
 | `notify.changes.channel` | Ready and needs you (quiet: no sound, no pop-up) |
 | `notify.working` | The working line while Claude works ("Making Tip Splitter…", "Changing Tip Splitter…", "2 changes working…"), silent and ongoing |
 | `notify.limitBack.title` | Claude is back |
@@ -1174,7 +1251,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.expired.body` | Its time was up. Bring it back from Recently removed. |
 | `notify.auto.claudeLimit` | Skipped: Claude already ran 3 times today |
 | `notify.auto.claudeFailed` | Claude couldn't change {app} this time |
-| `notify.auto.claudeOff` | Claude couldn't start, Hatch's engine is off |
+| `notify.auto.claudeOff` | Claude couldn't start |
 | `notify.auto.undone` | Undone |
 | `notify.auto.undoFailed` | Couldn't undo, try in Changes |
 | `ask.thing.auto` | running things in the background |
@@ -1209,10 +1286,13 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `automations.places.saveHere` | Save where I am |
 | `automations.places.name` | Name |
 | `automations.places.save` | Save |
+| `automations.places.removed` | {name} removed |
+| `automations.places.undo` | Undo |
 | `automations.places.noLocation` | Hatch needs your location to save a place |
 | `automations.setup.title` | Some automations need a setting |
 | `automations.setup.open` | Open |
-| `automations.manageNo` | Allow Automations to see your automations to use it. |
+| `automations.manageNo.title` | Automations needs your OK |
+| `automations.manageNo` | Then it can show, switch and run what your apps do by themselves. |
 | `automations.tryAgain` | Try again |
 | `automations.need.*` | Let Hatch show notifications / Let Hatch read notifications, for rules on other apps and music / Allow location all the time, for places / Allow location, for Wi-Fi names and sunrise / Allow usage access, so opening an app anywhere counts / Allow alarms, so timed ones run on the minute / Allow Do Not Disturb access / Allow calendar, for event rules / Allow nearby devices, for Bluetooth names / Allow photos, for rules on new screenshots |
 | `automations.run.*` | Didn't run: not {state} / Didn't run: waiting for your OK / Skipped: it just ran / Skipped: ran too often this hour / Missed: the phone was off / Turned off from the notification / {what it did} (run by hand) |

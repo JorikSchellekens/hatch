@@ -25,7 +25,8 @@ export type Turn = {
   commit: string | null;
   error: string | null;
   needs: { kind: 'login' | 'limit'; resetsAt?: number | null } | null;
-  choose: { question: string; options: { pick: string; label: string }[] } | null;
+  /** Hatch asks before it goes on ("Also change Home?"); answer() sends the pick. */
+  choose: { ask: string; question: string; options: { pick: string; label: string }[] } | null;
   /** The turn's steps so far, collapsed into plain lines by hatchd (for the sheet). */
   steps: string[];
   /** Auto-fix is running: calm Working, never red (INTERACTION 4.12). */
@@ -192,7 +193,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.26';
+export const HATCHD_VERSION = '0.8.70';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -269,8 +270,14 @@ function closeApps(ids: unknown) {
   }
 }
 
-function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[]; style?: string }) {
-  if (!m.requestId || state.turns.some((t) => t.requestId === m.requestId)) return;
+function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; name?: string | null; text?: string; status?: string; summary?: string; steps?: string[]; style?: string; choose?: Turn['choose'] }) {
+  const asking: Partial<Turn> = m.choose ? { phase: 'choosing', choose: m.choose } : {};
+  if (!m.requestId) return;
+  if (state.turns.some((t) => t.requestId === m.requestId)) {
+    // Asked or answered while this client was away.
+    updateTurn(m.requestId, (t) => (m.choose ? asking : t.phase === 'choosing' ? { phase: 'working', choose: null } : {}));
+    return;
+  }
   addTurn({
     ...localTurn(m.requestId, m.text ?? '', '__remote__'),
     appId: m.appId,
@@ -279,6 +286,7 @@ function adopt(m: { requestId: string; appId: string | null; isNew?: boolean; na
     status: m.status || m.summary || STATUS_START,
     steps: m.steps ?? [],
     remote: true,
+    ...asking,
     style: m.style === 'chat' || m.style === 'dispatch' ? m.style : null,
   });
 }
@@ -302,6 +310,9 @@ function updateTurn(requestId: string, patch: Partial<Turn> | ((t: Turn) => Part
   });
   if (changed) set({ turns });
 }
+
+/** A change to this app is running, waiting in line or waiting for an answer, here or in another window. */
+export const changing = (appId: string) => state.turns.some((t) => (t.appId ?? t.from) === appId && (t.phase === 'working' || t.phase === 'choosing' || t.phase === 'needs')) || state.appStatus.some((e) => e.appId === appId && e.state !== 'ready');
 
 export function getState() {
   return state;
@@ -333,6 +344,17 @@ export function send(msg: object) {
   }
 }
 
+/** Asked here, but the engine has not been reached yet: it goes out as soon as it answers. */
+export const unsent = (requestId: string) => queue.some((q: any) => q?.requestId === requestId);
+
+/**
+ * The first sign of a request (the bar or its text field was touched): hatchd starts
+ * Claude for it now. Never queued: without hatchd the request itself starts everything.
+ */
+export function warm(appId: string | null, chat = false) {
+  if (ws && ws.readyState === 1 && state.connected && !(appId && isAndroidApp(appId))) ws.send(JSON.stringify({ type: 'warm', appId, ...(chat ? { chat } : null) }));
+}
+
 let lastBoot: string | null = null;
 
 /**
@@ -351,7 +373,9 @@ function endCutOffTurns(m: { boot?: string; turns?: { requestId: string }[]; end
   const ended = new Map((m.ended ?? []).map((e) => [e.requestId, e]));
   const waiting = new Set(queue.map((q: any) => q?.requestId).filter(Boolean));
   for (const t of state.turns) {
-    if (t.phase !== 'working' || t.kind === 'action' || running.has(t.requestId) || waiting.has(t.requestId)) continue;
+    if ((t.phase !== 'working' && t.phase !== 'choosing') || t.kind === 'action' || running.has(t.requestId) || waiting.has(t.requestId)) continue;
+    // A change to an Android app this window runs: it goes on here and is claimed again (runtime/androidTurn.ts).
+    if (isAndroidApp(t.appId) && !t.remote) continue;
     const e = ended.get(t.requestId);
     if (e?.commit) {
       updateTurn(t.requestId, { phase: 'done', fixing: false, commit: e.commit, appId: e.appId ?? t.appId });
@@ -489,7 +513,10 @@ function handle(m: any) {
       if (m.kind === 'login') set({ loggedIn: false });
       return id && updateTurn(id, { phase: 'needs', needs: { kind: m.kind, resetsAt: m.detail?.resetsAt ?? null } });
     case 'choose':
-      return id && updateTurn(id, { phase: 'choosing', choose: { question: m.question, options: m.options } });
+      return id && updateTurn(id, { phase: 'choosing', choose: { ask: m.ask, question: m.question, options: m.options } });
+    case 'chosen':
+      // Answered (in any window), timed out, or stopped.
+      return id && updateTurn(id, (t) => (t.choose?.ask === m.ask ? { phase: 'working', choose: null } : {}));
     case 'action':
       // "add a glass": hatchd matched an app's action; run it here, without opening the app (SPEC 6.8).
       if (!id || !state.turns.some((t) => t.requestId === id)) return;
@@ -586,7 +613,11 @@ export function connect() {
   if (!engineStarted) {
     engineStarted = true;
     // Hatch starts its engine at launch; when it reports ready, connect at once.
+    let was = hatchEngine.status().engine;
     hatchEngine.onStatus((s) => {
+      // The built-in engine was tried again and gave up: Termux's was stopped for it.
+      if (was === 'v2' && s.engine === 'termux') startEngine(false);
+      was = s.engine;
       if (s.phase === 'ready') connectNow();
     });
     try {
@@ -595,6 +626,8 @@ export function connect() {
       });
     } catch {}
     startEngine(false);
+    // On Termux: the native side looks whether to try the built-in engine again (EngineRetry.kt).
+    if (was === 'termux') void hatchEngine.start().catch(() => {});
   }
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   if (reconnectTimer) return;
@@ -730,11 +763,20 @@ export function askChat(appId: string, text: string, from: string | null, sid?: 
   return requestId;
 }
 
-export function ask(text: string, from: string | null, pick?: 'new' | 'home', reuseId?: string, target?: PointTarget | null): string {
-  const requestId = reuseId ?? newRequestId();
+export function ask(text: string, from: string | null, pick?: 'new', target?: PointTarget | null): string {
+  const requestId = newRequestId();
   addTurn(localTurn(requestId, text, from));
   send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined });
   return requestId;
+}
+
+/** The person's answer to a question a running turn asked (Turn.choose). */
+export function answer(turn: Turn, pick: string) {
+  // An Android change's question goes back to the window running it.
+  if (isAndroidApp(turn.appId)) {
+    updateTurn(turn.requestId, { phase: 'working', choose: null });
+    send({ type: 'androidTurn', op: 'choice', requestId: turn.requestId, pick });
+  } else if (turn.choose) send({ type: 'answer', requestId: turn.requestId, ask: turn.choose.ask, pick });
 }
 
 /**
@@ -744,6 +786,7 @@ export function ask(text: string, from: string | null, pick?: 'new' | 'home', re
  */
 export function retryTurn(turn: Turn): string {
   dismiss(turn.requestId);
+  if (isAndroidApp(turn.appId) && androidHandlers) return androidHandlers.retry(turn) ?? turn.requestId;
   if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null);
   return ask(turn.text, turn.from);
 }
@@ -774,6 +817,11 @@ export function restoreTo(appId: string, commit: string, opts?: { from?: string 
   return requestId;
 }
 
+/** An Undo or Go back of this app is running, or just ended: its new version is an older one. */
+export function goingBack(appId: string): boolean {
+  return state.turns.some((t) => t.appId === appId && t.reverse && Date.now() - t.t < 20_000);
+}
+
 /** Sends `msg` and resolves with the next reply matching `match` (null after `ms`). */
 export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8000): Promise<T | null> {
   return new Promise((resolve) => {
@@ -791,7 +839,18 @@ export function request<T = any>(msg: object, match: (m: any) => boolean, ms = 8
   });
 }
 
-/** The app's chat; with a window, only that conversation's turns (start..end, ms). */
+export async function editApkCopy(id: string, text: string, buildError?: string, turn?: string) {
+  const requestId = `${id}:${buildError ? 'repair' : 'edit'}`;
+  const result = await request<{ answer?: string; changed?: boolean; error?: string }>(
+    { type: 'editApkCopy', id, text, requestId, buildError, turn },
+    (m) => m.type === 'apkCopyEdited' && m.requestId === requestId,
+    210_000,
+  );
+  if (!result) throw new Error('Hatch didn’t hear back from Claude. Try again.');
+  if (result.error) throw new Error(result.error);
+  return { answer: result.answer ?? '', changed: result.changed === true };
+}
+
 /**
  * One app's chat. window: the turns between start and end. sid: one conversation by its
  * session, or "current" for the app's conversation now (the window is the fallback for an
@@ -912,9 +971,76 @@ export function cancel(requestId: string) {
   send({ type: 'cancel', requestId });
 }
 
+// ---- changes to ordinary Android apps (hatchd androidTurns.mjs) ------------
+// The window that asked runs the job (runtime/androidTurn.ts) and reports each
+// step; hatchd turns them into the same messages as any turn, so the bar,
+// the sheet, Stop, Done, the away line and the icon ring work as for Hatch apps.
+
+export const ANDROID_PREFIX = 'android:';
+export const androidAppId = (pkg: string) => `${ANDROID_PREFIX}${pkg}`;
+export const isAndroidApp = (appId: string | null | undefined): appId is string => typeof appId === 'string' && appId.startsWith(ANDROID_PREFIX);
+export const androidPackage = (appId: string) => appId.slice(ANDROID_PREFIX.length);
+
+type AndroidHandlers = {
+  /** Try again: the same request again. */
+  retry(turn: Pick<Turn, 'appId' | 'name' | 'text' | 'from'>): string | null;
+  /** Undo: put back the version before this change. Null when there is none. */
+  undo(turn: Turn, doneText?: string): string | null;
+};
+let androidHandlers: AndroidHandlers | null = null;
+/** Installed by the window that can run Android app changes (home). */
+export function setAndroidHandlers(h: AndroidHandlers | null) {
+  androidHandlers = h;
+}
+/**
+ * Try again from a failed first copy's line (no copy to open): the words asked last time,
+ * as a new turn shown on home's bar. Null when this window can't run it.
+ */
+export function retryAndroidApp(appId: string, name: string, text: string): string | null {
+  if (!isAndroidApp(appId) || !androidHandlers || !text.trim()) return null;
+  dismissStatus(appId);
+  return androidHandlers.retry({ appId, name, text, from: null });
+}
+
+export function canUndoAndroid(): boolean {
+  return androidHandlers !== null;
+}
+
+/** A change to an Android app starts: the bar of `from` (null: home) shows it like any turn. */
+export function startAndroidTurn(pkg: string, name: string, text: string, from: string | null, summary: string, opts?: { reverse?: boolean; doneText?: string }): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, text, from), appId: androidAppId(pkg), name, status: summary, ...(opts?.reverse ? { kind: 'undo' as const, reverse: true, doneText: opts.doneText ?? null } : null) });
+  send({ type: 'androidTurn', op: 'start', requestId, pkg, name, text, summary, undo: opts?.reverse });
+  return requestId;
+}
+
+/** Re-sent after a reconnect, so hatchd knows this window still runs it. */
+export function reclaimAndroidTurn(requestId: string, pkg: string, name: string, text: string, summary: string) {
+  send({ type: 'androidTurn', op: 'start', requestId, pkg, name, text, summary });
+}
+
+export function androidStep(requestId: string, summary: string, detached = false) {
+  send({ type: 'androidTurn', op: 'step', requestId, summary, ...(detached ? { detached: true } : null) });
+}
+
+export function androidChoose(requestId: string, question: string, options: { pick: string; label: string }[]) {
+  send({ type: 'androidTurn', op: 'choose', requestId, question, options });
+}
+
+/** code: why it failed, for the journal. retry: a first copy failed (no copy to open); its line offers Try again instead of Open. */
+export function androidEnd(requestId: string, end: { pkg?: string; name?: string; text?: string; commit?: string | null; answer?: string; error?: string; code?: string; why?: 'checks' | null; stopped?: boolean; retry?: boolean }) {
+  if (end.error) send({ type: 'androidTurn', op: 'error', requestId, pkg: end.pkg, name: end.name, text: end.text, message: end.error, code: end.code, why: end.why ?? null, ...(end.retry ? { retry: true } : null) });
+  else send({ type: 'androidTurn', op: 'done', requestId, pkg: end.pkg, name: end.name, text: end.text, commit: end.commit ?? null, answer: end.answer ?? '', stopped: end.stopped === true });
+}
+
 /** Undo = restore the app to the commit before this turn's commit. Runs as a reverse turn. */
 export function undo(turn: Turn, doneText?: string): string | null {
   if (turn.kind === 'action') return undoAction(turn, doneText);
+  if (isAndroidApp(turn.appId)) {
+    if (!turn.commit || !androidHandlers) return null;
+    dismiss(turn.requestId);
+    return androidHandlers.undo(turn, doneText);
+  }
   if (!turn.appId || !turn.commit) return null;
   dismiss(turn.requestId);
   return restoreTo(turn.appId, `${turn.commit}^`, { from: turn.remote ? turn.appId : turn.from, kind: 'undo', doneText });
@@ -1007,8 +1133,9 @@ export function appClosed(appId: string) {
  * the build number from the bundle's "// hatch-bundle <seq>" first line, so
  * hatchd can ignore a late report about an older build.
  */
-export function reportRender(appId: string, ok: boolean, error?: string, seq?: number | null) {
-  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined }));
+/** `held`: the build is ready but waits for a calm moment (runtime/versions.ts), so it was not drawn yet; `waitedMs`: how long it did. */
+export function reportRender(appId: string, ok: boolean, error?: string, seq?: number | null, held?: boolean, waitedMs?: number) {
+  if (ws && ws.readyState === 1 && state.connected) ws.send(JSON.stringify({ type: 'rendered', appId, ok, error, seq: seq ?? undefined, held, waitedMs }));
 }
 
 function pickUpdateFix(m: any): UpdateFix {

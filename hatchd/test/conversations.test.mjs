@@ -34,3 +34,16 @@ test('a changed chat shows at once; marking one running does not stick', () => {
   fs.writeFileSync(path.join(root, 'apps', 'notes', 'app.json'), JSON.stringify({ id: 'notes', name: 'To do' }));
   expect(apps.conversations({}).map((c) => c.name)).toEqual(['To do']);
 });
+
+test('a conversation this engine does not have starts fresh under its id', () => {
+  const sid = '11111111-2222-4333-8444-555555555555';
+  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude');
+  write('moved', []);
+  apps.saveSession('moved', { sessionId: sid, started: true });
+  expect(apps.session('moved')).toEqual({ sessionId: sid, started: false });
+
+  const dir = path.join(root, 'claude', 'projects', apps.projectKey(path.join(root, 'apps', 'moved')));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), '{}\n');
+  expect(apps.session('moved')).toEqual({ sessionId: sid, started: true });
+});

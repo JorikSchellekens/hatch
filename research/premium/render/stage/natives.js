@@ -1,0 +1,87 @@
+// The phone the stage pretends to be: plain app names, drawn icons, no real person's data.
+// The scene comes from the page address (#{json}); see screens.mjs.
+const scene = (globalThis.__SCENE = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'));
+const APPS = [['Phone', 'phone', '#1E8E5A', 'com.android.dialer'], ['Messages', 'message-text', '#2F6FED', 'com.android.mms'], ['Browser', 'compass', '#E9622B', 'org.mozilla.firefox'], ['Camera', 'camera', '#3A3D46', 'com.android.camera2'], ['Mail', 'email', '#D6453D', 'com.google.android.gm'], ['Maps', 'map-marker', '#2A9D8F', 'com.google.android.apps.maps'], ['Photos', 'image-multiple', '#B05BD6', 'com.google.android.apps.photos'], ['App store', 'shopping', '#1C7FD1', 'com.android.vending'], ['Audiobooks', 'headphones', '#7A4FD0'], ['Authenticator', 'shield-key', '#37474F'], ['Banking', 'bank', '#0F766E'], ['Books', 'book-open-variant', '#C2571A'], ['Calculator', 'calculator', '#455A64'], ['Calendar', 'calendar', '#3367D6'], ['Clock', 'clock-outline', '#2B2F3A'], ['Contacts', 'account', '#8E6C3A'], ['Files', 'folder', '#E0A100'], ['Fitness', 'run', '#E5484D'], ['Gallery', 'image', '#D6409F'], ['Journal', 'notebook', '#6E56CF'], ['Keep fit with friends at the community pool', 'swim', '#0091FF'], ['Music', 'music', '#E54666'], ['News', 'newspaper', '#52525B'], ['Notes', 'note-text', '#F5A524'], ['Podcasts', 'podcast', '#8E4EC6'], ['Recipes', 'silverware-fork-knife', '#30A46C'], ['Recorder', 'microphone', '#CD2B31'], ['Settings', 'cog', '#687076'], ['Trains', 'train', '#005A9C'], ['Translate', 'translate', '#3E63DD'], ['Video', 'play-box', '#CA3214'], ['Wallet', 'wallet', '#11181C'], ['Weather', 'weather-partly-cloudy', '#3B9EFF']].map(([label, glyph, color, pkg]) => ({ label, glyph, color, pkg: pkg || `app.example.${label.toLowerCase().replace(/[^a-z]/g, '').slice(0, 20)}` }));
+if (scene.many) for (let i = 0; i < scene.many; i++) { const w = ['Atlas', 'Beacon', 'Cedar', 'Delta', 'Ember', 'Fable', 'Grove', 'Harbour', 'Iris', 'Juniper', 'Kite', 'Lumen', 'Meadow', 'Nimbus', 'Orbit', 'Pebble', 'Quill', 'Ripple', 'Slate', 'Tempo', 'Umber', 'Violet', 'Willow', 'Yonder', 'Zephyr'][i % 25]; APPS.push({ label: `${w} ${1 + Math.floor(i / 25)}`, glyph: 'circle-outline', color: `hsl(${(i * 47) % 360} 45% 45%)`, pkg: `app.extra.a${i}` }); }
+const key = (a) => `${a.pkg}/.Main#0`;
+export const keyOf = (label) => key(APPS.find((a) => a.label === label));
+const MINIS = globalThis.__MINIS || {};
+const miniList = (scene.minis ?? ['swapshop', 'automations', 'trip-split', 'shopping-list']).map((id) => ({ id, manifest: JSON.stringify(scene.names?.[id] ? { ...MINIS[id].app, name: scene.names[id] } : MINIS[id].app), hasBundle: true, received: false, iconStamp: '1' }));
+async function androidIcon(pkg) {
+  const a = APPS.find((x) => x.pkg === pkg);
+  if (!a) return null;
+  await document.fonts.load("96px MaterialCommunityIcons", 'x');
+  const c = document.createElement('canvas'); c.width = c.height = 168;
+  const g = c.getContext('2d');
+  g.fillStyle = a.color; g.beginPath(); g.arc(84, 84, 84, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.font = "84px MaterialCommunityIcons"; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String.fromCodePoint(globalThis.__MCI[a.glyph]), 84, 86);
+  return c.toDataURL();
+}
+const L0 = { x: 0, y: 0 };
+const layout = scene.layout === null ? null : scene.layout ?? {
+  version: 1, dock: ['Phone', 'Messages', 'Browser', 'Camera'].map((l) => ({ type: 'app', key: keyOf(l) })),
+  pages: [{ items: [
+    ...miniList.slice(0, 4).map((m, x) => ({ ...L0, type: 'mini', id: m.id, x, y: 2 })),
+    { type: 'app', key: keyOf('Mail'), x: 0, y: 3 }, { type: 'app', key: keyOf('Maps'), x: 1, y: 3 }, { type: 'app', key: keyOf('Photos'), x: 2, y: 3 },
+    { type: 'folder', id: 'f1', name: 'Listening', x: 3, y: 3, items: ['Music', 'Podcasts', 'Audiobooks'].map((l) => ({ type: 'app', key: keyOf(l) })) },
+    { type: 'app', key: keyOf('Calendar'), x: 0, y: 4 }, { type: 'app', key: keyOf('Notes'), x: 1, y: 4 }, { type: 'app', key: keyOf('Keep fit with friends at the community pool'), x: 2, y: 4 }, { type: 'app', key: keyOf('Settings'), x: 3, y: 4 },
+  ] }, { items: [{ type: 'app', key: keyOf('Weather'), x: 0, y: 4 }] }],
+  grid: { columns: 4, rows: 5, iconSize: 56, labels: true, shape: 'system', themedIcons: false, iconPack: null },
+  glance: true, addNewApps: false, hidden: [], known: [...APPS.map(key), ...miniList.map((m) => `mini:${m.id}`)],
+};
+// Rules for Automations: scene.rules (none, many, denied), scene.needs, scene.places.
+const T0 = Date.now();
+const rule = (key, app, appName, name, when, o = {}) => ({ key, id: key, app, appName, name, when, do: [], on: true, missing: [], access: [], source: 'code', next: null, ...o });
+const RULES = [
+  rule('r1', 'water', 'Water', 'Drink reminder', { type: 'interval', minutes: 120 }, { next: T0 + 36e5 }),
+  rule('r2', 'water', 'Water', 'Evening summary', { type: 'time', at: '18:00' }, { on: false }),
+  rule('r3', 'shopping-list', 'Shopping List', 'Show the list when I get to the supermarket on the corner of the long road', { type: 'place', place: 'Supermarket', on: 'arrive' }, { access: ['backgroundLocation'] }),
+  rule('r4', 'shopping-list', 'Shopping List', 'Read the list out loud', { type: 'charging', on: true }, { missing: ['notifications'] }),
+];
+const ruleList = () => { if (scene.rules === 'denied') throw new Error('not allowed'); return JSON.stringify(scene.rules === 'none' ? [] : scene.rules === 'many' ? Array.from({ length: 60 }, (_, i) => ({ ...RULES[i % 4], key: `k${i}`, appName: `App ${Math.floor(i / 6) + 1}` })) : RULES); };
+const RUNS = scene.rules === 'none' ? [] : [{ t: T0 - 26 * 36e5, key: 'r1', ok: false, error: 'x' }, { t: T0 - 5 * 36e5, key: 'r1', skipped: 'cooldown' }, { t: T0 - 2 * 36e5, key: 'r1', ok: true, steps: [{ type: 'notify', ok: true }] }];
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+globalThis.__NATIVE = {
+  HatchLauncher: {
+    listApps: async () => APPS.map((a) => ({ key: key(a), package: a.pkg, activity: '.Main', label: a.label, user: 0, work: false, paused: false, category: null, suspended: false, system: false, installed: 1, hatch: false })),
+    icon: androidIcon, notificationCounts: () => ({ 'com.android.mms': 2 }), hasNotificationAccess: () => !scene.noDots, media: () => null, battery: () => ({ level: 0.82, charging: false, full: false }),
+    nextAlarm: () => new Date(2026, 11, 19, 7, 30).getTime(), wallpaperColors: () => ({ primary: scene.seed ?? '#3C6E71', secondary: null, tertiary: null, supportsDarkText: !!scene.paleWall, supportsDarkTheme: true, dark, palette: null }),
+    readHomeFile: async (n) => (n === 'layout.json' && layout ? JSON.stringify(layout) : null), writeHomeFile: async () => true, takePinRequests: () => [], takeAppCopyResults: () => [], takeRestoredWidgetIds: () => ({}), widgetIds: () => [], widgetProviders: async () => [],
+    isDefaultHome: () => !scene.notHome, rescueTileAdded: () => !!scene.tile, addRescueTile: async () => true, homeCrashState: () => ({ recent: 0, safe: false, lastError: null }), sinceProcessStart: () => 1000, shortcuts: async () => [], profiles: () => [{ user: 0, work: false, paused: false }], appCopyRefusal: async () => scene.refusal ?? null, appCopyAcknowledged: () => !scene.firstCopy, homeInFront: () => true, hasAccessibility: () => true, iconPacks: async () => [], setWallpaperOffsets: async () => true, clearIconCache: async () => {},
+    bubbleStatus: () => ({ on: false, explained: false, canDraw: false, usage: false, hidden: [], why: null }),
+  },
+  HatchRuntime: {
+    paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
+    appIcon: (id) => MINIS[id]?.icon ?? null, appIconAsync: async (id) => MINIS[id]?.icon ?? null, engineToken: () => 'stage', readTheme: () => null, readUi: () => JSON.stringify(globalThis.__UI), materialYouColors: () => null,
+    isInFront: () => true, hatchFileExists: () => false, readHatchFile: () => null, termuxStatus: () => ({ installed: false, permission: false, ...scene.termux }),
+  },
+  HatchEngine: { status: () => ({ engine: 'v2', phase: 'ready', fellBack: false, claudeVersion: '', progress: null, reason: null, detail: null, at: 0, ...scene.engine }), takeMorning: () => null, mode: () => 'v2' },
+  HatchVoice: { start: (o) => { globalThis.__holdId = o.id; }, isAvailable: () => true, hasPermission: () => true, requestPermission: async () => ({ granted: true }), performHaptic: () => true, touch: () => ({ known: false, down: false, heldMs: 0 }) },
+  HatchRules: { list: async () => ruleList(), runs: async () => JSON.stringify(RUNS), needs: () => scene.needs ?? [], places: () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))), placesFull: async () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))) },
+  HatchUpdate: { status: () => scene.update ?? null },
+};
+// hatchd, played by the scene: window.__say(message) is a message from it; window.__sent what the phone sent.
+globalThis.__sent = [];
+const HOUR = 3600e3, now = Date.now();
+const FIX = scene.hatchd ?? {};
+const canned = {
+  hello: () => ({ type: 'hello', version: globalThis.__VERSION, boot: 'b', loggedIn: scene.loggedIn ?? true, turns: [], ended: [], appStatus: FIX.appStatus ?? [], updateFix: FIX.updateFix ?? null }),
+  ping: () => ({ type: 'pong' }),
+  conversations: (m) => ({ type: 'conversations', appId: m.appId, all: m.all, items: FIX.conversations ?? [
+    { id: 'c1', appId: 'trip-split', name: 'Trip split', start: now - HOUR, last: now - HOUR / 2, title: 'Show who still owes at the top', turns: 3, running: false, commits: 2 },
+    { id: 'c2', appId: 'home', name: 'Home', start: now - 5 * HOUR, last: now - 5 * HOUR, title: 'What time does the sun set tomorrow?', turns: 1, running: false, commits: 0 },
+    { id: 'c3', appId: 'shopping-list', name: 'Shopping list', start: now - 30 * HOUR, last: now - 29 * HOUR, title: 'Group the list by aisle and put things I have bought at the bottom', turns: 4, running: false, commits: 3 }] }),
+  recent: () => ({ type: 'recent', items: FIX.recent ?? ['trip-split', 'shopping-list'].map((id, i) => ({ appId: id, name: MINIS[id].app.name, icon: null, color: MINIS[id].app.color, time: now - (i + 1) * 4 * HOUR, message: null })), removed: FIX.removed ?? [] }),
+  history: (m) => ({ type: 'history', appId: m.appId, items: FIX.history ?? [
+    { commit: 'c3', time: now - HOUR, message: 'Show who still owes at the top', summary: 'Put who still owes at the top, largest first' },
+    { commit: 'c2', time: now - 20 * HOUR, message: 'bigger amounts', summary: 'Made the amounts larger' },
+    { commit: 'c1', time: now - 50 * HOUR, message: 'make a trip split app', summary: 'Made Trip split' }], waiting: null }),
+  chat: (m) => ({ ...m, type: 'chat', turns: FIX.chat ?? [] }),
+  improveSettings: () => ({ type: 'improveSettings', nightly: true, autoApply: false }),
+};
+globalThis.WebSocket = class {
+  constructor() { this.readyState = 0; if (scene.offline) { setTimeout(() => { this.readyState = 3; this.onclose?.({ code: 1006 }); }, 5); return; } globalThis.__say = (m) => this.onmessage?.({ data: JSON.stringify(m) }); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); }
+  send(s) { const m = JSON.parse(s); globalThis.__sent.push(m); const f = canned[m.type]; if (f) setTimeout(() => globalThis.__say(f(m)), 5); }
+  close() { this.readyState = 3; }
+};

@@ -6,7 +6,7 @@
 import { AppState, PermissionsAndroid, Platform, type Permission } from 'react-native';
 import * as Application from 'expo-application';
 import * as Battery from 'expo-battery';
-import * as IntentLauncher from 'expo-intent-launcher';
+import type { IntentLauncherParams } from 'expo-intent-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import { O } from './strings';
@@ -110,7 +110,10 @@ export function untilBack(ms = 1500): Promise<void> {
   });
 }
 
-async function startFirst(candidates: { action: string; params?: IntentLauncher.IntentLauncherParams }[]): Promise<boolean> {
+async function startFirst(candidates: { action: string; params?: IntentLauncherParams }[]): Promise<boolean> {
+  // Loaded here and not with this file: an app from someone else has no such library (GatedModules.kt).
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const IntentLauncher = require('expo-intent-launcher') as typeof import('expo-intent-launcher');
   for (const c of candidates) {
     try {
       await IntentLauncher.startActivityAsync(c.action, c.params);

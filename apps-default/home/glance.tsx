@@ -1,20 +1,13 @@
-// At a Glance (DESIGN 7): tracked weekday above a display date, plus frosted
-// translucent pills for the next alarm, charging and now playing so everything
+// At a Glance (DESIGN 7): the weekday above the date, lined up with the icons
+// below, plus smoked pills for the next alarm, charging and now playing so everything
 // stays crisp over any wallpaper.
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import hatch, { type Battery, type Media } from 'hatch';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Text, useTheme } from '@hatch/kit';
+import { Text, useTheme, useWallpaperInk } from '@hatch/kit';
 
 const L = hatch.launcher;
-
-const shadow = {
-  color: '#FFFFFF',
-  textShadowColor: 'rgba(0,0,0,0.42)',
-  textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 6,
-};
 
 function useNow(stepMs: number) {
   const [now, setNow] = React.useState(() => new Date());
@@ -29,8 +22,10 @@ function useNow(stepMs: number) {
   return now;
 }
 
-export function Glance() {
+/** `inset`: dp from the screen's edge, so the date starts where the first icon does (index.tsx). */
+export function Glance({ inset }: { inset?: number }) {
   const t = useTheme();
+  const ink = useWallpaperInk();
   const now = useNow(30_000);
   const [alarm, setAlarm] = React.useState<number | null>(() => safe(() => L.system.nextAlarm(), null));
   const [battery, setBattery] = React.useState<Battery | null>(() => safe(() => L.system.battery(), null));
@@ -45,27 +40,21 @@ export function Glance() {
     return () => offs.forEach((o) => o());
   }, []);
 
-  const weekday = now.toLocaleDateString([], { weekday: 'long' }).toUpperCase();
+  const weekday = now.toLocaleDateString([], { weekday: 'long' });
   const dayMonth = now.toLocaleDateString([], { day: 'numeric', month: 'long' });
   const fullDate = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   // Alarms in the next 12 hours, like Pixel.
-  const soon = alarm && alarm - now.getTime() < 12 * 3600_000 && alarm > now.getTime() ? new Date(alarm).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const soon = alarm && alarm - now.getTime() < 12 * 3600_000 && alarm > now.getTime() ? new Date(alarm).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
   const charging = battery?.charging && battery.level != null ? `${battery.full ? 100 : battery.level}%` : null;
   const hasPills = !!(soon || charging || media);
 
   return (
-    <View style={{ paddingHorizontal: t.space.lg, paddingTop: t.space.xl, paddingBottom: t.space.md, gap: t.space.sm }}>
+    <View style={{ paddingHorizontal: inset ?? t.space.lg, paddingTop: t.space.xl, paddingBottom: t.space.md, gap: t.space.sm }}>
       <Pressable onPress={() => L.system.openSettings('android.settings.DATE_SETTINGS')} accessibilityRole="button" accessibilityLabel={fullDate}>
-        <Text
-          variant="label"
-          style={[
-            shadow,
-            { color: 'rgba(255,255,255,0.78)', letterSpacing: 1.4, fontSize: 12, marginBottom: 2 },
-          ]}
-        >
+        <Text variant="label" style={ink.text}>
           {weekday}
         </Text>
-        <Text variant="display" style={[shadow, { fontSize: 32, lineHeight: 36, fontWeight: '600', letterSpacing: -0.5 }]}>
+        <Text variant="display" style={[ink.text, { fontWeight: '600' }]}>
           {dayMonth}
         </Text>
       </Pressable>
@@ -101,22 +90,21 @@ export function Glance() {
 }
 
 function Pill({ icon, children }: { icon: string; children: React.ReactNode }) {
+  const t = useTheme();
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
+        gap: t.space.xs,
         flexShrink: 1,
-        paddingHorizontal: 11,
-        paddingVertical: 6,
+        paddingHorizontal: t.space.md,
+        paddingVertical: t.space.xs,
         borderRadius: 999,
-        backgroundColor: 'rgba(10, 18, 16, 0.36)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.16)',
+        backgroundColor: 'rgba(11, 11, 13, 0.4)',
       }}
     >
-      <MaterialCommunityIcons name={icon as any} size={15} color="#A0F2DE" />
+      <MaterialCommunityIcons name={icon as any} size={15} color="#FFFFFF" />
       {children}
     </View>
   );

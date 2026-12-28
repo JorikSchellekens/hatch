@@ -42,11 +42,13 @@ test('the first start sorts the apps already there once, and nothing in an app c
   await G.ensureRepo();
   for (const id of ['removed-own', 'removed-gift']) fs.rmSync(path.join(apps, id), { recursive: true });
   await G.commitPaths(['removed-own/', 'removed-gift/'], 'removed two');
+  expect(R.ownAppsNoted()).toBe(false);
   expect(R.noteOwnApps(await G.removedOrigins()).sort()).toEqual(['home', 'removed-own', 'water']); // folders come in any order on Linux
   expect(locked('home', 'water', 'removed-own', 'removed-gift', 'altered', 'gift', 'never-seen')).toEqual(['removed-gift', 'altered', 'gift', 'never-seen']);
   app('gift', 'local'); // a turn, or the app, writes "local"
   expect(locked('gift')).toEqual(['gift']);
-  expect(R.noteOwnApps([])).toBe(null); // the next start does not sort again
+  expect(R.ownAppsNoted()).toBe(true); // the next start does not read the history again (index.mjs)
+  expect(R.noteOwnApps([])).toBe(null);
   expect(locked('gift')).toEqual(['gift']);
   // Unlock is Android's entry; it outlives a Go back to when app.json said "received".
   sent({ altered: { name: 'Altered', from: 'Sam' }, gift: { local: true } });
@@ -66,6 +68,7 @@ test('a record that is missing, unreadable or contradicted locks', () => {
   expect(locked('water', 'home')).toEqual(['water']);
   sent({});
   fs.writeFileSync(path.join(priv, 'own-apps.json'), '[');
+  expect(R.ownAppsNoted()).toBe(true);
   expect(locked('water', 'home')).toEqual(['water']);
   R.addOwn('water'); // not repaired by guessing
   expect(locked('water')).toEqual(['water']);

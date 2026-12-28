@@ -20,6 +20,8 @@ export type EngineComponent = {
 const TERMUX_RECIPES = 'https://github.com/termux/termux-packages/tree/master/packages';
 
 export const ENGINE_COMPONENTS: EngineComponent[] = [
+  { name: 'APKEditor', version: '1.4.3', licence: 'Apache-2.0', source: 'https://github.com/REAndroid/APKEditor/tree/V1.4.3', binary: 'Official Java release with Android API stubs removed' },
+  { name: 'apksig', version: '8.13.2', licence: 'Apache-2.0', source: 'https://android.googlesource.com/platform/tools/apksig/', binary: 'Google Maven' },
   { name: 'Bun', version: '1.4.5', licence: 'MIT; includes JavaScriptCore (WebKit), LGPL-2.1', source: 'https://github.com/oven-sh/bun/tree/bun-v1.4.5 and https://github.com/oven-sh/WebKit', binary: 'Official Android build (bun-linux-aarch64-android.zip)' },
   { name: 'esbuild', version: '0.28.2', licence: 'MIT', source: 'https://github.com/evanw/esbuild/tree/v0.28.2', binary: 'npm @esbuild/android-arm64' },
   { name: 'resvg (WebAssembly build)', version: '2.6.2', licence: 'MPL-2.0', source: 'https://github.com/yisibl/resvg-js/tree/v2.6.2 and https://github.com/linebender/resvg', binary: 'npm @resvg/resvg-wasm (index_bg.wasm, unchanged)' },
@@ -37,5 +39,5 @@ export const ENGINE_COMPONENTS: EngineComponent[] = [
 ];
 
 export const ENGINE_NOTICE =
-  'Hatch\'s engine includes the open source software listed here. For the GPL and LGPL parts, the source code is at the links shown. ' +
+  'Hatch includes the open source software listed here. For the GPL and LGPL parts, the source code is at the links shown. ' +
   'Claude Code is not part of Hatch: Hatch downloads the official CLI from Anthropic onto this phone, and Anthropic\'s terms apply to it.'; // PLACEHOLDER copy: no COPY.md key

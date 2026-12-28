@@ -47,7 +47,7 @@ export async function updatedPhone({ merge = false, oldRef = process.env.OLD || 
   fs.writeFileSync(path.join(apps, '.gitignore'), '.hatch/\ndist/\nnode_modules/\n');
   execFileSync('git', ['init', '-q'], { cwd: apps });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'], { cwd: apps });
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'old install'], { cwd: apps });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'old install'], { cwd: apps });
 
   // This APK's copies, staged the way DefaultApps.kt does it (dist included, versions.json last).
   const versions = {};

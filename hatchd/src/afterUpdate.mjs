@@ -23,7 +23,6 @@
 //   and Rescue.
 // - message(): {type:"updateFix", ...}, broadcast on every change and sent
 //   in hello, which the screens subscribe to (live status line included).
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundleApp } from '../bundler/bundle.mjs';
@@ -78,7 +77,7 @@ export function appIds() {
 
 export class AfterUpdate {
   /**
-   * engine: checkApp, fixAfterUpdate, restore, busyApps, bundleSeqOf.
+   * engine: checker, checkApp, fixAfterUpdate, restore, busyApps, bundleSeqOf.
    * onChange(message): broadcast. blocked(): 'login' | 'limit' | null (no fix turn can run now).
    */
   constructor({ engine, file, onChange = () => {}, log = () => {}, blocked = () => null, build = currentBuild() }) {
@@ -193,6 +192,7 @@ export class AfterUpdate {
     const until = Date.now() + waitTesterMs;
     while (!this.engine.tester?.available?.() && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
     const results = [];
+    const checker = this.engine.checker?.();
     for (const id of ids) {
       const it = this.#item(id);
       if (it.state === 'fixing') {
@@ -205,7 +205,7 @@ export class AfterUpdate {
       this.#changed(false);
       let r;
       try {
-        r = await this.engine.checkApp(id);
+        r = await this.engine.checkApp(id, checker);
       } catch (e) {
         r = { ok: false, stage: 'bundle', error: String(e?.message || e) };
       }
@@ -223,6 +223,7 @@ export class AfterUpdate {
       const fixing = await this.#startFix(id, describe(r), { auto: true });
       results.push({ appId: id, ok: false, stage: r.stage, fixing });
     }
+    checker?.close();
     return results;
   }
 
@@ -374,10 +375,9 @@ export class AfterUpdate {
   }
 }
 
-function blobAt(commit, file) {
-  return new Promise((resolve) =>
-    execFile('git', ['-c', 'safe.directory=*', 'show', `${commit}:${file}`], { cwd: config.apps, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout))
-  );
+async function blobAt(commit, file) {
+  const r = await git.git(['show', `${commit}:${file}`], { allowFail: true, buffer: true });
+  return r.ok ? r.stdout : null;
 }
 
 /** What Claude is told about a failed check. */

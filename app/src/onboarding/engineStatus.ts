@@ -24,14 +24,15 @@ function v2Status(): EngineStatus | null {
 function combined(): EngineStatus {
   const v = v2Status();
   if (v && v.engine === 'v2') return v;
-  return legacyStatus(v?.fellBack ?? false);
+  return legacyStatus(v?.fellBack ?? false, v?.fallback ?? null);
 }
 
-function legacyStatus(fellBack = false): EngineStatus {
+function legacyStatus(fellBack = false, fallback: string | null = null): EngineStatus {
   const base: EngineStatus = {
     phase: 'idle',
     engine: 'termux',
     fellBack,
+    fallback,
     progress: null,
     reason: null,
     detail: null,
@@ -70,6 +71,7 @@ function refresh() {
     next.reason === current.reason &&
     next.engine === current.engine &&
     next.fellBack === current.fellBack &&
+    next.fallback === current.fallback &&
     next.claudeVersion === current.claudeVersion &&
     (next.progress?.fraction ?? null) === (current.progress?.fraction ?? null);
   if (same) return;

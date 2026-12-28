@@ -6,7 +6,7 @@ import { AppState, View } from 'react-native';
 import * as Location from 'expo-location';
 import hatch from 'hatch';
 import type { RuleInfo, RuleNeed, RuleRun } from 'hatch';
-import { AppBar, Button, Card, Chip, EmptyState, Icon, IconButton, Screen, Section, Switch, Text, TextField, useRules, useTheme } from '@hatch/kit';
+import { AppBar, Button, Card, Chip, EmptyState, Icon, IconButton, Screen, Section, Switch, Text, TextField, Toast, useRules, useTheme } from '@hatch/kit';
 
 const T = {
   title: 'Automations', // automations.title
@@ -27,11 +27,13 @@ const T = {
   placeName: 'Name', // automations.places.name
   save: 'Save', // automations.places.save
   cancel: 'Cancel', // automations.cancel
+  removedPlace: (name: string) => `${name} removed`, // automations.places.removed
+  undo: 'Undo', // automations.places.undo
   noLocation: 'Hatch needs your location to save a place', // automations.places.noLocation
   setup: 'Some automations need a setting', // automations.setup.title
   open: 'Open', // automations.setup.open
-  manageNo: 'Allow Automations to see your automations to use it.', // automations.manageNo
-  tryAgain: 'Try again', // automations.tryAgain
+  manageNoTitle: 'Automations needs your OK', // automations.manageNo.title
+  manageNo: 'Then it can show, switch and run what your apps do by themselves.', // automations.manageNo
 };
 
 /** automations.need.*: one line per Android setting. */
@@ -49,11 +51,10 @@ const NEED: Record<RuleNeed, string> = {
   phone: 'Allow phone state, for call rules', // automations.need.phone
 };
 
-const p2 = (n: number) => String(n).padStart(2, '0');
 function at(ms: number) {
   const d = new Date(ms);
   const now = new Date();
-  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   if (d.toDateString() === now.toDateString()) return hm;
   return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${hm}`;
 }
@@ -97,7 +98,7 @@ function runLine(r: RuleRun): string {
     default:
       return `Skipped: ${r.skipped}`;
   }
-  if (r.error) return 'That didn\'t work';
+  if (r.error) return 'That didn\'t work. Run it again, or ask Hatch to fix it';
   const failed = (r.steps ?? []).find((s) => !s.ok);
   // The music app opened, but Hatch did not see it play: say exactly that (automations.run.play.*).
   if (failed?.type === 'play' && failed.route === 'opened') {
@@ -112,6 +113,14 @@ function runLine(r: RuleRun): string {
   return did.length ? `${did.join(', ')}${why}`.replace(/^./, (c) => c.toUpperCase()) : `${T.ran}${why}`;
 }
 
+/** "at 18:00" as the person's phone writes it: "At 6:00 PM" or "At 18:00". */
+function whenLine(text: string): string {
+  return text
+    .trim()
+    .replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, (_, h, m) => new Date(2000, 0, 1, +h, +m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
 function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; onChanged: () => void }) {
   const t = useTheme();
   const [open, setOpen] = React.useState(false);
@@ -123,9 +132,9 @@ function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; 
     <Card onPress={() => setOpen((o) => !o)} style={{ marginBottom: t.space.sm, borderRadius: t.radius.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
         <View style={{ flex: 1 }}>
-          <Text variant="label">{rule.name}</Text>
-          <Text color="onSurfaceVariant">{rule.whenText}</Text>
-          <Text variant="small" color={rule.missing.length || rule.access?.length || (last && last.ok === false) ? 'error' : 'onSurfaceVariant'} style={{ marginTop: t.space.xs }}>
+          <Text style={{ fontWeight: '600' }}>{rule.name}</Text>
+          <Text variant="label" color="onSurfaceVariant" style={{ fontWeight: '400' }}>{whenLine(rule.whenText)}</Text>
+          <Text variant="small" color={rule.missing.length || rule.access?.length ? 'onSurface' : last && last.ok === false ? 'error' : 'onSurfaceVariant'} style={{ marginTop: t.space.xs }}>
             {status}
           </Text>
         </View>
@@ -137,14 +146,15 @@ function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; 
           }}
         />
       </View>
+      {/* Switched on but held up: what helps is here, not behind a tap. */}
+      {rule.missing.length ? (
+        <Button title={T.allow} icon="lock-open" variant="tonal" style={{ alignSelf: 'flex-start', marginTop: t.space.md }} onPress={() => hatch.automations.askPending(rule.key).then(onChanged, () => {})} />
+      ) : rule.access?.length ? (
+        <Button title={T.allow} icon="lock-open" variant="tonal" style={{ alignSelf: 'flex-start', marginTop: t.space.md }} onPress={() => hatch.automations.openSettings(rule.access[0])} />
+      ) : null}
       {open ? (
         <View style={{ marginTop: t.space.md, gap: t.space.sm }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-            {rule.missing.length ? (
-              <Button title={T.allow} icon="lock-open" variant="filled" onPress={() => hatch.automations.askPending(rule.key).then(onChanged, () => {})} />
-            ) : rule.access?.length ? (
-              <Button title={T.allow} icon="lock-open" variant="filled" onPress={() => hatch.automations.openSettings(rule.access[0])} />
-            ) : null}
             <Button title={T.runNow} icon="play" variant="tonal" onPress={() => hatch.automations.runNow(rule.key).catch(() => {})} />
             {rule.source === 'runtime' ? <Chip label={T.fromCode} icon="code-tags" /> : null}
           </View>
@@ -167,9 +177,12 @@ function RuleCard({ rule, runs, onChanged }: { rule: RuleInfo; runs: RuleRun[]; 
   );
 }
 
+type Place = Awaited<ReturnType<typeof hatch.automations.placesFull>>[number];
+
 function Places() {
   const t = useTheme();
-  const [places, setPlaces] = React.useState<{ name: string }[]>([]);
+  const [places, setPlaces] = React.useState<Place[]>([]);
+  const [removed, setRemoved] = React.useState<Place | null>(null);
   const [asking, setAsking] = React.useState(false);
   const [name, setName] = React.useState('');
   const [note, setNote] = React.useState<string | null>(null);
@@ -192,16 +205,27 @@ function Places() {
       <Text color="onSurfaceVariant">{T.placesBody}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.sm }}>
         {places.map((p) => (
-          <Chip key={p.name} label={p.name} icon="map-marker" onPress={() => hatch.automations.removePlace(p.name).then(load, () => {})} />
+          <Chip key={p.name} label={p.name} icon="map-marker" onPress={() => hatch.automations.removePlace(p.name).then(() => (setRemoved(p), load()), () => {})} />
         ))}
         <Chip label={T.saveHere} icon="crosshairs-gps" onPress={() => setAsking(true)} />
       </View>
+      <Toast
+        message={removed ? T.removedPlace(removed.name) : null}
+        onDismiss={() => setRemoved(null)}
+        action={{
+          label: T.undo,
+          onPress: () => {
+            if (removed) hatch.automations.savePlace(removed.name, { lat: removed.lat, lon: removed.lon, radius: removed.radius }).then(load, () => {});
+            setRemoved(null);
+          },
+        }}
+      />
       {note ? <Text color="error">{note}</Text> : null}
       {asking ? (
         <Card style={{ marginTop: t.space.sm }}>
           <TextField label={T.placeName} value={name} onChangeText={setName} />
           <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm }}>
-            <Button title={T.save} onPress={() => name.trim() && void save().catch(() => setNote(T.noLocation))} />
+            <Button title={T.save} disabled={!name.trim()} onPress={() => void save().catch(() => setNote(T.noLocation))} />
             <Button title={T.cancel} variant="text" onPress={() => setAsking(false)} />
           </View>
         </Card>
@@ -258,7 +282,7 @@ export default function Automations() {
         ) : null}
 
         {error ? (
-          <EmptyState icon="lock-outline" title={T.title} body={T.manageNo} action={{ label: T.tryAgain, onPress: reload }} />
+          <EmptyState icon="lock-outline" title={T.manageNoTitle} body={T.manageNo} action={{ label: T.allow, onPress: reload }} />
         ) : ready && !rules.length ? (
           <EmptyState icon="lightning-bolt-outline" title={T.emptyTitle} body={T.emptyBody} />
         ) : (

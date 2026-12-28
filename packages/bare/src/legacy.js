@@ -283,7 +283,7 @@ export async function importLegacy(engine, root, prev = null) {
     for (const op of read.ops) {
       const k = op.ns + '/' + op.c;
       if (!empty.has(k)) empty.set(k, !(await e.scope.page(op.ns, op.c, { order: 'id', limit: 1 })).items.length);
-      if (!empty.get(k) && (await e.scope.getRecord(op.ns, op.c, op.id))) continue;
+      if (!empty.get(k) && (await e.scope.has(op.ns, op.c, op.id))) continue;
       kept.push(op);
       count.set(k, (count.get(k) ?? 0) + 1);
     }

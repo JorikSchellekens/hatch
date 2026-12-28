@@ -1,12 +1,12 @@
 // Which preinstalled libraries a received app must be allowed to use (SPEC 13).
 
 /**
- * Preinstalled libraries that reach locked capabilities (SPEC 13). In a
- * received app's instance the host asks for the grant before the bundle runs,
- * and a "No" swaps the library for one whose functions throw.
- * This is a JS-level gate: the native grants check covers Hatch's own modules
- * (nearby, intents, app data, the engine); these Expo libraries are not
- * checked natively yet (PROGRESS.md, known issues).
+ * Preinstalled libraries that reach locked capabilities (SPEC 13). The native
+ * side is what closes them: a received app's React instance is built without
+ * them until the owner allows it (modules/hatch-runtime GatedModules.kt; the
+ * same list by native name, gates.test.ts compares them). Here the host only
+ * asks before the bundle runs, and a "No" swaps the library for one whose
+ * functions throw (denied.ts).
  */
 export const GATED_MODULES: Record<string, string> = {
   'expo-location': 'location',
@@ -29,7 +29,7 @@ export function gatedRequires(code: string): string[] {
 }
 
 /**
- * Never given to a received app, whatever it was allowed: it reaches Bluetooth
- * through hatch.ble, which checks the ble grant natively.
+ * Never given to a received app by name: it reaches Bluetooth through hatch.ble,
+ * which checks the ble grant natively and needs this library's native side.
  */
 export const BLOCKED_FOR_RECEIVED = ['react-native-ble-plx'];

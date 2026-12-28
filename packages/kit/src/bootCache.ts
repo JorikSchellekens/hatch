@@ -4,7 +4,12 @@
 // so the first render can draw what was on screen last time. Writes are
 // batched and asynchronous. It is a cache: anything may be missing, and the
 // live data always replaces it.
-import { File, Paths } from 'expo-file-system';
+import type { File as FileType } from 'expo-file-system';
+
+// Loaded when first used: an app from someone else has no file library until it is allowed one,
+// and then there is no cache.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const fs = () => require('expo-file-system') as typeof import('expo-file-system');
 
 const mem = new Map<string, unknown>();
 const dirty = new Set<string>();
@@ -13,7 +18,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /** Writes wait this long, so a burst of changes is one write. */
 const WRITE_DELAY_MS = 500;
 
-function file(key: string) {
+function file(key: string): FileType {
+  const { File, Paths } = fs();
   return new File(Paths.cache, `hatch-boot-${key.replace(/[^\w.-]/g, '_')}.json`);
 }
 
@@ -52,7 +58,7 @@ export const bootCache = {
 /** True when a cached file:// URI still points at a file. */
 export function fileStillThere(uri: string): boolean {
   try {
-    return new File(uri).exists;
+    return new (fs().File)(uri).exists;
   } catch {
     return false;
   }

@@ -17,9 +17,10 @@ import crypto from 'hypercore-crypto';
 import sodium from 'sodium-native';
 import fs from 'fs';
 import path from 'path';
-import { Scope, NS_RE, C_RE, ID_RE, MAX_VALUE } from './scope.js';
+import { Scope, NS_RE, C_RE, ID_RE, KEY_RE, MAX_VALUE, fits, recordSize } from './scope.js';
 import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
+import { Net } from './net.js';
 import { legacyGroups, importLegacy, readImported, importLines, MARK_V } from './legacy.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
@@ -29,6 +30,8 @@ const DEVICE_MINUTES = 10;
 const MAX_FILE = 64 * 1024 * 1024;
 const KEEP_LOGS = 3;
 const BATCH = 200;
+/** Invites one group can have open at once; the newest count. */
+const MAX_INVITES = 50;
 
 export class EngineError extends Error {
   constructor(code, message) {
@@ -36,6 +39,9 @@ export class EngineError extends Error {
     this.code = code;
   }
 }
+
+/** Text another phone sent, for showing. */
+const shown = (x, n = 80) => (typeof x === 'string' ? x.slice(0, n) : null);
 
 /** A file reference as records keep it. */
 export const isFileRef = (x) => !!x && typeof x === 'object' && x.hatchFile === 1 && typeof x.core === 'string' && !!x.blob;
@@ -92,8 +98,9 @@ export class Engine {
    * @param {string} [o.linkBase]     invite link origin
    * @param {{key:string}[]} [o.blindPeers] always-on mirrors (none yet; SPEC 6.10)
    * @param {(e:object)=>void} [o.onEvent]
+   * @param {boolean} [o.asleep]      started while Hatch is not in front: no network until something needs it (net.js)
    */
-  constructor({ dir, legacyRoot = null, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000 }) {
+  constructor({ dir, legacyRoot = null, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000, asleep = false, lease }) {
     this.followEvery = followEvery;
     this.dir = dir;
     this.legacyRoot = legacyRoot;
@@ -106,9 +113,24 @@ export class Engine {
     this.me = { name: '' };
     this.members = new Map(); // invite discoveryKey hex -> pairing member
     this.closing = false;
+    this.net = new Net({ on: () => this._online(), off: () => this._offline(), front: !asleep, lease });
+    this.opening = new Map(); // group key -> promise, until it is open (or could not be opened)
+    /** Every group and share link is open, or was reported as one that cannot be. Never rejects. */
+    this.opened = new Promise((resolve) => (this._allOpen = resolve));
   }
 
+  /** Everything open. */
   async ready() {
+    const r = await this.start();
+    await this.opened;
+    return r;
+  }
+
+  /**
+   * The owner's own data answers when this resolves. The groups and share links open
+   * after it, one by one; calls that need one wait for it (route.js, until).
+   */
+  async start() {
     fs.mkdirSync(this.dir, { recursive: true });
     this.logsRemoved = cleanLogs(path.join(this.dir, 'store'));
     this.store = new Corestore(path.join(this.dir, 'store'));
@@ -124,6 +146,7 @@ export class Engine {
       this._presence(remote);
     });
     this.pairing = new BlindPairing(this.swarm, { poll: 15000 });
+    if (!this.net.front) await this._offline();
     try {
       this.index = JSON.parse(fs.readFileSync(path.join(this.dir, 'scopes.json'), 'utf-8'));
     } catch {
@@ -142,10 +165,16 @@ export class Engine {
         this._save();
       }
     }
-    for (const rec of this.index) if (!rec.left) await this._open(rec);
+    const here = this.index.filter((r) => !r.left);
+    for (const rec of here) if (rec.kind === 'personal') await this._open(rec);
     const personal = this._personalEntry();
     if (!personal) await this._newPersonal();
     else if (personal.rec.removed) await this._newPersonal(personal);
+    this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
+    this.shares.suspended = !this.net.awake;
+    const groups = this._openGroups(here.filter((r) => r.kind !== 'personal'));
+    // The import below writes into the groups too.
+    if (this.legacyRoot && !(imported?.v >= MARK_V)) await groups;
     // No marker: the full import. A v1 marker: the top-up (re-homed hatch.data
     // collections only). A failed run marks nothing, so the next start tries again.
     if (!imported && this.legacyRoot) this.imported = await importLegacy(this, this.legacyRoot);
@@ -154,9 +183,31 @@ export class Engine {
       this.imported = imported;
       if (imported) this.onEvent({ type: 'import', mode: 'done', lines: importLines(imported, 'done before') });
     }
-    this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
-    await this.shares.ready();
+    groups.then(() => this.closing || this.shares.ready()).catch((err) => this._failed('shares', err)).then(this._allOpen);
     return { device: this.device };
+  }
+
+  /** One that cannot be opened is reported and left out; the others still open. */
+  async _openGroups(recs) {
+    const done = new Map();
+    for (const rec of recs) this.opening.set(rec.key, new Promise((resolve) => done.set(rec.key, resolve)));
+    for (const rec of recs) {
+      if (!this.closing && !rec.left) {
+        try {
+          const e = await this._open(rec);
+          await this._recomputeOnline(e); // someone may have connected before it was open
+        } catch (err) {
+          this._failed('open', err);
+        }
+      }
+      this.opening.delete(rec.key);
+      done.get(rec.key)();
+    }
+  }
+
+  /** Waits until this group is open; without an id, until everything is. */
+  async until(id) {
+    await (id == null ? this.opened : this.opening.get(id));
   }
 
   _save() {
@@ -205,6 +256,8 @@ export class Engine {
 
   async _open(rec) {
     const scope = this._scopeOf(rec);
+    // This scope cannot go on. The others do; without a listener it would end the process.
+    scope.base.on('error', (err) => this._failed('scope', err));
     await scope.ready();
     const e = { scope, rec, lastSync: rec.lastSync ?? 0, version: 0, online: new Set() };
     if (rec.legacy && !rec.removed && scope.writable && !(await scope.get('upgraded'))) {
@@ -326,11 +379,13 @@ export class Engine {
       e.lastSync = Date.now();
       e.rec.lastSync = e.lastSync;
     }
-    if (invites) await this._watchInvites(e);
+    // One step that fails (what a member wrote can be anything) does not stop the rest.
+    const step = (where, fn) => fn().catch((err) => this._failed(where, err));
+    if (invites) await step('invites', () => this._watchInvites(e));
     if (members) {
-      await this._recomputeOnline(e);
-      await this._maybeMoved(e);
-      await this._serveRekeys(e);
+      await step('members', () => this._recomputeOnline(e));
+      await step('moved', () => this._maybeMoved(e));
+      await step('rekeys', () => this._serveRekeys(e));
       const me = await e.scope.get('m/' + this.device);
       if (me?.removed) await this._removed(e);
     }
@@ -385,13 +440,20 @@ export class Engine {
 
   _value(v) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new EngineError('BAD_ARGS', 'A record is an object');
-    if (JSON.stringify(v).length > MAX_VALUE) throw new EngineError('TOO_BIG', 'Records are at most 64 KB; put big things in files');
+    if (recordSize(v) === Infinity || JSON.stringify(v).length > MAX_VALUE) throw new EngineError('TOO_BIG', 'Records are at most 64 KB; put big things in files');
   }
 
   /** Appends and waits until the view shows it, so a read right after sees the write. */
   async _write(e, op) {
     await e.scope.append(op);
     await e.scope.update();
+  }
+
+  /** The record as it will be after `v` is merged in must stay one a phone can read. */
+  _merged(old, v) {
+    const out = { ...old, ...v };
+    if (recordSize(out) === Infinity) throw new EngineError('TOO_BIG', 'This record is getting too big; put big things in files');
+    return out;
   }
 
   /** Sets a whole record. Resolves the record as stored. */
@@ -410,7 +472,9 @@ export class Engine {
     this._value(v);
     const e = this._writable(scope);
     const n = this._ns(e, ns);
-    if (!(await e.scope.getRecord(n, c, id))) return null;
+    const old = await e.scope.getRecord(n, c, id);
+    if (!old) return null;
+    this._merged(old, v);
     await this._write(e, { t: 'update', ns: n, c, id, v, ...(typeof at === 'number' ? { at } : {}) });
     return e.scope.getRecord(n, c, id);
   }
@@ -419,7 +483,7 @@ export class Engine {
     this._check(c, id);
     const e = this._writable(scope);
     const n = this._ns(e, ns);
-    if (!(await e.scope.getRecord(n, c, id))) return false;
+    if (!(await e.scope.has(n, c, id))) return false;
     await this._write(e, { t: 'del', ns: n, c, id });
     return true;
   }
@@ -430,10 +494,14 @@ export class Engine {
     const e = this._writable(scope);
     const n = this._ns(e, ns);
     const out = [];
+    const after = new Map(); // what each changed record will hold, for its size
     for (const o of ops) {
       if (!['put', 'update', 'del'].includes(o?.t)) throw new EngineError('BAD_ARGS', 'Each write is put, update or del');
       this._check(o.c, o.id);
       if (o.t !== 'del') this._value(o.v);
+      const k = `${o.c}/${o.id}`;
+      if (o.t === 'update') after.set(k, this._merged(after.has(k) ? after.get(k) : await e.scope.getRecord(n, o.c, o.id), o.v));
+      else after.set(k, o.t === 'put' ? o.v : null);
       out.push({ t: o.t, ns: n, c: o.c, id: o.id, ...(o.t === 'del' ? {} : { v: o.v }), ...(typeof o.at === 'number' ? { at: o.at } : o.t === 'put' ? { at: Date.now() } : {}) });
     }
     await e.scope.append(out);
@@ -552,9 +620,9 @@ export class Engine {
     const moved = await e.scope.get('moved');
     return {
       id: e.scope.id,
-      appId: e.rec.appId ?? meta.appId ?? null,
+      appId: e.rec.appId ?? shown(meta.appId, 64),
       name: meta.name ?? '',
-      appName: meta.appName ?? null,
+      appName: shown(meta.appName),
       me: this.device,
       creator: meta.creator ?? null,
       members,
@@ -605,7 +673,8 @@ export class Engine {
   }
 
   async appInfo(id) {
-    return this._group(id).scope.get('app');
+    const app = await this._group(id).scope.get('app');
+    return app && { ...app, version: shown(app.version, 200), name: shown(app.name) };
   }
 
   // ---- share links: one app, fetched from the sender's phone (SPEC 6.5) ----
@@ -691,11 +760,14 @@ export class Engine {
 
   async _watchInvites(e) {
     if (e.rec.removed || e.rec.left) return;
-    const invites = await e.scope.list('i/').catch(() => []);
     const now = Date.now();
+    const invites = (await e.scope.list('i/').catch(() => []))
+      .filter(({ value: v }) => fits(KEY_RE, v.discoveryKey) && fits(KEY_RE, v.publicKey) && typeof v.expires === 'number' && v.expires >= now)
+      .sort((a, b) => b.value.expires - a.value.expires)
+      .slice(0, MAX_INVITES);
     for (const { key, value } of invites) {
       const dk = value.discoveryKey;
-      if (this.members.has(dk) || value.expires < now) continue;
+      if (this.members.has(dk)) continue;
       const publicKey = unhex(value.publicKey);
       const m = this.pairing.addMember({
         discoveryKey: unhex(dk),
@@ -706,14 +778,14 @@ export class Engine {
             if (!inv || inv.expires < Date.now()) return;
             candidate.open(publicKey);
             const u = JSON.parse(b4a.toString(candidate.userData));
-            if (typeof u.d !== 'string' || typeof u.w !== 'string') return;
+            if (!fits(KEY_RE, u?.d) || !fits(KEY_RE, u.w)) return;
             const old = await e.scope.get('m/' + u.d);
             if (old?.removed) return;
-            await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: String(u.n ?? '').slice(0, 40), at: Date.now() });
+            await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: shown(u.n, 40) ?? '', at: Date.now() });
             if (e.rec.kind === 'personal') await e.scope.append({ t: 'uninvite', id: key }); // a device code works once
             candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
-            if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: u.n ?? '' });
-            else this._emit(e, { type: 'joined', name: u.n ?? '' });
+            if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: shown(u.n, 40) ?? '' });
+            else this._emit(e, { type: 'joined', name: shown(u.n, 40) ?? '' });
           } catch (err) {
             this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) });
           }
@@ -861,6 +933,7 @@ export class Engine {
       const [, ns, c, id] = key.split('/');
       const tns = to.rec.kind === 'group' ? '_' : ns;
       let v = value.v;
+      if (recordSize(v) === Infinity) continue; // nobody could read it
       if (rewriteFiles) v = await this._copyFiles(from, to, ns, tns, v);
       ops.push({ t: 'put', ns: tns, c, id, v, at: value.at });
       n++;
@@ -939,7 +1012,12 @@ export class Engine {
     // Hand the new keys to each remaining member, sealed to their device key.
     const sealed = {};
     const secret = b4a.from(JSON.stringify({ key: e.scope.id, encryptionKey: rec.encryptionKey }));
-    for (const m of members) if (m.device !== this.device) sealed[m.device] = hex(seal(secret, unhex(m.device)));
+    for (const m of members) {
+      if (m.device === this.device) continue;
+      try {
+        sealed[m.device] = hex(seal(secret, unhex(m.device)));
+      } catch {} // not a device's key: there is nobody to hand it to
+    }
     await old.scope.append({ t: 'moved', key: hex(crypto.hash(e.scope.key)), sealed, at: Date.now() });
     old.rec.left = true;
     old.rec.movedTo = e.scope.id;
@@ -963,10 +1041,13 @@ export class Engine {
       await this._removed(e);
       return;
     }
+    if (typeof sealed !== 'string') return;
     const secret = unseal(unhex(sealed), this.keyPair);
     if (!secret) return;
     const { key, encryptionKey } = JSON.parse(b4a.toString(secret));
-    if (this.scopes.has(key)) return;
+    if (!fits(KEY_RE, key) || !fits(KEY_RE, encryptionKey)) return;
+    await this.opened; // the new one may be here already
+    if (this.closing || this.scopes.has(key)) return;
     const rec = { ns: hex(crypto.randomBytes(8)), key, encryptionKey, kind: e.rec.kind, appId: e.rec.appId, at: Date.now(), joined: true };
     this.index.push(rec);
     const next = await this._open(rec);
@@ -984,12 +1065,36 @@ export class Engine {
       const m = await old.scope.get('m/' + device);
       if (!m || m.removed) continue;
       if (await next.scope.get('m/' + device)) continue;
+      if (!fits(KEY_RE, value.writer)) continue;
       await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now() });
     }
   }
 
-  /** Offline on purpose (app closed, catch-up done): no network until resume(). */
-  async suspend() {
+  /** Hatch left the front a while ago: no network but for what needs it (net.js). */
+  suspend() {
+    return this.net.setFront(false);
+  }
+
+  resume() {
+    return this.net.setFront(true);
+  }
+
+  /** Whether anyone else is in this scope (a friend, or another of the owner's devices). */
+  async hasOthers(id) {
+    const members = await this._entry(id).scope.members();
+    return members.some((m) => !m.removed && m.device !== this.device);
+  }
+
+  /** The catch-up job: online for `ms`, if there is anyone to hear from. Resolves whether it was. */
+  async catchUp(ms) {
+    await this.opened;
+    let any = this.shares.list().length + this.shares.followList().length > 0;
+    for (const e of this.scopes.values()) any ||= !e.rec.removed && (e.scope.id === this._personalEntry()?.scope.id || e.rec.kind === 'group') && (await this.hasOthers(e.scope.id).catch(() => true));
+    if (any) await this.net.hold(() => sleep(Math.min(Number(ms) || 0, 120_000)), 0);
+    return any;
+  }
+
+  async _offline() {
     if (this.shares) this.shares.suspended = true;
     this.pairing.suspend?.();
     await this.swarm.suspend();
@@ -999,7 +1104,7 @@ export class Engine {
     }
   }
 
-  async resume() {
+  async _online() {
     if (this.shares) this.shares.suspended = false;
     await this.swarm.resume();
     this.pairing.resume?.();
@@ -1013,6 +1118,8 @@ export class Engine {
 
   async _close() {
     this.closing = true;
+    if (this.shares) await this.opened; // a group that is half open cannot be closed
+    await this.net.close();
     await this.pairing.close().catch(() => {});
     await this.swarm.destroy();
     await this.shares?.close();
@@ -1030,6 +1137,7 @@ function seal(msg, edPublicKey) {
 }
 
 function unseal(box, keyPair) {
+  if (box.length <= sodium.crypto_box_SEALBYTES) return null;
   const pk = b4a.alloc(sodium.crypto_box_PUBLICKEYBYTES);
   const sk = b4a.alloc(sodium.crypto_box_SECRETKEYBYTES);
   sodium.crypto_sign_ed25519_pk_to_curve25519(pk, keyPair.publicKey);

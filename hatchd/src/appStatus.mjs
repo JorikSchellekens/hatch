@@ -8,8 +8,9 @@
 //            the app is opened once (any route: icon, drawer, notification,
 //            Recents), when the owner swipes its line away, or READY_FOR_MS
 //            after it finished
-//   needs    the turn failed, stopped halfway (hatchd restarted), or waits
-//            for sign-in or Claude's limit; clears when the app is opened or
+//   needs    the turn failed, stopped halfway (hatchd restarted), waits for
+//            sign-in or Claude's limit, or has a question (choose: "Also
+//            change Home?"); clears when the app is opened or
 //            the line is swiped away (no time limit: a failure waits to be seen)
 // An app on screen when its turn ends gets no entry: the bar there showed it.
 //
@@ -96,7 +97,7 @@ export class AppStatus {
         changed = true;
         continue;
       }
-      if (e.state === 'working') {
+      if (e.state === 'working' || e.why === 'question') {
         // An unasked turn cut off by the restart is the after-update pass's to retry, not the owner's.
         if (e.unasked) {
           changed = true;
@@ -218,7 +219,17 @@ export class AppStatus {
         const e = this.items.get(appId);
         if (!e || e.requestId !== id) return;
         if (e.unasked || (this.onScreen(appId) && !m.removed)) return this.#drop(appId);
-        this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed });
+        this.#put(appId, { ...e, state: 'needs', why: 'failed', removed: !!m.removed, ...(m.retry ? { retry: true } : null) });
+        return;
+      }
+      case 'choose': {
+        const e = this.items.get(this.reqs.get(id));
+        if (e && e.requestId === id && !this.onScreen(e.appId)) this.#put(e.appId, { ...e, state: 'needs', why: 'question' });
+        return;
+      }
+      case 'chosen': {
+        const e = this.items.get(this.reqs.get(id));
+        if (e && e.requestId === id && e.why === 'question') this.#workingAgain(e);
         return;
       }
       case 'restored':
@@ -241,6 +252,11 @@ export class AppStatus {
     }
   }
 
+  /** The turn goes on after its question (answered, or seen in its own bar). */
+  #workingAgain(e) {
+    this.#put(e.appId, { ...e, state: 'working', why: null });
+  }
+
   /** A window shows `appId` (or stopped showing it). Showing it clears ready and needs. */
   visible(win, appId, on) {
     if (typeof appId !== 'string' || !appId) return;
@@ -260,7 +276,8 @@ export class AppStatus {
   /** The owner opened the app, or dismissed its line in the bar. Working stays. */
   seen(appId) {
     const e = this.items.get(appId);
-    if (e && e.state !== 'working') this.#drop(appId);
+    if (e?.why === 'question') this.#workingAgain(e);
+    else if (e && e.state !== 'working') this.#drop(appId);
   }
 
   // ---- internals ----------------------------------------------------------
@@ -340,6 +357,6 @@ export function workingLine(items) {
 export function noticeText(e) {
   if (e.state === 'ready') return e.isNew ? { title: S.noticeReady(e.name), body: S.noticeOpen } : { title: S.noticeChanged(e.name), body: S.noticeOpen };
   const body =
-    e.why === 'signin' ? S.noticeSignIn : e.why === 'limit' ? S.noticeLimit : e.why === 'interrupted' ? S.noticeInterrupted : e.removed ? S.noticeRemoved : S.noticeFailed;
+    e.why === 'signin' ? S.noticeSignIn : e.why === 'limit' ? S.noticeLimit : e.why === 'interrupted' ? S.noticeInterrupted : e.why === 'question' ? S.noticeQuestion : e.removed ? S.noticeRemoved : S.noticeFailed;
   return { title: S.noticeNeeds(e.name), body };
 }

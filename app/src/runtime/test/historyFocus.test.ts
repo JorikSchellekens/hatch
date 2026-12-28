@@ -1,6 +1,6 @@
 // The visual history zooms to the elements written on the changed lines.
 import { expect, test } from 'bun:test';
-import { cardText, focusFor, placeCrop } from '../../bar/historyFocus';
+import { cardText, currentRow, focusFor, placeCrop, wentBackIn } from '../../bar/historyFocus';
 
 const info = {
   w: 360,
@@ -45,4 +45,16 @@ test('card words', () => {
   expect(cardText({ message: 'Fix it', summary: 'Fix it' }, night)).toEqual({ line: 'Fix it', asked: null });
   expect(cardText({ message: 'Tap the coin to flip', auto: true, why: "you've used it once" }, night)).toEqual({ line: "Tap the coin to flip: you've used it once", asked: null });
   expect(cardText({ message: 'Tap the coin to flip', auto: true, why: null }, night)).toEqual({ line: 'Tap the coin to flip', asked: null });
+});
+
+test('after an Undo, "Now" is the change before the undone one; a Go back points at its change', () => {
+  const row = (commit: string, message = 'x') => ({ commit, to: wentBackIn(message) });
+  expect(currentRow([row('c3'), row('b2'), row('a1')])).toBe(0);
+  expect(currentRow([row('d4', 'Go back to c3^'), row('c3'), row('b2'), row('a1')])).toBe(2);
+  expect(currentRow([row('d4', 'Go back to a1'), row('c3'), row('b2'), row('a1')])).toBe(3);
+  // Undone, then the Undo undone.
+  expect(currentRow([row('e5', 'Go back to d4^'), row('d4', 'Go back to c3^'), row('c3'), row('b2')])).toBe(2);
+  expect(currentRow([row('d4', 'Go back to c3^'), row('c3')])).toBe(-1);
+  expect(currentRow([row('d4', 'Go back to 99aa'), row('c3')])).toBe(0);
+  expect(currentRow([])).toBe(-1);
 });

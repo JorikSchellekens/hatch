@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
+import android.provider.Settings
 import android.system.Os
 import android.util.Log
 import dev.hatch.runtime.Engine
@@ -71,6 +73,11 @@ object EngineV2 {
 
   private var engineKind = "v2"
   private var fellBack = false
+  /** Checking the built-in engine while Termux serves (tryAgain): failures land in [quietFailure], the status stays Termux's. */
+  private var quiet = false
+  private var quietFailure: String? = null
+  /** Moving from Termux to the built-in engine: until it is ready once, any failure goes back to Termux. */
+  @Volatile private var trial = false
 
   private fun statusMap(phase: String, reason: String?, detail: String? = null, progress: Map<String, Any?>? = null) = mapOf(
     "phase" to phase,
@@ -80,10 +87,15 @@ object EngineV2 {
     "reason" to reason,
     "detail" to detail,
     "claudeVersion" to CLAUDE_VERSION,
+    "fallback" to if (fellBack) report() else null,
     "at" to System.currentTimeMillis().toDouble(),
   )
 
   private fun emit(phase: String, reason: String? = null, detail: String? = null, progress: Map<String, Any?>? = null) {
+    if (quiet) {
+      if (phase == "failed") quietFailure = listOfNotNull(reason, detail).joinToString(": ")
+      return
+    }
     status = statusMap(phase, reason, detail, progress)
     if (phase != "downloading") Log.i(TAG, "status $phase ${reason ?: ""} ${detail ?: ""} (engine $engineKind)")
     val copy = synchronized(listeners) { listeners.toList() }
@@ -184,6 +196,8 @@ object EngineV2 {
           Log.i(TAG, "start: hatchd is already running (${status["phase"]})")
           return@execute
         }
+        // Between two tries of a move: startHatchd is already on its way.
+        if (trial) return@execute
         run()
       } catch (e: Throwable) {
         Log.e(TAG, "engine start failed", e)
@@ -198,7 +212,7 @@ object EngineV2 {
   fun restart(context: Context) {
     if (!ownsHatchd("restart")) return
     init(context)
-    worker.execute { stopHatchd() }
+    worker.execute { stopHatchd(); trial = false }
     restarts.clear()
     start(context)
   }
@@ -209,42 +223,60 @@ object EngineV2 {
     engineKind = chooseKind(s)
     fellBack = s.optBoolean("fellBack", false) && engineKind == "termux"
     writeState { it.put("engine", engineKind) }
-    if (engineKind == "termux") return termuxStatus()
+    if (engineKind == "termux") {
+      termuxStatus()
+      return tryAgain()
+    }
+    if (prepare(s)) startHatchd()
+  }
 
+  /** Everything before hatchd starts. False when it failed (already reported). */
+  private fun prepare(s: JSONObject): Boolean {
     emit("preparing")
     val t0 = System.currentTimeMillis()
     val missing = EXES.values.filter { !File(nld, it).isFile }
-    if (missing.isNotEmpty()) return unsupported("not in this build: ${missing.joinToString()}")
+    if (missing.isNotEmpty()) return no("not in this build: ${missing.joinToString()}")
     links()
     writeResolvConf()
     watchNetwork()
     val apkStamp = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime.toString()
     if (s.optString("toolsChecked") != apkStamp) {
       val err = selfTestTools()
-      if (err != null) return unsupported(err)
+      if (err != null) return no(err)
       writeState { it.put("toolsChecked", apkStamp) }
     }
     timing("prepareTools", System.currentTimeMillis() - t0)
 
     if (!claudeBin.isFile || s.optString("claudeChecked") != "$CLAUDE_VERSION:$CLAUDE_SHA256") {
-      if (!claudeBin.isFile && !download()) return
+      if (!claudeBin.isFile && !download()) return false
       emit("preparing")
       val t1 = System.currentTimeMillis()
       val v = runTool(listOf(File(binDir, "claude").path, "--version"), 60)
       timing("claudeFirstRun", System.currentTimeMillis() - t1)
       if (v == null || !v.second.contains(CLAUDE_VERSION)) {
-        return unsupported("claude --version: ${v?.first} ${v?.second?.take(300)}")
+        return no("claude --version: ${v?.first} ${v?.second?.take(300)}")
       }
       writeState { it.put("claudeChecked", "$CLAUDE_VERSION:$CLAUDE_SHA256").put("claudeVersion", CLAUDE_VERSION) }
       removeOldClaudes()
     }
-    startHatchd()
+    return true
+  }
+
+  private fun no(detail: String): Boolean {
+    unsupported(detail)
+    return false
   }
 
   private fun unsupported(detail: String) {
     Log.e(TAG, "v2 engine unsupported here: $detail")
+    if (quiet) {
+      quietFailure = detail
+      return
+    }
+    trial = false
     writeState { it.put("v2Error", detail) }
     if (mode() == "auto") {
+      putRetry(EngineRetry.failed(lastRetry(), retryNow()))
       fellBack = true
       engineKind = "termux"
       writeState { it.put("fellBack", true).put("engine", "termux") }
@@ -258,6 +290,95 @@ object EngineV2 {
   /** The Termux engine is driven by the JS client (v1 code). Here: is its hatchd answering? */
   private fun termuxStatus() {
     if (portOpen()) emit("ready") else emit("failed", "needsTermux")
+  }
+
+  // ---- back to the built-in engine (EngineRetry has the rules) ----
+  private fun retryNow() = EngineRetry.Now(
+    app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime.toString(),
+    Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0),
+  )
+
+  private fun lastRetry(): EngineRetry.Last? =
+    readState().optJSONObject("retry")?.let { EngineRetry.Last(it.optString("stamp"), it.optInt("boot"), it.optInt("restarts")) }
+
+  private fun putRetry(r: EngineRetry.Last) =
+    writeState { it.put("retry", JSONObject().put("stamp", r.stamp).put("boot", r.boot).put("restarts", r.restarts)) }
+
+  private fun report(): String = EngineRetry.report(
+    hatch = try { app.packageManager.getPackageInfo(app.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" } } catch (_: Exception) { "?" },
+    phone = "${Build.MANUFACTURER} ${Build.MODEL}",
+    android = Build.VERSION.RELEASE,
+    why = readState().optString("v2Error"),
+    last = lastRetry(),
+  )
+
+  /**
+   * Termux serves. After an update or a restart of the phone, check the built-in engine beside
+   * it. When it works, change over as soon as no change is running. Worker thread.
+   */
+  private fun tryAgain() {
+    if (!fellBack || mode() != "auto") return
+    val now = retryNow()
+    if (readState().optString("retryPassed") == now.stamp) return moveWhenFree()
+    val next = EngineRetry.next(lastRetry(), now) ?: return
+    putRetry(next)
+    Log.i(TAG, "trying the built-in engine again (restart ${next.restarts} of ${EngineRetry.RESTART_TRIES} in this build)")
+    quietFailure = null
+    quiet = true
+    val ok = try {
+      prepare(readState())
+    } catch (e: Exception) {
+      quietFailure = e.toString()
+      false
+    } finally {
+      quiet = false
+    }
+    if (!ok) {
+      writeState { it.put("v2Error", quietFailure ?: "unknown") }
+      Log.w(TAG, "the built-in engine still does not work here: $quietFailure")
+      return termuxStatus()
+    }
+    writeState { it.put("retryPassed", now.stamp) }
+    moveWhenFree()
+  }
+
+  private var moveWaiting = false
+
+  /** Worker thread. Looks again every minute while the Termux engine is busy or does not answer. */
+  private fun moveWhenFree() {
+    if (engineKind != "termux" || mode() != "auto" || moveWaiting) return
+    val open = portOpen()
+    if (EngineRetry.move(open, if (open) SelfUpdate.engineBusy(app) else null) == EngineRetry.Move.GO) return move()
+    moveWaiting = true
+    Thread({
+      try { Thread.sleep(60_000) } catch (_: InterruptedException) {}
+      worker.execute { moveWaiting = false; moveWhenFree() }
+    }, "hatch-engine-move").apply { isDaemon = true }.start()
+  }
+
+  /** On disk the phone stays on Termux until hatchd is ready (onReady), so a crash in here ends up there. */
+  private fun move() {
+    Log.i(TAG, "changing over to the built-in engine")
+    writeState { it.remove("retryPassed") }
+    restarts.clear()
+    portRetry = false
+    trial = true
+    fellBack = false
+    engineKind = "v2"
+    emit("starting")
+    if (portOpen()) {
+      if (!stopTermuxHatchd()) return unsupported("Termux's engine holds port $PORT and Hatch may not stop it")
+      val until = System.currentTimeMillis() + 10_000
+      while (portOpen()) {
+        if (System.currentTimeMillis() > until) return unsupported("Termux's engine did not stop")
+        Thread.sleep(300)
+      }
+    }
+    try {
+      startHatchd()
+    } catch (e: Exception) {
+      unsupported("could not start hatchd: $e")
+    }
   }
 
   private fun portOpen(): Boolean = try {
@@ -306,6 +427,12 @@ object EngineV2 {
     "GIT_EXEC_PATH" to binDir.path,
     "GIT_TEMPLATE_DIR" to File(engineDir, "git-templates").path,
     "GIT_CONFIG_NOSYSTEM" to "1",
+    // Every git under hatchd (its own, the ones git starts, Claude's) trusts Hatch's repos whoever
+    // owns their files: "dubious ownership" stopped a built-in app update (build 264). hatchd's
+    // git wrapper adds the same (hatchd config.mjs gitSafeEnv).
+    "GIT_CONFIG_COUNT" to "1",
+    "GIT_CONFIG_KEY_0" to "safe.directory",
+    "GIT_CONFIG_VALUE_0" to "*",
     "ESBUILD_BINARY_PATH" to File(binDir, "esbuild").path,
     "HATCH_RESOLV_CONF" to resolvConf.path,
     "HATCH_CLAUDE_BIN" to claudeBin.path,
@@ -318,6 +445,9 @@ object EngineV2 {
     "HATCH_ROOT" to HatchPaths.root.path,
     // Hatch's private storage for hatchd's own files Android reads too (automations.json, SPEC 6.9).
     "HATCH_PRIVATE" to File(files, "hatch").path,
+    // App copies (HatchLauncher ApkCopies.kt): edits in progress, and the decoded projects they read.
+    "HATCH_APK_COPY_WORK" to File(app.noBackupFilesDir, "app-copy-work").path,
+    "HATCH_APK_COPY_PROJECTS" to File(app.noBackupFilesDir, "app-copies").path,
   ) + apkEnv()
 
   /**
@@ -717,7 +847,14 @@ object EngineV2 {
   private fun onReady(p: Process, t0: Long) {
     if (hatchd !== p || !p.isAlive) return
     timing("hatchdStart", System.currentTimeMillis() - t0)
-    writeState { it.put("engine", "v2").put("lastReady", System.currentTimeMillis()) }
+    writeState {
+      it.put("engine", "v2").put("lastReady", System.currentTimeMillis())
+      if (trial) {
+        it.put("fellBack", false).put("movedBack", true)
+        it.remove("v2Error")
+      }
+    }
+    trial = false
     emit("ready")
   }
 
@@ -739,6 +876,8 @@ object EngineV2 {
       if (!portRetry && stopTermuxHatchd()) {
         portRetry = true
         worker.execute { Thread.sleep(3000); startHatchd() }
+      } else if (trial) {
+        worker.execute { unsupported("port $PORT is in use by another hatchd") }
       } else {
         emit("failed", "start", "port $PORT is in use by another hatchd")
       }
@@ -747,6 +886,11 @@ object EngineV2 {
     val now = System.currentTimeMillis()
     while (restarts.isNotEmpty() && now - restarts.first() > 5 * 60_000) restarts.removeFirst()
     if (restarts.size >= 5) {
+      // A phone that came back from Termux still has it to go back to.
+      if (trial || (mode() == "auto" && readState().optBoolean("movedBack"))) {
+        worker.execute { unsupported("hatchd stopped 5 times in 5 minutes (last exit $code)") }
+        return
+      }
       emit("failed", "start", "hatchd stopped 5 times in 5 minutes (last exit $code)")
       return
     }

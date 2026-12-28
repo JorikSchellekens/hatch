@@ -8,11 +8,13 @@ import { hatchEngine } from '../onboarding/engineStatus';
 import { showTour } from '../onboarding/tour';
 import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
 import HatchRuntime from '../../../modules/hatch-runtime';
-import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
+import { HatchGrants, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
 import { setSubmitInterceptor } from './barSearch';
+import { changeAndroidApp, hook as hookAndroidTurns, originalOf, rememberApps } from './androidTurn';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
+import { statusOpened } from '../../../packages/kit/src/appStatus';
 import { appRules } from '../../../packages/kit/src/rules';
 
 export type MiniApp = {
@@ -97,12 +99,71 @@ async function automationItems() {
   return list.map((r) => ({ id: r.key, name: r.name, on: r.on, when: r.whenText, trigger: r.when.type, app: r.app }));
 }
 
+let watching = false;
+/**
+ * Raises miniAppsChanged in this React instance when an app was made, changed, removed,
+ * or added from a link or a file. Once per instance: the bus does not cross instances.
+ */
+export function watchMiniApps() {
+  if (watching) return;
+  watching = true;
+  engine.onMessage((m) => {
+    if (m.appId !== 'home' && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
+      emit(BUS.miniAppsChanged, m.appId ?? null);
+    }
+    // One request changed several apps (apps: [...]): the others changed too.
+    if ((m.type === 'done' || m.type === 'restored') && Array.isArray(m.apps)) {
+      for (const other of m.apps) if (other !== m.appId && other !== 'home') emit(BUS.miniAppsChanged, other);
+    }
+  });
+  HatchShare.addListener('onAppsChanged', (e) => emit(BUS.miniAppsChanged, e?.appId ?? null));
+}
+
 export function createLauncher() {
+  // Changes to Android apps run as turns in this instance (Android's install answers, Stop, Undo).
+  hookAndroidTurns();
   return {
+    appCopies: {
+      acknowledged: (pkg: string) => native().appCopyAcknowledged(pkg),
+      acknowledge: (pkg: string) => native().acknowledgeAppCopy(pkg),
+      refusal: (pkg: string) => native().appCopyRefusal(pkg),
+      /**
+       * Changes an ordinary Android app (its copy) as a normal turn: the bar shows it, home is
+       * never blocked (runtime/androidTurn.ts). Returns the turn's requestId at once.
+       */
+      change: (pkg: string, name: string, text: string, user?: number) => {
+        if (hatchEngine.status().engine !== 'v2') throw new Error('Hatch can’t change Android apps on this phone.');
+        return changeAndroidApp({ pkg: originalOf(pkg), name, text, user, from: null });
+      },
+      install: (pkg: string) => native().installAppCopy(pkg, null, null),
+      revert: (pkg: string) => native().revertAppCopy(pkg),
+      redo: (pkg: string) => native().redoAppCopy(pkg),
+      dictate: () => native().dictateAppCopy(),
+    },
+    /**
+     * The Hatch bubble over Android apps (native Bubble.kt). Off until the person turns it
+     * on; it needs Display over other apps and Usage access, which they grant in Android
+     * Settings (overlaySettings, usageSettings).
+     */
+    bubble: {
+      status: () => native().bubbleStatus(),
+      setOn: (on: boolean) => native().setBubbleOn(on),
+      showEverywhere: () => native().showBubbleEverywhere(),
+      overlaySettings: () => native().openOverlaySettings(),
+      usageSettings: () => native().openUsageAccess(),
+    },
     apps: {
-      list: () => native().listApps(),
+      list: async (opts?: { all?: boolean }) => {
+        const rows = await native().listApps(opts ?? null);
+        if (!opts?.all) rememberApps(rows);
+        return rows;
+      },
       icon: (pkg: string, opts?: Parameters<NonNullable<typeof HatchLauncher>['icon']>[1]) => native().icon(pkg, opts ?? null),
-      launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => native().launch(pkg, opts ?? null),
+      launch: (pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null }) => {
+        // Opened by any route: a changed Android app's ready or needs line goes, as for Hatch apps.
+        statusOpened(engine.androidAppId(originalOf(pkg)));
+        return native().launch(pkg, opts ?? null);
+      },
       shortcuts: (pkg: string, opts?: { user?: number; size?: number; shape?: string }) => native().shortcuts(pkg, opts ?? null),
       launchShortcut: (pkg: string, id: string, opts?: { user?: number; rect?: Rect | null }) => native().launchShortcut(pkg, id, opts ?? null),
       pinShortcut: (pkg: string, id: string, pinned: boolean, user?: number) => native().pinShortcut(pkg, id, pinned, user ?? null),
@@ -164,7 +225,7 @@ export function createLauncher() {
     engine: {
       info: () => {
         const st = hatchEngine.status();
-        return { engine: st.engine, phase: st.phase, fellBack: st.fellBack, claudeVersion: st.claudeVersion };
+        return { engine: st.engine, phase: st.phase, fellBack: st.fellBack, fallback: st.fallback, claudeVersion: st.claudeVersion };
       },
       licences: () => ({ notice: ENGINE_NOTICE, components: ENGINE_COMPONENTS.map((c) => ({ ...c })) }),
     },
@@ -239,13 +300,15 @@ export function createLauncher() {
     takePinRequests: () => native().takePinRequests(),
     search: {
       /**
-       * Called when the person presses Enter in the Hatch bar on home. Return
-       * true when handled (an app was launched), so nothing is sent to Claude.
+       * Called when the person submits from the Hatch bar on home. Return
+       * true when handled, so nothing is sent to the regular Claude turn.
        */
-      onSubmit: (fn: (text: string) => boolean) => setSubmitInterceptor((text, appId) => (appId === null ? fn(text) : false)),
+      onSubmit: (fn: (text: string, input: 'text' | 'voice') => boolean) =>
+        setSubmitInterceptor((text, appId, input) => appId === null && fn(text, input)),
     },
     /** Subscribe to a launcher event. Returns an unsubscribe function. */
     on: (event: LauncherEvent, fn: (payload: any) => void): (() => void) => {
+      if (event === 'miniAppsChanged') watchMiniApps();
       if (event in BUS) return onBus(BUS[event as keyof typeof BUS], fn);
       if (!HatchLauncher) return () => {};
       const sub = HatchLauncher.addListener(EVENTS[event as keyof typeof EVENTS] as any, fn as any);

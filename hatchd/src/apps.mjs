@@ -36,7 +36,9 @@ export function session(id) {
   const f = path.join(hatchDir(id), 'session.json');
   try {
     const s = JSON.parse(fs.readFileSync(f, 'utf8'));
-    if (SESSION_RE.test(String(s.sessionId))) return s;
+    // Started in another engine or cleaned up by Claude Code: there is nothing to resume, so the
+    // next turn starts fresh under the same id (--resume would fail the turn).
+    if (SESSION_RE.test(String(s.sessionId))) return s.started && !hasTranscript(id, s.sessionId) ? { ...s, started: false } : s;
   } catch {}
   return saveSession(id, { sessionId: crypto.randomUUID(), started: false });
 }
@@ -47,8 +49,8 @@ export function saveSession(id, s) {
   return s;
 }
 
-export function newConversation(id) {
-  return saveSession(id, { sessionId: crypto.randomUUID(), started: false });
+export function newConversation(id, sessionId = crypto.randomUUID()) {
+  return saveSession(id, { sessionId, started: false });
 }
 
 /** Claude Code's own folder (sessions, file history): CLAUDE_CONFIG_DIR, else ~/.claude. */
@@ -125,12 +127,16 @@ function currentSid(id) {
  * drops the warm process first.
  */
 export function switchSession(id, sid) {
+  return saveSession(id, { sessionId: sid, started: hasTranscript(id, sid) });
+}
+
+/** Claude Code has this session on this engine. */
+function hasTranscript(id, sid) {
   const keys = new Set([projectKey(appDir(id))]);
   try {
     keys.add(projectKey(fs.realpathSync(appDir(id))));
   } catch {}
-  const kept = [...keys].some((k) => fs.existsSync(path.join(claudeHome(), 'projects', k, `${sid}.jsonl`)));
-  return saveSession(id, { sessionId: sid, started: kept });
+  return [...keys].some((k) => fs.existsSync(path.join(claudeHome(), 'projects', k, `${sid}.jsonl`)));
 }
 
 export function appendChat(id, entry) {

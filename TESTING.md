@@ -8,6 +8,319 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Design polish: home, drawer, bar (branch design/polish)
+
+1. [ ] Light mode: the clock and battery are dark in the drawer and Swapshop, white on home. Open Swapshop, go
+       home, open the drawer, go back to Swapshop: right every time. Switch to dark with Swapshop open: they turn white.
+2. [ ] Set a nearly white wallpaper: names, date, page dots, the resting bar and the clock turn dark at once. Set a
+       dark one: white again.
+3. [ ] Dock icons sit under the grid's columns. Open the bar: it does not touch them.
+4. [ ] Drawer: slide down the letters at the right. The big letter follows the finger and the list lands on it, also
+       with the finger off the strip. Starting a scroll on the last column does not catch the letters.
+5. [ ] Keyboard up in the drawer: the letters thin out and stay clear of the field. Type nonsense: "No apps called" and
+       "Make:" show.
+6. [ ] Largest font size: names take two lines where they fit, icons in a row stay level, nothing overlaps.
+7. [ ] Ask something vague ("make it blue") on home: the answers sit on a card above the bar; long ones wrap.
+8. [ ] Open a folder and close it while it is still opening: it turns round without a jump.
+9. [ ] TalkBack: the drawer's handle reads "Close apps" and a double tap closes it.
+10. [ ] Flick the drawer shut and catch it half way, then flick it up; also catch it while it opens. No jump under the finger.
+11. [ ] Open an app from home and from a folder: it grows out of its icon.
+12. [ ] The conversation sheet: pull down a little, pause, let go: it comes back. Flick it: it goes. Catch it on the way.
+13. [ ] Keyboard up and down with the bar open: the bar stays on the keyboard's edge all the way.
+14. [ ] Stop the engine in Termux, ask for something: the bar says "Can't make changes now. Tap to fix it." within a few seconds, and tapping it helps.
+15. [ ] Long-press an icon, drag, drop: a firm tick, then a soft one. The letters in the drawer tick once each.
+16. [ ] Ask for a change and watch Working, Done, Undo and a question: the bar is never missing and never floats.
+17. [ ] In an app, ask for something that also needs Home ("put a button for this on my home screen" in other words). At
+       "Also change Home?" tap "Stop the change" in the bar; again, but swipe up and stop from the sheet. The app and
+       Home are as they were, nothing in Changes, and after restarting Hatch there is no question. No still makes the rest.
+18. [ ] Drawer up and down, slowly and by flick: "Ask Hatch" is gone before the icons reach it and back after they left.
+19. [ ] Folder: the icon becomes the card and the card goes back to the icon, one thing all the way, never see-through.
+20. [ ] Keyboard (its own commit, "For the phone test"; `git revert` it alone if it is worse): the bottom row of first run
+       and Home's "Change it" sheet stay on the keyboard's edge up and down, with gesture and with button navigation.
+21. [ ] Recovery (long-press the app, Recovery), Getting fixed and first run: the clock is readable, light and dark.
+22. [ ] Centred texts (first run, empty screens) break into even lines, no single word on the last one.
+23. [ ] Notifications: working says "Hatch" and the app's name; its channel is called "Making and changing apps".
+24. [ ] Home settings at the largest font: every explanation shows in full; Developer explains Termux without cut lines.
+25. [ ] Shopping List: tick one (one buzz, not two), Clear, Undo: the same items are back in the same order. Chores: mark
+       done, Undo. Group Chat: a long message from someone else wraps and stays on the screen.
+26. [ ] Automations: tap a saved place: it goes, and Undo brings it back. Times look like the phone's clock (12 or 24 h).
+27. [ ] An app someone sent you that crashes: "Try again" is the main button, and nothing offers to have Claude fix it.
+28. [ ] Largest font: a long one-word name on home ("Authenticator") shrinks a little before it is cut.
+29. [ ] Long-press an icon: its name is on top, "Remove from Home" before "Delete", and the menu clears the status bar.
+30. [ ] First run on a small phone: "Yours, on your phone" fits with the backup link under its four rows.
+31. [ ] Text fields with several lines: the label does not touch the first line (it does in the browser's stand-in).
+
+## Views that Android lost (branch fix/bar-stuck): do this first
+
+The floating bar inside one app (2 of 6 sends on build 399), and the question with no Yes and No under it.
+Needs a new native build (app/plugins/withMountOrder.js). Before anything else, see that it is in the build:
+`grep -c hatch-mount-order app/android/app/src/main/java/dev/hatch/MainApplication.kt` after prebuild says 1.
+1. [ ] `adb logcat -c`, then in one app, on a screen with no text field, 20 times: tap the bar, type a word, tap Send,
+       let the turn finish (or Stop it). The pill comes down with the keyboard every time.
+2. [ ] `adb logcat -d | grep SurfaceMountingManager | grep -E "reused|already has a parent|Unable to find viewState"`:
+       nothing. ("Unable to find viewState ... for commandId blur/hotspotUpdate/setPressed" comes from
+       MountItemDispatcher and was in good runs too: not this bug.)
+3. [ ] A request that asks a question ("Also change Home?"), 5 times: the buttons are there and work.
+4. [ ] Home, the drawer, the sheet, the bubble's sheet, onboarding, one scroll-heavy app: they look and move as before.
+       The order of view changes is now React Native's own everywhere, so compare frame times with build 399 too.
+
+## Sound that went on after its app closed (branch fix/bar-stuck)
+
+1. [ ] An app that plays a long sound with useAudioPlayer. Playing: leave the screen that plays it (if it has more than one);
+       play again and close the app in Recents. Silence both times, and no media notification stays.
+2. [ ] Playing: ask for a small change ("make the title blue"). The sound goes on through the change without a gap.
+3. [ ] Playing: ask for another sound file in its place. The old one stops. Never two at once.
+4. [ ] The same three with a video (expo-video). A recording: close the app while it records; the green microphone dot goes.
+5. [ ] An app that reads text aloud (expo-speech): close it in the middle of a sentence; it stops.
+
+## The bar stuck half way up the screen (branch fix/bar-stuck)
+
+Use a and b: two of your own apps made on this phone (not received ones), with a text field or just
+their Hatch bar. Over adb, `K` shows what Android says about the keyboard:
+`K() { adb shell dumpsys window | grep -iE "mCurrentFocus|type=ime|mImeShowing"; }` (the names differ between
+Android versions: any line that says whether the ime source is visible will do), and
+`P() { adb exec-out screencap -p > "$1.png"; }` takes a picture. `openApp() { adb shell am start -n dev.hatch/dev.hatch.runtime.MiniAppActivity -a android.intent.action.VIEW -d hatch://app/$1; }`
+opens an app (from a shell this may be refused, as the activity is not exported: then tap it on home or in Recents).
+
+To provoke it (build 273 or 399; it is a race, so try 10 times, quickly):
+1. [ ] Open b, then home, then a. Tap a's bar (`adb shell input tap X Y` on it); wait for the keyboard.
+2. [ ] With the keyboard up, go straight to b: `adb shell input keyevent KEYCODE_APP_SWITCH`, tap b's card.
+       Also: `adb shell input keyevent KEYCODE_HOME` and open b; and swipe a away in Recents with its keyboard up, then open b.
+3. [ ] `K` says the keyboard is not visible, `P b`. The bug: b's pill (Working, Done with Undo, a question)
+       sits a keyboard's height up, or its idle pill is missing. To see it as a floating pill, have a
+       change running in b ("make the title blue") before step 1.
+
+To confirm the fix, on the new build:
+4. [ ] The same steps, 10 times each: b's bar is at the bottom every time. Come back to a: its bar is at the bottom.
+5. [ ] Normal use, in an app and on home: tap the bar, keyboard up, the bar sits just above the keys with the same
+       gap as before; Back, the keyboard's own down arrow, or Send: the bar comes down in one move.
+6. [ ] With the bar open for typing: the emoji panel, the suggestion strip, voice typing, another keyboard,
+       one-handed, floating. The bar follows the height; with a floating keyboard it rests at the bottom.
+7. [ ] Begin the back gesture with the keyboard up and let it go half way: the bar stays with the keyboard.
+8. [ ] With the keyboard up: pull the shade down and up, screen off and on, a permission question, a dialog.
+       Each ends with the bar on the keyboard or at the bottom, never between.
+9. [ ] The bar's sheet (Reply), home's "Change it" sheet for an Android app, the bubble's sheet, and the
+       tour's practice bar: each sits on the keyboard, and comes down with it. Drawer search: keyboard up at once.
+10. [ ] `adb logcat -d | grep "keyboard leftover"`: nothing. If the bar ever hangs for a second and then
+        drops, this line says which window and what Android reported (no words you typed). Send it.
+
+## Lighter Hatch (branch perf/lean, hatchd 0.8.70)
+
+Take the table on the build before and on this one: `scripts/perf/table.mjs`, same state (perf/PLAN.md 2).
+
+1. [ ] The line above the bar lies still on home and in an app. Press it, let go: it moves, then settles. It moves
+       while Hatch works or listens. The table's "frames drawn" row is 0 in a still app.
+2. [ ] Open Chores, scroll down, open a screen, go home, use other apps for 2 minutes. `adb shell am send-trim-memory
+       dev.hatch COMPLETE`: the log says "put away". Open Chores: same screen, same scroll, no blank.
+3. [ ] The same with half a sentence typed, with a timer running and with music playing: none is put away.
+4. [ ] Leave Hatch for a minute: `adb shell ps -A` shows no Claude. During a change, or with a question open, it stays.
+       Come back, press the bar, ask: the journal's `start` phase says what the first change cost.
+5. [ ] Two phones: leave Hatch for 5 minutes, let a rule save in a shared app: the friend has it within 30 s, and
+       the log (HatchGroups) shows no network after.
+6. [ ] Swapshop: looks as before, Get turns into Got when the app is in. Many apps scroll smoothly.
+7. [ ] Send and open a file of a few MB in a shared app; over 64 MB says it is too big.
+8. [ ] Termux fallback (only a phone or emulator that has Termux set up; not your own). With the built-in engine
+       unable to start: Settings > Developer says so with the reason, and Share opens the share sheet. Restart the
+       phone 4 times: the log (HatchEngine) says "trying the built-in engine again" 3 times, never a 4th.
+9. [ ] The same phone with a build whose engine works, started while a long change runs: the change finishes first,
+       then the log says "changing over". Hatch asks you to sign in once; the next change to an old app works.
+
+## Everything together: the short list (branch test/next, hatchd 0.8.50)
+
+Steps marked (owner) need your own accounts, your eyes or a second phone. The longer lists are below.
+
+1. [ ] Install over the build you have, open Hatch. Home with your changes, icons, drawer, Chores and
+       your copies are there. "Hatch updated your home screen" shows if Home changed.
+2. [ ] In an app with a list and a form: scroll, open a note, type half a sentence, ask "make the Save
+       button bigger" and keep typing. It comes in about 2 s after you stop; the words and the place stay.
+3. [ ] Hold a dialog open while a change finishes. The bar says "Your change is ready"; Show brings it in.
+4. [ ] In the same app: "let me log one from where I see all my apps". "Also change Home?": No, then
+       again with Yes. With Yes both change at the same moment, and one Undo takes both back.
+5. [ ] Ask it once more and tap Stop at the question. Neither screen moves.
+6. [ ] (owner) Change AntennaPod ("call Subscriptions My shows"), confirm Android's installer, then Undo a
+       second change. While it works, home stays quick and `adb shell ps -A | grep dev.hatch` lists `:apkcopy`.
+7. [ ] (owner) Turn the Hatch bubble on, give both permissions, open the copy, ask through the bubble.
+       The sheet opens over the app; no bubble on home, the lock screen or a banking app.
+8. [ ] (owner, second phone) Open Closed doors from a friend's phone: all lines "Closed". Ask for files, Allow once:
+       it starts again once, the new lines are "Closed" too.
+9. [ ] `adb pull /sdcard/Hatch/logs/journal.jsonl`, `bun scripts/journal.mjs journal.jsonl`: one line for each step
+       above, one `shown` for step 3, the copy's line as `android:...`, and none of your words.
+10. [ ] (owner) Home, History, Go back on the Home update. Install the next build: what it had added returns.
+
+## Keep the place: changes while you use an app (branch feat/keep-place, hatchd 0.8.40)
+
+Ask Hatch for a small test app first: "Make an app with a list of 60 notes; a note opens its own
+screen with a form (title, text); a minute timer with Start on the first screen; a button that
+plays a long sound." Then, each time, ask from the bar and keep using the app.
+
+1. [ ] Half a form: open a note, type half a sentence, ask "make the Save button bigger". The words
+       are as you left them. One change on screen, not several.
+2. [ ] Keep typing while it works: nothing changes under your fingers. About 2 s after you stop, it
+       comes in, with the cursor and keyboard still there. Keep a dialog open for long: once it is
+       closed the change comes in, or the bar says "Your change is ready" with Show.
+3. [ ] Scroll far down, open a note (two screens deep), ask "show the date under the title". You are
+       still on that note; Back, and the list is where it was.
+4. [ ] Start the timer, ask "make the timer text blue". It counts on and does not jump.
+5. [ ] Play the sound, ask "add a pause button". The sound goes on with no gap.
+6. [ ] Type in a form, ask "call the title field Subject, in the code too". Your words are still there.
+7. [ ] A failed change: ask for something it gets wrong (tell me what you asked). In the end the app is
+       as it was, with your words.
+8. [ ] Undo after each of these: the same calm change, the wash runs the other way, your place stays.
+9. [ ] Ask for a change, then go home before it is done. Come back: the new version is there.
+10. [ ] With an app open, change the text size in Android Settings and come back: same screen, same words.
+11. [ ] Home: ask for a change while the drawer is open and scrolled. The drawer stays.
+12. [ ] After an Undo, open Changes: "Now" is on the change before the undone one.
+13. [ ] Watch for a flash, a blank frame or a jump in any of these. Send the app's log: it has the time
+        of each new version in ms (`[hatch] new build`).
+## Hatch bubble (hatchd 0.8.30)
+
+Owner idea: Hatch's own small bubble over any Android app, in place of the "Ask Hatch" tab
+injected into copies. Start from Home settings with the bubble off.
+
+1. [ ] **Turning it on.** Home settings, **Hatch bubble**: turning the switch on first shows
+   the explanation (what it does, the two Android permissions, never on banking, lock screen,
+   calls, full-screen video). **Not now** leaves it off. **Turn it on**: two rows appear,
+   **Allow Display over other apps** and **Allow Usage access**; each opens the right Android
+   screen. Grant both, come back: the rows are gone. Turn it off and on again: no
+   explanation the second time.
+2. [ ] **Where it shows.** Open AntennaPod (or any app Hatch may change): a round bubble
+   with the Hatch mark appears at the right edge, low, within about a second. Open a copy:
+   it shows. Hatch home, a Hatch app, Android Settings, the Play Store installer, a banking
+   app (Revolut), the lock screen: no bubble. The first time on a big app it may take a
+   few seconds to appear (Hatch checks the app once; then it is remembered).
+3. [ ] **Touches.** With the bubble on screen, use the app normally, including right next
+   to the bubble and the bottom gesture bar: every touch reaches the app, no "touch
+   blocked" toast, no lag. Drag the bubble to the left edge and up: it snaps to the edge;
+   leave the app and come back: it is where you left it (per app).
+4. [ ] **Calls, video, keyboard.** During a phone call and a WhatsApp call: no bubble.
+   Play a video full screen (YouTube): the bubble hides, and comes back when you leave full
+   screen. Tap a text field in the app so its keyboard opens: note whether the bubble hides
+   (it should; whether Android tells an overlay about another app's keyboard and status
+   bar is unknown until this check).
+5. [ ] **Tap: the bar.** Tap the bubble on an app with no copy yet: the first time on this
+   phone, the "Changing {name}" note (starts fresh, Android asks once). **Change it**: the
+   Hatch bar opens over the app, typing, "What should change?". Type or hold the mic. Send:
+   the sheet closes and the bubble shows the ring of dots turning. Leave the app and come
+   back: the ring is still there. When the change adds a permission, the bubble gets a dot;
+   tap it: the bar asks "This change lets {name}: ..." with Allow and change.
+6. [ ] **Done and Undo.** After Android installs the change (the first time with its
+   confirm), the copy opens; the bubble shows "Done | Undo" for 10 s with a draining line.
+   Tap **Undo** (a second change, not the first): the ring again, then Done; the change is
+   gone. Tap the bubble while it works: the conversation with Stop.
+7. [ ] **Long-press.** Hold the bubble: "Hide the bubble on {name}", "Turn the bubble
+   off", Cancel. Hide: it is gone on that app only. Home settings shows "Hidden on 1 app";
+   tap it: it is back.
+8. [ ] **Assistant gesture.** With Hatch as the digital assistant, use the gesture in an
+   app: the same bar opens over the app. On Hatch home: "Open an app first, then ask."
+   Choose Hatch as the assistant again first if Android forgot it (the entry has a new name).
+   `adb shell am start -n dev.hatch/dev.hatch.launcher.BubbleSheetActivity`: refused.
+9. [ ] **Cost.** With the bubble on, use the phone normally for an hour, then
+   `adb logcat -d -s HatchBubble | grep poll`: one line per 300 reads with the average and
+   worst time of a read; write them here. Compare Hatch's battery use in Android's battery
+   screen with a day with the bubble off. Needs measuring on the S23.
+10. [ ] **The question.** Ask for a change that needs a permission: the whole list shows above
+   **Allow and change**, also when it is long (it scrolls).
+11. [ ] **Windows over it.** With another app's floating window over the bubble's Undo, tap there:
+   the sheet opens, nothing is undone. With the sheet open, the floating window is hidden.
+
+---
+
+## App copies (PR #2 with review fixes, hatchd 0.8.30)
+
+Test app: AntennaPod 3.13.0 from F-Droid (open source, no Play licence checks).
+Install it first: `adb install antennapod.apk` from
+https://f-droid.org/repo/de.danoeh.antennapod_3130095.apk, open it once, subscribe to
+one podcast. Hatch must be the default home, signed in to Claude, built-in engine.
+Keep `adb logcat -s HatchAppCopies` running.
+
+1. **First copy and the note.** Hold AntennaPod on home, tap **Edit a copy**. The note
+   "You’re making a copy for yourself. Some apps don’t allow this; Hatch refuses apps
+   that check for copies." shows with **I understand**; **Make the change** stays
+   disabled until it is tapped. Ask: "Change the Subscriptions title to My shows".
+   While it runs, go back to home and open the drawer: icons and the app list load at
+   once (nothing waits for the copy). Logcat shows `copier heap limit X MiB -> Y MiB`:
+   note both numbers. `adb shell ps -A | grep apkcopy` shows `dev.hatch:apkcopy`.
+2. **Manifest review.** Ask for a change that needs a new permission: "Add a button
+   that takes a photo for the episode notes". If Claude adds the camera permission, the
+   screen lists "use the camera (android.permission.CAMERA)" with **Build it** and
+   **Don’t build**. Tap **Don’t build**: "Nothing was built". Ask again and tap
+   **Build it**: the build goes on. (If Claude solves it without a permission, nothing
+   is listed: note that.)
+3. **Install.** Stay on the Hatch screen: Android's installer opens; confirm. Then
+   repeat a change and switch to another app while it builds: a notification "Your
+   copy of AntennaPod is ready to install" appears; tapping it opens the installer.
+4. **The copy replaces the original.** After install: the drawer shows one AntennaPod,
+   with the Hatch dot, in the same home cell, folder or dock slot as before; search
+   "AntennaPod" in the drawer and in the Hatch bar finds one. Tapping it opens the copy
+   (the change is there). `adb shell pm list packages dev.hatch.copy` lists the copy;
+   the original is still installed. Home settings, **App copies**, lists it.
+5. **No tab inside the copy.** The copy has no "Ask Hatch" tab any more (the Hatch
+   bubble replaced it; see "Hatch bubble" below). A copy built before this change loses
+   its old tab at its next change. Long-press the copy's icon on home: **Change it**,
+   **Back to the original** and Uninstall are there; no share row.
+6. **Second edit updates in place.** Ask for a second change from the Hatch bubble.
+   Android offers an update (not a new app); both changes are present; the copy's
+   subscriptions and settings are kept. `adb shell run-as dev.hatch du -sh
+   no_backup/app-copies no_backup/app-copy-work`: one tree for AntennaPod, no leftover
+   work folder after the build.
+7. **Back to the original.** Long-press the copy, **Back to the original**. Hatch says
+   so and Android asks to uninstall the copy. Accept: the original AntennaPod is back
+   in the same cell without the dot, and `run-as dev.hatch ls no_backup/app-copies` no
+   longer lists de.danoeh.antennapod. Repeat once and cancel the uninstall: the original
+   shows, the copy is hidden from the drawer and listed in settings as "Not in use".
+8. **Uninstall outside Hatch.** Make a copy again, then `adb uninstall <copy package>`:
+   the original comes back on home, and the project folder is gone.
+9. **Refusals.** Try **Edit a copy** on an app that checks Play licences (any paid Play
+   app, or one with Play Integrity, for example a game from the Play Store): "This app
+   checks whether it's a copy, so Hatch won't copy it." Try a banking app: "Hatch doesn't
+   copy banking or payment apps." Nothing is decoded (no folder in no_backup/app-copies).
+10. **Original updated.** With a copy installed, update the original (`adb install -r`
+    a newer F-Droid AntennaPod): the copy's menu shows **Update your copy**; it opens
+    the edit screen with the earlier requests listed for review.
+
+### Changes to Android apps as turns (feat/pr2-progress)
+
+11. **Refused before typing.** Hold Revolut (or any banking app): the menu shows
+    "Hatch can't change Revolut" with "Hatch doesn't copy banking or payment apps." under
+    it, greyed. Nothing to type.
+12. **First change.** Hold AntennaPod, **Change it**: the note "Changing AntennaPod / Hatch
+    makes your own version..." with **Change it**. Then "What should change?". Type
+    "Change the Subscriptions title to My shows", send: the sheet closes at once and
+    home is free. The bar's Working pill rolls "Looking at your app…", "Making changes…",
+    "Getting AntennaPod ready…", "Android asks once to install it". AntennaPod's tile
+    (home, drawer, drawer search) keeps its icon and label with the turning ring the
+    whole time. Open another app meanwhile: the away line "Changing AntennaPod…" shows in
+    its bar. `adb logcat -s HatchAppCopies` shows no `UninitializedPropertyAccessException`.
+13. **Install and Done.** Confirm Android's installer: the bar says Done (with Claude's one
+    line), the tile becomes the copy (same icon, Hatch dot) without a blank frame or a
+    second AntennaPod, and the copy opens by itself if home was in front (note whether it
+    did and how it felt). Leave before confirming: "AntennaPod is ready" in the away line
+    and the ready dot on the tile; opening the app clears both.
+14. **Permissions asked in the bar.** "Add a button that takes a photo for the episode
+    notes": if Claude adds the camera permission, the bar asks "This change lets
+    AntennaPod: use the camera..." with **Allow and change** / **Don't change**. Don't
+    change: "Stopped. Your app is as it was."
+15. **Stop.** Ask a change, open the sheet, Stop: "Stopped. Your app is as it was.", the
+    ring closes, `run-as dev.hatch ls no_backup/app-copy-work` is empty within a minute.
+16. **Second change: silent update.** Ask a second change. Note whether Android asks to
+    confirm the update (it should not on Android 12+ when Hatch installed the copy:
+    `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`). This needs the phone to verify.
+17. **Undo.** Tap Undo on the second change's Done: "Undoing…", then "Undone"; the first
+    change is still there, the second is gone, data kept. Undo on the first change: the bar
+    says to use Back to the original.
+18. **Failure and Try again.** Turn off Wi-Fi mid-change: the bar shows the failure with Try
+    again; the tile's ring stops, the original stays; Try again runs it again.
+19. **Hatch killed mid-change.** `adb shell am force-stop dev.hatch` during "Getting
+    AntennaPod ready…", reopen home: within ~20 s the tile shows needs you and the away line
+    "AntennaPod stopped halfway". During "Android asks once to install it" instead: the
+    installer's answer still ends it (Done or why not) after Hatch is back.
+
+On the Mac: `bun run check` (hatchd tools, intents, shortcut moves) and in
+app/android `./gradlew :hatch-launcher:testDebugUnitTest` (JVM tests; set
+`HATCH_COPY_ROUNDTRIP_APK=/path/antennapod.apk` for the full decode/edit/build round trip).
+
+---
+
 ## Phone-wide performance
 
 Use the same phone, refresh rate and resident apps for each build. Collect cold and warm samples separately.
@@ -57,6 +370,78 @@ Not built with Gradle here; rendered on the Mac only (research/premium/swapshop/
 - [ ] 7. `adb logcat | grep "icon "` or logs/swapshop.log: note the icon sizes ("icon chores 144 N").
 
 ---
+
+## Closed doors (APK after arch/next)
+
+Not built or run on a phone yet. Needs a second phone, or a `.hatch` file of `examples/closed-doors`.
+
+1. [ ] Before anything else: home draws its icons, the drawer opens, Chores opens, a photo in an app
+       shows, and a Hatch update downloads. (The file check changed for every app.)
+2. [ ] Send Closed doors from the other phone and open it. Expect: no question, every line "Closed"
+       with a code, the top says "All N closed". Any "OPEN": send `logs/closed-doors.log`.
+3. [ ] Tap "Ask for files", Allow once. Expect: the app starts again by itself within a few seconds
+       and lists ten more lines, all "Closed". Note the seconds.
+4. [ ] Close it from Recents and open it: the file lines are gone again (Allow once ended).
+5. [ ] Tap "Ask for files", Always. Close, open: the file lines are there without a question.
+       Long-press its icon, Permissions, untick files while it is open: it starts again without them.
+6. [ ] An app from someone else that uses the camera or location: open it, answer the question with
+       Allow. Expect: it works after one restart for each permission, and the next open has none.
+7. [ ] The same with No. Expect: the rest of the app works; the part that needs it says "Not allowed".
+8. [ ] An app of yours that saves or picks a file still does.
+9. [ ] Memory and open time of 2, 4 and 8 instances, unlocked and not touched, on a release build:
+       `node scripts/perf/instances.mjs --serial DEVICE > instances.json`. Send the table.
+
+## What Hatch did, in one file (APK after arch/next, hatchd 0.8.29)
+
+Not run on a phone yet.
+
+1. [ ] Make three changes in an app, stop a fourth, and run one rule. Then
+       `adb pull /sdcard/Hatch/logs/journal.jsonl` and `bun scripts/journal.mjs journal.jsonl`.
+       Expect: five lines that match what you did, and a table of where the time went.
+2. [ ] In the file, the four turns have `phases` that add up to `ms`. Nothing you typed is in it.
+3. [ ] Turn off Wi-Fi and data, ask for a change. Expect: the bar says why it could not, and the
+       file's last line has a code and the same reason.
+4. [ ] Share an app and open a share link on this phone. Expect: one line each, without names of people.
+5. [ ] Use the phone for a day, pull it again, and send the table to the session: it decides what
+       to make faster.
+
+## Updates of the built-in apps (APK after arch/next, hatchd 0.8.28)
+
+Not run on a phone yet. The first update after this build still works from history; the exact
+record starts there, so steps 2 to 4 need one more build.
+
+1. [ ] Install over a personalised Home. Expect: your changes and Hatch's are both there. If it says
+       it kept your version, note the reason it gives.
+2. [ ] Install the next build. Expect: the same, and no file you did not touch is different from the
+       shipped one.
+3. [ ] Home, History, Go back on "Hatch updated your home screen". Expect: home as before the update.
+4. [ ] Install the next build after that. Expect: what the undone update had added is there again,
+       with the new things.
+5. [ ] `adb pull /sdcard/Hatch/apps/.git`, then `git for-each-ref refs/upstream` in it: one line for
+       each built-in app.
+
+## Also change Home? (APK after arch/next, hatchd 0.8.27)
+
+Not run on a phone yet.
+
+1. [ ] In an app of yours, ask "add a button for this to my home screen". Expect: no question;
+       both change; one Undo takes both back.
+2. [ ] In the same app, ask "let me log one without opening the app, from where I see all my apps".
+       Expect: the bar asks "Also change Home?" with Yes and No above it. Tap No: the app may
+       change, home does not, and the reply says so.
+3. [ ] Ask it again and tap Yes. Expect: it goes on by itself, both change, one Undo for both.
+       Note the seconds between Yes and the next status line (Claude starts again there).
+4. [ ] Ask it again, leave to another Android app before the question. Expect: a notification
+       "It has a question for you."; opening it shows the question in the app's bar.
+5. [ ] On home: "I always want big numbers". Expect: "Saved for all your apps: ..." with Undo.
+       Tap Undo, then ask "what do you know about my taste?": the line is gone.
+6. [ ] "Make everything rounder", then Undo. Expect: all apps change when it is done, and back.
+7. [ ] On home: "remind me at 21:00 to drink water". Expect: no question, the rule is there.
+8. [ ] Move an icon on home, then ask home for a change and tap Stop. Expect: the icon stays moved.
+9. [ ] Ask for a change that names home, and force-stop Hatch while it works. Open Hatch. Expect:
+       both apps as before, and "stopped halfway".
+10. [ ] How often it would ask, from your own history (prints counts only):
+       `node scripts/count-taps.mjs <a copy of the apps folder>`.
 
 ## Mini-app icons stay drawn (APK after the "Icons never go blank" commit, fix/icons-vanish)
 
@@ -570,7 +955,7 @@ the tour is skipped on purpose), install, open Hatch. Put /sdcard/Hatch/apps bac
 7. [ ] Nothing can lock you out: tap the Hatch rescue tile in the pretend Quick Settings: the
        three rescue options come up. Add the tile: Android's own "Add tile" prompt; after adding,
        the button becomes Next and the line says it is in Quick Settings.
-8. [ ] Yours, on your phone: four lines rise in. Back up to Google opens the backup screen.
+8. [ ] Yours, on your phone: four lines rise in. Open Google's backup settings opens that screen.
 9. [ ] Somewhere around here the wave at the top fills, pulses once with a buzz and says
        "Hatch is ready". Sign in: if the engine is still getting ready, the button waits with
        "Getting Hatch ready first…". Sign in works as before; "You're in" pulses the big wave.

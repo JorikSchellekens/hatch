@@ -149,3 +149,22 @@ export function shopLine(members: Member[], status: string): string {
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One line of the shop: a name, or an app in a card (`first` and `last` round its corners). */
+export type Row =
+  | { kind: 'head'; key: string; title: string; count: number | null }
+  | { kind: 'app'; key: string; r: ShelvedRecord; by: string; got: boolean; first: boolean; last: boolean }
+  | { kind: 'mine'; key: string; r: ShelvedRecord; first: boolean; last: boolean };
+
+/** The shop as one flat list, so only the rows on screen are drawn. */
+export function shopRows(p: { friends: Plank[]; mine: ShelvedRecord[] }, apps: LocalApp[]): Row[] {
+  const have = new Set(apps.map((a) => a.shareId).filter(Boolean));
+  const out: Row[] = [];
+  for (const f of p.friends) {
+    out.push({ kind: 'head', key: f.member.id, title: f.member.name, count: f.items.length });
+    f.items.forEach((r, i) => out.push({ kind: 'app', key: r.id, r, by: f.member.name, got: have.has(shareIdOf(r.link)), first: i === 0, last: i === f.items.length - 1 }));
+  }
+  if (p.mine.length) out.push({ kind: 'head', key: 'mine', title: 'Shared by you', count: null });
+  p.mine.forEach((r, i) => out.push({ kind: 'mine', key: r.id, r, first: i === 0, last: i === p.mine.length - 1 }));
+  return out;
+}

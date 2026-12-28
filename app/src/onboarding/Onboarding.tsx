@@ -26,7 +26,7 @@
 // the system back gesture goes one step back. All motion is on the UI thread
 // (Reanimated, Skia); "Remove animations" stills it.
 import React from 'react';
-import { AppState, BackHandler, Keyboard, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Keyboard, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -39,13 +39,14 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
-import { Button, Text, ThemeProvider, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { Button, Text, ThemeProvider, tokens, useHaptics, useKeyboardInset, useKeyboardRide, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
-import EngineSetup from '../engine/EngineSetup';
+import EngineSetup, { failedLine } from '../engine/EngineSetup';
 import { S } from '../strings';
+import ScreenStatusBar from '../ui/ScreenStatusBar';
 import Backdrop from './Backdrop';
 import HeroWave, { HERO_H, HERO_LIFT, heroTop, liftedContentTop } from './HeroWave';
 import PermissionList from './PermissionList';
@@ -231,7 +232,7 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
     if (was < 0) progress.value = 0;
     progress.value = withTiming(target, { duration: M.duration.medium, easing: EMPH });
   }, [files, tour, status.phase, status.progress?.fraction]); // eslint-disable-line react-hooks/exhaustive-deps
-  const caption = !files || tour ? null : status.phase === 'failed' ? O.engineStuckLine : readyFlash ? O.engineReadyLine : engineBusy ? O.engineLine : null;
+  const caption = !files || tour ? null : status.phase === 'failed' ? (status.reason === 'offline' ? O.engineOfflineLine : O.engineStuckLine) : readyFlash ? O.engineReadyLine : engineBusy ? O.engineLine : null;
 
   // ---- The practice bar ---------------------------------------------------------
   const bar = React.useRef<PracticeBarHandle>(null);
@@ -353,24 +354,15 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
   const [bottomH, setBottomH] = React.useState(0);
   // Keyboard (owner, build 227: typing in the practice bar hid Next): the bottom row (Next and the
   // bar) rides on top of the keyboard, whether or not the window resized for it, the same way as
-  // the real bar (bar/HatchBar.tsx): edge to edge, the reported height is short by the nav bar.
-  const [kb, setKb] = React.useState(0);
+  // the real bar (bar/HatchBar.tsx).
+  const [kb, keyboardProbe] = useKeyboardInset('onboarding');
   const [resizedBy, setResizedBy] = React.useState(0);
   const maxRootH = React.useRef(0);
-  const navUnderKb = Platform.OS === 'android' ? insets.bottom : 0;
-  React.useEffect(() => {
-    const a = Keyboard.addListener('keyboardDidShow', (e) => setKb(e.endCoordinates.height + navUnderKb));
-    const c = Keyboard.addListener('keyboardDidChangeFrame', (e) => {
-      if (e.endCoordinates.height > 0 && e.endCoordinates.screenY < height) setKb(e.endCoordinates.height + navUnderKb);
-    });
-    const b = Keyboard.addListener('keyboardDidHide', () => setKb(0));
-    return () => {
-      a.remove();
-      b.remove();
-      c.remove();
-    };
-  }, [height, navUnderKb]);
-  const bottomPad = kb > 0 ? Math.max(0, kb - resizedBy) + (withBarStep(step) ? B.bottomGap : t.space.lg) : null;
+  // The row keeps its layout and slides, on the keyboard's own curve; only the stage above it gets shorter.
+  const up = kb > 0 ? Math.max(0, kb - resizedBy - insets.bottom) : 0;
+  const ride = useKeyboardRide(up + (kb > 0 ? resizedBy : 0));
+  const rideBy = kb > 0 ? resizedBy : 0;
+  const rideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: Math.min(0, rideBy - ride.value) }] }), [rideBy]);
   const topHero = heroTop(height, insets.top) + HERO_H + t.space.lg;
   const topLifted = liftedContentTop(insets.top, t.space.lg) + 16;
   const contentStyle = useAnimatedStyle(() => ({ top: topHero + (topLifted - topHero) * lift.value }));
@@ -435,9 +427,8 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
       case 'yours':
         return {
           title: O.yoursTitle,
-          stage: <YoursStage />,
+          stage: <YoursStage onBackup={tour ? undefined : () => void openBackupSettings()} />,
           button: { label: O.next, onPress: next },
-          secondary: tour ? null : { label: O.yoursBackup, onPress: () => void openBackupSettings() },
         };
       case 'signin': {
         if (signedIn) return { title: O.signinSuccess };
@@ -446,7 +437,7 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
         const codeShown = signing && st.login.stage === 'url';
         return {
           title: O.signinTitle,
-          body: waiting ? (status.phase === 'failed' ? O.failedOther : O.signinWaiting) : failed ? O.signinFailed : O.signinBody,
+          body: waiting ? (status.phase === 'failed' ? failedLine(status.reason) : O.signinWaiting) : failed ? O.signinFailed : O.signinBody,
           stage: codeShown ? (
             <View style={{ gap: t.space.sm, alignSelf: 'stretch' }}>
               <Text color="onSurfaceVariant" style={styles.center}>
@@ -471,7 +462,7 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
             : codeShown && code.trim()
               ? { label: O.signinButton, onPress: () => engine.sendLoginCode(code.trim()) }
               : {
-                  label: failed ? O.signinRetry : O.signinButton,
+                  label: failed ? O.signinRetry : codeShown ? O.signinAgain : O.signinButton,
                   onPress: () => {
                     openedUrl.current = null;
                     setSigning(true);
@@ -572,6 +563,8 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
       onStartShouldSetResponder={() => kb > 0}
       onResponderRelease={() => Keyboard.dismiss()}
     >
+      {keyboardProbe}
+      <ScreenStatusBar />
       <Backdrop mood={mood} />
       <HeroWave progress={progress} pulse={pulse} shrink={shrink} lift={lift} />
       {caption ? (
@@ -584,17 +577,17 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
         </Animated.View>
       ) : null}
       {topAction ? (
-        <Animated.View style={[styles.top, { top: insets.top + 4, right: t.space.sm }, fadeStyle]}>
+        <Animated.View style={[styles.top, { top: insets.top - 8, right: t.space.sm }, fadeStyle]}>
           <Button title={topAction.label} variant="text" onPress={topAction.onPress} />
         </Animated.View>
       ) : null}
-      <Animated.View style={[styles.content, { bottom: bottomH + t.space.md, paddingHorizontal: t.space.xl }, contentStyle, fadeStyle]}>
+      <Animated.View style={[styles.content, { bottom: bottomH + up + t.space.md, paddingHorizontal: t.space.xl }, contentStyle, fadeStyle]}>
         <Animated.View key={step} entering={enter} exiting={exit} style={[styles.screen, { gap: t.space.md }]}>
-          <Text variant="display" style={styles.center} accessibilityRole="header">
+          <Text variant="display" textBreakStrategy="balanced" style={styles.center} accessibilityRole="header">
             {screen.title}
           </Text>
           {screen.body ? (
-            <Text color="onSurfaceVariant" style={[styles.center, { paddingHorizontal: t.space.sm }]}>
+            <Text color="onSurfaceVariant" textBreakStrategy="balanced" style={[styles.center, { paddingHorizontal: t.space.sm }]}>
               {screen.body}
             </Text>
           ) : null}
@@ -603,7 +596,7 @@ function Tour({ onFinish, startAt = null, tour = false }: OnboardingProps) {
       </Animated.View>
       <Animated.View
         onLayout={(e) => setBottomH(e.nativeEvent.layout.height)}
-        style={[styles.bottom, { paddingBottom: bottomPad ?? (withBar ? insets.bottom + B.bottomGap : insets.bottom + t.space.lg), gap: t.space.sm }, fadeStyle]}
+        style={[styles.bottom, { paddingBottom: insets.bottom + (withBar ? B.bottomGap : t.space.lg), gap: t.space.sm }, fadeStyle, rideStyle]}
       >
         <Dots count={dotCount} index={dotIndex} />
         <View style={{ paddingHorizontal: t.space.lg, gap: t.space.xs, alignSelf: 'stretch' }}>

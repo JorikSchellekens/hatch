@@ -160,11 +160,13 @@ object Share {
         try {
           val id = ReceivedApps.install(activity, pkg, from ?: "")
           Dialogs.toast(activity, Copy.receiveAdded(pkg.name))
+          Journal.note("share", id, "done", more = mapOf("what" to "file"))
           emitAppsChanged(id)
           Instances.scheduleSpare()
           done(id)
         } catch (e: Exception) {
           Log.e(TAG, "install failed", e)
+          Journal.failed("share", pkg.id, e, mapOf("what" to "file"))
           pkg.dir.deleteRecursively()
           Dialogs.toast(activity, Copy.RECEIVE_NO_FILES)
           done(null)
@@ -189,6 +191,7 @@ object Share {
         }
       } catch (e: Exception) {
         Log.w(TAG, "import failed", e)
+        Journal.failed("share", null, e, mapOf("what" to "file"))
         null
       }
       if (pkg == null) {

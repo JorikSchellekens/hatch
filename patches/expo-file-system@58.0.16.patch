@@ -1,0 +1,13 @@
+diff --git a/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt b/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
+index f6b7d93..24baf5f 100644
+--- a/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
++++ b/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
+@@ -624,6 +624,8 @@ open class FileSystemLegacyModule : Module() {
+ 
+     AsyncFunction("downloadResumableStartAsync") { url: String, fileUriStr: String, uuid: String, options: DownloadOptionsLegacy, resumeData: String?, promise: Promise ->
+       val fileUri = Uri.parse(slashifyFilePath(fileUriStr))
++      // Hatch patch: every other call asks before it writes; this one wrote anywhere.
++      ensurePermission(fileUri, FilePermissionService.Permission.WRITE)
+       fileUri.checkIfFileDirExists()
+       if (fileUri.scheme != "file") {
+         throw IOException("Unsupported scheme for location '$fileUri'.")

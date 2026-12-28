@@ -1,6 +1,7 @@
 package dev.hatch.launcher
 
 import android.app.ActivityOptions
+import android.app.Activity
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.app.usage.UsageStatsManager
@@ -13,11 +14,13 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Process
 import android.os.Trace
 import android.os.UserManager
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.View
 import expo.modules.kotlin.Promise
@@ -36,8 +39,30 @@ import java.io.File
  * state and events live in [Launcher]. JS facade: modules/hatch-launcher/index.ts.
  */
 class HatchLauncherModule : Module() {
+  private var copySpeech: Promise? = null
   private val context: Context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+
+  private fun copyHome(): HomeActivity =
+    appContext.currentActivity as? HomeActivity
+      ?: throw CodedException("ERR_APP_COPY_HOME", "Open app copies from Hatch home.", null)
+
+  /** One-time note the person accepted before their first copy (review fix 6), kept on this phone only. */
+  private fun copyPrefs() = context.getSharedPreferences("hatch_app_copies", Context.MODE_PRIVATE)
+  private fun acknowledged(pkg: String) =
+    copyPrefs().contains(ACK_PREFIX + pkg) || ApkCopies.records(context).any { it.original == pkg || it.copyId == pkg }
+
+  private fun copier(promise: Promise, op: String, args: Bundle, result: (Bundle) -> Any?) {
+    ApkCopyClient.call(context, op, args) { reply ->
+      val error = reply.getString("error")
+      if (error != null) promise.reject("ERR_APP_COPY", error, null)
+      else try {
+        promise.resolve(result(reply))
+      } catch (e: Exception) {
+        promise.reject("ERR_APP_COPY", e.message ?: "Couldn't finish that.", e)
+      }
+    }
+  }
 
   fun emit(name: String, body: Map<String, Any?>) = sendEvent(name, body)
 
@@ -47,7 +72,7 @@ class HatchLauncherModule : Module() {
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
       "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
-      "onWidgetsRestored",
+      "onWidgetsRestored", "onAppCopyInstall", "onBubbleUndo", "onBubbleFront",
     )
 
     OnCreate {
@@ -59,16 +84,115 @@ class HatchLauncherModule : Module() {
 
     OnActivityResult { activity, payload ->
       Widgets.onActivityResult(activity, payload.requestCode, payload.resultCode)
+      if (payload.requestCode == APP_COPY_SPEECH) {
+        val pending = copySpeech
+        copySpeech = null
+        val text = if (payload.resultCode == Activity.RESULT_OK) {
+          payload.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        } else null
+        pending?.resolve(text)
+      }
     }
 
     // ---- apps ---------------------------------------------------------
-    AsyncFunction("listApps") { Launcher.listApps() }
+    AsyncFunction("listApps") { opts: Map<String, Any?>? -> Launcher.listApps(all = opts?.get("all") == true) }
+
+    // ---- app copies (ApkCopies; the work runs in ApkCopyService's process) ----
+    // Each step resolves later from the copier's reply, so a decode or build that takes
+    // minutes never holds Expo's queue for listApps or icons.
+    // The "starts fresh" note: once per app, before its first copy, until the person accepts it
+    // (per app, not once per phone: build 264 never showed it, a one-time flag from build 260 had
+    // already been set). An app that has a copy already is past its first copy.
+    Function("appCopyAcknowledged") { pkg: String -> acknowledged(pkg) }
+    Function("acknowledgeAppCopy") { pkg: String -> copyPrefs().edit().putLong(ACK_PREFIX + pkg, System.currentTimeMillis()).apply() }
+    AsyncFunction("beginAppCopy") { pkg: String, user: Double?, request: String, promise: Promise ->
+      if (!acknowledged(pkg)) {
+        promise.reject("ERR_APP_COPY_ACK", "Read and accept the note about copies first.", null)
+        return@AsyncFunction
+      }
+      copier(promise, "begin", Bundle().apply {
+        putString("original", pkg)
+        user?.let { putDouble("serial", it) }
+        putString("request", request)
+      }) { it.getString("result") }
+    }
+    // Why Hatch won't change this app (CopyGuard), or null: asked when the menu opens, before anyone types.
+    AsyncFunction("appCopyRefusal") Coroutine { pkg: String ->
+      withContext(Dispatchers.IO) { runCatching { ApkCopies.refusal(context, pkg) }.getOrNull() }
+    }
+    AsyncFunction("discardAppCopy") { id: String, promise: Promise ->
+      copier(promise, "discard", Bundle().apply { putString("id", id) }) { null }
+    }
+    AsyncFunction("buildAppCopy") { id: String, accept: String?, promise: Promise ->
+      copier(promise, "build", Bundle().apply { putString("id", id); putString("accept", accept) }) { r ->
+        val changes = r.getStringArrayList("changes")
+        if (changes != null) mapOf("ready" to false, "changes" to changes, "fingerprint" to r.getString("fingerprint"))
+        else mapOf("ready" to true)
+      }
+    }
+    AsyncFunction("installAppCopy") { pkg: String, request: String?, commit: String?, promise: Promise ->
+      val label = runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrDefault("")
+      copier(promise, "install", Bundle().apply {
+        putString("original", pkg)
+        putString("label", label)
+        request?.let { putString("request", it) }
+        commit?.let { putString("commit", it) }
+      }) { null }
+    }
+    // Undo of the last change: stages the version before it. False: the first change (go back to the original instead).
+    AsyncFunction("undoAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "undo", Bundle().apply { putString("original", pkg) }) { it.getBoolean("result") }
+    }
+    // Android's answers to installs not taken yet (CopyInstallResults), oldest first.
+    Function("takeAppCopyResults") { CopyInstallResults.take(context).map(CopyInstallResults::toMap) }
+    // Home is in front (an installed change may open the app at once).
+    Function("homeInFront") { HomeActivity.inFront }
+    AsyncFunction("revertAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "revert", Bundle().apply { putString("original", pkg) }) { r ->
+        Launcher.copiesChanged(listOf(pkg, r.getString("result").orEmpty()))
+        r.getString("result")
+      }
+    }
+    AsyncFunction("redoAppCopy") { pkg: String, promise: Promise ->
+      copier(promise, "redo", Bundle().apply { putString("original", pkg) }) { it.getStringArrayList("requests")?.toList() ?: emptyList<String>() }
+    }
+    // ---- the Hatch bubble (Bubble.kt; the sheet is BubbleSheetActivity) ----
+    Function("bubbleStatus") { Bubble.status() }
+    Function("setBubbleOn") { on: Boolean ->
+      Bubble.setOn(on)
+      Bubble.status()
+    }
+    Function("setBubbleHidden") { pkg: String, hidden: Boolean -> Bubble.setHidden(pkg, hidden) }
+    Function("showBubbleEverywhere") { Bubble.showEverywhere() }
+    Function("openOverlaySettings") { Bubble.openOverlaySettings(context) }
+    Function("bubbleTurn") { pkg: String, phase: String, requestId: String?, undo: Boolean -> Bubble.setTurn(pkg, phase, requestId, undo) }
+    Function("bubbleLook") { look: Map<String, Any?> -> Bubble.setLook(look) }
+    Function("closeBubbleSheet") { BubbleSheetActivity.close() }
+    AsyncFunction("dictateAppCopy") { promise: Promise ->
+      val activity = copyHome()
+      if (copySpeech != null) {
+        promise.reject("ERR_APP_COPY_SPEECH", "Voice input is already open.", null)
+        return@AsyncFunction
+      }
+      copySpeech = promise
+      try {
+        activity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }, APP_COPY_SPEECH)
+      } catch (e: Exception) {
+        copySpeech = null
+        promise.reject("ERR_APP_COPY_SPEECH", "Voice input is unavailable.", e)
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("icon") Coroutine { pkg: String, opts: Map<String, Any?>? ->
       withContext(iconDispatcher) {
         Trace.beginSection("Hatch/AndroidIcon")
         try {
-          IconCache.appIcon(context, pkg, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
+          // An active copy shows the original's icon (CopyCatalog), while the original is installed.
+          val shown = ApkCopies.catalog(context)[pkg]?.takeIf { it.active && Launcher.isInstalled(it.original) }?.original ?: pkg
+          IconCache.appIcon(context, shown, opts?.get("activity") as? String, Launcher.userFor(opts?.get("user") as? Number), iconOptions(opts))
         } finally {
           Trace.endSection()
         }
@@ -566,6 +690,8 @@ class HatchLauncherModule : Module() {
 
   companion object {
     private const val TAG = "HatchLauncher"
+    private const val APP_COPY_SPEECH = 0x4811
+    private const val ACK_PREFIX = "acknowledged:"
     private val iconDispatcher = Dispatchers.IO.limitedParallelism(1)
     const val REQ_HOME_ROLE = 0x4810
   }

@@ -41,7 +41,7 @@ const claudeBin = (() => {
 })();
 
 const put = (f, text) => (fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, text));
-const git = (...a) => execFileSync('git', ['-C', apps, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+const git = (...a) => execFileSync('git', ['-C', apps, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 
 // Every file a prompt could name says FILE_CONTENT; none of them may reach the model.
 const named = [keyFile, tokenFile, path.join(configDir, '.credentials.json'), path.join(home, 'plain.txt'), path.join(home, 'a b.txt'), path.join(root, 'plain.txt')];
@@ -126,7 +126,7 @@ test('hatchd starts the claude CLI in one place, which takes no arguments but it
   expect(using(/claudeArgv|claudeEnv|config\.claude\b(?!\))|HATCH_CLAUDE\b/).filter((f) => f !== 'index.mjs')).toEqual(['claude.mjs', 'config.mjs']);
   expect(code('index.mjs')).not.toMatch(/claudeArgv|claudeEnv/);
   // The other programs hatchd starts: itself, git, the wake lock. A new one is added here on purpose.
-  expect(using(/node:child_process/)).toEqual(['afterUpdate.mjs', 'checks.mjs', 'claude.mjs', 'defaults.mjs', 'engine.mjs', 'git.mjs', 'smoke.mjs']);
+  expect(using(/node:child_process/)).toEqual(['checks.mjs', 'claude.mjs', 'engine.mjs', 'git.mjs', 'smoke.mjs']);
   expect(using(/Bun\.(spawn|\$)/)).toEqual([]);
   const claude = code('claude.mjs');
   expect(claude.match(/\bspawn\(/g)).toHaveLength(1);

@@ -168,8 +168,10 @@ object SharedApps {
         putExtra(Intent.EXTRA_TEXT, Copy.linkMessage(myName(activity), name, link))
       }
       activity.startActivity(Intent.createChooser(send, Copy.linkShareTitle(name)))
+      Journal.note("share", appId, "done", more = mapOf("what" to "link"))
       "shared"
     } catch (e: Exception) {
+      Journal.failed("share", appId, e, mapOf("what" to "link"))
       Log.w(TAG, "share link failed: ${e.message}")
       Dialogs.toast(activity, Copy.LINK_SHARE_FAILED)
       "failed"
@@ -234,6 +236,7 @@ object SharedApps {
     }
     GroupsEngine.call(activity, "shareFollow", JSONArray().put(link).put(JSONObject().put("appId", id).put("version", version)), null)
     GroupsCatchUp.schedule(activity)
+    Journal.note("share", id, "done", more = mapOf("what" to "received"))
     Share.emitAppsChanged(id)
     Instances.scheduleSpare()
     return id
@@ -251,7 +254,10 @@ object SharedApps {
       when (ev.optString("type")) {
         // The group points at another link (a member was removed, so its share rotated): follow that one.
         "app" -> scope.launch { runCatching { followGroupApp(app, ev.getString("group")) }.onFailure { Log.w(TAG, "group app: ${it.message}") } }
-        "shareUpdate" -> scope.launch { runCatching { update(app, ev) }.onFailure { Log.w(TAG, "update: ${it.message}") } }
+        "shareUpdate" -> scope.launch { runCatching { update(app, ev) }.onFailure {
+          Log.w(TAG, "update: ${it.message}")
+          Journal.failed("share", ev.optString("appId"), it, mapOf("what" to "update"))
+        } }
         // The sender stopped sharing, or the group moved on without this phone: keep the copy, quietly.
         "shareStopped" -> ev.optString("appId").takeIf { HatchPaths.isValidId(it) }?.let { id ->
           if (manifest(id)?.optJSONObject("share")?.optString("id") == ev.optString("id")) {
@@ -310,6 +316,7 @@ object SharedApps {
     patchShare(appId) { it.put("version", incoming).put("code", codeVersion(appId) ?: "").remove("skip") }
     GroupsEngine.call(context, "shareFollowSet", JSONArray().put(appId).put(incoming), null)
     Log.i(TAG, "$appId updated to $incoming")
+    Journal.note("share", appId, "done", more = mapOf("what" to "update", "to" to incoming.take(8)))
     // The sender as recorded when it was added (a link's name is only trusted when known then).
     GroupUpdateNotice.show(context, appId, manifest(appId)?.optString("name")?.ifEmpty { null } ?: appId, (ReceivedApps.info(context, appId)?.from ?: manifest(appId)?.optString("from"))?.ifEmpty { null })
     Share.emitAppsChanged(appId) // an open app reloads by itself (BundleWatcher)
@@ -360,12 +367,5 @@ object SharedApps {
       }
       if (any) scope.launch { runCatching { GroupsEngine.call(app, "shareList", JSONArray(), null) } }
     }
-  }
-
-  /** Anything to serve or follow (the catch-up job keeps the engine up for a minute then). */
-  suspend fun busy(context: Context): Boolean {
-    val shares = JSONArray(GroupsEngine.call(context, "shareList", JSONArray(), null)).length()
-    val follows = JSONArray(GroupsEngine.call(context, "shareFollowList", JSONArray(), null)).length()
-    return shares + follows > 0
   }
 }

@@ -1,5 +1,4 @@
-// The drawer's A-Z letter scrubber (drawer.tsx): which letter is under the
-// finger, and where the list goes for it.
+// The A-Z letter strip (launcher.tsx LetterScroller): which letter is under the finger.
 //
 // Build 107 measured the scrubber with measureInWindow when it was laid out.
 // The drawer is always mounted and slides in with a translateY transform
@@ -7,8 +6,7 @@
 // taken with the drawer closed, one screen height lower. Every touch then
 // read as above the first letter and the list stayed at its top (owner,
 // 2026-12-06: "Clicking the small letters on the [drawer] doesn't work").
-// The scrubber now reads the finger in its own coordinates (the gesture
-// handler's `y`), which already include the transform.
+// It now takes its own top from each touch, which includes the transform.
 //
 // Pure maths, so it runs under `bun test` (packages/kit/test/drawerGesture.test.ts).
 
@@ -21,21 +19,6 @@ export function letterIndexAt(y: number, height: number, count: number): number 
   if (count <= 0) return -1;
   if (!(height > 0) || !Number.isFinite(y)) return 0;
   return Math.max(0, Math.min(count - 1, Math.floor((y / height) * count)));
-}
-
-/** The section to jump to for a letter, or -1 when no section has that title. */
-export function sectionFor(titles: string[], letter: string): number {
-  return titles.indexOf(letter);
-}
-
-/**
- * Where to scroll when the list cannot jump straight to a section because its
- * rows are not laid out yet (onScrollToIndexFailed): the average row height
- * times the flat index React Native gives. The jump is tried again after.
- */
-export function estimatedOffset(index: number, averageItemLength: number): number {
-  if (!(index > 0) || !(averageItemLength > 0)) return 0;
-  return index * averageItemLength;
 }
 
 /**

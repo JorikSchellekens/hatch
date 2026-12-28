@@ -132,6 +132,8 @@ So in **v1**, Termux is installed alongside Hatch, and Hatch drives it invisibly
 
 Note that **running** mini-apps needs no Termux at all, because built bundles run in the shell. Termux is only needed to **make or change** apps. So a received app works even on a phone that hasn't set up the engine.
 
+**A phone where v2 does not start** uses Termux. It tries v2 again once after each Hatch update and after at most 3 phone restarts per build (EngineRetry.kt), beside the Termux engine, and changes over only when no change runs or waits. Any failure before v2 was ready ends on Termux again. Settings → Developer says so with the reason and a Share button; nothing is sent by itself. The sign-in cannot move (it is in Termux's private files): the person signs in once more.
+
 ---
 
 ## 2. Platform
@@ -268,7 +270,7 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
     - The bar (home and in every app, typed or spoken) opens an app at once, with no Claude turn, when the words are `open|launch|start|go to|show me` + optional `the`/`my` + a name + optional `app`, and the name confidently names one app: one exact name (or Hatch app id), case ignored (a Hatch app wins a tie with an Android app); else one app whose name starts with it; else one whose name contains it (3 letters or more for both). A name starting with `a`, `an` or `some` ("start a pomodoro") asks for something, so it is never an open. Anything else goes to the agent unchanged. Hatch apps open like a new app does (from the pill on home); Android apps through the launcher. Code: `app/src/runtime/openIntent.ts` (tested), `HatchBar.tsx` `openNamed`.
   - **Chat or dispatch, by what the agent does.** A turn starts neutral ("Thinking…"). Its first file write makes it a dispatch (`{type:"style", style:"dispatch"}`: Working line, Done, Undo, a new app's birth). A turn that ends with only an answer and no change is a chat (`done.style: "chat"`): the conversation sheet opens with the answer. A turn commits an app's folder only when it changed that app, and never home's `layout.json` (saved as the owner drags) unless it changed it, so an answer-only turn has no commit and no Undo. A reply typed in the sheet stays a chat while it runs.
   - **After the turn,** every app it touched or created goes through the usual pipeline (§4.2): bundle, checks, self-test, fix rounds, one commit (`Hatch-Apps`), Done, Undo. A new app it made is announced at once (`appCreated`: the icon and the birth), opens on its first bundle, gets the look-over like any new app, and is removed again if the turn is stopped or its checks never pass. A change to `theme.json` is validated by hatchd and kept in the theme's own history (Undo; when the look was all that changed, the Done is the theme's).
-- **Changing how everything looks** ("rounder", "denser", a different font, more colourful) edits **`/sdcard/Hatch/theme.json`**, the shared token overrides read by `@hatch/kit`. Every app restyles at once.
+- **Changing how everything looks** ("rounder", "denser", a different font, more colourful) changes **`/sdcard/Hatch/theme.json`** through the `set_look` tool (no turn writes the file), the shared token overrides read by `@hatch/kit`. Every app restyles at once.
 - **Haptics:** a light tick on expand, a double tick on Done.
 - **Per-app setting:** in `app.json`, `"bar": "auto" | "hidden"`. On `auto` (the default), the bar fades to a thin line after 3 s and comes back on any touch near it.
 
@@ -296,21 +298,21 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 
 **Wiring** (verify the flags against `claude --help`)
 - **Working directory:** the app's own folder. Claude Code stores sessions per project directory, so each app's history stays separate. The shared `apps/CLAUDE.md` is picked up automatically, because Claude Code reads parent directories too.
-- **A stable session id per app:** when an app is created, hatchd generates a UUID, stores it in `<id>/.hatch/session.json`, and starts Claude with `--session-id <uuid>`. Later turns use `--resume <uuid>`.
-- **Warm sessions:** for the app on screen and up to 2 recently used ones, hatchd keeps a live process open in streaming mode:
+- **A stable session id per app:** when an app is created, hatchd generates a UUID, stores it in `<id>/.hatch/session.json`, and starts Claude with `--session-id <uuid>`. Later turns use `--resume <uuid>` while Claude Code has that session on this engine; otherwise the session starts fresh under the same id.
+- **Warm sessions:** hatchd keeps one live process open in streaming mode, for the app last used. It closes 20 s after Hatch leaves the screen (never with a change running, queued or waiting for an answer), and the first touch on the bar starts it again (`{type:"warm"}`):
 
   ```
   claude -p --input-format stream-json --output-format stream-json --verbose --resume <uuid> <the walls>
   ```
 
-  The walls (hatchd/src/claude.mjs `turnPolicy`, tested by hatchd/test/walls.test.mjs against the real CLI): never `--dangerously-skip-permissions`. `--permission-mode dontAsk` (anything not allowed is a tool error, never a prompt), `--tools Read,Edit,Write,Glob,Grep` (no shell, no web), `--setting-sources ''`, and `--settings` rules: writes only to `apps/` (an app from someone else: its own folder), `PREFERENCES.md` and `theme.json`; reads only in Hatch's folder; denied always: Hatch's private storage (grants, person key), the engine token, the Claude sign-in and settings, any `.claude/`, `.git/` or app `.hatch/`, the engine's code. Checks during a turn go through the MCP tool `mcp__hatch__check` (`hatchd --check-mcp <dir>`, a dry run that writes nothing).
+  The walls (hatchd/src/claude.mjs `turnPolicy`, tested by hatchd/test/walls.test.mjs against the real CLI): never `--dangerously-skip-permissions`. `--permission-mode dontAsk` (anything not allowed is a tool error, never a prompt), `--tools Read,Edit,Write,Glob,Grep` (no shell, no web), `--setting-sources ''`, and `--settings` rules: writes only to the app's own folder and the parts open to the turn ("One request, several apps" in 4.2; an app from someone else: its own folder only), never `PREFERENCES.md` or `theme.json`; reads only in Hatch's folder; denied always: Hatch's private storage (grants, person key), the engine token, the Claude sign-in and settings, any `.claude/`, `.git/` or app `.hatch/`, the engine's code. Beside files a turn has four tools, served by `hatchd --turn-tools <dir>` (turnTools.mjs), which itself writes nothing: `check` (a dry run), `change_part` (asks the person), `remember` (one line for PREFERENCES.md, shown in the bar) and `set_look` (theme.json, only the keys and ranges of theme.mjs). The engine does what the last three ask for, and the preference and the look land with the turn's change and leave with its Undo.
 
   Follow-up prompts are written to its stdin, so there's no start-up cost per edit. Idle processes close after 10 minutes. If streaming input isn't supported, fall back to one `claude -p --resume` process per turn.
 - **Long histories:** Claude Code compacts them on its own.
 
 **Memory that outlives the conversation**
 - **`<id>/NOTES.md`:** what the app is for, decisions made, and what the owner liked or rejected. `miniapp-CLAUDE.md` tells Claude to read it first and update it at the end of every turn.
-- **`apps/PREFERENCES.md`:** the owner's general taste across all apps. Claude adds to it whenever the owner states a general preference ("I always want dark mode"). Every session reads it.
+- **`apps/PREFERENCES.md`:** the owner's general taste across all apps. Claude adds a line with the `remember` tool whenever the owner states a general preference ("I always want dark mode"); the bar shows the line, with Undo. Every session reads it.
 - **New conversation** (in the sheet) starts a fresh session id but keeps `NOTES.md`.
 
 **The conversation sheet** (swipe up on the bar)
@@ -330,8 +332,15 @@ Prompts never go to a fresh agent with no context. Each mini-app, including `hom
 
 **One request, several apps** (owner 2026-12-07). "Some buttons on the homescreen of my launcher",
 asked inside the quit-vaping app, needs a change to `home` too. There is no special widget system:
-any turn may change the owner's other apps (`../<id>/`, home included) when the request needs it
-(miniapp-CLAUDE.md "Changing other apps"). hatchd notes what was uncommitted before Claude runs
+a turn may change the owner's other apps (`../<id>/`, home included) when the person named them or
+says yes. Which apps are open is decided in one file (hatchd/src/scope.mjs): the app's own folder
+always; the apps the person's own words name, matched by hatchd and never by Claude; for any other,
+Claude calls `change_part`, the bar asks "Also change Home?" with Yes and No, and a Yes is for this
+turn only (nobody answers for 5 minutes: no). On home a turn may also start new apps, and rules go
+into Automations without a question. Turns nobody asked for change only their own app. Removing an
+app that was not named asks the same way. `"otherParts"` in `/sdcard/Hatch/engine.json` (no turn can
+write it) relaxes it: `"ask"` (default), `"home"` (the home screen is always open) or `"open"` (all
+of the owner's own apps are). hatchd notes what was uncommitted before Claude runs
 (git status and content, e.g. home's dragged `layout.json`), and after the turn finds every other
 app folder that changed (`touching` marks each as being changed). Each of them is bundled, checked
 and self-tested like the app itself; a failure in any goes to the same fix rounds (the prompt names
@@ -356,15 +365,16 @@ the bar does), and home reads the owner's own apps' records without asking.
   - `{type:"chat", appId}`
   - `{type:"newConversation", appId}`
   - `{type:"login"}`
+  - `{type:"journal", limit?}`
   - `{type:"ping"}`
 - **hatchd → client:**
   - `{type:"text", requestId, delta}`
   - `{type:"tool", requestId, summary}`
   - `{type:"bundled", appId, ms}`
-  - `{type:"done", requestId, commit}`
-  - `{type:"error", requestId, message}`
+  - `{type:"done", requestId, commit, phases, ms}`
+  - `{type:"error", requestId, message, code, reason}`
   - `{type:"needs", kind:"login"|"limit", detail}`
-  - plus responses to `history`, `chat` and `login`.
+  - plus responses to `history`, `chat`, `login` and `journal`.
 - **Git:**
   - One repo at `/sdcard/Hatch/apps`, with `core.fileMode false` and `safe.directory '*'`.
   - `.hatch/` and `dist/` are git-ignored; `dist` is rebuilt on restore.
@@ -519,6 +529,25 @@ changes, built on the A5 timeline pictures)
 - Try it now (testing): `adb shell am broadcast -a dev.hatch.IMPROVE_NOW -n dev.hatch/dev.hatch.engine.NightlyReceiver`
   runs the pass at once, without the constraints or the time window.
 
+### 4.5 The journal
+
+One file says what Hatch did and how it ended: `/sdcard/Hatch/logs/journal.jsonl`
+(hatchd/src/journal.mjs; the phone's side writes to it through Journal.kt). One line for every
+turn, Hatch update, merge, sent or received app, rule run, Go back, removal and engine start.
+
+- It ends as `done`, `answered`, `same`, `waiting`, `stopped` or `failed`. A `waiting` or `failed`
+  line always has a `code` (to count) and a `reason` (to read), and so does every `error` the
+  engine sends. The tests throw when one is missing.
+- A turn's line says where its time went. One phase runs at a time, so the phases add up to the
+  total: queue, prepare, start, claude, asking, checks, reload, fix, review, commit, calm.
+  `asking` and `calm` are the person's time, not work: a question, Android's installer, and a
+  build that is ready while they are in the middle of something.
+- A build still waiting for a calm moment when its turn ends is named in `held`. When it comes
+  in, a line of its own says so: kind `shown`, the turn's id, `waitedMs`.
+- A change to an ordinary Android app has a line like any turn (`app` is `android:<package>`).
+- It never holds what the person asked, what Claude said, or who an app was shared with.
+- Past 512 KB the oldest half goes. `bun scripts/journal.mjs journal.jsonl` sums it up.
+
 ---
 
 ## 5. Onboarding: the first impression (teach by doing, and beautiful)
@@ -591,8 +620,17 @@ Hatch generates the icon (DESIGN 8): the house tile in `color`, with the app's o
 - If they don't, ban custom worklets in mini-apps, and make sure the kit has enough prebuilt animated components that nobody misses them.
 
 **Reloading**
-- While an app is open, hatchd runs esbuild in watch mode on its folder, so hand edits rebundle in under a second.
-- The host reloads the app when `dist/app.js` changes (a `FileObserver`, debounced by 150 ms). State resets on reload, which is acceptable. Fast Refresh is a P2 nice-to-have.
+- While an app is open, hatchd rebundles it when a file in its folder changes by hand. While any turn runs it waits: the turn's checks build.
+- **One change on screen per request.** A build is written (and so shown) only after the smoke check, the typecheck, the UI-thread rule, rules.json and handles pass; a fix round's build replaces nothing until it passes. Between two edits code can build and still be half a change, so nothing is shown mid-turn, except the first build of a new app. Type errors alone are shown once no fix round is left. What only shows when the app draws (an error while rendering) is still found on screen, and goes back as below.
+- **The person keeps their place** (`hatchd/bundler/keepPlace.mjs`, `packages/kit/src/keep.tsx`, no work for the app). The bundler names every component, state, ref, memo, effect and top-level value, with a hash of the code behind it; the host keeps what did not change and puts the new code beneath it. Scroll, typed words, the keyboard, screens gone through, dialogs, running timers and sounds stay.
+  - A state the person never touched takes a new start value; a touched one stays if it is still the same kind of value; a renamed one is found by how it is used; anything else starts new.
+  - An effect whose code changed is stopped and run again; one that did not change is left running.
+  - A component that cannot update in place (a library hook was added, or it moved in the layout) is built new and takes over what the old one held.
+  - It is all in memory, per open app; nothing goes to disk, to another app, or from an own app to a received one.
+- **At a calm moment** (`app/src/runtime/versions.ts`, `packages/kit/src/busy.ts`). Nothing comes in under a finger, a moving list, typing (2 s after the last letter) or an open kit dialog. Someone watching sees it at once. After 1.5 s of waiting the bar says "Your change is ready" with Show; leaving the app brings it in too. hatchd is told (`rendered` with `held`) and tries that build off screen.
+- **When it breaks:** within 1 s of coming in, the new version starts once from the beginning; if it breaks again hatchd hears it and the last good version comes back with what the person had.
+- **One request, several parts:** each is built and checked in turn, and none is shown until all of them passed (engine.mjs `#checkTogether`). Then they come in one after the other; one that does not open keeps the next from being shown. Stop, a No or a failure puts every file back; a part that was never shown anew is not started again.
+- The same code again (a rebuild, a changed .json) changes nothing on screen. `hatch.app.reload()` and Try again start the app from the beginning.
 - A bundle with a syntax or bundling error never replaces a working one. The old bundle keeps running, and the bar shows the error state.
 
 ### 6.3 `@hatch/kit`: native-feeling by default
@@ -624,8 +662,9 @@ Decided: **local apps share one React Native instance; received apps and `home` 
 - **Loading:** the host runtime (Hermes bytecode from the APK) loads once per instance. Each app's `dist/app.js` is then evaluated into it.
   - Verify the cleanest way to do this on the chosen React Native version.
   - The fallback that always works: host JS reads the bundle text through a native call, then evaluates it with `new Function("require","module","exports", code)`, using a `require` that maps to the host's modules. Each app gets its own module scope this way. Hermes supports this.
-- **Reloading one app** re-evaluates only that app's bundle and remounts its surface; other apps keep running.
+- **Reloading one app** re-evaluates only that app's bundle, under the screen that is showing (6.2 Reloading); other apps keep running.
 - **Speed:** the shared instance stays warm, so opening a local app is just "evaluate bundle + render". The target is under 500 ms from tap to first render on the S23. Prepare one spare for received apps while Hatch is visible. Release the unused spare when Android asks for memory back while Hatch is hidden.
+- **Memory short:** Android's signals decide (`MemoryCare.kt`: `onTrimMemory`, and `lowMemory` asked when a Hatch window comes to the front). The oldest hidden local apps then give their screen back: views and pictures go, the code and every state stay, and the app is drawn again where the person was (`runtime/putAway.ts`, kit `keep.tsx` rest and wake). Never one hidden under a minute, typed in, with a dialog, a timer, a change asked or running, or with code that may play, record, connect, transfer or read files; when that cannot be told it stays. The last app the person left stays too, unless Android is about to end Hatch. 30 s after Hatch is hidden every instance collects its garbage.
 - **Memory:** measure the real cost per instance on the S23 during A1 and record it in `PROGRESS.md`.
 - **Logs:** `console.*` output and errors are tagged per app and go to `/sdcard/Hatch/logs/<id>.log` (the last 500 lines). Claude reads this during auto-fix.
 
@@ -708,8 +747,9 @@ to its members, §6.10). One API for both; apps never write merge logic.
 data engine (`packages/bare`, `groups` mode, started by `GroupsEngine.kt`; files in
 `files/hatch/groups`, private, not in Auto Backup). Corestore takes a file lock, so nothing
 else may open it: rules, the kit and Hatch's own screens all call the engine. Rules due at the
-same wake share one engine start (the process stays up; its swarm suspends 2 minutes after
-Hatch leaves the front). On start the engine deletes old RocksDB `LOG.old.*` files, keeping
+same wake share one engine start (the process stays up; when it is on the network: §6.10).
+The owner's own data answers first at a start; groups and share links open after it, and a
+call waits only for the group it is about. One that cannot be opened is reported, no more. On start the engine deletes old RocksDB `LOG.old.*` files, keeping
 the newest 3 per folder.
 
 **Scopes.** Each scope is one encrypted Autobase with a Hyperbee view.
@@ -1158,7 +1198,9 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 - **Removal.** Removing a member moves the group to new keys: the remaining members get them
   sealed to their device keys; the removed phone keeps what it had and gets nothing new.
 - **When it syncs.** While any Hatch screen is in front and for 2 minutes after; then the swarm
-  is suspended. A WorkManager job (about every 30 minutes, with a network) brings it online for
+  is suspended. In the background reads and the owner's own records never wake it; a write in a
+  group others are in does for 30 s, joining and fetching for as long as they take
+  (`packages/bare/src/net.js`). A WorkManager job (about every 30 minutes, with a network) brings it online for
   a minute. Android may stretch that. Copy says so plainly ("Up to date 20 min ago").
 - **Always-on mirror: later.** No server now. Designed for blind peers (Holepunch
   `blind-peering`): a box that stores the encrypted cores without keys, so a group syncs when
@@ -1293,7 +1335,7 @@ am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
   - Install: a PackageInstaller session (MODE_FULL_INSTALL, USER_ACTION_NOT_REQUIRED, installer = Hatch itself, package source OTHER so Android does not add "restricted settings"). Android installs without a tap for an app updating itself that holds UPDATE_PACKAGES_WITHOUT_USER_ACTION and has "Install unknown apps" on. If that setting is off, a notification and the rescue row lead to it; Hatch never turns it on itself. If Android still wants a tap (STATUS_PENDING_USER_ACTION), a notification "Hatch update ready" opens its confirm screen.
   - When: never while a change runs. hatchd's `{type:"status"}` answer carries `busy` (a turn running or queued, a built-in app update, a sign-in, an overnight pass); no answer counts as busy and is asked again in 10 minutes while the screen stays off. Otherwise the screen going off starts the install. Update now in the rescue does not wait for the screen.
   - After: the first start of a new versionCode records it; the bar shows "Hatch updated" once. The rescue screen shows "Hatch version N" with Up to date or Update to N.
-- **Built-in apps follow the APK** (owner request 2026-12-06): home and the other shipped apps already on the phone are brought to the new APK's version at the next start (hatchd/src/defaults.mjs). layout.json, `.hatch/` and data are kept. An app the owner changed (code that matches no shipped version) gets a three-way merge, so owners who change home still get Hatch's fixes (section 0): base = the shipped version their copy came from (found in the app's git history by the shipped file hashes), ours = their files, theirs = the new shipped files. A clean merge passes the normal checks and a self-test render, then lands. Conflicts get one bounded Claude turn that keeps the owner's intent, then the same checks. If that fails, the owner's version stays exactly as it was, the update waits, and Changes shows a calm note with Try again. The owner's changes are never lost: an app or file they deleted stays deleted. The update is one change in the app's history ("Hatch updated your home screen"), so Go back works.
+- **Built-in apps follow the APK** (owner request 2026-12-06): home and the other shipped apps already on the phone are brought to the new APK's version at the next start (hatchd/src/defaults.mjs). layout.json, `.hatch/` and data are kept. An app the owner changed (code that matches no shipped version) gets a three-way merge, so owners who change home still get Hatch's fixes (section 0): base = the exact shipped version this phone last took, files included, kept in git under `refs/upstream/<app>` (hatchd/src/upstream.mjs; an app from before that record gets its first entry from its history). Go back moves that record back with the files, so the next update brings again what the undone one had added. A file that is byte for byte one Hatch shipped takes the new version without a merge, ours = their files, theirs = the new shipped files. A clean merge passes the normal checks and a self-test render, then lands. Conflicts get one bounded Claude turn that keeps the owner's intent, then the same checks. If that fails, the owner's version stays exactly as it was, the update waits, and Changes shows a calm note with Try again. The owner's changes are never lost: an app or file they deleted stays deleted. The update is one change in the app's history ("Hatch updated your home screen"), so Go back works.
 - **The Hatch icon opens the home screen** (owner 2026-12-06): one landing page. After onboarding, MainActivity hands over to HomeActivity, default launcher or not.
 - **Installing on the S23:** download `hatch.apk` in Chrome, allow "Install unknown apps" for Chrome once, then install.
 - **Distribution:** direct download only. The Play Store bans apps that download and run new code, which is the core of Hatch. F-Droid is an option later. Don't depend on Play-only features.
@@ -1330,7 +1372,7 @@ This is what Claude reads every time it builds or changes a mini-app, so it's th
 - **Order of work:** the product decision, then `app.json` (so the icon appears immediately) and `icon.svg`.
 - **Memory:** read `NOTES.md` and `../PREFERENCES.md` first; update `NOTES.md` last.
 - **For the `home` app:** the layout lives in `layout.json`. Never remove the drawer or the ability to launch apps, and test that it renders.
-- **For theme requests:** edit `../../theme.json`, not individual apps.
+- **For theme requests:** call `set_look`, do not change individual apps.
 - **Errors:** read `/sdcard/Hatch/logs/<id>.log` to see them.
 
 ---
@@ -1410,8 +1452,10 @@ The owner wants to see things working quickly and iterate step by step. Every st
 - **Locked on arrival:** a mini-app not built on this phone arrives with `origin: "received"` and runs **locked**. These capabilities are blocked until the owner allows them: `shell`, `fs` outside its own folder, `ble`, `nearby`, `wifiDirect`, raw sockets in `net`, `startIntent`, location, camera, mic, contacts, calendar, and `app.ask`.
 - **Who made it is Hatch's own record, never app.json:** `received.json` (written by Android: apps someone sent, and the person's Unlock) and `own-apps.json` (written by the engine: apps made on this phone), both in Hatch's private storage, where no app and no turn can write. Android (`ReceivedApps.isReceived`) and the engine (`hatchd/src/received.mjs`) read them the same way. An app in neither (copied in by hand), or a record that cannot be read, is locked; only Unlock changes that, and it holds through Undo, Go back, updates and reinstalls. `origin` and `from` in app.json are for show.
 - **Its turns stay inside it:** a turn on a received app writes only in that app's folder: not PREFERENCES.md, theme.json or Claude's memory, which reach every app.
-- **Beside the apps, a turn on the owner's own app writes only PREFERENCES.md and theme.json**, and a turn that stops or fails puts both back. Never `apps/CLAUDE.md` (the rules every turn reads; Hatch copies its own over it whenever home starts), a built `dist/`, `node_modules/`, or any other file there: no commit and no Undo covers those. A `.gitignore` inside an app has no effect on its history.
+- **Beside the apps, no turn writes anything itself.** Never `apps/CLAUDE.md` (the rules every turn reads; Hatch copies its own over it whenever home starts), a built `dist/`, `node_modules/`, or any other file there: no commit and no Undo covers those. A `.gitignore` inside an app has no effect on its history.
 - **Checked natively:** the check happens in native code, keyed by the React instance. Each received app runs in its own instance (§6.4), so it can't pretend to be a local app or reach into the shared runtime.
+- **Not there, not hidden:** the React instance of an app from someone else is built without the libraries that reach a capability it was not allowed (GatedModules.kt: location, camera, microphone, contacts, calendar, files and photos, opening other screens, Bluetooth). Nothing its JavaScript calls can bring them back. Allowing one, or taking it back, starts that app again in a new instance.
+- **Hatch's private files are nobody's:** no app, the owner's own included, reaches them through the file libraries (PrivateFiles.kt, asked by a patch in Expo's one permission check): the answers to these questions, the engine with its token and sign-in, other apps' records, saved preferences, the version history, and what steers every app (engine.json, theme.json, PREFERENCES.md: to read only). In `/sdcard/Hatch` an app writes only inside app folders. `Paths.document` itself cannot be listed, moved or downloaded into; a file or a folder in it can.
 - **Asking:** on first use, Hatch shows a plain prompt: "Tip Splitter wants to use Bluetooth. Allow?", with Allow once / Always / No. Grants are stored in `.hatch/grants.json`.
 - **Never the shell:** `hatch.shell` can't be granted to received apps at all.
 - **Phone data, every app:** health (one grant per kind: steps, sleep, heart rate, workouts), calendar (read, and add as its own grant), contacts, photos and notifications from another app (one grant per source app) are asked for once per app, for the owner's own apps as well as received ones, natively in `modules/hatch-personal`. The ask shows the app's icon, the title and the permission as a row like the onboarding list. An app's long-press menu has **Permissions**, which lists what it may use; untick to take it back. For a received app the app id comes from its instance; local apps share one instance, so their app id comes from their facade (consent per app, not isolation: SPEC 1).

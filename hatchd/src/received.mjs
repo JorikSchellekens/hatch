@@ -72,6 +72,9 @@ export function addOwn(id) {
   write([...own.ids, id]);
 }
 
+/** True once this phone's apps are sorted: the next starts need not read the history for noteOwnApps. */
+export const ownAppsNoted = () => record(ownFile()) !== undefined;
+
 /**
  * The first start with this record: every app on the phone, and every removed one that
  * can come back, is sorted once. received.json has listed the apps people sent since the
@@ -81,7 +84,7 @@ export function addOwn(id) {
  * nothing is recorded: every app is locked until the person unlocks it.
  */
 export function noteOwnApps(removed = []) {
-  if (record(ownFile()) !== undefined) return null;
+  if (ownAppsNoted()) return null;
   const r = sent();
   const ids = [];
   if (r !== null) {

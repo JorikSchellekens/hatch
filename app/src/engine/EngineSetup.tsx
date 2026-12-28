@@ -7,15 +7,17 @@
 // is set in ~/.termux/termux.properties, which only a command typed inside
 // Termux can do. The paste does that and the rest of the setup (setup.sh).
 import React from 'react';
-import { AppState, Linking, View } from 'react-native';
+import { AppState, Linking, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { Button, Card, Progress, Text, TextField, Wave, useTheme } from '@hatch/kit';
+import { Button, Progress, Text, TextField, Wave, useTheme } from '@hatch/kit';
 import HatchRuntime, { type TermuxStatus } from '../../../modules/hatch-runtime';
 import { S } from '../strings';
 import * as engine from './client';
 import { useEngine } from './useEngine';
 import { hatchEngine, useEngineStatus } from '../onboarding/engineStatus';
 import { O } from '../onboarding/strings';
+import ScreenStatusBar from '../ui/ScreenStatusBar';
 
 /** Termux v0.118.3 (2025-05-22), the latest stable GitHub build, arm64. */
 export const TERMUX_APK =
@@ -75,8 +77,17 @@ export function useEngineStage() {
   return { stage, setup: s.setup, setPasted, st, status: es };
 }
 
+/** Why setup stopped, and what helps. */
+export function failedLine(reason: string | null | undefined): string {
+  if (reason === 'offline') return O.failedOffline;
+  if (reason === 'download' || reason === 'checksum') return O.failedDownload;
+  return reason === 'storage' ? O.failedStorage : O.failedOther;
+}
+
 export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; onSkip?: () => void }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { stage, setup, setPasted, st, status } = useEngineStage();
   const [code, setCode] = React.useState('');
 
@@ -124,11 +135,8 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       );
       break;
     case 'v2failed':
-      title = O.readyTitle;
-      body =
-        status.reason === 'offline' ? O.failedOffline :
-        status.reason === 'download' || status.reason === 'checksum' ? O.failedDownload :
-        status.reason === 'storage' ? O.failedStorage : O.failedOther;
+      title = S.setupStuck;
+      body = failedLine(status.reason);
       action = { label: O.retry, onPress: () => void hatchEngine.retry() };
       break;
     case 'getTermux':
@@ -170,7 +178,7 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       break;
     case 'stuck':
       title = S.setupStuck;
-      body = null;
+      body = S.setupStuckBody;
       action = { label: S.signinRetry, onPress: paste };
       break;
     case 'signIn':
@@ -178,11 +186,12 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       body = S.signinBody;
       action = { label: S.signinButton, onPress: () => engine.startLogin() };
       if (st.login.stage === 'url') {
+        // With a code in the field the one button sends it; before that it opens the page again.
+        action = code.trim() ? { label: S.signinButton, onPress: () => engine.sendLoginCode(code.trim()) } : { label: S.signinAgain, onPress: () => engine.startLogin() };
         extra = (
           <>
             <Text color="onSurfaceVariant">{S.signinCopyCode}</Text>
             <TextField label={S.signinPasteCode} value={code} onChangeText={setCode} />
-            <Button title={S.signinButton} variant="tonal" disabled={!code.trim()} onPress={() => engine.sendLoginCode(code.trim())} />
           </>
         );
       } else if (st.login.stage === 'failed') extra = <Text color="error">{S.signinFailed}</Text>;
@@ -193,19 +202,25 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       break;
   }
 
+  // As the first run's other steps: the wave, the words, and what to tap within reach of a thumb.
   return (
-    <View style={{ flex: 1, backgroundColor: t.colors.surface, padding: t.space.lg, justifyContent: 'center', gap: t.space.lg }}>
-      <Wave width={360} height={120} kick={setup?.step ?? 0} />
-      <Card variant="filled">
-        <View style={{ padding: t.space.lg, gap: t.space.md }}>
-          <Text variant="headline">{title}</Text>
-          {body ? <Text color="onSurfaceVariant">{body}</Text> : null}
-          {progress !== null ? <Progress value={progress} /> : null}
-          {extra}
-          {action ? <Button title={action.label} size="large" onPress={action.onPress} /> : null}
+    <View style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom + t.space.lg, paddingHorizontal: t.space.lg }}>
+      <ScreenStatusBar />
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: t.space.sm }} keyboardShouldPersistTaps="handled">
+        <View style={{ alignItems: 'center', paddingBottom: t.space.xl }}>
+          <Wave width={Math.min(360, width - 2 * t.space.xl)} height={120} kick={setup?.step ?? 0} />
         </View>
-      </Card>
-      {onSkip && stage !== 'ready' ? <Button title={S.notNow} variant="text" onPress={onSkip} /> : null}
+        <View style={{ gap: t.space.md }}>
+          <Text variant="display" accessibilityRole="header">{title}</Text>
+          {body ? <Text color="onSurfaceVariant">{body}</Text> : null}
+          {extra}
+          {progress !== null ? <Progress value={progress} /> : null}
+        </View>
+      </ScrollView>
+      <View style={{ gap: t.space.sm }}>
+        {onSkip && stage !== 'ready' ? <Button title={S.notNow} variant="text" onPress={onSkip} /> : null}
+        {action ? <Button title={action.label} size="large" onPress={action.onPress} /> : null}
+      </View>
     </View>
   );
 }

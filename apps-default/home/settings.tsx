@@ -2,10 +2,10 @@
 // notification dots, hidden apps, sharing your home screen, and making Hatch
 // the home app.
 import React from 'react';
-import { AppState, Modal, ScrollView, View } from 'react-native';
+import { AppState, Modal, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import hatch, { type InstalledApp } from 'hatch';
-import { Button, Chip, DevicesSection, IconButton, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
+import { Button, Chip, DevicesSection, IconButton, List, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
 import type { Layout } from './layout';
 
 const L = hatch.launcher;
@@ -33,13 +33,16 @@ const T = {
   lockBody: 'Turn on Hatch in Accessibility. Hatch only uses it to lock the screen.', // PLACEHOLDER
   show: 'Show', // PLACEHOLDER
   developer: 'Developer', // settings.developer
-  engine: 'Engine', // settings.developer.engine
-  engineV2: 'Inside Hatch (v2)', // settings.developer.engine.v2
-  engineTermux: 'Termux', // settings.developer.engine.termux
-  engineFellBack: 'Termux (v2 did not start on this phone)', // settings.developer.engine.fellBack
+  engine: 'How Hatch runs', // settings.developer.engine
+  engineV2: 'By itself', // settings.developer.engine.v2
+  engineTermux: 'With Termux', // settings.developer.engine.termux
+  engineFellBack: 'With Termux (Hatch could not run by itself on this phone)', // settings.developer.engine.fellBack
+  fallbackTitle: "Hatch can't run by itself here yet", // settings.developer.fallback.title
+  fallbackBody: 'It uses Termux instead, and tries again after an update or a restart of the phone. When that works, you sign in to Claude once more. Your apps and their data stay.', // settings.developer.fallback.body
+  fallbackSend: 'Share the reason', // settings.developer.fallback.send
   claude: (v: string) => `Claude Code ${v}`, // settings.developer.claude
   licences: 'Open source licences', // settings.licences
-  licencesBody: 'The open source parts of the Hatch engine', // settings.licences.body
+  licencesBody: 'The open source parts of Hatch', // settings.licences.body
   source: (s: string) => `Source: ${s}`, // settings.licences.source
   improve: 'Improve my apps overnight', // settings.improve
   improveBody: 'While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning.', // settings.improve.body
@@ -50,6 +53,22 @@ const T = {
   shareBody: "Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it.", // settings.home.share.body
   shareLink: 'Share', // home.menu.share
   shareFile: 'Share as file', // home.menu.shareFile
+  bubble: 'Hatch bubble', // settings.bubble
+  bubbleBody: "A small bubble over your Android apps. Tap it to change the app you're in.", // settings.bubble.body
+  bubbleExplainTitle: 'The Hatch bubble', // settings.bubble.explain.title
+  bubbleExplain:
+    "Hatch shows a small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps.", // settings.bubble.explain.body
+  bubbleAsks:
+    "Android asks you for two things first, in its Settings: Display over other apps, so the bubble can show, and Usage access, so Hatch knows which app you're in. Hatch only learns which app is open, never what is on the screen.", // settings.bubble.explain.asks
+  bubbleOk: 'Turn it on', // settings.bubble.explain.ok
+  notNow: 'Not now', // common.notNow
+  bubbleOverlay: 'Allow Display over other apps', // settings.bubble.overlay
+  bubbleOverlayBody: 'So the bubble can show over your apps. Find Hatch and turn it on.', // settings.bubble.overlay.body
+  bubbleUsage: 'Allow Usage access', // settings.bubble.usage
+  bubbleUsageBody: "So Hatch knows which app you're in. Find Hatch and turn it on.", // settings.bubble.usage.body
+  bubbleHidden: (n: number) => `Hidden on ${n} ${n === 1 ? 'app' : 'apps'}. Tap to show it on every app again.`, // settings.bubble.hidden
+  assistant: 'Use Hatch as your assistant', // settings.assistant
+  assistantBody: "Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open.", // settings.assistant.body
   tour: 'Show the tour again', // onboarding.showTour
   tourBody: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
 };
@@ -76,12 +95,17 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
   const [licences, setLicences] = React.useState(false);
   const [overnight, setOvernight] = React.useState<boolean | null>(null);
   const [autos, setAutos] = React.useState<Automation[] | null>(null);
+  // Every app, copies and the originals behind them included (apps.list({ all: true })).
+  const [copies, setCopies] = React.useState<InstalledApp[]>([]);
+  const [bubble, setBubble] = React.useState(() => L.bubble.status());
+  const [explaining, setExplaining] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
     L.iconPacks.list().then(setPacks, () => {});
     L.miniApps.improveOvernight().then(setOvernight, () => {});
     L.miniApps.automations().then(setAutos, () => {});
+    L.apps.list({ all: true }).then((all) => setCopies(all.filter((a) => a.copyOf && !a.work)), () => {});
     // Back from a Settings screen: read the switches again.
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
@@ -89,6 +113,7 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
       setDots(L.notifications.hasAccess());
       setLock(L.system.hasAccessibility());
       setEngine(L.engine.info());
+      setBubble(L.bubble.status());
     });
     setEngine(L.engine.info());
     return () => sub.remove();
@@ -113,10 +138,85 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
             </Section>
           ) : null}
 
+          <Section>
+            <List>
+            <ListItem
+              title={T.bubble}
+              lines={8}
+              supporting={T.bubbleBody}
+              trailing={
+                <Switch
+                  value={bubble.on || explaining}
+                  onValueChange={(v) => {
+                    if (v && !bubble.explained) return setExplaining(true);
+                    setExplaining(false);
+                    setBubble(L.bubble.setOn(v));
+                  }}
+                />
+              }
+            />
+            {explaining ? (
+              // Once, before it is on: what it does and what Android asks for (nothing is on quietly).
+              <View style={{ gap: t.space.sm, padding: t.space.lg, paddingTop: 0 }}>
+                <Text variant="title">{T.bubbleExplainTitle}</Text>
+                <Text color="onSurfaceVariant">{T.bubbleExplain}</Text>
+                <Text color="onSurfaceVariant">{T.bubbleAsks}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: t.space.sm }}>
+                  <Button title={T.notNow} variant="text" onPress={() => setExplaining(false)} />
+                  <Button
+                    title={T.bubbleOk}
+                    onPress={() => {
+                      setExplaining(false);
+                      setBubble(L.bubble.setOn(true));
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null}
+            {bubble.on && !bubble.canDraw ? <ListItem title={T.bubbleOverlay} lines={8} supporting={T.bubbleOverlayBody} onPress={() => L.bubble.overlaySettings()} /> : null}
+            {bubble.on && !bubble.usage ? <ListItem title={T.bubbleUsage} lines={8} supporting={T.bubbleUsageBody} onPress={() => L.bubble.usageSettings()} /> : null}
+            {bubble.on && bubble.hidden.length ? (
+              <ListItem
+                title={T.bubbleHidden(bubble.hidden.length)}
+                onPress={() => {
+                  L.bubble.showEverywhere();
+                  setBubble(L.bubble.status());
+                }}
+              />
+            ) : null}
+            <ListItem title={T.assistant} lines={8} supporting={T.assistantBody} onPress={() => L.system.openSettings('android.settings.MANAGE_DEFAULT_APPS_SETTINGS')} />
+            </List>
+          </Section>
+
+          {copies.length ? (
+            <Section>
+              <Text variant="title">App copies</Text>{/* settings.copies */}
+              <List>
+              {copies.map((c) => (
+                <ListItem
+                  key={c.key}
+                  title={apps.find((a) => a.package === c.copyOf)?.label ?? c.label}
+                  supporting={c.active === false
+                    ? 'Not in use. Tap to remove it.' // settings.copies.inactive
+                    : 'Your copy is in use. Tap to go back to the original.'} // settings.copies.active
+                  onPress={() => {
+                    const done = () => L.apps.uninstall(c.package, c.user);
+                    if (c.active === false) done();
+                    else L.appCopies.revert(c.copyOf!).then(done, () => {});
+                    setCopies((list) => list.filter((x) => x.key !== c.key));
+                  }}
+                />
+              ))}
+              </List>
+            </Section>
+          ) : null}
+
           {overnight !== null ? (
             <Section>
+              <List>
               <ListItem
                 title={T.improve}
+                lines={8}
                 supporting={T.improveBody}
                 trailing={
                   <Switch
@@ -128,21 +228,24 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                   />
                 }
               />
+              </List>
             </Section>
           ) : null}
 
           {autos !== null ? (
-            <Section title={T.automations}>
-              <Text color="onSurfaceVariant">{T.automationsBody}</Text>
+            <Section>
+              <List>
               <ListItem
                 title={T.automations}
-                supporting={T.automationsCount(autos.filter((a) => a.on).length, autos.length)}
+                lines={8}
+                supporting={`${T.automationsCount(autos.filter((a) => a.on).length, autos.length)}. ${T.automationsBody}`}
                 icon="lightning-bolt-outline"
                 onPress={() => {
                   onClose();
                   hatch.app.openApp('automations');
                 }}
               />
+              </List>
             </Section>
           ) : null}
 
@@ -157,9 +260,11 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                 { value: '5', label: '5 x 6' },
               ]}
             />
+            <List>
             <ListItem title={T.labels} trailing={<Switch value={layout.grid.labels} onValueChange={(v) => grid({ labels: v })} />} />
             <ListItem title={T.glance} trailing={<Switch value={layout.glance} onValueChange={(v) => setLayout((l) => ({ ...l, glance: v }))} />} />
             <ListItem title={T.addNew} trailing={<Switch value={layout.addNewApps} onValueChange={(v) => setLayout((l) => ({ ...l, addNewApps: v }))} />} />
+            </List>
           </Section>
 
           <Section title={T.shape}>
@@ -168,7 +273,9 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                 <Chip key={s.key} label={s.label} selected={layout.grid.shape === s.key} onPress={() => grid({ shape: s.key })} />
               ))}
             </View>
+            <List>
             <ListItem title={T.themed} trailing={<Switch value={layout.grid.themedIcons} onValueChange={(v) => grid({ themedIcons: v })} />} />
+            </List>
             {packs.length ? (
               <>
                 <Text variant="label" color="onSurfaceVariant" style={{ marginTop: t.space.sm }}>
@@ -185,8 +292,10 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
           </Section>
 
           <Section title={T.dots}>
+            <List>
             <ListItem
               title={T.dots}
+              lines={8}
               supporting={T.dotsBody}
               trailing={
                 <Switch
@@ -199,16 +308,18 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
               }
             />
             {askedDots && !dots ? (
-              <View style={{ gap: t.space.sm }}>
+              <View style={{ gap: t.space.sm, padding: t.space.lg, paddingTop: 0 }}>
                 <Text color="onSurfaceVariant">{T.dotsRestricted}</Text>
                 <Button title={T.openAppInfo} variant="tonal" onPress={() => L.notifications.openHatchAppInfo()} style={{ alignSelf: 'flex-start' }} />
               </View>
             ) : null}
-            <ListItem title={T.lock} supporting={T.lockBody} trailing={<Switch value={lock} onValueChange={() => L.system.openAccessibilitySettings()} />} />
+            <ListItem title={T.lock} lines={8} supporting={lock ? undefined : T.lockBody} trailing={<Switch value={lock} onValueChange={() => L.system.openAccessibilitySettings()} />} />
+            </List>
           </Section>
 
           <Section title={T.hidden}>
             {hidden.length === 0 ? <Text color="onSurfaceVariant">{T.hiddenEmpty}</Text> : null}
+            {hidden.length ? <List>
             {hidden.map((a) => (
               <ListItem
                 key={a.key}
@@ -216,6 +327,7 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
                 trailing={<Button title={T.show} variant="text" onPress={() => setLayout((l) => ({ ...l, hidden: l.hidden.filter((k) => k !== a.key) }))} />}
               />
             ))}
+            </List> : null}
           </Section>
 
           {/* Home is shared like any app (SPEC 6.5): the other phone asks before using it. */}
@@ -228,21 +340,34 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
           </Section>
 
           {/* Hatch's own tour, compiled into the APK (SPEC 5). */}
+          <List>
           <ListItem
             title={T.tour}
+            lines={8}
             supporting={T.tourBody}
             icon="compass-outline"
             onPress={() => {
               if (L.system.showTour?.()) onClose();
             }}
           />
+          </List>
 
           <Section title={T.developer}>
+            <List>
             <ListItem
               title={T.engine}
-              supporting={[engine.engine === 'v2' ? T.engineV2 : engine.fellBack ? T.engineFellBack : T.engineTermux, engine.claudeVersion ? T.claude(engine.claudeVersion) : null].filter(Boolean).join(' · ')}
+              supporting={[engine.engine === 'v2' ? T.engineV2 : engine.fellBack && !engine.fallback ? T.engineFellBack : T.engineTermux, engine.claudeVersion ? T.claude(engine.claudeVersion) : null].filter(Boolean).join(' · ')}
             />
-            <ListItem title={T.licences} supporting={T.licencesBody} onPress={() => setLicences(true)} />
+            {engine.fallback ? (
+              <View style={{ paddingHorizontal: t.space.lg, paddingVertical: t.space.sm, gap: t.space.sm }}>
+                <Text>{T.fallbackTitle}</Text>
+                <Text variant="label" color="onSurfaceVariant" style={{ fontWeight: '400' }}>{T.fallbackBody}</Text>
+                <Text variant="small" color="onSurfaceVariant" selectable>{engine.fallback}</Text>
+                <Button title={T.fallbackSend} variant="tonal" style={{ alignSelf: 'flex-start' }} onPress={() => void Share.share({ message: engine.fallback ?? '' }).catch(() => {})} />
+              </View>
+            ) : null}
+            <ListItem title={T.licences} lines={8} supporting={T.licencesBody} onPress={() => setLicences(true)} />
+            </List>
           </Section>
         </ScrollView>
       </View>

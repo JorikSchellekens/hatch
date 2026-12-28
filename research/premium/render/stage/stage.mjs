@@ -1,0 +1,149 @@
+// The stage both runners share: the real home and bar, bundled over fake natives, opened in
+// headless Chrome as a phone. screens.mjs takes stills; motion.mjs steps time by hand.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build, browser, closeBrowser, ensureFonts, serve, VIEWPORT } from '../render.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+/** HATCH_SRC: draw another checkout (before and after with one stage). */
+const repo = path.resolve(process.env.HATCH_SRC || path.resolve(here, '../../../..'));
+const S = (f) => path.join(here, f);
+const WALLS = {
+  dusk: 'radial-gradient(120% 60% at 20% 10%, #f3b48a 0%, transparent 60%), radial-gradient(90% 60% at 90% 35%, #b4607a 0%, transparent 70%), linear-gradient(180deg, #4a4a78 0%, #27365c 55%, #101a33 100%)',
+  pale: 'radial-gradient(90% 50% at 70% 20%, #ffffff 0%, transparent 70%), linear-gradient(180deg, #e8ecef 0%, #f3f0ea 50%, #dfe7ea 100%)',
+  black: '#000',
+};
+async function miniIcons() {
+  const g = await import(pathToFileURL(path.join(repo, 'hatchd/src/glyph.mjs')).href);
+  const out = {};
+  for (const id of ['swapshop', 'automations', 'trip-split', 'shopping-list', 'chores', 'group-chat']) {
+    const dir = [path.join(repo, 'apps-default', id), path.join(repo, 'examples', id)].find((d) => fs.existsSync(d));
+    const app = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-stage-icon-'));
+    let icon = null;
+    try {
+      for (const f of ['icon.svg', 'app.json']) if (fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(tmp, f));
+      await g.refreshGlyph(tmp, tmp);
+      const f = path.join(tmp, '.hatch/icon.png');
+      if (fs.existsSync(f)) icon = `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    out[id] = { app, icon };
+  }
+  return out;
+}
+
+export async function openStage({ motion = false } = {}) {
+const version = /HATCHD_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(repo, 'app/src/engine/client.ts'), 'utf8'))[1];
+const R = (p) => JSON.stringify(path.join(repo, p));
+const source = `
+import MCI from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/MaterialCommunityIcons.json';
+(globalThis as any).__MCI = MCI; (globalThis as any).__HATCH_APP_ID = 'home';
+import './setup';
+import React from 'react';
+import { AppRegistry, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
+import Home from ${R('apps-default/home/index.tsx')};
+import HatchBar from ${R('app/src/bar/HatchBar.tsx')};
+import LiveTheme from ${R('app/src/home/LiveTheme.tsx')};
+import * as engine from ${R('app/src/engine/client.ts')};
+import { emit } from ${R('app/src/runtime/bus.ts')};
+import { hatchEngine } from ${R('app/src/onboarding/engineStatus.ts')};
+import Onboarding from ${R('app/src/onboarding/Onboarding.tsx')};
+import WhatsNew from ${R('app/src/onboarding/WhatsNew.tsx')};
+import EngineSetup from ${R('app/src/engine/EngineSetup.tsx')};
+import Rescue from ${R('app/src/rescue/Rescue.tsx')};
+import GettingFixed from ${R('app/src/fixing/GettingFixed.tsx')};
+import SafeHome, { SafeMenu } from ${R('app/src/home/SafeHome.tsx')};
+import BubbleSheet from ${R('app/src/bubble/BubbleSheet.tsx')};
+import Automations from ${R('apps-default/automations/index.tsx')};
+import * as Kit from './kitStates';
+import ScreenStatusBar from ${R('app/src/ui/ScreenStatusBar.tsx')};
+(window as any).__bus = emit;
+engine.connect();
+engine.appVisible('home', true);
+const fill = { flex: 1 } as const;
+const scene = (globalThis as any).__SCENE;
+const nop = () => {};
+const safe = { undoTo: 'c2', busy: false, undo: nop, fix: nop, reset: nop, rescue: nop, ...scene.safe } as any;
+const fixing = { appId: 'home', name: 'Home', state: 'fixing', why: null, status: null, requestId: 'r', attempts: 1, canGoBack: true, resetsAt: null, commit: null, ...scene.fixing } as any;
+/** Screens other than home and the bar: scene.view names one. */
+const VIEWS: Record<string, () => React.ReactElement> = {
+  onboarding: () => <Onboarding onFinish={nop} startAt={scene.startAt} tour={scene.tour} />,
+  setup: () => <LiveTheme><EngineSetup onDone={nop} onSkip={nop} /></LiveTheme>,
+  rescue: () => <Rescue />,
+  fixing: () => <GettingFixed item={fixing} target={scene.target ?? 'home'} name={fixing.name} onClose={nop} onShippedHome={nop} />,
+  safe: () => <LiveTheme><HatchBarProvider hidden={false}><SafeHome reason={scene.reason ?? 'crashes'} error={null} actions={safe} hasAccess={scene.reason !== 'noAccess'} /></HatchBarProvider></LiveTheme>,
+  safemenu: () => <LiveTheme><SafeMenu open onClose={nop} actions={safe} /></LiveTheme>,
+  bubble: () => <BubbleSheet pkg="com.google.android.apps.maps" name={scene.appName ?? 'Maps'} mode={scene.mode} />,
+  automations: () => <LiveTheme><HatchAppProvider appId="automations"><HatchBarProvider hidden={false}><ScreenStatusBar /><Automations /></HatchBarProvider></HatchAppProvider></LiveTheme>,
+  kit: () => <LiveTheme><HatchAppProvider appId="kit"><HatchBarProvider hidden={false}><ScreenStatusBar />{React.createElement((Kit as any)[scene.part])}</HatchBarProvider></HatchAppProvider></LiveTheme>,
+};
+void hatchEngine.status();
+AppRegistry.registerComponent('app', () => () => scene.view ? <SafeAreaProvider>{VIEWS[scene.view]()}</SafeAreaProvider> : (
+  <SafeAreaProvider><LiveTheme>
+    <View style={fill}><HatchAppProvider appId="home"><HatchBarProvider hidden={false}><Home /></HatchBarProvider></HatchAppProvider></View>
+    <HatchBar appId={null} onHomeOptions={() => true} />{scene.whatsNew ? <WhatsNew /> : null}
+  </LiveTheme></SafeAreaProvider>
+));
+AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
+`;
+
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-stage-'));
+ensureFonts();
+fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.stringify(version)};globalThis.__UI=${fs.readFileSync(path.join(repo, 'apps-default/home/ui.json'), 'utf8')};globalThis.__MINIS=${JSON.stringify(await miniIcons())};require(${JSON.stringify(S('natives.js'))});`);
+fs.copyFileSync(S('kitStates.tsx'), path.join(work, 'kitStates.tsx'));
+await build(here, work, {
+  source,
+  alias: { expo: S('expo.js'), 'react-native': S('rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
+});
+const server = await serve(work);
+const b = await browser();
+const problems = [];
+/** A scene on a fresh page; `before` runs in the page before anything else. */
+async function open(id, scene, dark, before) {
+    const page = await b.newPage();
+    await (await page.createCDPSession()).send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    page.on('pageerror', (e) => problems.push(`${id}: ${String(e?.stack || e).slice(0, 400)}`));
+    page.on('console', (m) => m.type() === 'error' && !/404/.test(m.text()) && problems.push(`${id}: console ${m.text().slice(0, 400)}`));
+    if (before) await page.evaluateOnNewDocument(before);
+    await page.setViewport(VIEWPORT);
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }]);
+    const { do: _act, wall = 'dusk', font = 1, ...rest } = scene;
+    await page.evaluateOnNewDocument((wall, font) => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.body.style.background = wall;
+        // The browser's own focus ring; Android draws none in a text field.
+        document.head.insertAdjacentHTML('beforeend', '<style>input,textarea,[tabindex]{outline:none!important}*{user-select:none}div[dir]:not([style*=Icons]){font-family:Roboto}</style>');
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;z-index:99999;left:0;right:0;top:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;box-sizing:border-box;font:500 14px Roboto;pointer-events:none';
+        bar.innerHTML = '<span>9:41</span><span style="display:flex;gap:6px;align-items:center"><svg width="16" height="12"><path d="M0 12L16 0V12Z" fill="currentColor"/></svg><svg width="22" height="12"><rect x=".5" y=".5" width="19" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="2" y="2" width="13" height="8" rx="1.5" fill="currentColor"/></svg></span>';
+        document.body.append(bar);
+        // Nothing set: Hatch's window theme leaves Android's default, light icons.
+        window.__drawStatus = () => { bar.style.color = window.__barStyle === 'dark-content' ? '#0B0B0D' : '#fff'; };
+        window.__drawStatus();
+        // Paper's labels name no font; Android's is Roboto.
+        setInterval(() => document.querySelectorAll('body div,body span').forEach((e) => { if (/Times|sans-serif-/.test(getComputedStyle(e).fontFamily)) e.style.fontFamily = 'Roboto'; }), 100);
+        if (font !== 1) {
+          const grow = () => document.querySelectorAll('body > div:not([style*="99999"]) *').forEach((e) => {
+            if (e.__grown || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || /Icons|Ionicons|Feather/.test(getComputedStyle(e).fontFamily)) return;
+            const c = getComputedStyle(e); e.__grown = true;
+            const lh = parseFloat(c.lineHeight); e.style.fontSize = `${parseFloat(c.fontSize) * font}px`; if (lh) e.style.lineHeight = `${lh * font}px`;
+          });
+          setInterval(grow, 50);
+        }
+      });
+    }, WALLS[wall], font);
+    await page.goto(`http://127.0.0.1:${server.address().port}/#${encodeURIComponent(JSON.stringify({ ...rest, fontScale: font }))}`, { waitUntil: 'networkidle0', timeout: 20000 });
+    await page.evaluate(() => document.fonts.ready);
+    return page;
+}
+async function close() {
+  await closeBrowser();
+  server.close();
+  fs.rmSync(work, { recursive: true, force: true });
+}
+return { open, close, problems };
+}

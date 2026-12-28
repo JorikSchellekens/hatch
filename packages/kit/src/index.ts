@@ -57,6 +57,7 @@ export { toBase64, fromBase64 } from './bytes';
 export { useData, useList, useRecord, useTotals, useGroups, useGroup, useOpenTarget, InviteQr } from './dataHooks';
 export { InviteButton, GroupStart, GroupSwitch } from './groupUi';
 export { useBack } from './back';
+export { useKeyboardInset, useKeyboardRide } from './keyboard';
 export type { ScopeOpts } from './dataHooks';
 export { data, groups, qrPath, groupStatus, newId } from './records';
 // Hatch's own screens: the owner's devices (home settings).
@@ -68,6 +69,7 @@ export { NeedsAccess, useAccess } from './access';
 export { accessLine } from './accessLine';
 export type { AccessKind } from './accessLine';
 export {
+  useWallpaperInk,
   AppIcon,
   AppGrid,
   Dock,
@@ -93,7 +95,7 @@ export {
 export { bootCache } from './bootCache';
 export { setMaking, getMaking, useMaking, markBorn, useBorn, registerIconRect, iconRect, onIconRect, requestRemeasure } from './making';
 export type { MakingState, IconRect } from './making';
-export { setAppStatus, useAppStatus, useAppStatuses, getAppStatus, statusSummary, APP_STATUS_LOOK } from './appStatus';
+export { setAppStatus, setStatusOpened, statusOpened, useAppStatus, useAppStatuses, getAppStatus, statusSummary, statusIdOf, APP_STATUS_LOOK } from './appStatus';
 export type { AppStatusItem, AppStatusState, AppStatusLook } from './appStatus';
 export type { LauncherItem, IconLook, ItemHandlers, GridEntry, AppGridHandle, AppGridProps, AppIconProps, DrawerProps, Point } from './launcher';
 export { searchSuggestion } from './searchSuggestion';

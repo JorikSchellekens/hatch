@@ -400,26 +400,30 @@ export function Press({
   onLongPress,
   haptic = 'tap',
   disabled,
+  hitSlop,
   accessibilityLabel,
   children,
   style,
   hatchSource,
-}: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; accessibilityLabel?: string; children?: React.ReactNode } & Layout & Src) {
+}: { onPress?: () => void; onLongPress?: () => void; haptic?: HapticName | false; disabled?: boolean; /** Touches this far outside count too: bring anything drawn smaller up to 48 dp. */ hitSlop?: number; accessibilityLabel?: string; children?: React.ReactNode } & Layout & Src) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const s = useSharedValue(1);
   const tag = useTag('button', 'Press', { accessibilityLabel }, hatchSource, style);
-  const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+  // Sinks under the finger; with reduced motion it dims instead, so a touch always shows.
+  const anim = useAnimatedStyle(() => (reduced ? { opacity: s.value < 1 ? 0.7 : 1 } : { transform: [{ scale: s.value }] }));
   const to = (v: number) => {
-    if (!reduced) s.value = withSpring(v, t.motion.spring.spatialFast);
+    s.value = reduced ? v : withSpring(v, t.motion.spring.spatialFast);
   };
   return (
     <Pressable
       ref={tag as any}
       disabled={disabled}
+      hitSlop={hitSlop}
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       accessibilityLabel={accessibilityLabel}
-      onPressIn={() => to(0.96)}
+      onPressIn={() => to(t.motion.press.control)}
       onPressOut={() => to(1)}
       onPress={() => {
         if (haptic) playHaptic(haptic);
@@ -427,7 +431,7 @@ export function Press({
       }}
       onLongPress={onLongPress}
     >
-      <Animated.View style={[anim, style]}>{children}</Animated.View>
+      <Animated.View style={[anim, style, disabled ? { opacity: 0.38 } : null]}>{children}</Animated.View>
     </Pressable>
   );
 }

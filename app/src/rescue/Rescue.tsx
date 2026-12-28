@@ -7,7 +7,7 @@
 // tile "Hatch rescue", the silent 3 s hold on the home bar, and Rescue in safe
 // mode. Each option says what it keeps; no confirm dialogs, Undo covers them.
 import React from 'react';
-import { AppState, BackHandler, ScrollView, View } from 'react-native';
+import { AppState, BackHandler, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Text, ThemeProvider, useTheme } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
@@ -17,6 +17,7 @@ import * as rescue from './actions';
 import { updateRow, type UpdateStatus } from './update';
 import { showTour } from '../onboarding/tour';
 import { O } from '../onboarding/strings';
+import ScreenStatusBar from '../ui/ScreenStatusBar';
 
 type Status = { text: string; error?: boolean; undoLook?: string | null } | null;
 
@@ -27,15 +28,24 @@ function close() {
   BackHandler.exitApp();
 }
 
-function Option({ title, line, onPress, disabled, variant = 'tonal' }: { title: string; line: string; onPress: () => void; disabled?: boolean; variant?: 'filled' | 'tonal' | 'text' }) {
+/** One way out: what it does and what it keeps, in one thing to tap. */
+function Option({ title, line, onPress, disabled, main }: { title: string; line: string; onPress: () => void; disabled?: boolean; main?: boolean }) {
   const t = useTheme();
+  const on = main && !disabled;
   return (
-    <View style={{ gap: t.space.xs }}>
-      <Button title={title} variant={variant} disabled={disabled} onPress={onPress} style={{ alignSelf: 'stretch' }} />
-      <Text variant="label" color="onSurfaceVariant" style={{ paddingHorizontal: t.space.sm }}>
-        {line}
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      android_ripple={{ color: t.colors.surfaceContainerHighest }}
+      style={{ borderRadius: t.radius.md, overflow: 'hidden', padding: t.space.lg, gap: 2, backgroundColor: on ? t.colors.primaryContainer : t.colors.surfaceContainerHigh }}
+    >
+      <Text variant="title" style={{ color: on ? t.colors.onPrimaryContainer : disabled ? t.colors.onSurfaceVariant : t.colors.onSurface }}>
+        {title}
       </Text>
-    </View>
+      <Text style={{ color: on ? t.colors.onPrimaryContainer : t.colors.onSurfaceVariant }}>{line}</Text>
+    </Pressable>
   );
 }
 
@@ -59,12 +69,12 @@ function VersionRow({ status }: { status: UpdateStatus }) {
     } catch {}
   };
   return (
-    <View style={{ gap: t.space.xs, paddingHorizontal: t.space.sm }}>
-      <Text variant="label">{row.title}</Text>
-      <Text variant="label" color="onSurfaceVariant" accessibilityLiveRegion="polite">
+    <View style={{ gap: 2, padding: t.space.lg }}>
+      <Text variant="title">{row.title}</Text>
+      <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">
         {row.line}
       </Text>
-      {row.actionLabel ? <Button title={row.actionLabel} variant="text" onPress={press} style={{ alignSelf: 'flex-start' }} /> : null}
+      {row.actionLabel ? <Button title={row.actionLabel} variant="text" onPress={press} style={{ alignSelf: 'flex-start', marginLeft: -12 }} /> : null}
     </View>
   );
 }
@@ -72,7 +82,7 @@ function VersionRow({ status }: { status: UpdateStatus }) {
 function RescueScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [last, setLast] = React.useState<rescue.LastChange | null>(null);
+  const [last, setLast] = React.useState<rescue.LastChange | null | 'looking' | 'unknown'>('looking');
   const [busy, setBusy] = React.useState(false);
   const [status, setStatus] = React.useState<Status>(null);
   const [tile, setTile] = React.useState<boolean>(() => HatchLauncher?.rescueTileAdded?.() ?? true);
@@ -80,7 +90,7 @@ function RescueScreen() {
   const [update, setUpdate] = React.useState<UpdateStatus | null>(readUpdate);
 
   const refresh = React.useCallback(() => {
-    rescue.lastHomeChange().then(setLast, () => setLast(null));
+    rescue.lastHomeChange().then(setLast, () => setLast('unknown'));
     setTile(HatchLauncher?.rescueTileAdded?.() ?? true);
     setUpdate(readUpdate());
   }, []);
@@ -102,9 +112,9 @@ function RescueScreen() {
   }, [refresh]);
 
   const run = React.useCallback(
-    async (job: () => Promise<Status>) => {
+    async (doing: string, job: () => Promise<Status>) => {
       setBusy(true);
-      setStatus({ text: S.rescueWorking });
+      setStatus({ text: doing });
       try {
         setStatus(await job());
       } catch {
@@ -116,26 +126,28 @@ function RescueScreen() {
     [refresh]
   );
 
+  const change = typeof last === 'object' ? last : null;
+  const noUndo = last === 'unknown';
   const undo = () =>
-    last &&
-    run(async () => {
-      const r = await rescue.undoHome(last.target);
+    change &&
+    run(S.rescueUndoing, async () => {
+      const r = await rescue.undoHome(change.target);
       return r.ok ? { text: S.rescueUndone } : { text: S.rescueFailed, error: true };
     });
   const resetHome = () =>
-    run(async () => {
+    run(S.rescueResettingHome, async () => {
       const r = await rescue.resetHome();
       if (!r.ok) return { text: S.rescueFailed, error: true };
       return { text: r.native ? S.rescueHomeResetOffline : S.rescueHomeReset };
     });
   const resetLook = () =>
-    run(async () => {
+    run(S.rescueResettingLook, async () => {
       const r = await rescue.resetLook();
       if (!r.ok) return { text: S.rescueFailed, error: true };
       return { text: r.native ? S.rescueLookResetOffline : S.rescueLookReset, undoLook: r.undoable ? r.commit : null };
     });
   const undoLook = (commit: string) =>
-    run(async () => {
+    run(S.rescueUndoing, async () => {
       const r = await rescue.undoLook(commit);
       return r.ok ? null : { text: S.rescueFailed, error: true };
     });
@@ -147,16 +159,17 @@ function RescueScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
+      <ScreenStatusBar />
       <ScrollView
         contentContainerStyle={{
           paddingTop: insets.top + t.space.xxl,
           paddingBottom: insets.bottom + t.space.xl,
           paddingHorizontal: t.space.xl,
-          gap: t.space.xl,
+          gap: t.space.sm,
         }}
       >
-        <View style={{ gap: t.space.sm }}>
-          <Text variant="headline">{S.rescueTitle}</Text>
+        <View style={{ gap: t.space.sm, paddingBottom: t.space.lg }}>
+          <Text variant="headline" accessibilityRole="header">{S.rescueTitle}</Text>
           <Text color="onSurfaceVariant">{S.rescueBody}</Text>
         </View>
 
@@ -169,16 +182,15 @@ function RescueScreen() {
           </View>
         ) : null}
 
-        <Option title={S.rescueUndo} line={last ? S.rescueUndoKeeps(last.message) : S.rescueUndoNone} disabled={busy || !last} onPress={undo} variant="filled" />
-        <Option title={S.rescueResetHome} line={S.rescueResetHomeKeeps} disabled={busy} onPress={resetHome} />
-        <Option title={S.rescueResetLook} line={S.rescueResetLookKeeps} disabled={busy} onPress={resetLook} />
+        <Option title={S.rescueUndo} line={change ? S.rescueUndoKeeps(change.message) : last === 'looking' ? S.rescueUndoLooking : noUndo ? S.rescueUndoUnknown : S.rescueUndoNone} disabled={busy || !change} onPress={undo} main />
+        <Option title={S.rescueResetHome} line={noUndo ? S.rescueResetHomeNoUndo : S.rescueResetHomeKeeps} disabled={busy} onPress={resetHome} />
+        <Option title={S.rescueResetLook} line={noUndo ? S.rescueResetLookNoUndo : S.rescueResetLookKeeps} disabled={busy} onPress={resetLook} />
         <Option title={S.rescueAndroidHome} line={S.rescueAndroidHomeKeeps} disabled={busy} onPress={() => rescue.openAndroidHome()} />
-        {!tile ? <Option title={S.rescueAddTile} line={tileHint ? S.rescueAddTileHint : S.rescueAddTileKeeps} onPress={addTile} variant="text" /> : null}
+        {!tile ? <Option title={S.rescueAddTile} line={tileHint ? S.rescueAddTileHint : S.rescueAddTileKeeps} onPress={addTile} /> : null}
 
         <Option
           title={O.showTour}
           line={O.showTourLine}
-          variant="text"
           disabled={busy}
           onPress={() => {
             if (showTour()) close();

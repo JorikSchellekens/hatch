@@ -56,6 +56,11 @@ export function spawnProcess(runtime, args) {
       waiting.set(id, { resolve, reject });
       child.stdin.write(encodeJson({ id, m, a, as }));
     }),
+    request: (frame) => new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      child.stdin.write(encodeJson({ ...frame, id }));
+    }),
     send: (obj) => child.stdin.write(encodeJson(obj)),
     sendBytes: (meta, b) => child.stdin.write(encodeBin({ meta }, b)),
     waitEvent: (pred, ms = 20000) => new Promise((resolve, reject) => {

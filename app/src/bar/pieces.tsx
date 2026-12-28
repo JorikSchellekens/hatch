@@ -76,11 +76,14 @@ export function StatusRoll({ line, color, align = 'left', lines = 1, style }: { 
 export function Heard({ text, bottom, onDone }: { text: string; bottom: number; onDone: () => void }) {
   const t = useTheme();
   const p = useSharedValue(0);
+  // Through a ref: the bar draws again on every step, and each time started this over, half faded.
+  const done = React.useRef(onDone);
+  done.current = onDone;
   React.useEffect(() => {
     p.value = withTiming(1, { duration: tokens.bar.heard.dur, easing: Easing.linear });
-    const id = setTimeout(onDone, tokens.bar.heard.dur + 50);
+    const id = setTimeout(() => done.current(), tokens.bar.heard.dur + 50);
     return () => clearTimeout(id);
-  }, [p, onDone]);
+  }, [p]);
   const st = useAnimatedStyle(() => {
     const v = p.value;
     let y = 0;
@@ -89,8 +92,9 @@ export function Heard({ text, bottom, onDone }: { text: string; bottom: number; 
       const e = v / 0.25;
       y = 8 * (1 - e);
       o = e;
-    } else if (v > 0.7) {
-      const e = (v - 0.7) / 0.3;
+    } else if (v > 0.85) {
+      // Quick: half-faded words over icons read as a fault.
+      const e = (v - 0.85) / 0.15;
       const k = e * e * (3 - 2 * e);
       y = -12 * k;
       o = 1 - k;

@@ -229,7 +229,8 @@ export function allRefs(layout: Layout): IconRef[] {
 export function reconcile(layout: Layout, apps: InstalledApp[], minis: MiniApp[]): Layout {
   const appKeys = new Set(apps.map((a) => a.key));
   const miniIds = new Set(minis.map((m) => m.id));
-  const alive = (r: IconRef) => (r.type === 'app' ? appKeys.has(r.key) : r.type === 'mini' ? miniIds.has(r.id) : appKeys.size === 0 || apps.some((a) => a.package === r.package));
+  // A shortcut of an original stays while its copy stands in for it (the original is still installed).
+  const alive = (r: IconRef) => (r.type === 'app' ? appKeys.has(r.key) : r.type === 'mini' ? miniIds.has(r.id) : appKeys.size === 0 || apps.some((a) => a.package === r.package || a.copyOf === r.package));
   let changed = false;
   const dock = layout.dock.map((d) => {
     if (d && !alive(d)) {

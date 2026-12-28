@@ -9,6 +9,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { journalProblems } from './journalCheck.mjs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
@@ -23,6 +24,7 @@ const daemon = spawn('node', [path.join(here, '..', 'src', 'index.mjs')], {
   env: {
     ...process.env,
     HATCH_ROOT: root,
+    HATCH_STRICT: '1',
     HATCH_TOKEN_FILE: tokenFile,
     HATCH_PORT: String(port),
     HATCH_RENDER_WAIT_MS: '800',
@@ -88,27 +90,29 @@ try {
   ok(/shot-0\.jpg/.test(reviewPrompt) && /premium checklist/.test(reviewPrompt), 'the review prompt lists the pictures and the checklist');
   ok(src(id1).includes('polished'), 'the polish is kept');
   ok(d1.answer === 'Done it.' || /Done it/.test(d1.answer), `the reply is the making turn's, not the review's ("${d1.answer}")`);
-  ok(typeof d1.timing?.reviewMs === 'number' && d1.timing.reviewed === 'changed', `timing has reviewMs (${d1.timing?.reviewMs} ms, ${d1.timing?.reviewed})`);
+  ok(d1.phases?.review > 0 && d1.reviewed === 'changed', `the look-over has its time and its end (${d1.phases?.review} ms, ${d1.reviewed})`);
   ok(/look-over: changed/.test(fs.readFileSync(path.join(root, 'logs', `${id1}.log`), 'utf8')), 'the app log records the look-over');
   ok(/turn: model /.test(fs.readFileSync(path.join(root, 'logs', `${id1}.log`), 'utf8')), 'the app log records the model of each turn');
 
   // 2. A review that breaks the build is dropped: the app is as it was before the review.
   send({ type: 'prompt', appId: null, text: 'a timer REVIEW_BREAK', pick: 'new', requestId: 'n2' });
   const d2 = await settle('n2');
-  ok(d2.type === 'done' && d2.timing?.reviewed === 'dropped (checks failed)', `a breaking review is dropped (${d2.type}, ${d2.timing?.reviewed})`);
+  ok(d2.type === 'done' && d2.reviewed === 'dropped (checks failed)', `a breaking review is dropped (${d2.type}, ${d2.reviewed})`);
   ok(src(d2.appId).includes('v1'), 'the app is the pre-review version');
 
   // 3. A review that runs past HATCH_REVIEW_MAX_MS is cut off and put back.
   send({ type: 'prompt', appId: null, text: 'a clock REVIEW_SLOW', pick: 'new', requestId: 'n3' });
   // The limit is 3 s here; the fake review writes, then takes 4 s.
   const d3 = await settle('n3');
-  ok(d3.type === 'done' && d3.timing?.reviewed === 'dropped (time)', `a slow review is cut off and the turn finishes (${d3.type}, ${d3.timing?.reviewed}, ${d3.timing?.reviewMs} ms)`);
+  ok(d3.type === 'done' && d3.reviewed === 'dropped (time)', `a slow review is cut off and the turn finishes (${d3.type}, ${d3.reviewed}, ${d3.phases?.review} ms)`);
   ok(src(d3.appId).includes('v1') && !src(d3.appId).includes('half polished'), 'its half-done edit is put back');
-  ok(d3.timing?.reviewMs < 3800, 'within the bound');
+  ok(d3.phases.review < 3800, 'within the bound');
   // The app still takes changes afterwards (its claude process was stopped and restarts).
   send({ type: 'prompt', appId: d3.appId, text: 'make it blue', requestId: 'c3' });
   const c3 = await settle('c3');
   ok(c3.type === 'done', `the next change works (${c3.type})`);
+  const { lines, bad } = journalProblems(root, msgs);
+  ok(lines.length > 0 && !bad.length, `the journal has ${lines.length} lines, every failure with a code and a reason, every total the sum of its phases ${bad.slice(0, 5).join('\n')}`);
 } finally {
   ws.close();
   daemon.kill('SIGTERM');

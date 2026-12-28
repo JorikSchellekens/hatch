@@ -1,8 +1,8 @@
 // "Change how everything looks" (SPEC 4.0, design/DESIGN.md 10): requests
-// like "make everything rounder" edit /sdcard/Hatch/theme.json, the shared
-// token overrides every app's kit reads. The agent of the turn edits the file
-// (sdk/miniapp-CLAUDE.md); engine.mjs then validates it here, so theme.json
-// only ever holds the knobs DESIGN.md allows.
+// like "make everything rounder" change /sdcard/Hatch/theme.json, the shared
+// token overrides every app's kit reads. No turn writes the file: Claude calls
+// the set_look tool (turnTools.mjs), and engine.mjs writes what passes here when
+// the turn lands, so theme.json only ever holds the knobs DESIGN.md allows.
 //
 // theme.json is outside the apps git repo, so hatchd keeps its own history in
 // <root>/.theme-history.json for Undo: each change gets a short hex id, and
@@ -21,6 +21,38 @@ const ENUMS = {
   density: ['compact', 'default', 'roomy'],
 };
 const RANGES = { roundness: [0, 2], textScale: [0.85, 1.3] };
+const KEYS = [...Object.keys(ENUMS), ...Object.keys(RANGES), 'seed', 'fontFamily'];
+
+/** The set_look tool's input (turnTools.mjs), from the same knobs. */
+export const LOOK_SCHEMA = {
+  type: 'object',
+  properties: {
+    ...Object.fromEntries(Object.entries(ENUMS).map(([k, v]) => [k, { type: 'string', enum: v }])),
+    ...Object.fromEntries(Object.entries(RANGES).map(([k, [minimum, maximum]]) => [k, { type: 'number', minimum, maximum }])),
+    seed: { type: 'string', description: 'A colour as #rrggbb; it replaces the wallpaper colours.' },
+    fontFamily: { type: 'string', description: 'A font the phone has.' },
+    reset: { type: 'array', items: { type: 'string', enum: KEYS }, description: 'Keys to put back to the default.' },
+  },
+  additionalProperties: false,
+};
+
+/** What a set_look call asks for, checked: {change: {set, reset}} or {error} in words Claude can act on. */
+export function lookChange(input) {
+  const { reset = [], ...said } = input && typeof input === 'object' ? input : {};
+  const set = validTheme(said);
+  const bad = Object.keys(said).filter((k) => !(k in set));
+  if (bad.length) return { error: `Not changed: ${bad.map((k) => `${k} cannot be ${JSON.stringify(said[k])}`).join(', ')}.` };
+  const gone = (Array.isArray(reset) ? reset : []).filter((k) => KEYS.includes(k));
+  if (!Object.keys(set).length && !gone.length) return { error: 'Nothing to change: give at least one key.' };
+  return { change: { set, reset: gone } };
+}
+
+/** `look` with one lookChange applied. */
+export function withChange(look, { set, reset }) {
+  const out = { ...look };
+  for (const k of reset) delete out[k];
+  return validTheme({ ...out, ...set });
+}
 
 /** Keeps only the overrides DESIGN.md 10 allows, clamped. */
 export function validTheme(input) {
@@ -94,4 +126,11 @@ export function restoreTheme(ref) {
   if (!e) throw new Error('unknown theme change');
   const target = m[2] ? e.before : e.after;
   return applyTheme(target, m[2] ? `Go back to ${m[1]}^` : `Go back to ${m[1]}`);
+}
+
+/** Takes one change back while it is still the look; the new change's id, or null (changed since, or unknown). */
+export function undoChange(id) {
+  const e = readHistory().find((x) => x.id === id);
+  if (!e || JSON.stringify(validTheme(e.after)) !== JSON.stringify(readTheme())) return null;
+  return applyTheme(e.before, `Go back to ${id}^`);
 }

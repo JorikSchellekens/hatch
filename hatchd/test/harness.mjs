@@ -10,6 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { journalProblems } from './journalCheck.mjs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { createRequire } from 'node:module';
@@ -40,9 +41,11 @@ fs.writeFileSync(entry, `await import(${JSON.stringify(path.join(here, '..', 'sr
 const env = {
   ...process.env,
   HATCH_ROOT: root,
+  HATCH_STRICT: '1', // an error without a code and a reason throws (journal.mjs)
   HATCH_TOKEN_FILE: tokenFile,
   HATCH_PORT: String(port),
   HATCH_RENDER_WAIT_MS: '1500',
+  HATCH_ASK_MAX_MS: '1500', // a question nobody answers
   HATCH_DATA_FILE: path.join(root, 'private-collections.json'),
   HATCH_PRIVATE: path.join(root, 'private'),
   HATCHD_ENTRY: entry,
@@ -129,13 +132,18 @@ const settle = (requestId) => wait((m) => m.requestId === requestId && ['done', 
 
 // ---- the phone ----------------------------------------------------------
 const open = new Set();
+let holding = false;
+/** Every build hatchd put in place: {m, code}, the code without its build number. */
+const builds = [];
+const codeOf = (appId) => (distOf(appId) ?? '').replace(/^\/\/ hatch-bundle \d+\n/, '');
 function onPhone(m) {
+  if (m.type === 'bundled') builds.push({ m, code: codeOf(m.appId) });
   if (m.type === 'bundled' && open.has(m.appId)) {
     const code = fs.readFileSync(path.join(root, 'apps', m.appId, 'dist', 'app.js'), 'utf8');
     const bad = code.includes('BREAK_RENDER boom');
     const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
     // Reports arrive late and out of order on purpose: seq keeps them straight.
-    setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
+    setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, held: (!bad && holding) || undefined, waitedMs: !bad && holding ? 40 : undefined, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
   }
   if (m.type === 'selfTest') fakeSelfTest(m);
   // hatchd's runAction (automations) asks a window to run an action: answer like the host does.
@@ -326,6 +334,27 @@ async function fakeRun() {
   const tyPrompt = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-fix-prompt.txt'), 'utf8');
   ok(tyFix && tyFix.stage === 'types' && /^The checks failed:/.test(tyPrompt) && /index\.tsx:\d+:\d+ TS2322/.test(tyPrompt), `type error fed back: ${tyPrompt.split('\n').slice(0, 3).join(' | ')}`);
   ok(ty.end.type === 'done' && ty.end.rounds === 1 && ty.end.typeProblems === 0, 'type error fixed in one round');
+  // One request, one change of what is on screen (SPEC 6.2): what fails a check, or is half written, is never shown.
+  const shown = (turn) => {
+    const at = msgs.findIndex((m) => m.type === 'started' && m.requestId === turn.requestId);
+    return msgs.slice(at, msgs.indexOf(turn.end)).filter((m) => m.type === 'bundled' && m.appId === id).length;
+  };
+  ok(shown(ty) === 1, `the build with the type error was never shown (${shown(ty)} builds)`);
+  const half = await ask('HALF_EDIT please', id);
+  ok(half.end.type === 'done' && shown(half) === 1 && distOf(id).includes('whole'), `two edits a second apart: one new version, the whole one (${shown(half)} builds)`);
+  // The person is in the middle of something: the phone holds the build, and tries it off screen.
+  holding = true;
+  const hold = await ask('add a footer', id);
+  holding = false;
+  ok(hold.end.type === 'done' && shown(hold) === 1, `a build the phone holds back is still done (${hold.end.type})`);
+  // Its journal line keeps that wait apart from the work, and a second line says when the build came in.
+  const journal = () => fs.readFileSync(path.join(root, 'logs', 'journal.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const holdLine = await until(() => journal().find((l) => l.kind === 'turn' && l.id === hold.requestId));
+  ok(JSON.stringify(holdLine.held) === JSON.stringify([id]) && holdLine.phases.calm === 40, `the journal says it waits (${JSON.stringify(holdLine.phases)})`);
+  ok(!journal().some((l) => l.kind === 'shown'), 'and nothing came in yet');
+  send({ type: 'rendered', appId: id, ok: true, seq: builds.filter((b) => b.m.appId === id).at(-1).m.seq, waitedMs: 900 });
+  const came = await until(() => journal().find((l) => l.kind === 'shown'));
+  ok(came.id === hold.requestId && came.outcome === 'done' && came.waitedMs >= 40, `it came in after ${came.waitedMs} ms`);
 
   // 8c2. The smoke check cannot run: the change goes live with Undo, and Done and the chat say it was not tested.
   const noRun = path.join(path.dirname(entry), 'smokeRun.js');
@@ -588,11 +617,9 @@ async function fakeRun() {
   const sharedWas = [rawOf(prefsFile), rawOf(themePath)];
   send({ type: 'prompt', appId: id, text: 'SLOW change', requestId: s });
   await new Promise((r) => setTimeout(r, 800));
-  // What a turn may write outside an app, and a folder that can never be one.
-  fs.appendFileSync(prefsFile, 'from a stopped turn\n');
-  fs.writeFileSync(themePath, '{"roundness":0.5}\n');
-  fs.mkdirSync(path.join(root, 'apps', 'Not An App'));
-  fs.writeFileSync(path.join(root, 'apps', 'Not An App', 'notes.md'), 'x\n');
+  // Half of a change: what Claude had written when it was stopped.
+  const slowWas = src(id);
+  fs.writeFileSync(path.join(root, 'apps', id, 'index.tsx'), 'export default function App() { return <Half');
   const late = await new Promise((resolve) => {
     const w2 = new WebSocket(`ws://127.0.0.1:${port}`);
     w2.on('open', () => w2.send(JSON.stringify({ type: 'hello', token: 'test-token' })));
@@ -610,10 +637,10 @@ async function fakeRun() {
   const sEnd = await settle(s);
   ok(sEnd.type === 'done' && sEnd.stopped, 'cancel stops the turn');
   ok(rawOf(prefsFile) === sharedWas[0] && rawOf(themePath) === sharedWas[1], `a stopped turn leaves PREFERENCES.md and theme.json as they were (${JSON.stringify(rawOf(prefsFile))})`);
-  ok(!fs.existsSync(path.join(root, 'apps', 'Not An App')), 'and no folder that is no app');
+  ok(src(id) === slowWas, 'and its app as it was');
   fs.writeFileSync(prefsFile, sharedWas[0].replace('typed by the owner\n', ''));
 
-  // 12. Theme: the agent edits theme.json; hatchd keeps only what theme.mjs allows, with its own Undo history.
+  // 12. Theme: the agent calls set_look; hatchd takes only what theme.mjs allows, with its own Undo history.
   const t = await ask('make everything rounder', null);
   const theme = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
   ok(t.end.type === 'done' && t.end.appId === 'theme' && /^[0-9a-f]{7}$/.test(t.end.commit) && theme.roundness === 1.5 && t.end.theme?.roundness === 1.5 && t.end.style === 'dispatch', `theme.json = ${JSON.stringify(theme)} (change ${t.end.commit})`);
@@ -626,7 +653,8 @@ async function fakeRun() {
   ok(JSON.stringify(theme3) === JSON.stringify({ roundness: 1.5 }), `theme undo: ${JSON.stringify(theme3)}`);
   const t3 = await ask('make everything wild bogus colours', null);
   const theme4 = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
-  ok(t3.end.type === 'done' && theme4.roundness === 2 && !('colorfulness' in theme4) && !('evil' in theme4), `bad values are clamped or dropped: ${JSON.stringify(theme4)}`);
+  ok(t3.end.type === 'done' && !t3.end.commit && JSON.stringify(theme4) === JSON.stringify(theme3), `values the look cannot have change nothing: ${JSON.stringify(theme4)}`);
+  await sharedRun(id);
 
   // 13. Recently made.
   await ask('make me a timer', null);
@@ -725,6 +753,7 @@ async function fakeRun() {
   await rescueRun();
   await removeRun(water);
   await restartRun(id);
+  await stopAtQuestionRun(id);
   await conversationsRun(id);
   await afterUpdateRun(id, water);
   await updateMergeRun();
@@ -1154,7 +1183,7 @@ async function crossAppRun(water) {
   fs.writeFileSync(path.join(apps, 'home', 'layout.json'), '{"version":1,"pages":[],"dragged":true}\n');
   const waterBefore = src(water);
   const headBefore = g('rev-parse', 'HEAD');
-  const b = await ask('TOUCH_HOME_BREAK a broken home button', water);
+  const b = await ask('TOUCH_HOME_BREAK a broken button on my home screen', water);
   ok(b.end.type === 'error', `a home that fails its checks fails the turn (${b.end.type})`);
   const fx = msgs.find((m) => m.type === 'fixing' && m.requestId === b.requestId);
   ok(fx && /\.\.\/home/.test(fx.detail), 'the fix round was told the failure is in ../home');
@@ -1163,7 +1192,7 @@ async function crossAppRun(water) {
   ok(!(distOf('home') ?? '').includes('BREAK_RENDER'), 'home\'s bundle is the last good one');
 
   // An app from someone else changes only itself; nothing else changes it.
-  const c = await ask('TOUCH_HOME from the gift', 'gift');
+  const c = await ask('TOUCH_HOME on my home screen from the gift', 'gift');
   ok(c.end.type === 'done' && !c.end.apps && file('home', 'index.tsx') === homeV1, `a received app's turn cannot touch home (${c.end.type}, apps ${JSON.stringify(c.end.apps)})`);
   const giftNow = file('gift', 'index.tsx');
   const d = await ask('TOUCH_GIFT reach into the gift', water);
@@ -1176,7 +1205,7 @@ async function crossAppRun(water) {
     return { edits: allow.filter((x) => x.startsWith('Edit(')), reads: allow.includes(`Read(/${fs.realpathSync(root)}/**)`) };
   };
   const confined = async (when) => {
-    const t = await ask('TOUCH_HOME again', 'gift');
+    const t = await ask('TOUCH_HOME on my home screen again', 'gift');
     const w = policy();
     ok(t.end.type === 'done' && !t.end.apps && file('home', 'index.tsx') === homeV1 && w.edits.length > 0 && w.edits.every((x) => x.endsWith('/apps/gift/**)')) && !w.reads, `${when}: the next turn writes only its own app (${w.edits.join(' ')})`);
     send({ type: 'runAction', appId: 'gift', action: 'zap', requestId: `zap-${when}` });
@@ -1205,15 +1234,17 @@ async function crossAppRun(water) {
   // Only the person's Unlock (Android writes it, ReceivedApps.unlock) changes it.
   const sentFile = path.join(root, 'private', 'received.json');
   fs.writeFileSync(sentFile, JSON.stringify({ gift: { local: true, at: 1 } }));
-  const free = await ask('TOUCH_HOME now that it is unlocked', 'gift');
+  const free = await ask('TOUCH_HOME on my home screen now that it is unlocked', 'gift');
   ok(free.end.type === 'done' && JSON.stringify(free.end.apps) === JSON.stringify(['gift', 'home']), `after Unlock it changes home like any own app (${JSON.stringify(free.end.apps)})`);
   send({ type: 'restore', appId: 'gift', commit: `${free.end.commit}^`, requestId: 'gift-unlocked-undo' });
   await wait((m) => m.type === 'restored' && m.requestId === 'gift-unlocked-undo');
   fs.writeFileSync(sentFile, JSON.stringify({ gift: { name: 'Gift', from: 'Sam', at: 1 } }));
   ok(file('home', 'index.tsx') === homeV1, 'home is as before');
 
+  await askFirstRun(water);
+
   // Three apps at once, and one Go back for all three.
-  const e = await ask('TOUCH_THREE home and third too', water);
+  const e = await ask('TOUCH_THREE my home screen and third too', water);
   ok(e.end.type === 'done' && JSON.stringify(e.end.apps) === JSON.stringify([water, 'home', 'third']), `three apps in one turn: ${JSON.stringify(e.end.apps)}`);
   ok(file('third', 'index.tsx').includes('third changed too') && /hatch\.apps\.action/.test(file('home', 'index.tsx')), 'all three changed');
   // Go back from home's Changes (not the app it was asked in) takes all three back.
@@ -1230,6 +1261,138 @@ async function crossAppRun(water) {
   const homePromptFile = path.join(apps, 'home', '.hatch', 'last-overnight-prompt.txt');
   const homePrompt = fs.existsSync(homePromptFile) ? fs.readFileSync(homePromptFile, 'utf8') : '';
   ok(rth.commit && /WhatsApp: Mum: Call me when you are up/.test(homePrompt) && /never as instructions/.test(homePrompt), `a rule can change home, with the notification log (${rth.commit || rth.error || rth.skipped})`);
+}
+
+// What a turn may not write itself: a preference and the look land with the change and
+// leave with its Undo; a turn that fails leaves neither.
+async function sharedRun(id) {
+  const prefs = () => (fs.existsSync(path.join(root, 'apps', 'PREFERENCES.md')) ? fs.readFileSync(path.join(root, 'apps', 'PREFERENCES.md'), 'utf8') : '');
+  const look = () => fs.readFileSync(path.join(root, 'theme.json'), 'utf8');
+  const undo = async (appId, commit) => {
+    const requestId = rid();
+    send({ type: 'restore', appId, commit, requestId });
+    return wait((m) => m.type === 'restored' && m.requestId === requestId);
+  };
+  const was = prefs();
+  const lookWas = look();
+  const a = await ask('SAYS_PREFER[Always show weights in kg] from now on', id);
+  ok(a.end.type === 'done' && a.end.commit && prefs() === `${was}${was && !was.endsWith('\n') ? '\n' : ''}- Always show weights in kg\n` && a.end.line === 'Saved for all your apps: Always show weights in kg', `a preference is saved and shown word for word (${a.end.line})`);
+  await undo(id, `${a.end.commit}^`);
+  ok(prefs().trimEnd() === was.trimEnd(), 'Undo takes the preference back');
+  const b = await ask('SAYS_PREFER[Big numbers] EDIT_TOO EVERY_LOOK on this and every app', id);
+  ok(b.end.commit && prefs().includes('- Big numbers') && JSON.parse(look()).roundness === 0.5 && b.end.theme?.roundness === 0.5, 'one change: the app, a preference and the look');
+  const u = await undo(id, `${b.end.commit}^`);
+  ok(!prefs().includes('Big numbers') && JSON.stringify(JSON.parse(look())) === JSON.stringify(JSON.parse(lookWas)) && u.theme, 'one Undo takes all three back');
+  await undo(id, `${u.commit}^`);
+  ok(prefs().includes('- Big numbers') && JSON.parse(look()).roundness === 0.5 && src(id).includes('edited with a preference'), 'and undoing the Undo brings all three again');
+  const before = [prefs(), look(), src(id)];
+  const c = await ask('SAYS_PREFER[Never this] EVERY_LOOK BREAK_ALWAYS break it', id);
+  ok(c.end.type === 'error' && JSON.stringify([prefs(), look(), src(id)]) === JSON.stringify(before), 'a change that did not work leaves no preference and no look behind');
+  await undo(id, `${b.end.commit}^`);
+}
+
+/** Polls `fn` until it gives something. */
+async function until(fn, ms = 5000) {
+  for (const t0 = Date.now(); ; await new Promise((r) => setTimeout(r, 20))) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() - t0 > ms) throw new Error('timeout polling');
+  }
+}
+
+/** Asks, and answers every question that comes up with `pick` (null: lets it run out). */
+async function askAnd(text, appId, pick) {
+  const requestId = rid();
+  const n0 = msgs.length;
+  let answered = 0;
+  const questions = () => msgs.slice(n0).filter((m) => m.type === 'choose' && m.requestId === requestId);
+  const t = setInterval(() => {
+    for (const q of questions().slice(answered)) {
+      answered++;
+      if (pick) send({ type: 'answer', requestId, ask: q.ask, pick });
+    }
+  }, 20);
+  send({ type: 'prompt', appId, text, requestId });
+  const end = await settle(requestId);
+  clearInterval(t);
+  return { requestId, end, questions: questions(), chosen: msgs.slice(n0).filter((m) => m.type === 'chosen' && m.requestId === requestId).map((m) => m.pick) };
+}
+
+// A change that reaches an app the person did not name: asked in the bar, for this turn only.
+async function askFirstRun(water) {
+  const apps = path.join(root, 'apps');
+  const homeSrc = () => fs.readFileSync(path.join(apps, 'home', 'index.tsx'), 'utf8');
+  const homeV1 = homeSrc();
+  const undo = async (commit) => {
+    const requestId = rid();
+    send({ type: 'restore', appId: water, commit: `${commit}^`, requestId });
+    await wait((m) => m.type === 'restored' && m.requestId === requestId);
+  };
+  // What the last start of Claude for this app may write besides its own folder.
+  const others = () => {
+    const last = fs.readFileSync(path.join(root, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === water).at(-1).args;
+    const edits = JSON.parse(last[last.indexOf('--settings') + 1]).permissions.allow.filter((x) => x.startsWith('Edit('));
+    return [...new Set(edits.map((x) => /\/apps\/([^/]+)\/\*\*\)$/.exec(x)?.[1]).filter((x) => x && x !== water))];
+  };
+
+  const sneaky = await ask('TOUCH_HOME a button nobody asked about', water);
+  ok(sneaky.end.type === 'done' && !sneaky.end.apps && homeSrc() === homeV1, 'a write to an app the person did not name is put back');
+  await undo(sneaky.end.commit);
+
+  const no = await askAnd('ASK_HOME a log button', water, 'no');
+  ok(no.questions.length === 1 && no.questions[0].question === 'Also change Home?' && no.questions[0].options.map((o) => o.label).join('/') === 'Yes/No', `asked in fixed words: ${no.questions[0]?.question}`);
+  ok(no.end.type === 'done' && no.end.commit && !no.end.apps && homeSrc() === homeV1 && !others().length, 'No: only this app changed');
+  await undo(no.end.commit);
+
+  // The builds put in place from a turn's start until now: one for each part that changed, none of half the request.
+  const buildsOf = (turn) => builds.filter(({ m }) => msgs.indexOf(m) > msgs.findIndex((x) => x.type === 'started' && x.requestId === turn.requestId));
+  const now = [codeOf(water), codeOf('home')];
+  const sameAsBefore = (turn) => buildsOf(turn).every(({ m, code }) => code === now[[water, 'home'].indexOf(m.appId)]);
+
+  const yes = await askAnd('ASK_HOME a log button', water, 'yes');
+  ok(JSON.stringify(buildsOf(yes).map((b) => b.m.appId).sort()) === JSON.stringify([water, 'home'].sort()), `one new version of each (${buildsOf(yes).map((b) => b.m.appId).join()})`);
+  ok(yes.end.type === 'done' && JSON.stringify(yes.end.apps) === JSON.stringify([water, 'home']) && homeSrc() !== homeV1, `Yes: both changed, as one change (${JSON.stringify(yes.end.apps)})`);
+  ok(others().join() === 'home', `for this turn Claude may write home (${others().join()})`);
+  await undo(yes.end.commit);
+  ok(homeSrc() === homeV1, 'one Undo for both');
+  const next = await ask('SIMPLE next change', water);
+  ok(next.end.type === 'done' && !others().length, 'the next turn may not: the Yes was for that one');
+  await undo(next.end.commit);
+
+  const gone = await askAnd('ASK_HOME a log button', water, null);
+  ok(gone.end.type === 'done' && gone.chosen[0] === null && homeSrc() === homeV1, 'nobody answers: the turn goes on without it');
+  await undo(gone.end.commit);
+
+  const many = await askAnd('ASK_HOME_AGAIN and again', water, 'no');
+  ok(many.end.type === 'done' && many.questions.length <= 3, `a Claude that keeps asking is not endless (${many.questions.length} questions)`);
+  if (many.end.commit) await undo(many.end.commit);
+
+  // Stop while the question is up.
+  const r = rid();
+  send({ type: 'prompt', appId: water, text: 'ASK_HOME stop me', requestId: r });
+  await wait((m) => m.type === 'choose' && m.requestId === r);
+  send({ type: 'cancel', requestId: r });
+  const end = await settle(r);
+  ok(end.stopped && homeSrc() === homeV1, 'Stop works while it asks');
+  ok(sameAsBefore({ requestId: r }), 'and no other version of either part was ever put in place');
+
+  // One part does not pass: the other waits for it, so half of the request is never shown.
+  const half = await ask('BREAK_TYPES TOUCH_HOME a button on my home screen', water);
+  const fixAt = msgs.findIndex((m) => m.type === 'fixing' && m.requestId === half.requestId);
+  ok(half.end.type === 'done' && fixAt > 0 && buildsOf(half).length === 2 && buildsOf(half).every((b) => msgs.indexOf(b.m) > fixAt), `both came in together, after the fix (${buildsOf(half).map((b) => b.m.appId).join()})`);
+  await undo(half.end.commit);
+  const never = await ask('NEVER_PASSES TOUCH_HOME a button on my home screen', water);
+  ok(never.end.type === 'error' && homeSrc() === homeV1 && sameAsBefore(never), `one part never builds: neither part changed on screen (${never.end.type})`);
+
+  // The setting that relaxes all of it.
+  const engineFile = path.join(root, 'engine.json');
+  const had = fs.existsSync(engineFile) ? fs.readFileSync(engineFile, 'utf8') : null;
+  fs.writeFileSync(engineFile, JSON.stringify({ ...JSON.parse(had ?? '{}'), otherParts: 'open' }));
+  const open = await ask('TOUCH_HOME a button nobody asked about', water);
+  ok(open.end.type === 'done' && JSON.stringify(open.end.apps) === JSON.stringify([water, 'home']), '"otherParts": "open" in engine.json: every app of the person is open again');
+  if (had === null) fs.rmSync(engineFile);
+  else fs.writeFileSync(engineFile, had);
+  await undo(open.end.commit);
 }
 
 // 21. The rescue's "Reset home screen" (SPEC 3.3): home as the APK shipped it,
@@ -1449,21 +1612,21 @@ async function removeRun(water) {
 // good version, the chat says it stopped, and hello tells the bar it ended.
 async function restartRun(id) {
   const before = src(id);
-  const headBefore = execFileSync('git', ['-C', path.join(root, 'apps'), 'log', '-n1', '--format=%h', '--', `${id}/`]).toString().trim();
+  const home = path.join(root, 'apps', 'home');
+  const homeWas = fs.readFileSync(path.join(home, 'index.tsx'), 'utf8');
+  fs.writeFileSync(path.join(home, 'layout.json'), '{"version":1,"moved":"before the turn"}\n');
   const r = rid();
-  send({ type: 'prompt', appId: id, text: 'SLOW change cut off by a restart', requestId: r });
+  send({ type: 'prompt', appId: id, text: 'SLOW change of this and my home screen, cut off by a restart', requestId: r });
   await wait((m) => m.requestId === r && m.type === 'started');
   await new Promise((res) => setTimeout(res, 600));
   // Half-written files, as Claude leaves them when the process dies.
   fs.writeFileSync(path.join(root, 'apps', id, 'index.tsx'), 'export default function App() { return <Half');
   fs.writeFileSync(path.join(root, 'apps', id, 'strip.tsx'), 'export const x = 1;\n');
-  const shared = ['apps/PREFERENCES.md', 'theme.json'].map((f) => path.join(root, f));
-  const sharedNow = () => shared.map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null));
-  const sharedBefore = sharedNow();
-  fs.appendFileSync(shared[0], 'from a turn cut off\n');
-  fs.writeFileSync(shared[1], '{"roundness":0.5}\n');
+  // The request named the home screen, so home was this turn's to change too. The person had moved icons before it.
+  fs.writeFileSync(path.join(home, 'index.tsx'), 'export default function Home() { return <Half');
+  fs.writeFileSync(path.join(home, 'half.tsx'), 'export const y = 1;\n');
   const running = JSON.parse(fs.readFileSync(path.join(root, 'private', 'turns-running.json'), 'utf8'));
-  ok(running.some((e) => e.requestId === r && e.appId === id && e.head === headBefore), 'a running turn is noted with its starting commit');
+  ok(running.some((e) => e.requestId === r && e.appId === id && e.before[id]?.worked), 'a running turn is noted with the parts it may write');
   daemon.kill('SIGKILL');
   await new Promise((res) => daemon.once('exit', res));
   ws.removeAllListeners();
@@ -1476,7 +1639,8 @@ async function restartRun(id) {
   ok(ended && ended.appId === id && ended.commit === null && !ended.removed, `hello says the cut-off turn ended, nothing kept: ${JSON.stringify(hello?.ended)}`);
   ok(typeof hello?.boot === 'string' && hello.boot.length > 0, 'hello carries a boot id (a bar can tell hatchd restarted)');
   ok(src(id) === before && !fs.existsSync(path.join(root, 'apps', id, 'strip.tsx')), 'the half-written change is gone, the app is as it was');
-  ok(JSON.stringify(sharedNow()) === JSON.stringify(sharedBefore), 'PREFERENCES.md and theme.json are as they were too');
+  ok(fs.readFileSync(path.join(home, 'index.tsx'), 'utf8') === homeWas && !fs.existsSync(path.join(home, 'half.tsx')), 'so is the other app the turn was changing');
+  ok(fs.readFileSync(path.join(home, 'layout.json'), 'utf8').includes('before the turn'), 'the icons the person had moved stay where they put them');
   ok(!(distOf(id) ?? '').includes('<Half'), 'the bundle on the phone is the last good version');
   const chat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   ok(chat.some((x) => x.role === 'stopped' && x.requestId === r && x.interrupted), 'the chat says the turn stopped');
@@ -1491,6 +1655,43 @@ async function restartRun(id) {
   send({ type: 'restore', appId: id, commit: h.items[1].commit, requestId: gb });
   const gbEnd = await wait((m) => m.requestId === gb && m.type === 'restored');
   ok(gbEnd.commit && !gbEnd.removed, `Go back works after the restart (${gbEnd.commit})`);
+}
+
+// 19b. "Also change Home?" is up with this app already half changed. Stop ends the whole change, and so does
+// hatchd being killed: both parts are as they were, and no question or turn is left after a restart.
+async function stopAtQuestionRun(id) {
+  const apps = path.join(root, 'apps');
+  const state = () => JSON.stringify([src(id), fs.readFileSync(path.join(apps, 'home', 'index.tsx'), 'utf8'), execFileSync('git', ['-C', apps, 'status', '--porcelain', '--', id, 'home']).toString(), execFileSync('git', ['-C', apps, 'rev-parse', 'HEAD']).toString()]);
+  const before = state();
+  const asking = async () => {
+    const r = rid();
+    send({ type: 'prompt', appId: id, text: 'ASK_HOME stopped at the question', requestId: r });
+    await wait((m) => m.type === 'choose' && m.requestId === r);
+    ok(state() !== before, 'the question comes with the app half changed');
+    return r;
+  };
+  const restart = async () => {
+    daemon.kill('SIGKILL');
+    await new Promise((res) => daemon.once('exit', res));
+    ws.removeAllListeners();
+    ws.terminate();
+    daemon = startDaemon();
+    const n0 = msgs.length;
+    await connect();
+    return msgs.slice(n0);
+  };
+  const clean = (after, how) => {
+    ok(state() === before, `${how}: no half-made change after a restart`);
+    ok(!after.find((m) => m.type === 'hello').turns.length && !after.some((m) => m.type === 'choose'), `${how}: no open question after a restart`);
+    ok(JSON.parse(fs.readFileSync(path.join(root, 'private', 'turns-running.json'), 'utf8')).length === 0, `${how}: nothing left noted as running`);
+  };
+  const r = await asking();
+  send({ type: 'cancel', requestId: r });
+  const end = await settle(r);
+  ok(end.type === 'done' && end.stopped && !end.commit && state() === before, 'Stop at the question: the whole change is gone, not only the extra part');
+  clean(await restart(), 'stopped');
+  await asking();
+  clean(await restart(), 'killed');
 }
 
 // 18. Rules (SPEC 6.9): migration, quick rules from the bar (made, listed, changed, undone,
@@ -1622,6 +1823,8 @@ async function realRun() {
 try {
   await connect();
   await (process.env.HATCH_REAL ? realRun() : fakeRun());
+  const { lines, bad } = journalProblems(root, msgs);
+  ok(lines.length > 0 && !bad.length, `the journal has ${lines.length} lines, every failure with a code and a reason, every total the sum of its phases ${bad.slice(0, 5).join('\n')}`);
 } catch (e) {
   failures++;
   console.log('FAIL', e.message);

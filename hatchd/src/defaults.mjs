@@ -25,16 +25,15 @@
 // - Code the owner (or Claude for them) changed (SPEC 0, the malleability
 //   rule: owners change home all the time and must still get Hatch's fixes):
 //   a three-way merge per file (mergeOne). base = the shipped version the
-//   owner's copy came from (the newest version of the file in the app's git
-//   history whose hash is a shipped one), ours = the owner's file now,
-//   theirs = this APK's. A clean merge, after the normal checks and the
+//   app last took (upstream.mjs keeps it, and Go back moves it back), ours =
+//   the owner's file now, theirs = this APK's. A file that is byte for byte
+//   one Hatch shipped is taken as untouched whatever the base. A clean merge, after the normal checks and the
 //   self-test (`finish`), lands as one change with Go back. Conflicts get one
 //   bounded Claude turn that keeps the owner's intent, then the same checks.
 //   If that fails, every file goes back to the owner's version, the update
 //   waits (stamp `waiting`), and Changes offers to try again. The owner's
 //   changes are never lost: an app they deleted stays deleted, a file they
-//   deleted stays deleted, their own files stay.
-import { execFile } from 'node:child_process';
+//   deleted stays deleted (in the base, not in the app), their own files stay.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +41,7 @@ import { bundleApp } from '../bundler/bundle.mjs';
 import { failureLine } from './checks.mjs';
 import { config } from './config.mjs';
 import * as git from './git.mjs';
+import * as upstream from './upstream.mjs';
 
 export const shippedRoot = () => path.join(config.root, '.shipped');
 
@@ -100,16 +100,25 @@ function writeStamp(id, stamp) {
   fs.writeFileSync(stampFile(id), JSON.stringify({ ...stamp, at: new Date().toISOString() }, null, 2) + '\n');
 }
 
+/**
+ * The app now holds shipped version `v`: said once its files are in (and committed). Stopped
+ * before this, the next start brings the same version again and finds nothing to do.
+ */
+async function tookVersion(id, v) {
+  if (await tracked(id)) await upstream.took(id, path.join(shippedRoot(), id), v);
+  writeStamp(id, { version: v.version });
+}
+
 /** "your home screen" for home, the app's name otherwise. */
 function updateMessage(id, name) {
   return id === 'home' ? 'Hatch updated your home screen' : `Hatch updated ${name || id}`;
 }
 
 /**
- * What an update of one app would do. Pure apart from reading files.
+ * What an update of one app would do. `base`: {path: hash} of the version it took. Pure apart from reading files.
  * Returns {state: 'current'|'changed'|'update', changed?, write?, remove?, keep?}.
  */
-export function planUpdate(appDir, v) {
+export function planUpdate(appDir, v, base = {}) {
   const known = v.known || {};
   const files = v.files || {};
   const current = listFiles(appDir);
@@ -133,6 +142,8 @@ export function planUpdate(appDir, v) {
       changed.push(f);
     } else keep.push(f);
   }
+  // A file they deleted is a change too: it stays deleted (planMerge).
+  for (const f of Object.keys(base)) if (files[f] && !DATA.has(f) && !fs.existsSync(path.join(appDir, f))) changed.push(f);
   if (changed.length) return { state: 'changed', changed };
   for (const [f, hash] of Object.entries(files)) {
     if (DATA.has(f) || keep.includes(f)) continue;
@@ -190,7 +201,10 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   const shippedDir = path.join(shippedRoot(), id);
   if (!fs.existsSync(appDir)) return { appId: id, result: 'skipped', reason: 'not installed' };
   const stamp = readStamp(id);
-  if (stamp?.version === v.version) return { appId: id, result: 'current' };
+  if (stamp?.version === v.version) {
+    await upstream.begin(id, { dir: shippedDir, v, current: true, log });
+    return { appId: id, result: 'current' };
+  }
   // This version could not be merged before: it waits for "Try again" in
   // Changes (retry) or the next APK. (An older stamp's `skipped` is not
   // honoured: those updates are merged now.)
@@ -203,10 +217,12 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
     } catch {}
     if (got !== hash) return { appId: id, result: 'skipped', reason: `shipped copy incomplete (${f})` };
   }
-  const plan = planUpdate(appDir, v);
-  if (plan.state === 'changed') return mergeOne(id, v, { stamp, changed: plan.changed, log, commit, finish });
+  await upstream.begin(id, { dir: shippedDir, v, current: false, log });
+  const base = (await upstream.base(id)) ?? {};
+  const plan = planUpdate(appDir, v, base);
+  if (plan.state === 'changed') return mergeOne(id, v, { base, stamp, changed: plan.changed, log, commit, finish });
   if (plan.state === 'current') {
-    writeStamp(id, { version: v.version });
+    await tookVersion(id, v);
     return { appId: id, result: 'current' };
   }
   const name = readJson(path.join(appDir, 'app.json'))?.name;
@@ -219,7 +235,6 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   }
   for (const f of plan.remove) fs.rmSync(path.join(appDir, f), { force: true });
   copyDist(shippedDir, appDir);
-  writeStamp(id, { version: v.version });
   let made = null;
   if (commit) {
     const message = updateMessage(id, name);
@@ -227,6 +242,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
     const paths = [...plan.write.map((w) => w.f), ...plan.remove].map((f) => `${id}/${f}`);
     made = await git.commitPaths(paths, `${message}\n\nHatch-Summary: ${message}\nHatch-Update: ${v.version}`);
   }
+  await tookVersion(id, v);
   log(id, `updated to the shipped version ${v.version.slice(0, 8)}: ${plan.write.length} files written, ${plan.remove.length} removed${made ? `, commit ${made}` : ''}`);
   return { appId: id, result: 'updated', commit: made, written: plan.write.map((w) => w.f), removed: plan.remove };
 }
@@ -318,8 +334,8 @@ export async function resetToShipped(id, { log = () => {}, message = id === 'hom
   copyDist(shippedDir, appDir);
   const keepDist = new Set(listFiles(path.join(shippedDir, 'dist')));
   for (const f of listFiles(path.join(appDir, 'dist'))) if (!keepDist.has(f)) fs.rmSync(path.join(appDir, 'dist', f), { force: true });
-  writeStamp(id, { version: v.version });
   const commit = await git.commitPaths([`${id}/`], `${message}\n\nHatch-Summary: ${id === 'home' ? 'Home screen back to how Hatch shipped it' : message}\nHatch-Reset: ${v.version}`);
+  await tookVersion(id, v);
   log(id, `reset to the shipped version ${v.version.slice(0, 8)}${commit ? `, commit ${commit}` : ', nothing to change'}`);
   return { appId: id, result: commit ? 'reset' : 'current', commit };
 }
@@ -335,39 +351,6 @@ function isText(buf) {
   return !buf.subarray(0, 8000).includes(0);
 }
 
-/**
- * Every version of `<id>/<f>` in the apps repo's history, newest first, as
- * blob hashes (one git log). Empty when git never saw the file.
- */
-async function blobsInHistory(id, f) {
-  const r = await git.git(['log', '-n300', '--format=', '--raw', '--no-abbrev', '--', `${id}/${f}`], { allowFail: true });
-  if (!r.ok) return [];
-  const out = [];
-  for (const line of r.stdout.split('\n')) {
-    const m = line.match(/^:\d+ \d+ ([0-9a-f]{40}) ([0-9a-f]{40}) /);
-    if (!m) continue;
-    for (const h of [m[2], m[1]]) if (!/^0+$/.test(h) && !out.includes(h)) out.push(h);
-  }
-  return out;
-}
-
-/**
- * The base for one file: the newest version in the app's history that Hatch
- * shipped (its hash is in `known`), as a Buffer; null when there is none.
- */
-async function findBase(id, f, known) {
-  const shippedHashes = known[f] || [];
-  if (!shippedHashes.length) return null;
-  for (const h of await blobsInHistory(id, f)) {
-    if (!shippedHashes.includes(h)) continue;
-    const r = await new Promise((resolve) =>
-      execFile('git', ['-c', 'safe.directory=*', 'cat-file', 'blob', h], { cwd: config.apps, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout))
-    );
-    if (r) return r;
-  }
-  return null;
-}
-
 /** git merge-file: {text, conflicts} (conflicts: how many). */
 function mergeText(dir, ours, base, theirs) {
   fs.mkdirSync(dir, { recursive: true });
@@ -375,16 +358,13 @@ function mergeText(dir, ours, base, theirs) {
   fs.writeFileSync(o, ours);
   fs.writeFileSync(b, base);
   fs.writeFileSync(t, theirs);
-  const args = ['-c', 'safe.directory=*', 'merge-file', '-p', '--diff3', ...MERGE_LABELS.flatMap((l) => ['-L', l]), o, b, t];
-  return new Promise((resolve, reject) =>
-    execFile('git', args, { cwd: dir, encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      fs.rmSync(dir, { recursive: true, force: true });
-      const code = err ? err.code : 0;
-      // Exit code = number of conflicts (capped at 127); negative or other errors are real failures.
-      if (typeof code === 'number' && code >= 0 && code < 128) return resolve({ text: stdout, conflicts: code });
-      reject(new Error(`git merge-file: ${String(stderr || err?.message).trim()}`));
-    })
-  );
+  const args = ['merge-file', '-p', '--diff3', ...MERGE_LABELS.flatMap((l) => ['-L', l]), o, b, t];
+  return git.git(args, { cwd: dir, allowFail: true, buffer: true }).then((r) => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    // Exit code = number of conflicts (capped at 127); negative or other errors are real failures.
+    if (r.code >= 0 && r.code < 128) return { text: r.stdout, conflicts: r.code };
+    throw new Error(`git merge-file: ${r.stderr.trim() || `exit ${r.code}`}`);
+  });
 }
 
 const isPlainObject = (x) => x && typeof x === 'object' && !Array.isArray(x);
@@ -414,10 +394,11 @@ function mergeManifest3(baseText, oursText, theirsText) {
 }
 
 /**
- * What a merge of one app would write. Reads files and git, writes nothing.
+ * What a merge of one app would write. `base`: {path: hash} of the shipped version the
+ * app last took (upstream.mjs). Reads files and git, writes nothing.
  * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], notes: [string]}.
  */
-export async function planMerge(id, appDir, shippedDir, v) {
+export async function planMerge(appDir, shippedDir, v, base) {
   const known = v.known || {};
   const files = v.files || {};
   const write = [];
@@ -436,12 +417,12 @@ export async function planMerge(id, appDir, shippedDir, v) {
     const theirs = files[f] ? fs.readFileSync(path.join(shippedDir, f)) : null;
     if (ours === null) {
       if (theirs === null) continue;
-      // Shipped before and gone now: the owner deleted it, and it stays deleted.
-      if ((await blobsInHistory(id, f)).length) {
+      // In the version they took and gone now: the owner deleted it, and it stays deleted.
+      if (base[f]) {
         notes.push(`${f} stays deleted`);
         continue;
       }
-      write.push({ f, data: theirs }); // new in this version
+      write.push({ f, data: theirs }); // new since the version they took
       continue;
     }
     const oursHash = blobHash(ours);
@@ -453,18 +434,18 @@ export async function planMerge(id, appDir, shippedDir, v) {
     }
     // Changed by the owner, or their own file.
     if (theirs === null || oursHash === files[f] || KEEP_IF_CHANGED.has(f)) continue;
-    const base = await findBase(id, f, known);
-    if (base && blobHash(base) === files[f]) continue; // Hatch did not change this file
+    if (base[f] === files[f]) continue; // Hatch did not change this file
+    const was = base[f] ? await upstream.blob(base[f]) : null;
     if (f === 'app.json') {
-      const data = Buffer.from(mergeManifest3(base ? String(base) : null, String(ours), String(theirs)));
+      const data = Buffer.from(mergeManifest3(was ? String(was) : null, String(ours), String(theirs)));
       if (!data.equals(ours)) write.push({ f, data });
       continue;
     }
-    if (!isText(ours) || !isText(theirs) || (base && !isText(base))) {
+    if (!isText(ours) || !isText(theirs) || (was && !isText(was))) {
       notes.push(`${f} stays yours (not text, cannot be merged)`);
       continue;
     }
-    const r = await mergeText(path.join(tmp, String(write.length)), ours, base ?? Buffer.alloc(0), theirs);
+    const r = await mergeText(path.join(tmp, String(write.length)), ours, was ?? Buffer.alloc(0), theirs);
     if (r.text.equals(ours)) continue;
     write.push({ f, data: r.text });
     merged.push(f);
@@ -521,13 +502,13 @@ async function defaultFinish({ appId, conflicts }) {
  * {ok, reason?}. After a failed try the owner's files and their built
  * bundle (dist/) are put back exactly as they were.
  */
-async function mergeOne(id, v, { stamp, changed, log, commit, finish }) {
+async function mergeOne(id, v, { base, stamp, changed, log, commit, finish }) {
   const appDir = path.join(config.apps, id);
   const shippedDir = path.join(shippedRoot(), id);
-  const plan = await planMerge(id, appDir, shippedDir, v);
+  const plan = await planMerge(appDir, shippedDir, v, base);
   if (!plan.write.length && !plan.remove.length) {
     // The owner's copy already has everything this version brings.
-    writeStamp(id, { version: v.version });
+    await tookVersion(id, v);
     if (plan.notes.length) log(id, `shipped version ${v.version.slice(0, 8)}: nothing to bring in (${plan.notes.join('; ')})`);
     return { appId: id, result: 'current' };
   }
@@ -563,7 +544,6 @@ async function mergeOne(id, v, { stamp, changed, log, commit, finish }) {
   const marked = [...left].filter(([f, b]) => (CODE_RE.test(f) || plan.conflicts.includes(f)) && MARKER_RE.test(String(b)) && !MARKER_RE.test(String(before.get(f) ?? ''))).map(([f]) => f);
   if (marked.length) return keepWaiting(`conflict markers left in ${marked.join(', ')}`);
   const paths = changedSince(appDir, before);
-  writeStamp(id, { version: v.version });
   let made = null;
   if (commit && paths.length) {
     const message = updateMessage(id, name);
@@ -572,6 +552,7 @@ async function mergeOne(id, v, { stamp, changed, log, commit, finish }) {
       `${message}\n\nHatch-Summary: ${message}\nHatch-Update: ${v.version}\nHatch-Merged: ${plan.conflicts.length ? 'resolved' : 'clean'}`
     );
   }
+  await tookVersion(id, v);
   log(
     id,
     `merged the shipped version ${v.version.slice(0, 8)} with your changes: ${plan.merged.length} merged` +

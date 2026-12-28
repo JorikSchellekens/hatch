@@ -27,6 +27,9 @@ export function registerSnapView(appId: string, ref: React.RefObject<unknown> | 
   else views.delete(appId);
 }
 
+/** The view that holds the app, if it is open. */
+export const snapView = (appId: string): React.RefObject<unknown> | null => views.get(appId) ?? null;
+
 // Half size: the visual history zooms into the changed part (SPEC 4.4), which a
 // quarter-size picture cannot carry. Bytes per picture go to the app log.
 const SCALE = 0.5;

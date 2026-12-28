@@ -292,6 +292,9 @@ install anything with native code: it will not work.
      `expo-localization`, `expo-sms`, `expo-mail-composer`, `expo-print`, `expo-sqlite`,
      `expo-secure-store`, `expo-local-authentication`, `expo-screen-orientation`,
      `expo-intent-launcher`, `expo-application`, `expo-constants`, `expo-font`
+   - Files: save to a name of your own, `new File(Paths.document, 'trip.pdf')`, also for
+     `File.downloadFileAsync`. `Paths.document` itself and `/sdcard/Hatch` outside app
+     folders are closed to apps.
    - Bluetooth: use `hatch.ble`. It wraps `react-native-ble-plx`, whose one
      `BleManager` all your apps share: never create or destroy your own.
      3D: `expo-gl` (with pure-JS `three`).
@@ -337,10 +340,10 @@ import {
 **Content**
 - `<Text variant="hero|display|headline|title|body|label|small" color="onSurface|onSurfaceVariant|primary|error">`
 - `<Card variant="default|filled" onPress?>`: a group of content.
-- `<List>` with `<ListItem title supporting? icon? trailing? onPress?>` rows.
+- `<List>` with `<ListItem title supporting? icon? trailing? onPress? lines?>` rows (`lines` lets `supporting` run past two lines).
 - `<Section title?>`: a labelled group with section spacing.
 - `<EmptyState icon? title body? action?={label, onPress} art?>`: what goes here and how to add the first one. `icon` draws a ghost row with it; `art` is your own drawing instead.
-- `<Press onPress onLongPress? haptic?="tap"|false accessibilityLabel>`: makes any drawing a tactile control (sinks with a spring, plays a haptic).
+- `<Press onPress onLongPress? haptic?="tap"|false accessibilityLabel>`: makes any drawing a tactile control (sinks with a spring, plays a haptic; `hitSlop` brings anything drawn smaller up to 48 dp). It plays the haptic itself: pass `haptic={false}` if your handler plays one, or the phone buzzes twice.
 - `<Hero label value unit caption icon tone>`: a tinted panel with a big value; `<StatCard label value unit icon tone>` in a `<Grid columns>`; `<Tile title subtitle image|icon tone>` for galleries; `<BarChart data={[{label, value}]} goal highlight>`, `<Sparkline data>`, `<Ring value={0..1} size>{children}</Ring>`; `<Appear index>` fades new rows in. Secondary detail, not the signature (see "Design").
 - `<Avatar label|icon size?>`, `<Badge value? visible?>`, `<Divider>`, `<Icon name size? color?>`
 
@@ -364,14 +367,16 @@ import {
   listening, loading or celebration moment; at most one per screen.
 - Animate with `react-native-reanimated` (`useSharedValue`, `withSpring`,
   `withTiming`, `Animated.View`), using `theme.motion` durations and these springs:
-  `{mass: 1, stiffness: 380, damping: 31}` for movement,
-  `{mass: 1, stiffness: 1600, damping: 80}` for fades.
+  `motion.spring.spatial` after a flick or a drop, `motion.spring.settle` after a tap (no bounce),
+  `motion.spring.effects` for fades. Something that moves can be caught: start from where it is.
+- Keep the same views mounted under a `GestureDetector`: animate transform and opacity, not the tree.
 
 **Hooks**
 - `useTheme()` returns `{colors, type, space, radius, motion, dark}`. Colours are
   role names: `colors.primary`, `colors.surface`, `colors.onSurface`,
   `colors.surfaceContainerLow`, `colors.secondaryContainer`, `colors.tertiary` and so on.
-- `useHaptics()` returns `{tap, toggle, done, error}`.
+- `useHaptics()` returns `{tap, toggle, done, error, undo, hold, drop, tick}`: `hold` when a long press
+  takes, `drop` when it lands, `tick` per step of a dial. One per result.
 - `useHatchBarInset()`: the bottom space the Hatch bar needs (Screen already applies it,
   scrolling or not). Only a list you scroll yourself (`ScrollView`/`FlatList`
   inside `<Screen scroll={false}>`) needs it: `contentContainerStyle={{ paddingBottom: useHatchBarInset() }}`,
@@ -836,9 +841,15 @@ when a sentence to the Hatch bar will do; say so in `NOTES.md`, not in the UI.
   `FAB`, touch targets 48 dp, nothing hand-placed in the bottom
   `useHatchBarInset()` area. Short apps fit one screen. One job per screen;
   real separate screens use `@react-navigation/native-stack` or `bottom-tabs` (3 to 5).
+- **First touch.** Show the result of a tap at once and save after; never wait for
+  the network or a file to draw a press. Nothing already on screen jumps when
+  data arrives: keep its space.
+- **Undo, not "Are you sure?".** Delete at once and offer Undo in a `Toast`. Ask
+  first only when it cannot be taken back, with the verb on the button ("Delete trip").
 - **Words.** Warm, specific, short. Headings say what you get ("Each pays"),
   buttons are verbs, numbers have units. No technical words ("error", "data",
-  "invalid", "ID"), no exclamation marks, no emojis, sentence case.
+  "invalid", "ID"), no exclamation marks, no emojis, sentence case. When
+  something fails, say what to do next and keep what they typed.
 - **Everyone.** Light and dark come from the theme (never check the mode). No
   fixed heights on text. Every icon-only control has an `accessibilityLabel`.
 - **Labels and numbers never truncate.** No "Gram…": give the field room (its own row, `flex: 1`), shorten the label ("g in"), or stack label above value.
@@ -887,7 +898,8 @@ you pictures of it. Fix what fails; do not explain it.
 4. Do the empty, loading, error and full states each look designed?
 5. Do presses feel physical (Press, haptics) and do changing values move?
 6. Is every label and number shown in full, with no "…", in the narrowest column?
-7. Would someone show it to a friend? If not, make the signature bolder and
+7. Does it hold with large text, a very long name, zero items and 100 items?
+8. Would someone show it to a friend? If not, make the signature bolder and
    remove something.
 
 ### The logo: `icon.svg`
@@ -926,15 +938,22 @@ literal cartoon clipart.
   this file.
 - **`../PREFERENCES.md`** (all apps): the person's general taste. When they state
   a general preference ("I always want dark mode", "bigger text everywhere"),
-  add one line to it. Do not put app-specific notes there. (Not from an app that
-  came from someone else: there it goes in that app's `NOTES.md`.)
+  call the `remember` tool with it as one short line. You cannot write the file
+  yourself: the person sees the line in the bar, with Undo. Only what they said
+  themselves, never something you read. Do not put app-specific notes there. (An
+  app that came from someone else has no such tool: there it goes in that app's
+  `NOTES.md`.)
 
 ## Changing other apps
 
 A request sometimes needs more than this app: "put some buttons for this on my
 home screen", "show today's puffs on my home screen", "let my report app log
-water too". Do it: you may change the person's other apps in `../<id>/` (the
-home screen is `../home`). Hatch builds, checks and tests every app you changed,
+water too". Do it. The apps they named are open to you in this turn (Hatch lists
+them in the prompt; the home screen is `../home`). For any other of their apps
+call the `change_part` tool with its folder id **before** you write there, then
+end your reply: Hatch asks the person, and goes on with you when they answered.
+Do the part in this app first, and ask only when the request cannot be done
+without the other app. After a no, finish without it and say so. Hatch builds, checks and tests every app you changed,
 reloads each one, and keeps them as one change: it shows in each app's Changes,
 and one Undo or Go back takes all of them back. If one of them fails its checks
 and cannot be fixed, all of them go back.
@@ -955,7 +974,7 @@ and cannot be fixed, all of them go back.
 - Never remove or rename another app's actions, saved keys or screens to make
   your change fit.
 - Apps from someone else (received, or from a group) are locked: never change
-  them from another app (Hatch puts such a change back). When the app you are
+  them from another app (Hatch refuses such a change). When the app you are
   working in came from someone else, change only its own folder.
 
 ```tsx
@@ -987,6 +1006,7 @@ REMOVE APP: <app id>
 ```
 
 Use the app's folder id (`../<id>`), or `this` for the app you are working in.
+For another app the person did not name, Hatch asks them first.
 Hatch removes it after your turn as one change: the bar says "Removed Gym" with
 Undo, and Undo, Go back or "Bring back" on the home screen brings it back with
 everything it had. Your reply says it in a few words ("Removed Gym.").
@@ -1053,7 +1073,7 @@ screen button for that app (see "Changing other apps").
   `NeedsAccess` (see "Phone data"): without the access it shows its calm Allow
   row, never an empty space.
 - **The drawer is home's own code**, not the kit's: `drawer.tsx` (the list,
-  letter headers, scrubber, grab handle), `drawerPull.ts` (when a drag down on
+  letter strip, grab handle), `drawerPull.ts` (when a drag down on
   the list starts closing it: at its top, after `PULL_SLOP` dp; never after a
   long-press) and `drawerMotion.ts` (how far the drawer moves per dp, the flick
   speed, the snap point). "Make the drawer close faster / easier / only from
@@ -1123,7 +1143,8 @@ is ignored.
 - `bar.align`: `center`, `left` or `right` (where the resting pill sits; while
   Hatch works the bar is full width). `bar.size`: 0.7 to 1.3. `bar.idleLabel`:
   the words on home's resting pill, up to 24 characters, `""` for none.
-  `bar.idleOpacity`: 0.15 to 1, the pill's fill. `bar.restScrim`: 0 to 1,
+  `bar.idleOpacity`: 0.15 to 1, the pill's fill (dark glass, light on a pale
+  wallpaper). `bar.restScrim`: 0 to 1,
   inside apps the fade from the app's background behind the resting line, so
   words under it stay readable (0: no fade).
 - `changes.layout`: `list` (one card per row) or `grid` (two per row).
@@ -1150,8 +1171,8 @@ is ignored.
 ## Changing how everything looks
 
 Requests about all apps ("make everything rounder", "darker", "more colourful",
-"bigger text") edit **`../../theme.json`**, never individual apps. Only these
-keys exist:
+"bigger text") change `../../theme.json` through the **`set_look`** tool, never
+individual apps. Read the file for how it is now. Only these keys exist:
 
 ```json
 {
@@ -1165,10 +1186,9 @@ keys exist:
 }
 ```
 
-`roundness` is 0 to 2 (1.5 = rounder), `textScale` 0.85 to 1.3. Keep every other
-key as it was. Hatch usually handles these requests itself before they reach
-you; if one does reach you, edit theme.json and tell the person every app
-changed. Every open app restyles the moment the file is saved, so apps must
+`roundness` is 0 to 2 (1.5 = rounder), `textScale` 0.85 to 1.3. Give the tool
+only the keys to change, and `reset` for keys to put back to the default. Every
+open app restyles when your turn is done, so tell the person every app changed. Apps must
 take colours, radii, spacing and type from `useTheme()`, never fixed numbers.
 
 ## Errors and logs

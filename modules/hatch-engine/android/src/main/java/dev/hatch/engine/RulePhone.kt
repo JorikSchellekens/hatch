@@ -409,7 +409,7 @@ object RulePhone {
     val msg = JSONObject().put("type", "ruleTask").put("requestId", requestId).put("appId", app).put("prompt", prompt).put("rule", r.optString("name"))
     if (notes != null) msg.put("notifications", notes)
     val m = ask(ctx, msg, 60 * 60_000L) { it.optString("type") == "ruleTaskDone" && it.optString("requestId") == requestId }
-      ?: return fail("engine not reachable").also { Rules.post(ctx, r, "Claude couldn't start, Hatch's engine is off") } // notify.auto.claudeOff
+      ?: return fail("engine not reachable").also { Rules.post(ctx, r, "Claude couldn't start") } // notify.auto.claudeOff
     val commit = m.optString("commit")
     if (commit.isNotEmpty()) {
       val undo = PendingIntent.getBroadcast(
@@ -437,7 +437,7 @@ object RulePhone {
     val msg = JSONObject().put("type", "ruleTask").put("requestId", requestId).put("appId", app).put("prompt", prompt).put("rule", r.optString("name")).put("answer", answer)
     if (notes != null) msg.put("notifications", notes)
     val m = ask(ctx, msg, 10 * 60_000L) { it.optString("type") == "ruleTaskDone" && it.optString("requestId") == requestId }
-      ?: return fail("engine not reachable").put("stop", true).also { Rules.post(ctx, r, "Claude couldn't start, Hatch's engine is off") } // notify.auto.claudeOff
+      ?: return fail("engine not reachable").put("stop", true).also { Rules.post(ctx, r, "Claude couldn't start") } // notify.auto.claudeOff
     if (m.optBoolean("skip")) return ok().put("skip", true).put("stop", true)
     val got = m.optJSONObject("answer") ?: return fail(m.optString("skipped").ifEmpty { m.optString("error", "no answer") }).put("stop", true)
     for (k in got.keys()) vars[k] = got.optString(k)

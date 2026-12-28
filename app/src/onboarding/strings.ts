@@ -16,7 +16,7 @@ export const O = {
   failedOffline: "You're offline. Connect to the internet and try again.", // onboarding.ready.failed.offline
   failedDownload: 'The download stopped. Check your internet and try again.', // onboarding.ready.failed.download
   failedStorage: 'This phone is short on space. Free some up and try again.', // onboarding.ready.failed.storage
-  failedOther: "Setup got stuck. Let's try that again.", // onboarding.ready.failed.other
+  failedOther: "Setup stopped. Check you're online, then try again.", // onboarding.ready.failed.other
   retry: 'Try again', // onboarding.ready.retry
   next: 'Next', // onboarding.next
 
@@ -26,7 +26,8 @@ export const O = {
   signinCopyCode: 'Copy the code, then come back.', // onboarding.signin.copyCode
   signinPasteCode: 'Paste the code', // onboarding.signin.pasteCode
   signinSuccess: "You're in", // onboarding.signin.success
-  signinFailed: "That didn't go through.", // onboarding.signin.failed
+  signinAgain: 'Open sign-in again', // onboarding.signin.again
+  signinFailed: "Claude didn't sign you in. Check you're online, then try again.", // onboarding.signin.failed
   signinRetry: 'Try again', // onboarding.signin.retry
 
   permsTitle: 'A few permissions', // onboarding.perms.title
@@ -43,7 +44,7 @@ export const O = {
   permsFiles: 'Files: so Hatch can keep your apps on this phone', // onboarding.perms.files
   permsInstall: 'Install apps: so Hatch can update itself', // onboarding.perms.install
   permsSleep: "Never sleeping apps: so the phone doesn't pause Hatch", // onboarding.perms.sleep
-  permsSleepGuide: 'Tap Never sleeping apps, then add Hatch and the Hatch engine.', // onboarding.perms.sleep.guide
+  permsSleepGuide: 'Tap Never sleeping apps, then add Hatch, and Termux if it is in the list.', // onboarding.perms.sleep.guide
   permsRestricted: 'On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back.', // onboarding.perms.restricted
   itemDone: '✓', // onboarding.perms.itemDone
   // Screen-reader state of each permission row.
@@ -82,10 +83,11 @@ export const O = {
   engineLine: 'Getting Hatch ready…', // onboarding.engine.line
   engineReadyLine: 'Hatch is ready', // onboarding.engine.readyLine
   engineStuckLine: 'Setup got stuck. Tap to try again.', // onboarding.engine.stuckLine
+  engineOfflineLine: "You're offline. Tap to try again.", // onboarding.engine.offlineLine
   signinWaiting: 'Getting Hatch ready first…', // onboarding.signin.waiting
 
   filesTitle: 'Your apps live on this phone', // onboarding.files.title
-  filesBody: 'Hatch keeps them in a folder here. Allow it on the next screen, then come back.', // onboarding.files.body
+  filesBody: "Hatch keeps them in a folder here and can't work without it. Allow it on the next screen, then come back.", // onboarding.files.body
   filesButton: 'Allow', // onboarding.files.button
 
   // The practice bar (talk, change, first).
@@ -178,7 +180,9 @@ export const O = {
   yoursSend: 'Share an app with a link. Friends get your changes too.', // onboarding.yours.send
   yoursUpdates: 'Hatch updates itself, and your changes come along.', // onboarding.yours.updates
   yoursAsk: 'Apps ask before they use your places, calendar or notifications.', // onboarding.yours.ask
-  yoursBackup: 'Back up to Google', // onboarding.yours.backup
+  // True as built: withHatchEngine.js backs up shared preferences only; the copy of the apps (SPEC 13) is not there yet.
+  yoursBackupWhat: "Google can save Hatch's settings. It doesn't save your apps.", // onboarding.yours.backup.what
+  yoursBackup: "Open Google's backup settings", // onboarding.yours.backup
 
   extrasTitle: 'A few more things', // onboarding.extras.title
   extrasBody: "Each one opens Android's own screen. Skip any you like.", // onboarding.extras.body

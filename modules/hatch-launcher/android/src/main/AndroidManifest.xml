@@ -7,8 +7,29 @@
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
   <!-- Work profile pause (allowed for the default launcher). -->
   <uses-permission android:name="android.permission.MODIFY_QUIET_MODE" tools:ignore="ProtectedPermissions" />
+  <!-- Changed Android apps: updates after the first install without asking again (Android 12+, normal permission). -->
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- The Hatch bubble (Bubble.kt): "Display over other apps", which the person turns on in
+       Android Settings; nothing shows until they also turn the bubble on in Home settings. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <!-- No other app's window over the bar's sheet (BubbleSheetActivity). Normal permission, Android 12+. -->
+  <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
   <application>
+    <!-- App copies (ApkCopies): APKEditor decodes, builds and signs in its own process, so a
+         long build never blocks home and running out of memory ends only this process.
+         android:largeHeap is an <application> setting in Android and would apply to every
+         Hatch process, the launcher included, so it is not set; ApkCopyService asks for the
+         large heap for its own process only. Not exported: only Hatch binds it. -->
+    <service
+        android:name="dev.hatch.launcher.ApkCopyService"
+        android:exported="false"
+        android:process=":apkcopy" />
+    <!-- Android's answer to a copy install (explicit PendingIntent only). -->
+    <receiver
+        android:name="dev.hatch.launcher.ApkCopyInstallReceiver"
+        android:exported="false" />
+
     <!-- Notification dots and now playing (SPEC 3.1). -->
     <service
         android:name="dev.hatch.launcher.HatchNotificationListener"

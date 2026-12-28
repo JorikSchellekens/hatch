@@ -19,7 +19,8 @@
 - Putting up: `hatch.share.link(appId)` (Hatch asks once: "shareLinks"), then a record.
   Getting: `hatch.device.openUrl(link)` opens Hatch's own "Add it?"; nothing installs silently.
 - "Got it" is by link identity: the link's id (after /a/) matches `shareId` of an app on this
-  phone (miniApps.list). Never by name.
+  phone (miniApps.list). Never by name. `miniAppsChanged` says when to look again; no polling.
+- The shop is one flat list (logic.ts shopRows): only the rows on screen are drawn.
 - Your own records follow your apps: renamed, recoloured or new icon updates the record; an app
   you deleted comes down.
 - Android Back: chooser -> shop -> list of shops (kit `useBack`).

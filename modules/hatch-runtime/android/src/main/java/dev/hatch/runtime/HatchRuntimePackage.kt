@@ -5,9 +5,11 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Environment
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
+import expo.modules.kotlin.services.FilePermissionService
 import java.lang.ref.WeakReference
 
 /**
@@ -22,12 +24,18 @@ class HatchRuntimePackage : Package {
   override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
-        // The engine process (":engine", modules/hatch-engine) runs no UI: no
-        // share seeding and no spare React instance there.
-        if (Application.getProcessName().endsWith(":engine")) return
+        // Before any JavaScript runs: Hatch's own files are nobody's (patches/expo-modules-core asks here).
+        val private = PrivateFiles(application.dataDir, application.filesDir, application.cacheDir, Environment.getExternalStorageDirectory())
+        FilePermissionService.guard = FilePermissionService.Guard { _, path, permission ->
+          private.refuses(path, permission == FilePermissionService.Permission.WRITE)
+        }
+        // Only Hatch's own process has a UI. The engine (":engine") and the app copier
+        // (":apkcopy") need their memory: no share seeding and no spare React instance there.
+        if (Application.getProcessName() != application.packageName) return
         Foreground.init(application)
         SharedApps.startSeeding(application)
         Instances.watchSpare(application)
+        MemoryCare.watch(application)
       }
     })
 

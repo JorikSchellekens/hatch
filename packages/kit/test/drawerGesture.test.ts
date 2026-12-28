@@ -12,7 +12,6 @@ import {
   dragProgress,
   progressVelocity,
   settleAfterDrag,
-  settleOpen,
 } from '../../../apps-default/home/drawerMotion';
 
 const DENSITY = 2.8125;
@@ -170,10 +169,6 @@ describe('drawerMotion numbers', () => {
   test('closing needs the same short pull as opening', () => {
     expect(settleAfterDrag(false, dragProgress(dp(250), H), 0)).toBe(false);
     expect(settleAfterDrag(false, dragProgress(dp(150), H), 0)).toBe(true);
-  });
-  test('settleOpen (older callers) agrees with the open threshold', () => {
-    expect(settleOpen(DRAWER_SNAP + 0.01, 0)).toBe(true);
-    expect(settleOpen(DRAWER_SNAP - 0.01, 0)).toBe(false);
   });
   test('the spring starts at the finger speed, upward', () => {
     expect(progressVelocity(dp(100), -1000, H)).toBeGreaterThan(0);
@@ -492,12 +487,12 @@ describe('fling, then drag down: the list scrolls, the drawer waits for the top'
   });
 });
 
-// ---- the A-Z letter scrubber (apps-default/home/letterScrub.ts) ----------
+// ---- the A-Z letter scrubber (packages/kit/src/letterScrub.ts) ----------
 // Build 107 on the S22 Ultra: adb taps on "S" (bounds [1013,1547][1080,1581])
 // and "M" ([1013,1067][1080,1101]) and a slide from M to S all left the list at
 // the top. The scrubber was measured once at layout, while the drawer sat one
 // window height lower (translateY), so every touch read as the first letter.
-import { estimatedOffset, letterIndexAt, scrubTouch, sectionFor } from '../../../apps-default/home/letterScrub';
+import { letterIndexAt, scrubTouch } from '../src/letterScrub';
 
 /** Letter centres in a strip laid out like drawer.tsx (justifyContent space-between, 15 dp lines). */
 function centres(n: number, H: number): number[] {
@@ -564,14 +559,6 @@ describe('the letter scrubber', () => {
     const touch = scrubTouch((l) => got.push(l));
     for (let px = 1084; px <= 1564; px += 4) touch.move(dp(px) - STRIP_TOP, STRIP_H, LETTERS);
     expect(got).toEqual(['M', 'N', 'O', 'P', 'R', 'S']);
-  });
-
-  test('a letter goes to its section; a fallback scroll when the rows are not laid out yet', () => {
-    expect(sectionFor(LETTERS, 'S')).toBe(14);
-    expect(sectionFor(LETTERS, 'Q')).toBe(-1);
-    expect(estimatedOffset(40, 90)).toBe(3600);
-    expect(estimatedOffset(0, 90)).toBe(0);
-    expect(estimatedOffset(12, 0)).toBe(0);
   });
 });
 

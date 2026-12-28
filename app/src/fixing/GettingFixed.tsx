@@ -20,6 +20,7 @@ import type { UpdateFixItem } from '../engine/client';
 import * as rescue from '../rescue/actions';
 import { useMiniApps } from '../home/SafeHome';
 import { S } from '../strings';
+import ScreenStatusBar from '../ui/ScreenStatusBar';
 
 /** States that show this screen instead of the broken app. */
 export const FIXING_STATES = new Set<UpdateFixItem['state']>(['checking', 'fixing', 'failed', 'needs']);
@@ -51,7 +52,7 @@ export default function GettingFixed(props: Props) {
 function timeOf(ms: number | null) {
   if (!ms) return null;
   const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 function Screen({ item, target, name, onClose, onShippedHome }: Props) {
@@ -61,6 +62,8 @@ function Screen({ item, target, name, onClose, onShippedHome }: Props) {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const home = target === 'home';
+  // At Claude's limit a new try cannot work yet: going back is what helps now.
+  const wait = item.why === 'limit' && item.canGoBack;
   const working = item.state === 'checking' || item.state === 'fixing';
 
   let title: string;
@@ -125,8 +128,9 @@ function Screen({ item, target, name, onClose, onShippedHome }: Props) {
       ) : null}
       <View style={{ gap: t.space.sm }}>
         {!working && item.why === 'login' ? <Button title={S.fixingSignIn} variant="filled" disabled={busy} onPress={() => engine.startLogin()} style={{ alignSelf: 'stretch' }} /> : null}
-        {!working ? <Button title={S.fixingTryAgain} variant={item.why === 'login' ? 'tonal' : 'filled'} disabled={busy} onPress={tryAgain} style={{ alignSelf: 'stretch' }} /> : null}
-        {!working && item.canGoBack ? <Button title={S.fixingGoBack} variant="tonal" disabled={busy} onPress={goBack} style={{ alignSelf: 'stretch' }} /> : null}
+        {!working && wait ? <Button title={S.fixingGoBack} variant="filled" disabled={busy} onPress={goBack} style={{ alignSelf: 'stretch' }} /> : null}
+        {!working ? <Button title={S.fixingTryAgain} variant={item.why === 'login' || wait ? 'tonal' : 'filled'} disabled={busy} onPress={tryAgain} style={{ alignSelf: 'stretch' }} /> : null}
+        {!working && !wait && item.canGoBack ? <Button title={S.fixingGoBack} variant="tonal" disabled={busy} onPress={goBack} style={{ alignSelf: 'stretch' }} /> : null}
         {home ? <Button title={S.fixingShippedHome} variant="tonal" disabled={busy} onPress={shippedHome} style={{ alignSelf: 'stretch' }} /> : null}
         <Button title={S.fixingRescue} variant="text" onPress={() => rescue.openRescue()} style={{ alignSelf: 'stretch' }} />
         {!home && onClose ? <Button title={S.fixingClose} variant="text" onPress={onClose} style={{ alignSelf: 'stretch' }} /> : null}
@@ -141,6 +145,7 @@ function Screen({ item, target, name, onClose, onShippedHome }: Props) {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
+      <ScreenStatusBar />
       {home ? (
         <AppList header={header} top={insets.top + t.space.xl} bottom={bottom + t.space.xl} />
       ) : (
@@ -169,7 +174,7 @@ function AppList({ header, top, bottom }: { header: React.ReactElement; top: num
         <Pressable
           onPress={() => launchItem(item)}
           accessibilityRole="button"
-          style={({ pressed }) => ({ paddingVertical: t.space.md, paddingHorizontal: t.space.sm, borderRadius: t.radius.sm, backgroundColor: pressed ? t.colors.surfaceContainerHigh : 'transparent' })}
+          style={({ pressed }) => ({ minHeight: 48, justifyContent: 'center', paddingVertical: t.space.md, paddingHorizontal: t.space.sm, marginHorizontal: -t.space.sm, borderRadius: t.radius.sm, backgroundColor: pressed ? t.colors.surfaceContainerHigh : 'transparent' })}
         >
           <Text>{item.label}</Text>
         </Pressable>

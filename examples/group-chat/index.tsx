@@ -77,18 +77,18 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
 
   const inputStyle: TextStyle = {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     maxHeight: 110,
     paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 23,
+    paddingVertical: 12,
+    borderRadius: 24,
     backgroundColor: t.colors.surfaceContainerHigh,
     color: t.colors.onSurface,
     fontSize: 16,
   };
 
   return (
-    <Screen scroll={false}>
+    <Screen scroll={false} padded={false}>
       <AppBar title={info?.name ?? group.name} onBack={back} />
       <View
         style={{
@@ -158,6 +158,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
                     ) : null}
                   </View>
                 ) : null}
+                <View style={{ flexShrink: 1 }}>
                 <Press
                   haptic={false}
                   onLongPress={() => {
@@ -177,6 +178,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
                     {m.text}
                   </Text>
                 </Press>
+                </View>
               </View>
 
               {picking === m.id ? (
@@ -209,7 +211,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
         style={{
           flexDirection: 'row',
           alignItems: 'flex-end',
-          paddingHorizontal: t.space.md,
+          paddingHorizontal: t.space.lg,
           paddingVertical: t.space.sm,
           gap: t.space.xs,
         }}
@@ -223,13 +225,14 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
           style={inputStyle}
         />
         <Press
+          haptic={false}
           onPress={() => void send()}
           disabled={!ready}
           accessibilityLabel="Send"
           style={{
-            width: 46,
-            height: 46,
-            borderRadius: 23,
+            width: 48,
+            height: 48,
+            borderRadius: 24,
             backgroundColor: ready ? t.colors.primary : t.colors.surfaceContainerHigh,
             alignItems: 'center',
             justifyContent: 'center',

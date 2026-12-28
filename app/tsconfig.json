@@ -12,6 +12,7 @@
   ],
   "exclude": [
     "android",
-    "src/**/*.test.ts"
+    "src/**/*.test.ts",
+    "src/runtime/keepTest"
   ]
 }

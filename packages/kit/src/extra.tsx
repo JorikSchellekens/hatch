@@ -114,12 +114,14 @@ export function Chip({ label, selected, icon, onPress, style, hatchSource }: { l
   const t = useTheme();
   const tag = useTag('button', 'Chip', keyProps({ label, selected, icon }), hatchSource, { borderRadius: t.radius.sm });
   return (
-    <View ref={tag as any} collapsable={false}>
+    <View ref={tag as any} collapsable={false} style={{ maxWidth: '100%' }}>
     <PaperChip
       selected={selected}
       icon={icon}
       onPress={onPress}
       showSelectedOverlay
+      hitSlop={4}
+      textStyle={{ marginVertical: 10 }} // 40 dp tall; the slop makes 48
       style={[{ backgroundColor: selected ? t.colors.secondaryContainer : t.colors.surfaceContainerLow, borderRadius: t.radius.sm }, style]}
     >
       {label}
@@ -153,7 +155,7 @@ export function Section({ title, children, style }: { title?: string; children?:
   return (
     <View style={[{ gap: t.space.sm, marginTop: t.space.md }, style]}>
       {title ? (
-        <Text variant="label" color="onSurfaceVariant" style={{ marginLeft: t.space.xs, letterSpacing: 0.4 }}>
+        <Text variant="label" color="onSurfaceVariant" accessibilityRole="header" style={{ letterSpacing: 0.4 }}>
           {title}
         </Text>
       ) : null}
@@ -204,11 +206,11 @@ export function EmptyState({ icon, title, body, action, plain, art: own }: { ico
         </View>
       ) : null}
       <View testID="hatch-empty-text" style={{ alignSelf: 'stretch', alignItems: 'center', gap: t.space.sm }}>
-        <Text variant="title" style={{ textAlign: 'center', fontWeight: '600', letterSpacing: -0.2 }}>
+        <Text variant="title" textBreakStrategy="balanced" style={{ textAlign: 'center', fontWeight: '600', letterSpacing: -0.2 }}>
           {title}
         </Text>
         {body ? (
-          <Text color="onSurfaceVariant" style={{ textAlign: 'center', maxWidth: 320 }}>
+          <Text color="onSurfaceVariant" textBreakStrategy="balanced" style={{ textAlign: 'center', maxWidth: 320 }}>
             {body}
           </Text>
         ) : null}
@@ -401,7 +403,7 @@ export function Dialog({
   return (
     <Portal>
       <PaperDialog visible={visible} onDismiss={onDismiss} style={{ borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }}>
-        <PaperDialog.Title>{title}</PaperDialog.Title>
+        <PaperDialog.Title style={t.type.headline as object}>{title}</PaperDialog.Title>
         {body ? (
           <PaperDialog.Content>
             <Text color="onSurfaceVariant">{body}</Text>
@@ -418,7 +420,8 @@ export function Dialog({
 }
 
 /** A short message above the Hatch bar. Show it by setting `message`; it calls onDismiss after `duration`. */
-export function Toast({ message, onDismiss, action, duration = 3000 }: { message: string | null; onDismiss: () => void; action?: { label: string; onPress: () => void }; duration?: number }) {
+/** With an action it stays twice as long: there is something to read and to reach. */
+export function Toast({ message, onDismiss, action, duration = action ? 6000 : 3000 }: { message: string | null; onDismiss: () => void; action?: { label: string; onPress: () => void }; duration?: number }) {
   const bottom = useHatchBarInset();
   return (
     <Portal>

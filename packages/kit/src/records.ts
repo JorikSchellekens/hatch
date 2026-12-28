@@ -700,7 +700,7 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
     if (mins < 1) return 'Up to date just now';
     if (mins < 60) return `Up to date ${mins} min ago`;
     const d = new Date(info.lastSync);
-    return `Up to date ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return `Up to date ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   }
   return 'Only you are here now';
 }

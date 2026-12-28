@@ -44,6 +44,12 @@ export const C_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/;
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_VALUE = 64 * 1024;
 export const MAX_FIELDS = 40;
+/** The most one record may hold after changes to it are merged, and how deep it may nest. Past this it is not read. */
+export const MAX_RECORD = 1024 * 1024;
+export const MAX_DEPTH = 100;
+/** One page of records stops here and continues with `next`. */
+export const MAX_PAGE = 8 * 1024 * 1024;
+export const KEY_RE = /^[0-9a-f]{64}$/i;
 const hex = (b) => b4a.toString(b, 'hex');
 
 /** Fixed-width time so keys sort by time. */
@@ -60,6 +66,39 @@ async function get(view, key) {
   return n ? n.value : null;
 }
 
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/** Text from a member's op. Their phone may send anything: an object has no text. */
+const text = (x) => (x !== null && typeof x === 'object' ? '' : String(x));
+/** A name that fits `re`. Objects never do (a pattern test would turn them into text). */
+export const fits = (re, x) => x != null && typeof x !== 'object' && re.test(x);
+
+function deeperThan(v, left) {
+  if (!v || typeof v !== 'object') return false;
+  if (left === 0) return true;
+  for (const x of Object.values(v)) if (deeperThan(x, left - 1)) return true;
+  return false;
+}
+
+/** How long a record is as text, or Infinity when it is past what a phone reads. */
+export function recordSize(v) {
+  if (deeperThan(v, MAX_DEPTH)) return Infinity;
+  const n = JSON.stringify(v).length;
+  return n > MAX_RECORD ? Infinity : n;
+}
+
+/** Ops as JSON. One that cannot be read counts as an op that does nothing. */
+const OPS = {
+  encode: (op) => b4a.from(JSON.stringify(op)),
+  decode: (bytes) => {
+    try {
+      const op = JSON.parse(b4a.toString(bytes));
+      return deeperThan(op, 10 * MAX_DEPTH) ? {} : op;
+    } catch {
+      return {};
+    }
+  },
+};
+
 const typeOf = (x) => (Array.isArray(x) ? 'array' : x === null ? null : typeof x);
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 
@@ -74,10 +113,10 @@ async function account(view, ns, c, oldV, newV, dCount) {
   const nk = `n/${ns}/${c}`;
   const n = (await get(view, nk)) ?? { count: 0, sum: {} };
   n.count += dCount;
-  for (const [k, x] of Object.entries(oldV ?? {})) if (isNum(x) && k in n.sum) n.sum[k] -= x;
+  for (const [k, x] of Object.entries(oldV ?? {})) if (isNum(x) && has(n.sum, k)) n.sum[k] -= x;
   for (const [k, x] of Object.entries(newV ?? {})) {
     if (!isNum(x)) continue;
-    if (!(k in n.sum)) {
+    if (!has(n.sum, k)) {
       if (Object.keys(n.sum).length >= MAX_FIELDS) continue;
       n.sum[k] = 0;
     }
@@ -93,9 +132,10 @@ async function account(view, ns, c, oldV, newV, dCount) {
   let changed = false;
   for (const [k, x] of Object.entries(newV)) {
     const t = typeOf(x);
-    if (!t || (f[k] ?? '').split(' | ').includes(t)) continue;
-    if (!(k in f) && Object.keys(f).length >= MAX_FIELDS) continue;
-    f[k] = f[k] ? `${f[k]} | ${t}` : t;
+    const known = has(f, k) ? f[k] : '';
+    if (!t || known.split(' | ').includes(t)) continue;
+    if (!known && Object.keys(f).length >= MAX_FIELDS) continue;
+    f[k] = known ? `${known} | ${t}` : t;
     changed = true;
   }
   if (changed) await view.put(fk, f);
@@ -116,21 +156,21 @@ export async function apply(nodes, view, host) {
     if (op.t === 'meta') {
       if (meta || typeof op.creator !== 'string') continue;
       const kind = op.kind === 'personal' ? 'personal' : 'group';
-      await view.put('meta', { kind, name: String(op.name ?? '').slice(0, 80), appId: kind === 'group' ? op.appId : null, appName: op.appName ?? null, creator: op.creator, at: op.at });
+      await view.put('meta', { kind, name: text(op.name ?? '').slice(0, 80), appId: kind === 'group' ? op.appId : null, appName: op.appName ?? null, creator: op.creator, at: op.at });
       await view.put('w/' + writer, op.creator);
-      await view.put('m/' + op.creator, { name: String(op.memberName ?? '').slice(0, 40), writer, at: op.at, creator: true });
+      await view.put('m/' + op.creator, { name: text(op.memberName ?? '').slice(0, 40), writer, at: op.at, creator: true });
       continue;
     }
     if (!active) continue; // only current members (devices) change anything
     const admin = personal ? true : isCreator;
     switch (op.t) {
       case 'member': {
-        if (typeof op.device !== 'string' || typeof op.writer !== 'string' || op.writer.length !== 64) break;
+        if (typeof op.device !== 'string' || typeof op.writer !== 'string' || !fits(KEY_RE, op.writer)) break;
         const old = await get(view, 'm/' + op.device);
         if (old && old.removed) break; // removed devices stay out
         await host.addWriter(b4a.from(op.writer, 'hex'), { indexer: false });
         await view.put('w/' + op.writer, op.device);
-        await view.put('m/' + op.device, { name: String(op.name ?? '').slice(0, 40), writer: op.writer, at: op.at, by: device });
+        await view.put('m/' + op.device, { name: text(op.name ?? '').slice(0, 40), writer: op.writer, at: op.at, by: device });
         break;
       }
       case 'invite':
@@ -148,7 +188,7 @@ export async function apply(nodes, view, host) {
       case 'patch':
       case 'update': {
         const ns = personal ? op.ns : '_';
-        if (!NS_RE.test(ns ?? '') || !C_RE.test(op.c ?? '') || !ID_RE.test(op.id ?? '')) break;
+        if (!fits(NS_RE, ns) || !fits(C_RE, op.c) || !fits(ID_RE, op.id)) break;
         if (!op.v || typeof op.v !== 'object' || Array.isArray(op.v)) break;
         const rk = rkey(ns, op.c, op.id);
         const old = await get(view, rk);
@@ -165,7 +205,7 @@ export async function apply(nodes, view, host) {
       }
       case 'del': {
         const ns = personal ? op.ns : '_';
-        if (!NS_RE.test(ns ?? '') || !C_RE.test(op.c ?? '') || !ID_RE.test(op.id ?? '')) break;
+        if (!fits(NS_RE, ns) || !fits(C_RE, op.c) || !fits(ID_RE, op.id)) break;
         const rk = rkey(ns, op.c, op.id);
         const old = await get(view, rk);
         if (!old) break;
@@ -175,14 +215,14 @@ export async function apply(nodes, view, host) {
         break;
       }
       case 'app':
-        if (!personal && isCreator && typeof op.link === 'string') await view.put('app', { link: op.link.slice(0, 1024), version: String(op.version), name: op.name ?? null, at: op.at, by: device });
+        if (!personal && isCreator && typeof op.link === 'string') await view.put('app', { link: op.link.slice(0, 1024), version: text(op.version), name: op.name ?? null, at: op.at, by: device });
         break;
       case 'rename':
-        if (!personal && isCreator) await view.put('meta', { ...meta, name: String(op.name).slice(0, 80) });
+        if (!personal && isCreator) await view.put('meta', { ...meta, name: text(op.name).slice(0, 80) });
         break;
       case 'remove':
       case 'leave': {
-        const target = op.t === 'leave' ? device : op.device;
+        const target = op.t === 'leave' ? device : text(op.device);
         if (op.t === 'remove' && (!admin || target === device)) break;
         const m = await get(view, 'm/' + target);
         if (!m || m.removed) break;
@@ -257,7 +297,7 @@ export class Scope {
     this.store = store;
     this.encryptionKey = encryptionKey;
     this.legacy = legacy;
-    this.base = new Autobase(store, key, { open: openView, apply, valueEncoding: 'json', encryptionKey, ackInterval: 1000 });
+    this.base = new Autobase(store, key, { open: openView, apply, valueEncoding: OPS, encryptionKey, ackInterval: 1000 });
     this.blobs = new Map(); // ns -> this device's Hyperblobs for that namespace
   }
 
@@ -314,18 +354,25 @@ export class Scope {
   }
 
   async members() {
-    return (await this.list('m/')).map(({ key, value }) => ({ device: key, ...value }));
+    return (await this.list('m/')).filter(({ key }) => KEY_RE.test(key)).map(({ key, value }) => ({ device: key, ...value }));
+  }
+
+  async has(ns, c, id) {
+    return (await this.get(rkey(ns, c, id))) !== null;
   }
 
   async getRecord(ns, c, id) {
     const r = await this.get(rkey(ns, c, id));
+    if (r && recordSize(r.v) === Infinity) throw Object.assign(new Error('This record is too big to open'), { code: 'TOO_BIG' });
     return r ? shape(id, r) : null;
   }
 
   /**
    * One page of a collection. order "newest" / "oldest" go by `at`, "id" by id
    * (with an optional id prefix). `after` is the `next` of the page before.
-   * Never more than `limit` (at most 500) reads.
+   * Never more than `limit` (at most 500) reads, and never more than MAX_PAGE of
+   * text: a page may be shorter than asked for and still have a `next`. Records
+   * past MAX_RECORD are left out and counted in `tooBig`.
    */
   async page(ns, c, { order = 'newest', limit = 50, after = null, prefix = '' } = {}) {
     limit = Math.max(1, Math.min(500, Math.floor(limit) || 50));
@@ -349,17 +396,27 @@ export class Scope {
     }
     const items = [];
     let next = null;
+    let last = null;
+    let seen = 0;
+    let size = 0;
+    let tooBig = 0;
     for await (const { key, value } of this.base.view.createReadStream(range)) {
-      if (items.length === limit) {
-        next = items.at(-1)._key;
+      const tail = key.slice(base.length);
+      const n = recordSize(value.v);
+      if (seen === limit || (items.length && n !== Infinity && size + n > MAX_PAGE)) {
+        next = last;
         break;
       }
-      const tail = key.slice(base.length);
-      const id = byId ? tail : tail.slice(16);
-      items.push({ ...shape(id, value), _key: tail });
+      seen++;
+      last = tail;
+      if (n === Infinity) {
+        tooBig++;
+        continue;
+      }
+      size += n;
+      items.push(shape(byId ? tail : tail.slice(16), value));
     }
-    for (const it of items) delete it._key;
-    return { items, next };
+    return { items, next, ...(tooBig ? { tooBig } : {}) };
   }
 
   /**

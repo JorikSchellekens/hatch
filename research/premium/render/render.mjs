@@ -34,7 +34,7 @@ function chromePath() {
   throw new Error('chrome-headless-shell not found under ~/.cache/puppeteer (npx @puppeteer/browsers install chrome-headless-shell@stable)');
 }
 
-function ensureFonts() {
+export function ensureFonts() {
   const dir = path.join(here, 'fonts');
   if (fs.existsSync(path.join(dir, 'roboto-500.ttf'))) return;
   fs.mkdirSync(dir, { recursive: true });
@@ -70,14 +70,14 @@ const ALIAS = {
   '@hatch/kit': path.join(here, 'kit-entry.ts'),
 };
 
-export async function build(appDir, outDir) {
+export async function build(appDir, outDir, { source = null, alias = {}, define = {} } = {}) {
   const esbuild = await import(path.join(rootMods, 'esbuild/lib/main.js'));
   const appId = path.basename(path.resolve(appDir));
   const entry = path.join(outDir, 'entry.tsx');
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(
     entry,
-    `globalThis.__HATCH_APP_ID = ${JSON.stringify(appId)};
+    source ?? `globalThis.__HATCH_APP_ID = ${JSON.stringify(appId)};
 import React from 'react';
 import { AppRegistry, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -111,11 +111,12 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
     setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
         const p = args.path;
+        for (const [end, to] of Object.entries(alias)) if (p === end || (end.startsWith('/') && p.endsWith(end))) return { path: to };
         if (ALIAS[p]) return { path: ALIAS[p] };
         if (p.startsWith('react-native/')) return { path: SHIM('any-module.js') };
         if (p.startsWith('@expo/vector-icons') && !p.includes('/build/vendor/')) return { path: SHIM('vector-icons.js') };
         if (p.startsWith('@react-native-vector-icons/') || p.startsWith('react-native-vector-icons/')) return { path: SHIM('vector-icons.js') };
-        if (/^expo-[a-z-]+$/.test(p) || /hatch-launcher$/.test(p) || p === 'react-native-ble-plx' || p === 'react-native-webview' || p === '@react-native-community/datetimepicker' || p === 'react-native-pager-view' || p === 'expo-modules-core')
+        if (/^expo-[a-z-]+$/.test(p) || (/hatch-launcher$/.test(p) && !alias.expo) || p === 'react-native-ble-plx' || p === 'react-native-webview' || p === '@react-native-community/datetimepicker' || p === 'react-native-pager-view' || p === 'expo-modules-core')
           return { path: SHIM('any-module.js') };
         return null;
       });
@@ -134,7 +135,7 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
     mainFields: ['browser', 'module', 'main'],
     resolveExtensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json'],
     loader: { '.js': 'jsx', '.png': 'dataurl', '.ttf': 'file' },
-    define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false', global: 'window', 'process.env.EXPO_OS': '"web"' },
+    define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false', global: 'window', 'process.env.EXPO_OS': '"web"', ...define },
     plugins: [shimPlugin],
   });
   const fonts = ['MaterialCommunityIcons', 'MaterialIcons', 'Ionicons', 'Feather']
@@ -150,7 +151,7 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
   );
 }
 
-function serve(outDir) {
+export function serve(outDir) {
   const vi = path.join(rootMods, '@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts');
   const server = http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -163,7 +164,7 @@ function serve(outDir) {
 }
 
 let browserP = null;
-async function browser() {
+export async function browser() {
   if (!browserP) {
     const puppeteer = (await import(path.join(ownMods, 'puppeteer-core/lib/puppeteer/puppeteer-core.js'))).default;
     browserP = puppeteer.launch({ executablePath: chromePath(), headless: 'shell', args: ['--no-first-run', '--font-render-hinting=none', '--hide-scrollbars'] });

@@ -108,7 +108,7 @@ const IGNORED = [
 ];
 
 const { bundleApp } = await import('../bundler/bundle.mjs');
-const { runChecks } = await import('../src/checkTool.mjs');
+const { runChecks } = await import('../src/turnTools.mjs');
 
 async function build(dir) {
   let text = '';

@@ -1,5 +1,7 @@
 # Hatch design language
 
+How it should feel, the bars every screen is held to and the work list: [POLISH.md](POLISH.md).
+
 Normal Android, unbelievably good. Hatch should look like a clean Pixel launcher
 that happens to make apps. Material 3, Material You colours from the wallpaper,
 system font, native motion. One AI element, the Hatch bar, and one signature
@@ -8,8 +10,8 @@ visual, the wave.
 Every number here lives in `design/tokens.ts`. If this page and that file ever
 disagree, the file wins. Engineering pastes it into `packages/kit`.
 
-Few tokens, used everywhere: 6 spacing steps, 4 radii, 6 type roles, 4 elevation
-levels, 3 durations, 3 springs.
+Few tokens, used everywhere: 6 spacing steps, 4 radii, 7 type roles, 4 elevation
+levels, 3 durations, 4 springs.
 
 ---
 
@@ -29,8 +31,12 @@ levels, 3 durations, 3 springs.
   only. Generated from seed `#F2A900`, harmonized to `primary`. Fallback values
   are in `tokens.ts`.
 - **Light and dark:** follow the system setting, switch live, no restart.
-  `theme.json` `mode` can pin one. Dark uses the M3 dark scheme as is: no pure
-  black, no custom greys.
+  `theme.json` `mode` can pin one. Surfaces and text are our own neutral
+  greys in both modes (`CRISP_LIGHT`, `CRISP_DARK` in the kit's `theme.tsx`);
+  the accents come from the scheme.
+- **On the wallpaper:** `useWallpaperInk()`: white with a soft shadow, or dark
+  ink and no scrims when Android says the wallpaper is pale enough
+  (`supportsDarkText`). Text, page dots, the resting bar and the status bar follow it.
 - **Where colour goes:** surfaces stay calm (`surface`, `surfaceContainer*`).
   Colour is for the one main action on a screen (`primary`), selected things
   (`secondaryContainer`) and the wave. A screen with three coloured buttons is
@@ -42,12 +48,13 @@ System default font (respects the user's font choice and font size).
 
 | Role | Size / line | Weight | Used for |
 |---|---|---|---|
-| `display` | 36 / 44 | 400 | Onboarding headlines, big numbers in apps (a total, a score) |
-| `headline` | 28 / 36 | 400 | Screen titles when there is no app bar, empty-state titles |
-| `title` | 22 / 28 | 400 | App bar titles, sheet and dialog titles |
+| `hero` | 52 / 58 | 700 | The one number an app is about |
+| `display` | 34 / 40 | 700 | Onboarding headlines, big numbers, the date on home (600) |
+| `headline` | 24 / 30 | 600 | Screen titles when there is no app bar, empty-state titles |
+| `title` | 18 / 24 | 600 | App bar titles, sheet and dialog titles |
 | `body` | 16 / 24 | 400 | Everything people read, including the bar's status line |
-| `label` | 14 / 20 | 500 | Buttons, chips, tabs, list secondary text |
-| `small` | 12 / 16 | 500 | Icon labels on home, captions, timestamps |
+| `label` | 13 / 18 | 600 | Buttons, chips, tabs, list secondary text |
+| `small` | 12 / 16 | 500 | Icon names, captions, timestamps |
 
 Rules: sentence case everywhere. Numbers that change (prices, timers, scores)
 use tabular figures (`fontVariant: ['tabular-nums']`). Never below 12 sp.
@@ -95,13 +102,20 @@ Springs (Reanimated `withSpring`, mass 1):
 
 | Spring | Stiffness / damping | Used for |
 |---|---|---|
-| `spatial` | 380 / 31 | Anything that follows a finger and lets go: bar expand, sheet drag release, icon drag drop |
+| `spatial` | 380 / 31 | After a flick or a drop: the drawer, a sheet let go, an icon dropped |
+| `settle` | 380 / 39 | After a tap, no bounce: the bar changing shape, a folder or sheet opening |
 | `spatialFast` | 800 / 51 | Small fast moves: chip press, icon press scale |
 | `effects` | 1600 / 80 | Opacity and colour driven by gestures (no bounce) |
 
 Rules:
 - Gesture-driven motion uses springs; everything else uses durations.
-- Press feedback: scale to 0.96 with `spatialFast`, plus the Android ripple.
+- Anything on a spring can be caught and turned round, from where it is and at the speed it has.
+- Press feedback from the first frame, on `spatialFast`: icons to 0.92, controls to 0.97 (`motion.press`), plus
+  the Android ripple. With reduced motion it dims instead.
+- What rides on the keyboard uses `useKeyboardInset` and `useKeyboardRide`: Android's own 200 ms and its two curves
+  (`motion.keyboard`). Never React Native's keyboard events.
+- Under a `GestureDetector` the view tree stays the same between states: move transform and opacity on views that
+  stay mounted, and give the detector's parent `collapsable={false}`.
 - Lists: new items fade and slide up 8 dp over `medium`. Nothing staggers more
   than 3 items.
 - Respect "Remove animations" in Android settings: durations become 0, the wave
@@ -125,8 +139,8 @@ One pill, bottom centre, same everywhere. Drawn by the host above the mini-app.
 - **Reserve:** `useHatchBarInset()` returns navigation inset + 64 dp. Constant
   while the bar is `auto`, so app content never jumps when the bar changes
   state. With `"bar": "hidden"` it returns the navigation inset only.
-- **Expand/collapse:** width and height animate together with the `spatial`
-  spring, from the bar's centre bottom. Content inside cross-fades over `short`.
+- **Expand/collapse:** width and height animate together with the `settle`
+  spring, from the bar's centre bottom. Colour follows on `effects`. Content inside cross-fades over `short`.
 
 ### 5.2 The wave
 
@@ -175,7 +189,7 @@ boost live in shared values so the JS thread never touches a frame.
 ### 5.2a Resting: the living line (inside apps)
 
 After 3 s untouched inside an app, the pill collapses into a tiny piece of the
-Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
+Hatch wave that comes to rest. It says "Hatch is here" without taking space.
 
 - **Shape:** front layer only (`primary`), 56 dp long, `A = 1.5` dp, `k = 1`
   (one gentle crest), `speed = 0.12` cycles/s drifting left to right, same
@@ -192,8 +206,12 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
   last 24 dp. App content that scrolls under the line fades out instead of
   being crossed by it (a bare line over text read as strikethrough). It fades
   in and out with the line and never takes touches.
-- **Never a second gesture bar:** it is coloured, wavy, moving and shorter than
-  the handle; the handle is flat, grey and still.
+- **Motion (owner, 2026-12-18):** the line moves only while Hatch works or
+  listens. When the pill becomes the line it starts in motion, slows to a stop
+  and then draws nothing (`app/src/bar/lineMoves.ts`). It is also still while
+  its window is not in front.
+- **Never a second gesture bar:** it is coloured, wavy and shorter than the
+  handle; the handle is flat and grey.
 - **The line is the bar (owner, 2026-12-06):** its touch area (the 72 dp canvas
   plus 48 dp on each side, 48 dp tall) takes the bar's own gestures directly.
   A tap opens Typing; a press and hold starts the charge from the touch point
@@ -211,12 +229,12 @@ Hatch wave that keeps breathing. It says "Hatch is here" without taking space.
 
 | State | Look | Motion | Haptic |
 |---|---|---|---|
-| **Idle (home)** | 168 x 40 pill. Fill `surfaceContainerHigh` at 40 %, label "Ask Hatch" in `label` / `onSurface` at full opacity, small Hatch mark (3 short static wave strokes) at left. Background blur behind the pill so the label reads on any wallpaper. | Still. | - |
+| **Idle (home)** | 168 x 40 pill of smoked glass: near black (white on a pale wallpaper) at 40 % (`home/ui.json` `idleOpacity`) with a hairline edge. Label "Ask Hatch" in `label` and the small Hatch mark, both in the wallpaper's ink at full opacity. | Still. | - |
 | **Idle (in an app)** | 96 x 40 pill, mark only, fill at 40 %. | After 3 s untouched, the pill morphs (300 ms, `emphasized`) into **Resting** (5.2a): a short living wave line. Any touch within 48 dp of it brings the pill back. | - |
 | **Typing** | Expanded. Text field fills the pill: placeholder in `onSurfaceVariant`, mic button at right (becomes a send arrow in `primary` once there is text). Keyboard up; the bar rides on top of the keyboard. Example chips (on home, empty) sit 8 dp above the bar. | Expand on the `spatial` spring. No wave. | `expand` |
 | **Listening** | Expanded, **tinted `primaryContainer`** so it never looks like Working. Header line: mic glyph and "Listening" in `primary`, and at the right what ends it ("Let go to send", or "Tap to send" when no finger is down). Below: every word heard so far in `body`, growing the pill up to 4 lines, then older lines scroll up ("Talk now" before any words). Wave on the lower edge, `A = 2 + 7 * level`. Before it: the **hold charge**, a `primaryContainer` circle growing from the touch point to 2.4 x the pill width over 250 ms (linear). Behind the bar: the **voice glow**, a 220 dp radial gradient at the screen's bottom edge (`primary` 34 %, `tertiary` 14 %, transparent), opacity `0.2 + 0.8 * level`. | Wave driven by mic level. Sliding 64 dp sideways turns the pill `surfaceContainerHighest` and shows "Let go to cancel". In an app, dragging up more than 24 dp above the pill enters point-at while listening carries on. | `talkStart` on start, `talkSend` on release |
 | **Heard (review)** | After release: the same words on a `surfaceContainerHigh` pill, header "Sending…" ("Catching your last words…" for up to 2 s first) and "Tap to change", a send button at the right, and a 2 dp `primary` line along the bottom that drains over 1.5 s; then it sends. A hold that ended without the person choosing (app left, 10 minute cap, touch taken by the system) reads "Stopped listening" and waits: nothing is sent until they tap send or change the words. | The drain is a real countdown. | none |
-| **Choosing** | Expanded. A short question and two chips ("Make a new app" / "Change my home screen"). | Chips fade in over `short`. Wave paused at low amplitude. | - |
+| **Choosing** | Expanded. A short question; the answers as chips on a card above, and under them, apart and quiet, "Stop the change": it ends all of it, where No only leaves out the extra part. The sheet shows the same three. | Card fades in over `short`. Wave paused at low amplitude. | - |
 | **Working** | Expanded. One-line status in `body` / `onSurface`, ellipsized at 40 chars. Wave on the lower edge at 70 % alpha. When the request makes a new app, the lead shows the app's 26 dp icon tile. | Wave flows left to right, breathing; quickens and sends a spark on each step. Status lines **roll**: the new one enters from 10 dp below over `medium` (`emphasizedDecelerate`), the old one leaves 10 dp up over `short` (`emphasizedAccelerate`). Each line stays at least 1.2 s; only the newest waiting line is shown. While auto-fix runs: plain Working "Fixing a small problem…", no red and no haptic. | - |
 | **Done** | Expanded: settle, sweep, check, hold, collapse. | See timeline below. | `done` (at the start of the sweep) |
 | **Undo** | After a change, for 10 s, the idle pill is 92 dp wider and holds an Undo chip (84 x 32, `secondaryContainer`, radius `full`, undo icon + "Undo") at its right end. A 2 dp line (`onSecondaryContainer` 50 %) along the chip's bottom drains right to left, linearly, over 10 s. The mark side keeps its 48 dp target (tap to type, hold to talk). Any new request removes Undo. Only for a change the owner watched finish (this screen in front when Done arrived): a change that finished while they were elsewhere gets no Done and no Undo; the ready mark, the bar's line and the notification say it. | Chip scales 0.8 to 1 on `spatialFast` and fades in over `short`, starting `short` after the pill lands. Undo runs time backwards: the wave flows right to left, then the version wash, then a `secondary` sweep right to left. | `undo` when tapped |
@@ -309,6 +327,8 @@ Respect the system "Touch feedback" setting. Prefer Android
 | Undo tapped | `CLOCK_TICK` | impact light |
 | Safe-mode hold reached | `LONG_PRESS` | impact heavy |
 | A new app's icon lands (`born`) | `CONTEXT_CLICK` | impact light |
+| A long press took hold (`hold`) / dropped (`drop`) | `LONG_PRESS` / `GESTURE_END` | impact medium / light |
+| Each step of a strip or dial (`tick`) | `SEGMENT_TICK` | selection |
 
 `done` fires at the start of the sweep. Nothing else in the Hatch chrome
 buzzes: Claude's steps, sparks, the wash, the afterglow, Stop and choosing a
@@ -354,15 +374,14 @@ chip do not. Fixing has no haptic.
 Top to bottom:
 
 1. Status bar (transparent, wallpaper shows through).
-2. **At a Glance:** date in `title` and weather (when available) in `body`,
-   `onSurface` with a soft text shadow, `lg` from the left edge, `xl` below the
-   status bar.
+2. **At a Glance:** weekday in `label`, date in `display`, in the wallpaper's
+   ink, starting at the first icon's left edge, `xl` below the status bar.
 3. **App grid:** 4 columns x 5 rows per page, horizontal pages. Cell: 56 dp
-   icon, 4 dp gap, label in `small`, one line, ellipsized, centred,
-   white-on-wallpaper with a soft shadow (Pixel style), or `onSurface` if the
-   user turns on a home background.
-4. **Page dots:** 6 dp dots, `onSurface` 100 % current, 40 % others.
-5. **Dock:** 4 icons, no labels, no background panel (Pixel style).
+   icon, 4 dp gap, label in `small`, centred, up to 32 dp wider
+   than the icon, in the wallpaper's ink. One line; two for large text when the
+   row has room, broken between words only.
+4. **Page dots:** 6 dp dots, the wallpaper's ink, 100 % current, 40 % others.
+5. **Dock:** 4 icons, no labels, no background panel: the icons keep the grid's columns.
 6. **Hatch bar** (idle, "Ask Hatch").
 
 - **Being made:** a mini-app being made shows a ring of about 29 dots
@@ -408,10 +427,12 @@ Top to bottom:
     only while the screen that asked is in front. While Claude works, the
     engine's silent ongoing notification names the app.
 - **Mini-app badge:** 16 dp circle at the icon's bottom right, `primaryContainer`
-  fill with the Hatch mark in `onPrimaryContainer`, 2 dp ring in `surface`.
-- **Notification dots:** 8 dp `tertiary` dot at the icon's top right.
-- **Drawer:** swipe up on empty space. Full-screen `surface` at 96 %, 4-column
-  alphabetical grid, letter headers in `label` `primary`. The Hatch bar is the
+  fill with the Hatch mark in `onPrimaryContainer`, 2 dp ring in `surface`. In the drawer only; `MARK_ON_HOME` in home's `index.tsx` shows it on home too.
+- **Notification dots:** 8 dp `tertiary` dot on the icon's top right edge, 2 dp ring in `surface`.
+- **Drawer:** swipe up on empty space. Full-screen solid `surface`, one unbroken
+  4-column A-Z grid, no letter headings. A
+  letter strip in its own space at the right jumps, with the letter shown big
+  beside the finger. The Hatch bar is the
   search: typing filters the drawer live; the last row is always
   "Make: <what you typed>".
 - **Folders:** open as a card (radius `lg`, `surfaceContainerHigh`) over a 32 %

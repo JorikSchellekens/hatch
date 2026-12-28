@@ -4,6 +4,7 @@ export const S = {
   crashTitle: (name: string) => `${name} hit a snag`, // crash.title
   crashBody: 'Your last change probably caused it. Undo it, or let Claude fix it.', // crash.body
   crashBodyNoUndo: 'Let Claude take a look and fix it.', // crash.bodyNoUndo
+  crashBodyReceived: 'Try again. If it keeps happening, ask whoever sent it for a new copy.', // crash.bodyReceived
   crashUndo: 'Undo last change', // crash.undo
   crashFix: 'Fix it', // crash.fix
   crashClose: 'Close', // crash.close
@@ -84,8 +85,8 @@ export const S = {
   retry: 'Try again', // onboarding.setup.retry
   homeTitle: 'Your apps', // PLACEHOLDER
   homeBody: 'All your apps are here, plus the ones you make.', // onboarding.home.body
-  filesTitle: 'A few permissions', // onboarding.perms.title
-  filesBody: 'Files: so Hatch can keep your apps on this phone', // onboarding.perms.files
+  filesTitle: 'Hatch needs your files', // safe.files.title
+  filesBody: 'So it can keep your apps on this phone.', // safe.files.body
   filesButton: 'Allow', // PLACEHOLDER
   emptyApps: 'Nothing made yet. Ask for something below.', // sheet.home.recentEmpty
 
@@ -149,16 +150,17 @@ export const S = {
   } as Record<string, string>, // point.this.*
   sheetNow: 'Now', // sheet.now
   sheetUndid: (q: string) => `Undid "${q}".`, // sheet.undid
-  statusWaking: 'Waking the Hatch engine…', // bar.status.waking
+  statusWaking: 'Waking Hatch up…', // bar.status.waking
   done: 'Done', // bar.done
   doneNewApp: (name: string) => `${name} is ready`, // bar.done.newApp
   undo: 'Undo', // bar.undo
   stop: 'Stop', // sheet.stop
+  stopChange: 'Stop the change', // bar.choosing.stop: ends all of it, where No only leaves out the extra part
   needsSignIn: 'Sign in to Claude', // bar.needs.signin
   needsLimit: (time: string) => `Claude needs a break. Back at ${time}.`, // bar.needs.limit
   needsLimitNoTime: 'Claude needs a break. Try again soon.', // bar.needs.limitNoTime
-  needsNoEngine: 'Set up the Hatch engine to make changes', // bar.needs.noEngine
-  needsEngineDown: "The Hatch engine isn't answering. Tap to restart it.", // bar.needs.engineDown
+  needsNoEngine: 'Finish setting up to make changes', // bar.needs.noEngine
+  needsEngineDown: "Can't make changes now. Tap to fix it.", // bar.needs.engineDown
   errorShort: "That didn't work.", // bar.error.short
   errorCouldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
   barTryAgain: 'Try again', // bar.error.tryAgain
@@ -177,40 +179,46 @@ export const S = {
   awayInterrupted: (name: string) => `${name} stopped halfway`, // bar.away.interrupted
   awaySignIn: (name: string) => `Sign in to finish ${name}`, // bar.away.signin
   awayLimit: (name: string) => `${name} is waiting for Claude`, // bar.away.limit
+  awayQuestion: (name: string) => `${name} has a question`, // bar.away.question
   awayOpen: 'Open', // bar.away.open
   awayTryAgain: 'Try again', // bar.away.tryAgain
   awayA11yOpen: (line: string) => `${line}. Open it`, // bar.away.a11yOpen
+  held: 'Your change is ready', // bar.held.ready
+  heldShow: 'Show', // bar.held.show
+  heldA11yShow: 'Your change is ready. Show it now', // bar.held.a11yShow
   awayDismiss: 'Dismiss', // bar.away.dismiss (accessibility action; a swipe does the same)
 
   // Engine setup and sign-in (COPY.md section 1, screens 2 to 4)
-  engineTitle: 'First, the Hatch engine', // onboarding.engine.title
-  engineBody: "It's the part that makes your apps. It's free and takes about a minute.", // onboarding.engine.body
+  engineTitle: 'First, one helper app', // onboarding.engine.title
+  engineBody: "It's called Termux, and it does the work when Hatch makes an app. It's free and takes about a minute.", // onboarding.engine.body
   engineButton: 'Get it', // onboarding.engine.button
   engineInstall: 'Tap Install, then come straight back.', // onboarding.engine.install
   swapTitle: "Let's swap one thing", // onboarding.engine.swap.title
-  swapBody: 'This phone has an older Hatch engine from the Play Store. Hatch needs the newer one.', // onboarding.engine.swap.body
+  swapBody: 'This phone has an older Termux from the Play Store. Hatch needs the newer one.', // onboarding.engine.swap.body
   swapStep1: 'Tap Uninstall on the next screen.', // onboarding.engine.swap.step1
   swapStep2: 'Then come back and tap Get it.', // onboarding.engine.swap.step2
   swapButton: 'Uninstall the old one', // onboarding.engine.swap.button
-  setupTitle: 'Setting up the engine', // onboarding.setup.title
+  setupTitle: 'Getting Hatch ready', // onboarding.setup.title
   setupBody: 'This takes a minute or two. Stay on Wi-Fi if you can.', // onboarding.setup.body
   setupStatus: ['Unpacking…', 'Getting the tools…', 'Teaching it to make apps…', 'Almost there…'], // onboarding.setup.status.1-4
   pasteTitle: 'One quick step', // onboarding.setup.paste.title
-  pasteBody: 'Tap and hold, then Paste. Then come straight back.', // onboarding.setup.paste.body
-  pasteButton: 'Open it', // onboarding.setup.paste.button
+  pasteBody: 'Hatch copied a line for you. In Termux, tap and hold, choose Paste, then come back here.', // onboarding.setup.paste.body
+  pasteButton: 'Open Termux', // onboarding.setup.paste.button
   pasteComeBack: 'Done pasting? Come back to Hatch.', // onboarding.setup.paste.comeBack
   setupDone: 'Ready ✓', // onboarding.setup.done
-  setupStuck: "Setup got stuck. Let's try that again.", // onboarding.setup.stuck
-  permsTitle: 'A few permissions', // onboarding.perms.title
-  permsButton: 'Allow everything', // onboarding.perms.button
+  setupStuck: 'Setup stopped', // onboarding.setup.stuck
+  setupStuckBody: "Check you're online, then try again.", // onboarding.setup.stuck.body
+  permsTitle: 'One permission', // onboarding.perms.one
+  permsButton: 'Allow', // onboarding.perms.one.button
   notNow: 'Not now', // onboarding.perms.skip
-  permsEngine: 'Hatch engine: so Hatch can make your apps', // PLACEHOLDER (the RUN_COMMAND permission)
+  permsEngine: 'Let Hatch use Termux, so it can make your apps.', // onboarding.perms.termux (RUN_COMMAND)
   signinTitle: 'Sign in with Claude', // onboarding.signin.title
   signinBody: "Hatch makes apps with your Claude subscription. There's nothing else to pay for.", // onboarding.signin.body
   signinButton: 'Sign in', // onboarding.signin.button
   signinCopyCode: 'Copy the code, then come back.', // onboarding.signin.copyCode
   signinSuccess: "You're in ✓", // onboarding.signin.success
-  signinFailed: "That didn't go through.", // onboarding.signin.failed
+  signinAgain: 'Open sign-in again', // onboarding.signin.again
+  signinFailed: "Claude didn't sign you in. Check you're online, then try again.", // onboarding.signin.failed
   signinRetry: 'Try again', // onboarding.signin.retry
   signinPasteCode: 'Paste the code', // PLACEHOLDER
 
@@ -234,22 +242,28 @@ export const S = {
   rescueUndo: 'Undo the last home change', // rescue.undo
   rescueUndoKeeps: (change: string) => `Takes back: ${change}`, // rescue.undo.keeps
   rescueUndoNone: 'No home changes to undo.', // rescue.undo.none
+  rescueUndoLooking: 'Looking for your last change…', // rescue.undo.looking
+  rescueUndoUnknown: "Hatch can't read your changes right now.", // rescue.undo.unknown
   rescueResetHome: 'Reset home screen', // rescue.resetHome
-  rescueResetHomeKeeps: 'Back to how Hatch shipped it. Your apps and their data stay. Undo brings yours back.', // rescue.resetHome.keeps
+  rescueResetHomeKeeps: 'Back to how it first looked. Your apps and their data stay. Undo brings yours back.', // rescue.resetHome.keeps
+  rescueResetHomeNoUndo: "Back to how it first looked. Your apps and their data stay. Right now this can't be undone.", // rescue.resetHome.noUndo
   rescueResetLook: 'Reset the look', // rescue.resetLook
   rescueResetLookKeeps: 'Colours, corners and text size back to normal. Your apps stay as they are.', // rescue.resetLook.keeps
+  rescueResetLookNoUndo: "Colours, corners and text size back to normal. Right now this can't be undone.", // rescue.resetLook.noUndo
   rescueAndroidHome: "Use Android's home screen for now", // rescue.androidHome
   rescueAndroidHomeKeeps: 'Hatch and your apps stay. Pick Hatch there again when you want it back.', // rescue.androidHome.keeps
   rescueAddTile: 'Put Hatch rescue in quick settings', // rescue.addTile
   rescueAddTileKeeps: 'Opens this screen from the pull-down, even if home goes blank.', // rescue.addTile.keeps
   rescueAddTileHint: 'Pull down twice, tap the pencil, then drag Hatch rescue in.', // rescue.addTile.hint
   rescueClose: 'Close', // rescue.close
-  rescueWorking: 'Working…', // rescue.working
+  rescueUndoing: 'Undoing your last change…', // rescue.working.undo
+  rescueResettingHome: 'Resetting your home screen…', // rescue.working.resetHome
+  rescueResettingLook: 'Resetting the look…', // rescue.working.resetLook
   rescueUndone: 'Your home screen is back.', // rescue.done.undo
   rescueHomeReset: 'Home is reset. Undo is at the top if you want yours back.', // rescue.done.resetHome
-  rescueHomeResetOffline: "Home is reset. The engine was off, so this reset can't be undone.", // rescue.done.resetHomeOffline
+  rescueHomeResetOffline: "Home is reset. Hatch couldn't save the old one first, so this can't be undone.", // rescue.done.resetHomeOffline
   rescueLookReset: 'The look is back to normal.', // rescue.done.resetLook
-  rescueLookResetOffline: "The look is back to normal. The engine was off, so this can't be undone.", // rescue.done.resetLookOffline
+  rescueLookResetOffline: "The look is back to normal. Hatch couldn't save the old one first, so this can't be undone.", // rescue.done.resetLookOffline
   rescueUndoLook: 'Undo', // rescue.undoLook
   rescueFailed: "That didn't work. Try again, or use Android's home screen for now.", // rescue.failed
   // Hatch's own version and self-update (COPY.md "Rescue", SPEC 10).
@@ -287,8 +301,23 @@ export const S = {
   fixingTryAgain: 'Try again', // fixing.tryAgain
   fixingGoBack: 'Go back to before the update', // fixing.goBack
   fixingGoBackFailed: "That didn't work. Try again, or open Rescue.", // fixing.actionFailed
-  fixingShippedHome: 'Use the shipped home for now', // fixing.shippedHome
+  fixingShippedHome: 'Use the original home for now', // fixing.shippedHome
   fixingRescue: 'Rescue', // fixing.rescue
   fixingOpenApp: 'Open an app', // fixing.openApp
   fixingClose: 'Close', // fixing.close
+  // The Hatch bubble over Android apps (bubble/, native Bubble.kt).
+  bubbleWorking: 'Hatch is changing this app', // bubble.a11y.working
+  bubbleNeeds: 'Hatch has a question about this change', // bubble.a11y.needs
+  bubbleNeedsEngine: "Hatch can't change Android apps on this phone.", // bubble.needsEngine
+  bubbleHideHere: (name: string) => `Hide the bubble on ${name}`, // bubble.menu.hideHere
+  bubbleTurnOff: 'Turn the bubble off', // bubble.menu.off
+  bubbleTurnOffNote: 'You can turn it on again in Home settings.', // bubble.menu.offNote
+  bubbleCancel: 'Cancel', // common.cancel
+  bubbleNotNow: 'Not now', // common.notNow
+  bubbleOk: 'OK', // common.ok
+  copyFirstTitle: (name: string) => `Changing ${name}`, // copy.first.title
+  copyFirstBody: (name: string) =>
+    `Hatch makes your own version of ${name} on this phone. It starts fresh, so you'll sign in again. Android asks once to install it. The original stays, and you can go back to it any time.`, // copy.first.body
+  copyFirstOk: 'Change it', // copy.first.ok
+  copyRefusedTitle: (name: string) => `Hatch can't change ${name}`, // copy.refused.title
 };

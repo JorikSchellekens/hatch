@@ -274,7 +274,7 @@ export default React.forwardRef<PracticeBarHandle, Props>(function PracticeBar({
   const lineText = note ?? status?.text ?? (listening ? null : label);
 
   return (
-    <View style={[styles.wrap, { marginHorizontal: B.sideMargin }]} pointerEvents={disabled ? 'none' : 'auto'}>
+    <View collapsable={false} style={[styles.wrap, { marginHorizontal: B.sideMargin }]} pointerEvents={disabled ? 'none' : 'auto'}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ring, { borderColor: t.colors.primary }, ringStyle]} />
       <Animated.View
         layout={LinearTransition.springify().stiffness(M.spring.spatial.stiffness).damping(M.spring.spatial.damping)}

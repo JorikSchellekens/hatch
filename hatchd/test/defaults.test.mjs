@@ -134,7 +134,7 @@ test('home the owner changed on the same line: no one to resolve it, so their ve
   await git.commitPaths(['home/'], 'add a weather row');
   const head = sh('rev-parse', 'HEAD');
   const lines = [];
-  const [r] = await D.updateAll({ log: (id, l) => lines.push(`${id}: ${l}`) });
+  const [r] = await D.updateAll({ log: (id, l) => !l.startsWith('recorded') && lines.push(`${id}: ${l}`) });
   expect(r.result).toBe('kept');
   expect(r.waiting).toBe(true);
   expect(r.conflicts).toEqual(['index.tsx']);
@@ -147,7 +147,7 @@ test('home the owner changed on the same line: no one to resolve it, so their ve
   expect(sh('status', '--porcelain', '--', 'home/index.tsx', 'home/menus.tsx', 'home/drawerMotion.ts')).toBe('');
   expect(lines.length).toBe(1);
   // Next start: still waiting, not logged again.
-  const [again] = await D.updateAll({ log: (id, l) => lines.push(l) });
+  const [again] = await D.updateAll({ log: (id, l) => !l.startsWith('recorded') && lines.push(l) });
   expect(again.result).toBe('kept');
   expect(lines.length).toBe(1);
 });
@@ -244,7 +244,7 @@ test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again 
   const lines = [];
   let calls = 0;
   const [r] = await D.updateAll({
-    log: (_id, l) => lines.push(l),
+    log: (_id, l) => !l.startsWith('recorded') && lines.push(l),
     finish: async () => {
       calls++;
       // The Claude turn wrote something that does not pass the checks.
@@ -309,7 +309,7 @@ test('both added the same function in different places: the clean merge does not
   fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
   const lines = [];
   // No finish given: the default one builds the merge (no Claude).
-  const [r] = await D.updateAll({ log: (_id, l) => lines.push(l) });
+  const [r] = await D.updateAll({ log: (_id, l) => !l.startsWith('recorded') && lines.push(l) });
   expect(r.result).toBe('kept');
   expect(r.conflicts).toEqual([]);
   const why = /drawer\.tsx:\d+:9: The symbol "Search" has already been declared/;

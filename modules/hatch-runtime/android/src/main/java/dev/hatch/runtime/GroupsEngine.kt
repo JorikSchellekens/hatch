@@ -3,6 +3,7 @@ package dev.hatch.runtime
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
@@ -18,28 +19,29 @@ import java.util.concurrent.atomic.AtomicLong
  * Backup). It holds every app's personal records, every group and the
  * owner's devices; nothing else opens that store.
  *
- * When it runs: while any Hatch screen is in front, and for 2 minutes after
- * (so a message sent just before leaving still goes out); then the swarm is
- * suspended. GroupsCatchUp (WorkManager, about every 30 minutes) resumes it for
- * a minute so a phone in a pocket still picks up what friends wrote. If the
+ * When it is on the network: while any Hatch screen is in front, and for 2 minutes
+ * after (so a message sent just before leaving still goes out). Otherwise only for a
+ * call that needs other phones, which the engine decides and ends itself
+ * (packages/bare/src/net.js), and for a minute about every 30 (GroupsCatchUp), so a
+ * phone in a pocket still picks up what friends wrote. If the
  * process dies it restarts after 1, 2, 4 ... 60 s while something needs it.
  */
 object GroupsEngine {
   private const val TAG = "HatchGroups"
+  private const val MAX_FILE = 64 * 1024 * 1024
+  private const val B64_PART = 256 * 1024 // a multiple of 4: each piece decodes by itself
   private const val IMPORT_TAG = "HatchImport"
   private const val LINGER_MS = 2 * 60 * 1000L
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
   /** Calls that wait on other phones: up to 3 minutes. */
-  private val LONG_CALLS = setOf("join", "joinDevice", "fileGet", "shareFetch", "shareFollowGet")
+  private val LONG_CALLS = setOf("join", "joinDevice", "fileGet", "shareFetch", "shareFollowGet", "catchUp")
 
   private val main = Handler(Looper.getMainLooper())
   private var proc: BareHost.Proc? = null
-  private var ctx: Context? = null
   private val nextId = AtomicLong(1)
   private val waiting = HashMap<Long, CompletableDeferred<JSONObject>>()
   private var ready = CompletableDeferred<Unit>()
   private var backoffMs = 1000L
-  private var suspended = false
   private val listeners = ArrayList<(JSONObject) -> Unit>()
   private var lifecycleHooked = false
 
@@ -55,12 +57,12 @@ object GroupsEngine {
   private fun ensure(context: Context): BareHost.Proc {
     proc?.let { if (!it.exited) return it }
     val app = context.applicationContext
-    ctx = app
     hookLifecycle()
     if (!BareHost.available(app)) throw IllegalStateException("Groups are not in this version of Hatch")
     val dir = File(app.filesDir, "hatch/groups").apply { mkdirs() }
     ready = CompletableDeferred()
-    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--legacy", File(app.filesDir, "hatch").absolutePath, "--link-base", LINK_BASE), object : BareHost.Listener {
+    val front = Foreground.inForeground
+    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--legacy", File(app.filesDir, "hatch").absolutePath, "--link-base", LINK_BASE, "--asleep", if (front) "0" else "1"), object : BareHost.Listener {
       override fun onJson(obj: JSONObject) {
         val id = obj.optLong("id", 0)
         if (id != 0L) {
@@ -104,7 +106,7 @@ object GroupsEngine {
       }
     })
     proc = p
-    suspended = false
+    if (Foreground.inForeground != front) tellFront(!front) // changed while it started
     SharedApps.hook(app)
     return p
   }
@@ -118,15 +120,23 @@ object GroupsEngine {
   suspend fun call(context: Context, method: String, args: JSONArray, asApp: String?, ns: String? = null): String {
     val p = ensure(context)
     withTimeout(30_000) { ready.await() }
-    if (suspended && method != "suspend") resume(context)
     val id = nextId.getAndIncrement()
     val d = CompletableDeferred<JSONObject>()
     synchronized(waiting) { waiting[id] = d }
     val msg = JSONObject().put("id", id).put("m", method).put("a", args)
     if (asApp != null) msg.put("as", asApp)
     if (ns != null) msg.put("ns", ns)
-    p.sendJson(msg)
-    val reply = withTimeout(if (method in LONG_CALLS) 180_000 else 60_000) { d.await() }
+    var file: File? = null
+    val reply = try {
+      if (method == "filePut") file = fileOf(context, msg)
+      p.sendJson(msg)
+      withTimeout(if (method in LONG_CALLS) 180_000 else 60_000) { d.await() }
+    } catch (e: BareHost.TooBigException) {
+      throw GroupsException("TOO_BIG", "That is too big to save at once")
+    } finally {
+      synchronized(waiting) { waiting.remove(id) }
+      file?.delete()
+    }
     reply.optJSONObject("e")?.let { e ->
       throw GroupsException(e.optString("code", "ERROR"), e.optString("message", "That did not work"))
     }
@@ -134,44 +144,58 @@ object GroupsEngine {
     return if (r == null || r == JSONObject.NULL) "null" else if (r is String) JSONObject.quote(r) else r.toString()
   }
 
+  /**
+   * A file's bytes go to the engine as a path, never through the pipe: 64 MB as text
+   * would be held several times over. Only native code can set `file` (route.js).
+   */
+  private fun fileOf(context: Context, msg: JSONObject): File? {
+    val o = msg.getJSONArray("a").optJSONObject(0) ?: return null
+    val text = (o.opt("base64") as? String)?.takeIf { it.isNotEmpty() }?.let { t -> if (t.any { it <= ' ' }) t.filter { it > ' ' } else t } ?: return null
+    if (text.length > MAX_FILE / 3 * 4 + 8) throw GroupsException("TOO_BIG", "Files are at most 64 MB")
+    val dir = File(context.cacheDir, "bare-tmp").apply { mkdirs() }
+    val out = File.createTempFile("file-", null, dir)
+    try {
+      out.outputStream().buffered().use { to ->
+        var at = 0
+        while (at < text.length) {
+          val end = minOf(text.length, at + B64_PART)
+          to.write(Base64.decode(text.substring(at, end), Base64.DEFAULT))
+          at = end
+        }
+      }
+    } catch (e: IllegalArgumentException) {
+      out.delete()
+      throw GroupsException("BAD_ARGS", "The file did not arrive as base64")
+    } catch (e: Throwable) {
+      out.delete()
+      throw e
+    }
+    o.remove("base64")
+    msg.put("file", out.absolutePath)
+    return out
+  }
+
   class GroupsException(val code: String, message: String) : Exception(message)
 
-  private suspend fun resume(context: Context) {
-    suspended = false
-    runCatching { call(context, "resume", JSONArray(), null) }
+  private fun tellFront(front: Boolean) {
+    val p = proc ?: return
+    runCatching { p.sendJson(JSONObject().put("id", nextId.getAndIncrement()).put("m", if (front) "resume" else "suspend").put("a", JSONArray())) }
+    Log.i(TAG, if (front) "Hatch is in front" else "Hatch is in the background: network only when needed")
   }
 
-  private val suspendLater = Runnable {
-    val c = ctx ?: return@Runnable
-    if (Foreground.inForeground || proc == null) return@Runnable
-    suspended = true
-    runCatching { proc?.sendJson(JSONObject().put("id", nextId.getAndIncrement()).put("m", "suspend").put("a", JSONArray())) }
-    Log.i(TAG, "suspended (Hatch in the background) ${c.packageName}")
-  }
+  private val leaveLater = Runnable { if (!Foreground.inForeground) tellFront(false) }
 
   private fun hookLifecycle() {
     if (lifecycleHooked) return
     lifecycleHooked = true
     Foreground.onChange { front ->
-      main.removeCallbacks(suspendLater)
-      if (front) {
-        if (suspended) proc?.let { p ->
-          suspended = false
-          runCatching { p.sendJson(JSONObject().put("id", nextId.getAndIncrement()).put("m", "resume").put("a", JSONArray())) }
-        }
-      } else main.postDelayed(suspendLater, LINGER_MS)
+      main.removeCallbacks(leaveLater)
+      if (front) tellFront(true) else main.postDelayed(leaveLater, LINGER_MS)
     }
   }
 
-  /** Catch-up job: start or resume for about a minute, then suspend again. */
+  /** Catch-up job: on the network for about `ms`, if there is anyone to hear from. */
   suspend fun catchUp(context: Context, ms: Long) {
-    if (!available(context)) return
-    val list = call(context, "list", JSONArray(), null)
-    if (JSONArray(list).length() == 0 && !SharedApps.busy(context)) return
-    kotlinx.coroutines.delay(ms)
-    if (!Foreground.inForeground) {
-      suspended = true
-      runCatching { call(context, "suspend", JSONArray(), null) }
-    }
+    if (available(context)) call(context, "catchUp", JSONArray().put(ms), null)
   }
 }

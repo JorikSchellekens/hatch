@@ -1,0 +1,10 @@
+{
+  "id": "closed-doors",
+  "name": "Closed doors",
+  "icon": "door_front",
+  "color": "#5B5F97",
+  "entry": "index.tsx",
+  "bar": "auto",
+  "background": false,
+  "origin": "received"
+}

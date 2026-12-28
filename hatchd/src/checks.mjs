@@ -5,6 +5,7 @@
 // pack takes a few hundred MB (Mac: 300 to 600 MB RSS, 2026-12-06) that hatchd
 // should not keep.
 import { spawn } from 'node:child_process';
+import readline from 'node:readline';
 import { bareRuntime, config } from './config.mjs';
 
 const TIMEOUT_MS = Number(process.env.HATCH_CHECK_TIMEOUT_MS || 180000);
@@ -19,6 +20,107 @@ export async function runCheckAppCli(dir) {
   } catch (e) {
     process.stdout.write(JSON.stringify({ error: String(e?.message || e) }) + '\n');
     process.exit(1);
+  }
+}
+
+/**
+ * Child side of Checker (`hatchd --check-apps`): one app folder a line on stdin
+ * (a JSON string), one JSON line back for each. The parsed library types are
+ * kept between apps. Ends with its stdin, so also when hatchd stops.
+ */
+export async function runCheckAppsCli() {
+  const { checkAppSources } = await import('./typecheck.mjs');
+  for await (const line of readline.createInterface({ input: process.stdin })) {
+    let r;
+    try {
+      r = checkAppSources(JSON.parse(line));
+    } catch (e) {
+      r = { error: String(e?.message || e) };
+    }
+    globalThis.Bun?.gc(true);
+    process.stdout.write(JSON.stringify({ ...r, rss: process.memoryUsage.rss() }) + '\n');
+  }
+  process.exit(0);
+}
+
+/**
+ * Parent side: the static checks on many apps, one after another, in one child
+ * process (after an update every app is checked). The child starts with the
+ * first app, starts again once it has grown to GROWTH times its size after that
+ * app, and ends with close(). Same answers as staticChecks; an app the child
+ * died on is checked in a process of its own.
+ */
+const GROWTH = 1.5;
+export class Checker {
+  constructor({ entry = config.entry, timeoutMs = TIMEOUT_MS } = {}) {
+    this.entry = entry;
+    this.timeoutMs = timeoutMs;
+    this.child = null;
+    this.last = Promise.resolve();
+    this.closed = false;
+    this.starts = 0;
+  }
+
+  check(appDir) {
+    const r = this.last.then(() => (this.closed ? staticChecks(appDir, { entry: this.entry }) : this.#one(appDir)));
+    this.last = r;
+    return r;
+  }
+
+  #start() {
+    this.starts++;
+    const p = spawn(process.execPath, [...bareRuntime, this.entry, '--check-apps'], { stdio: ['pipe', 'pipe', 'ignore'], env: process.env });
+    const c = { p, first: 0, answer: () => {} };
+    const gone = () => {
+      if (this.child === c) this.child = null;
+      c.answer(null);
+    };
+    p.on('error', gone);
+    p.on('exit', gone);
+    p.stdin.on('error', () => {}); // it died: 'exit' says so
+    readline.createInterface({ input: p.stdout }).on('line', (line) => {
+      try {
+        c.answer(JSON.parse(line));
+      } catch {}
+    });
+    return c;
+  }
+
+  /** Never rejects. */
+  async #one(appDir) {
+    const t0 = Date.now();
+    let c;
+    let timer;
+    let late = false;
+    let r = null;
+    try {
+      c = this.child ??= this.#start();
+      r = await new Promise((resolve) => {
+        c.answer = resolve;
+        timer = setTimeout(() => {
+          late = true;
+          c.p.kill('SIGKILL');
+        }, this.timeoutMs);
+        c.p.stdin.write(JSON.stringify(appDir) + '\n');
+      });
+    } catch {}
+    clearTimeout(timer);
+    if (late && !r) return { error: 'check process gave no result' };
+    if (!r) return this.closed ? { error: 'stopped' } : staticChecks(appDir, { entry: this.entry });
+    const { rss, ...rest } = r;
+    c.first ||= rss;
+    if (rss > c.first * GROWTH) this.#end();
+    return { ...rest, wallMs: Date.now() - t0 };
+  }
+
+  #end() {
+    this.child?.p.kill('SIGKILL');
+    this.child = null;
+  }
+
+  close() {
+    this.closed = true;
+    this.#end();
   }
 }
 

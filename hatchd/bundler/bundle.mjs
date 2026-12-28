@@ -3,11 +3,13 @@
 // body. Host-supplied modules (externals.json) stay as require() calls. Files
 // that use worklets or Reanimated hooks also go through Babel with the
 // react-native-worklets plugin, at the same version the host runs.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { keepPlacePlugin } from './keepPlace.mjs';
 import { OUTSIDE, folder, readInside, realInside, written } from './inside.mjs';
 // Babel and its plugins load at the first build, not when hatchd starts: they
 // were most of hatchd's own module loading (Mac, 2026-12-10, median of 12
@@ -257,17 +259,20 @@ export async function bundleApp(appDir, { minify = false, verify, banner, dryRun
     inputSourceMap: false,
     sourceType: 'script',
     compact: minify,
-    plugins: [blockScopingPlugin],
+    // First the names that let a new version come in under a screen that is showing (keepPlace.mjs).
+    plugins: [keepPlacePlugin, blockScopingPlugin],
   });
-  // `banner` (one comment line) lets the host tell hatchd which build it rendered.
-  const code = banner ? `${banner}\n${lowered.code}` : lowered.code;
+  // The app's own worker (app.json "worker"), for Hatch's Bare process.
+  const worker = manifest.worker ? await buildWorker(appDir, manifest.worker, { cwd, minify }) : null;
+  // `banner` (one comment line) lets the host tell hatchd which build it rendered. The
+  // worker's hash tells it when the running worker is of an older build.
+  const mark = worker ? `// hatch-worker ${crypto.createHash('sha1').update(worker).digest('hex').slice(0, 12)}\n` : '';
+  const code = `${banner ? `${banner}\n` : ''}${mark}${lowered.code}`;
   // Optional check before anything is written (hatchd's smoke check).
   if (verify) {
     const v = await verify(code);
     if (v && !v.ok) throw new Error(v.error);
   }
-  // The app's own worker (app.json "worker"), for Hatch's Bare process.
-  const worker = manifest.worker ? await buildWorker(appDir, manifest.worker, { cwd, minify }) : null;
   // dryRun (Claude's hatch check tool): build and check, but write nothing, so nothing goes live.
   if (dryRun) return { ms: Date.now() - t0, bytes: Buffer.byteLength(code), workletFiles: stats.workletFiles, workerBytes: worker ? Buffer.byteLength(worker) : 0 };
   const distDir = path.join(appDir, 'dist');

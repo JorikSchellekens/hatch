@@ -40,6 +40,15 @@ which the Play Store does not allow.
 - **Ask in the bar:** typed or held to talk. The app appears on your home screen.
 - **Change by asking:** every change is a card in Changes with a picture and a
   short line. Go back to any earlier version, or remove one change.
+- **Change an Android app (experimental):** hold an installed app's icon, tap
+  **Edit a copy**, and describe the change. Hatch decodes the app on your
+  phone, Claude makes the edits, and Hatch builds a personal copy signed with
+  a key only your phone has. The copy takes the app's place in the drawer,
+  on home and in search, with a Hatch dot; **Back to the original** undoes
+  it. With the **Hatch bubble** on (Home settings), a small bubble sits over
+  any app Hatch may change: tap it and say what should change. Hatch shows any new permission or component before it builds,
+  and refuses banking and payment apps and apps that check for copies.
+  You can also say "Edit Notes to add folders" in the Hatch bar.
 - **The home screen is an app too:** reshape it, and Hatch's own bar, by asking.
 - **Actions:** "add a glass" from the bar, without opening the app, with Undo.
 - **Automations:** "every day at 9, tell me how many glasses I've had".

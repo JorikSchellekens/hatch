@@ -18,12 +18,17 @@ import java.io.OutputStream
  * assets/bare/hatch-bare.bundle, copied once per APK into code_cache.
  *
  * The wire is packages/bare/src/frames.js: JSON lines, and binary frames
- * {"bin":1,"n":N,...}\n followed by N bytes. stderr goes to the job's log.
+ * {"bin":1,"n":N,...}\n followed by N bytes. A long JSON message travels as binary
+ * frames with j: 1 (more follows) and j: 2 (the last part). stderr goes to the job's log.
  */
 object BareHost {
   private const val TAG = "HatchBare"
   const val MAX_LINE = 1024 * 1024
   const val MAX_BIN = 16 * 1024 * 1024
+  const val MAX_MESSAGE = 32 * 1024 * 1024
+  private const val PART = 512 * 1024
+
+  class TooBigException : IllegalArgumentException("That is too big to send at once")
 
   fun available(context: Context): Boolean =
     File(context.applicationInfo.nativeLibraryDir, "libbare.so").exists() && hasAsset(context)
@@ -69,9 +74,26 @@ object BareHost {
     @Volatile var exited = false
       internal set
 
-    fun sendJson(obj: JSONObject) = write((obj.toString() + "\n").toByteArray())
+    fun sendJson(obj: JSONObject) {
+      val b = (obj.toString() + "\n").toByteArray()
+      if (b.size <= PART) return write(b)
+      val n = b.size - 1
+      if (n > MAX_MESSAGE) throw TooBigException()
+      synchronized(stdin) {
+        var at = 0
+        while (at < n) {
+          val len = minOf(PART, n - at)
+          val last = at + len == n
+          stdin.write("{\"bin\":1,\"n\":$len,\"j\":${if (last) 2 else 1}}\n".toByteArray())
+          stdin.write(b, at, len)
+          at += len
+        }
+        stdin.flush()
+      }
+    }
 
     fun sendBin(meta: JSONObject, bytes: ByteArray) {
+      if (bytes.size > MAX_BIN) throw TooBigException()
       meta.put("bin", 1).put("n", bytes.size)
       val head = (meta.toString() + "\n").toByteArray()
       synchronized(stdin) {
@@ -125,7 +147,11 @@ object BareHost {
     }
     val process = pb.start()
     val proc = Proc(key, process, process.outputStream)
-    Thread({ readFrames(process.inputStream, listener) }, "bare-out-$key").start()
+    Thread({
+      // Reading failed, so nothing it says is heard from here on: end it, so that
+      // onExit tells who is waiting and it starts again.
+      if (!readFrames(process.inputStream, listener)) process.destroyForcibly()
+    }, "bare-out-$key").start()
     Thread({
       process.errorStream.bufferedReader().forEachLine { line ->
         runCatching { listener.onStderr(line) }
@@ -144,12 +170,24 @@ object BareHost {
     return proc
   }
 
-  private fun readFrames(input: InputStream, listener: Listener) {
+  /** Reads until the process ends (true), or until something cannot be read on (false). */
+  private fun readFrames(input: InputStream, listener: Listener): Boolean {
     val buf = ByteArray(64 * 1024)
     val line = ByteArrayOutputStream()
     var want: JSONObject? = null
     var bin: ByteArrayOutputStream? = null
     var need = 0
+    val long = ByteArrayOutputStream() // a long JSON message so far
+    fun json(bytes: ByteArrayOutputStream) {
+      // Throwable: text nested too deep is a StackOverflowError, and it must not end Hatch.
+      val obj = try {
+        JSONObject(bytes.toString(Charsets.UTF_8.name()))
+      } catch (e: Throwable) {
+        Log.w(TAG, "a message could not be read (${bytes.size()} bytes)")
+        return
+      }
+      runCatching { listener.onJson(obj) }
+    }
     try {
       while (true) {
         val n = input.read(buf)
@@ -165,8 +203,18 @@ object BareHost {
               val meta = want!!
               val bytes = bin!!.toByteArray()
               want = null
-              runCatching { listener.onBin(meta, bytes) }
               bin = null
+              when (meta.optInt("j", 0)) {
+                0 -> runCatching { listener.onBin(meta, bytes) }
+                else -> {
+                  if (long.size() + bytes.size > MAX_MESSAGE) throw IllegalStateException("message too big")
+                  long.write(bytes)
+                  if (meta.optInt("j") == 2) {
+                    json(long)
+                    long.reset()
+                  }
+                }
+              }
             }
             continue
           }
@@ -178,8 +226,8 @@ object BareHost {
             if (text.isBlank()) continue
             val obj = try {
               JSONObject(text)
-            } catch (e: Exception) {
-              Log.w(TAG, "bad frame line: ${text.take(200)}")
+            } catch (e: Throwable) {
+              Log.w(TAG, "a line could not be read (${text.length} characters)")
               continue
             }
             if (obj.optInt("bin", 0) == 1) {
@@ -201,8 +249,10 @@ object BareHost {
           }
         }
       }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
       Log.w(TAG, "frames stopped: ${e.message}")
+      return false
     }
+    return true
   }
 }

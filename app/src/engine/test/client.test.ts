@@ -60,7 +60,8 @@ beforeEach(() => {
 test('a 4001 close hands the token to the Termux hatchd at once, at most every 10 s', async () => {
   engineKind = 'termux';
   client.connect();
-  expect(calls).toEqual(['termux:false']); // engine started on first connect
+  // Started on first connect; the native side also looks whether to try the built-in engine again.
+  expect(calls).toEqual(['termux:false', 'v2:start']);
   calls.length = 0;
   sockets.at(-1)!.close(4001);
   expect(calls).toEqual(['termux:true']); // start.sh --token: stores it, restarts hatchd
@@ -95,6 +96,17 @@ test('coming to the foreground or the engine turning ready connects at once and 
   statusListener!({ phase: 'ready' });
   expect(sockets.length).toBe(before + 2);
   expect(client.getState().down).toBe(false);
+});
+
+test('the built-in engine tried again and gave up: the Termux hatchd is started at once', () => {
+  engineKind = 'v2';
+  statusListener!({ engine: 'v2', phase: 'starting' });
+  calls.length = 0;
+  engineKind = 'termux';
+  statusListener!({ engine: 'termux', phase: 'failed' });
+  statusListener!({ engine: 'termux', phase: 'failed' });
+  expect(calls).toEqual(['termux:false']);
+  engineKind = 'v2';
 });
 
 test('an action from hatchd runs here: Working, then Done with the result line, Undo, and the result back (SPEC 6.8)', async () => {
@@ -441,4 +453,31 @@ test('a turn in one app re-renders only the bars that show it', async () => {
   expect(notified).toBe(44);
   // notes shows the turn: every step. home and chores: only the two appStatus changes (away line).
   expect(renders).toEqual({ home: 2, notes: 44, chores: 2 });
+});
+
+test('a turn that asks: the question shows, the answer goes out, and a missed answer is caught up on reconnect', () => {
+  client.connectNow();
+  const s = sockets.at(-1)!;
+  s.readyState = 1;
+  s.onopen?.();
+  const hear = (m: object) => s.onmessage?.({ data: JSON.stringify(m) });
+  hear({ type: 'hello', ok: true, version: client.HATCHD_VERSION, boot: 'b1', turns: [] });
+  const id = client.ask('add a log button', 'water');
+  const turn = () => client.getState().turns.find((t) => t.requestId === id)!;
+  const choose = { ask: `${id}:1`, question: 'Also change Home?', options: [{ pick: 'yes', label: 'Yes' }, { pick: 'no', label: 'No' }] };
+  hear({ type: 'choose', requestId: id, appId: 'water', ...choose });
+  expect(turn()).toMatchObject({ phase: 'choosing', choose });
+  client.answer(turn(), 'yes');
+  expect(JSON.parse(s.sent.at(-1)!)).toEqual({ type: 'answer', requestId: id, ask: choose.ask, pick: 'yes' });
+  hear({ type: 'chosen', requestId: id, ask: choose.ask, pick: 'yes' });
+  expect(turn()).toMatchObject({ phase: 'working', choose: null });
+  // Asked again while this window was away, then answered while it was away.
+  hear({ type: 'hello', ok: true, version: client.HATCHD_VERSION, boot: 'b1', turns: [{ requestId: id, appId: 'water', choose }] });
+  expect(turn().phase).toBe('choosing');
+  hear({ type: 'hello', ok: true, version: client.HATCHD_VERSION, boot: 'b1', turns: [{ requestId: id, appId: 'water' }] });
+  expect(turn().phase).toBe('working');
+  // The engine restarted while it asked: the turn is over.
+  hear({ type: 'choose', requestId: id, appId: 'water', ...choose });
+  hear({ type: 'hello', ok: true, version: client.HATCHD_VERSION, boot: 'b2', turns: [], ended: [{ requestId: id, appId: 'water', commit: null }] });
+  expect(turn()).toMatchObject({ phase: 'done', stopped: true });
 });

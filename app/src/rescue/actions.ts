@@ -57,10 +57,11 @@ function freshHome() {
 export type LastChange = { message: string; target: string };
 
 /** Home's newest change and the commit before it (what Undo goes back to), or null. */
-export async function lastHomeChange(): Promise<LastChange | null> {
-  if (!(await engineReady())) return null;
+export async function lastHomeChange(): Promise<LastChange | null | 'unknown'> {
+  if (!(await engineReady())) return 'unknown';
   const items = await engine.history(HOME);
-  if (!items || items.length < 2) return null;
+  if (!items) return 'unknown';
+  if (items.length < 2) return null;
   return { message: items[0].summary || items[0].message, target: items[1].commit };
 }
 

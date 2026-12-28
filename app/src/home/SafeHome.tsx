@@ -81,6 +81,8 @@ export default function SafeHome({ reason, error, actions, hasAccess }: { reason
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.md }}>
           {actions.undoTo ? <Button title={S.safeUndo} variant="filled" disabled={actions.busy} onPress={actions.undo} /> : null}
           <Button title={S.safeFix} variant={actions.undoTo ? 'tonal' : 'filled'} disabled={actions.busy} onPress={() => actions.fix(error)} />
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginLeft: -t.space.md }}>
           <Button title={S.safeReset} variant="text" disabled={actions.busy} onPress={() => setConfirmReset(true)} />
           <Button title={S.safeRescue} variant="text" onPress={actions.rescue} />
         </View>

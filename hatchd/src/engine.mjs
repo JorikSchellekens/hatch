@@ -6,12 +6,13 @@ import path from 'node:path';
 import { bundleApp } from '../bundler/bundle.mjs';
 import { readInside } from '../bundler/inside.mjs';
 import { config } from './config.mjs';
-import { WarmPool } from './claude.mjs';
+import { realSpelling, WarmPool } from './claude.mjs';
 import * as apps from './apps.mjs';
 import { grantsNote } from './grants.mjs';
 import * as git from './git.mjs';
+import * as journal from './journal.mjs';
 import { smokeCheck } from './smoke.mjs';
-import { failureLine, staticChecks } from './checks.mjs';
+import { Checker, failureLine, staticChecks } from './checks.mjs';
 import { checkHandles } from './handles.mjs';
 import { SelfTester, TEST_RUN_BLOCKED, keepPictures, realErrors, appLog, describeReport } from './selftest.mjs';
 import { summarizeChange } from './summary.mjs';
@@ -24,6 +25,11 @@ import * as rules from './rules.mjs';
 import { ruleAsk, notificationsBlock } from './ruleAsk.mjs';
 import { expiryProblem } from './expiry.mjs';
 import { addOwn, idTaken, isReceived } from './received.mjs';
+import * as scope from './scope.mjs';
+import { shippedVersion } from './defaults.mjs';
+import * as upstream from './upstream.mjs';
+import { changeLines, cleanPreference, PREFERENCES, PREFERENCES_PER_TURN, readPreferences } from './preferences.mjs';
+import { TOOL_PREFIX } from './turnTools.mjs';
 
 /** Fix rounds after failed checks, per turn (SPEC 4.4). */
 export const MAX_FIX_ROUNDS = 2;
@@ -37,6 +43,12 @@ export const MAX_FIX_ROUNDS = 2;
  * HATCH_REVIEW: "new" (default: new apps only), "all" (every change), "off".
  */
 export const REVIEW_MAX_MS = Number(process.env.HATCH_REVIEW_MAX_MS || 150000);
+/** How long a question in the bar (change_part, scope.mjs) waits before the turn goes on without it. */
+export const ASK_MAX_MS = Number(process.env.HATCH_ASK_MAX_MS || 5 * 60 * 1000);
+/** Times one turn may go on after questions, so a fooled Claude cannot keep asking. */
+const MAX_ASKS = 3;
+const LAYOUT = 'home/layout.json'; // the person's arrangement, saved as they drag, whatever turn runs
+
 /** The one Claude turn that resolves a Hatch update's merge conflicts (resolveUpdate). */
 export const MERGE_MAX_MS = Number(process.env.HATCH_MERGE_MAX_MS || 180000);
 const REVIEW = ['new', 'all', 'off'].includes(process.env.HATCH_REVIEW) ? process.env.HATCH_REVIEW : 'new';
@@ -58,7 +70,7 @@ const PREMIUM =
   `Make it premium: a finished, beautiful app someone would pay for, not a stack of stock cards. ` +
   `Decide the product and its one signature interaction or drawing at once (no weighing options), ` +
   `then build it with "Design: premium by default" in CLAUDE.md and check it against the premium checklist and the Avoid list before you finish.`;
-const HATCH_NOTE = (taken) =>
+const HATCH_NOTE = (taken, open) =>
   `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
   `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
   `Change nothing. You may read any of their apps (../<id>/: code and NOTES.md). How much they use each app: ../<id>/.hatch/usage.json, ` +
@@ -71,8 +83,8 @@ const HATCH_NOTE = (taken) =>
   `Write app.json first ({"id", "name", "icon", "color", "entry": "index.tsx", "origin": "local"}), then icon.svg (the app's logo, modern style: see "The logo" in CLAUDE.md), then index.tsx, then NOTES.md with the Product block. ` +
   `${PREMIUM} Do not add it to home yourself: Hatch shows the new app.\n` +
   `- The home screen (layout, dock, icons, widgets, the drawer): change this folder (see CLAUDE.md). Hatch's bar or sheets: ui.json here ("Hatch's own look"). ` +
-  `How every app looks: ../../theme.json ("Changing how everything looks").\n` +
-  `- One of their apps: change it in ../<id>/. Something that should happen on its own (a reminder, at a time, when something happens): ` +
+  `How every app looks: the set_look tool ("Changing how everything looks"). A general preference of theirs: the remember tool.\n` +
+  `- One of their apps: change it in ../<id>/. Open to you in this turn: ${open}. For any other, call change_part first ("Changing other apps"). Something that should happen on its own (a reminder, at a time, when something happens): ` +
   `a rule in the rules.json of the app it belongs to ("Rules" in CLAUDE.md). Removing an app: the REMOVE APP: line ("Removing apps").\n` +
   `- To go to or see one of their apps: end with one line "OPEN APP: <app id>" and Hatch opens it; never tell them to tap it.\n` +
   `When you changed something, end with one line "SUMMARY: <what changed, under 8 plain words>".`;
@@ -118,7 +130,8 @@ function appSource(appId) {
 export class Engine {
   constructor(emit) {
     this.emit = emit; // (msg) => void, broadcasts to clients
-    this.pool = new WarmPool();
+    this.pool = new WarmPool({ busy: () => this.busyApps() });
+    this.homeNext = null; // the session a warm home process waits in (warm)
     this.appQueues = new Map(); // appId -> tail promise
     this.startupHold = null; // holdTurnsUntil
     this.reserved = new Set(); // new app ids picked but not on disk yet
@@ -127,6 +140,7 @@ export class Engine {
     this.turns = new Map(); // requestId -> turn state
     this.open = new Map(); // appId -> watcher
     this.renderWaits = new Map(); // appId -> resolve
+    this.heldBuilds = new Map(); // appId -> {id, seq, since}: built and checked, waiting on the phone for a calm moment
     this.limitedUntil = 0;
     // Every bundle hatchd writes starts with "// hatch-bundle <seq>"; the host
     // sends that seq back with its render report, so a late report about an
@@ -169,16 +183,29 @@ export class Engine {
 
   async #noteStart(turn) {
     if (!this.inflightFile) return;
-    const head = await git.lastCommit(turn.appId).catch(() => null);
-    this.#writeInflight([...this.#readInflight().filter((e) => e.requestId !== turn.requestId), { requestId: turn.requestId, appId: turn.appId, text: turn.text, head, isNew: !!turn.isNew, auto: !!turn.auto, t: Date.now() }]);
+    this.#writeInflight([
+      ...this.#readInflight().filter((e) => e.requestId !== turn.requestId),
+      { requestId: turn.requestId, appId: turn.appId, text: turn.text, isNew: !!turn.isNew, auto: !!turn.auto, t: Date.now(), before: {}, made: [] },
+    ]);
   }
 
-  /** What every app shares, as it was before this turn, so a restart can put it back too. */
-  #noteShared(turn) {
-    if (isReceived(turn.appId)) return;
-    const was = turn.before.get('PREFERENCES.md');
-    const shared = { theme: turn.themeBefore, preferences: was ? String(was) : was };
-    this.#writeInflight(this.#readInflight().map((e) => (e.requestId === turn.requestId ? { ...e, shared } : e)));
+  #noteMore(turn, change) {
+    if (!this.inflightFile) return;
+    this.#writeInflight(this.#readInflight().map((e) => (e.requestId === turn.requestId ? change(e) : e)));
+  }
+
+  /**
+   * What was uncommitted in a part the turn may write, as it was before the turn could: a
+   * restart puts the part back to exactly that (a home layout, an app someone sent that
+   * never was committed), not to the last commit.
+   */
+  #noteBefore(turn, ids) {
+    const before = {};
+    for (const id of ids) {
+      before[id] = { worked: turn.existed.has(id) && (id !== turn.appId || !!turn.worked), files: {} };
+      for (const [f, data] of turn.before) if (f.startsWith(`${id}/`)) before[id].files[f] = data === null ? null : data.toString('base64');
+    }
+    this.#noteMore(turn, (e) => ({ ...e, before: { ...e.before, ...before } }));
   }
 
   #noteEnd(turn) {
@@ -190,31 +217,39 @@ export class Engine {
   /**
    * At start, before any client connects: a turn that was running when hatchd
    * stopped (killed, Hatch updated, phone restarted) never finished its
-   * checks. If it had committed, the change stands (Undo works as usual);
-   * otherwise its half-written files are thrown away and the app is rebuilt
-   * from its last good version, as Stop does. The chat says it stopped.
-   * Returns [{requestId, appId, commit, removed}].
+   * checks. If it had landed (its commit carries its request id), the change
+   * stands (Undo works as usual); otherwise every part it could write goes back
+   * to how it was before the turn, and is built again, as Stop does. The chat
+   * says it stopped. Returns [{requestId, appId, commit, removed}].
    */
   async recoverInterrupted() {
     const list = this.#readInflight();
     const ended = [];
     for (const e of list) {
       try {
-        const head = await git.lastCommit(e.appId).catch(() => null);
-        if (head && head !== e.head) {
-          ended.push({ requestId: e.requestId, appId: e.appId, commit: head, removed: false });
+        const commit = await git.landed(e.requestId);
+        if (commit) {
+          ended.push({ requestId: e.requestId, appId: e.appId, commit, removed: false });
+          journal.note({ kind: 'turn', app: e.appId, id: e.requestId, outcome: 'done', commit, restarted: true });
           continue;
         }
-        // What every app shares goes back with it (theme.json, PREFERENCES.md).
-        if (e.shared) {
-          this.#putThemeBack({ themeBefore: e.shared.theme });
-          await git.revertFile('PREFERENCES.md', new Map(e.shared.preferences === undefined ? [] : [['PREFERENCES.md', e.shared.preferences]]));
+        const layoutKept = e.wroteLayout ? [] : [LAYOUT];
+        let removed = false;
+        for (const [id, was] of Object.entries(e.before ?? {})) {
+          if (!apps.ID_RE.test(id)) continue;
+          const files = new Map(Object.entries(was.files ?? {}).map(([f, d]) => [f, d === null ? null : Buffer.from(d, 'base64')]));
+          if (was.worked) await git.revertToDirty(id, files, true, layoutKept);
+          else if (await this.#discard(id)) removed ||= id === e.appId;
+          if (apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
         }
-        const removed = await this.#discard(e.appId).catch(() => false);
-        if (!removed && apps.hasEntry(e.appId)) await this.#bundle(e.appId).catch(() => {});
+        // Folders the turn started for new apps, which never landed.
+        for (const id of e.made ?? []) if (apps.ID_RE.test(id) && !idTaken(id) && !(await git.hasCommits(id))) await this.#discard(id);
         if (!removed) apps.appendChat(e.appId, { role: 'stopped', requestId: e.requestId, interrupted: true });
         ended.push({ requestId: e.requestId, appId: e.appId, commit: null, removed });
-      } catch {}
+        journal.note({ kind: 'turn', app: e.appId, id: e.requestId, outcome: 'failed', code: 'restarted', reason: 'Hatch restarted in the middle of it; everything it had changed is back' });
+      } catch (err) {
+        journal.note({ kind: 'turn', app: e.appId, id: e.requestId, outcome: 'failed', code: 'not-put-back', reason: `Hatch restarted in the middle of it, and putting it back failed: ${failureLine(err?.message || err)}` });
+      }
     }
     this.#writeInflight([]);
     this.ended = ended;
@@ -254,16 +289,11 @@ export class Engine {
     if (next) next();
   }
 
-  /** Runs `job` after earlier turns for the same app; at most maxWorking at once. */
   /** Runs job after any turn on appId, without a working slot or a bar message (built-in app updates). */
   queued(appId, job) {
     const prev = this.appQueues.get(appId) || Promise.resolve();
     const run = prev.catch(() => {}).then(job);
-    const tail = run.catch(() => {});
-    this.appQueues.set(appId, tail);
-    tail.then(() => {
-      if (this.appQueues.get(appId) === tail) this.appQueues.delete(appId);
-    });
+    this.#hold(appId, run);
     return run;
   }
 
@@ -283,30 +313,33 @@ export class Engine {
     return hold;
   }
 
-  #enqueue(appId, requestId, job) {
+  /** `ids`: every part the job writes. It waits for all of them and holds all of them, taken in one step, so two jobs never wait for each other. */
+  #enqueue(ids, requestId, job) {
     if (this.startupHold) {
       this.emit({ type: 'tool', requestId, summary: S.queued, queued: true });
-      return this.startupHold.then(() => this.#enqueue(appId, requestId, job));
+      return this.startupHold.then(() => this.#enqueue(ids, requestId, job));
     }
-    const prev = this.appQueues.get(appId) || Promise.resolve();
-    const busy = this.appQueues.has(appId);
-    if (busy) this.emit({ type: 'tool', requestId, summary: S.queued, queued: true });
-    const run = prev
-      .catch(() => {})
-      .then(async () => {
-        await this.#slot(requestId);
-        try {
-          return await job();
-        } finally {
-          this.#release();
-        }
-      });
-    const tail = run.catch(() => {});
-    this.appQueues.set(appId, tail);
-    tail.then(() => {
-      if (this.appQueues.get(appId) === tail) this.appQueues.delete(appId);
+    const before = ids.map((id) => this.appQueues.get(id)).filter(Boolean);
+    if (before.length) this.emit({ type: 'tool', requestId, summary: S.queued, queued: true });
+    const run = Promise.allSettled(before).then(async () => {
+      await this.#slot(requestId);
+      try {
+        return await job();
+      } finally {
+        this.#release();
+      }
     });
+    for (const id of ids) this.#hold(id, run);
     return run;
+  }
+
+  /** Later work on a part waits for `run`. */
+  #hold(id, run) {
+    const tail = Promise.resolve(run).catch(() => {});
+    this.appQueues.set(id, tail);
+    tail.then(() => {
+      if (this.appQueues.get(id) === tail) this.appQueues.delete(id);
+    });
   }
 
   // ---- prompts --------------------------------------------------------
@@ -354,12 +387,10 @@ export class Engine {
    */
   async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid }, reply = this.emit) {
     text = String(text || '').trim();
-    if (!text) return this.emit({ type: 'error', requestId, message: S.couldntReach });
-    if (Date.now() < this.limitedUntil) {
-      return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
-    }
-    // pick: what the person chose themselves ('new': an old client's choice row; History's Remove sends 'app').
-    let target = pick === 'home' || appId == null ? 'home' : appId;
+    if (!text) return this.#error({ requestId, code: 'bad-request', reason: 'the request had no words' });
+    if (Date.now() < this.limitedUntil) return this.#noUsage(requestId, appId ?? 'home');
+    // pick: what the person chose themselves ('new': the launcher's make(); History's Remove sends 'app').
+    let target = appId == null ? 'home' : appId;
     let isNew = false;
     let name = null;
     if (pick === 'new') {
@@ -368,7 +399,7 @@ export class Engine {
       target = apps.newAppId(name, (id) => this.reserved.has(id));
       this.reserved.add(target);
     } else if (!apps.ID_RE.test(target) || (!apps.isApp(target) && target !== 'home')) {
-      return this.emit({ type: 'error', requestId, message: S.couldntReach });
+      return this.#error({ requestId, code: 'no-app', reason: 'that app is not on this phone' });
     }
     const hatch = target === 'home' && !isNew;
     // Neutral until the agent shows what it is doing; a reply in a conversation stays a chat.
@@ -378,12 +409,12 @@ export class Engine {
     // the Hatch agent); a reply typed in the conversation continues it. Not while home is busy.
     if (hatch && wanted !== 'chat' && ![...this.turns.values()].some((x) => x.appId === 'home')) {
       apps.appendChat('home', { role: 'newConversation' });
-      apps.newConversation('home');
+      apps.newConversation('home', this.#homeWaits() ? this.homeNext : undefined);
+      this.homeNext = null;
     }
     // sid: a reply in an earlier conversation continues that conversation's Claude session (#runTurnNoted).
     const cont = !isNew && apps.SESSION_RE.test(String(sid)) ? sid : null;
     const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], pointed: pointedAt(pointTarget), status: startLine };
-    this.turns.set(requestId, turn);
     this.emit({
       type: 'started',
       requestId,
@@ -401,7 +432,46 @@ export class Engine {
       this.reserved.delete(target);
       this.emit({ type: 'appCreated', requestId, appId: target, name });
     }
-    return this.#enqueue(target, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    // The parts they named are this turn's too: it waits for a turn already on one of them.
+    turn.named = scope.startingScope({ appId: target, text }).named;
+    return this.#start(turn, [target, ...turn.named]);
+  }
+
+  /** Every turn starts here: in line behind what its parts are busy with, its time kept from now, and one journal line when it ends. */
+  async #start(turn, ids = [turn.appId]) {
+    const { requestId, appId } = turn;
+    this.turns.set(requestId, turn);
+    turn.clock = new journal.Phases('queue');
+    try {
+      return await this.#enqueue(ids, requestId, () => this.#runTurn(turn));
+    } finally {
+      this.turns.delete(requestId);
+      const { outcome = { outcome: 'failed', code: 'engine', reason: 'the request ended without a result' } } = turn;
+      journal.note({
+        kind: turn.afterUpdate ? 'update' : turn.landAs === 'rule' ? 'rule' : 'turn',
+        app: appId,
+        id: requestId,
+        ...(turn.landAs ? { as: turn.landAs } : null),
+        ...outcome,
+        ...(turn.rounds ? { rounds: turn.rounds } : null),
+        ...(turn.reviewed ? { reviewed: turn.reviewed } : null),
+        ...(turn.held?.size ? { held: [...turn.held] } : null),
+        ...(turn.warm != null ? { warm: turn.warm } : null),
+        ...(turn.model ? { model: turn.model } : null),
+        ...turn.clock.result(),
+      });
+    }
+  }
+
+  /** {type:"error"}: always with a code and a reason (journal.why), which the phone, the log and the tests read. */
+  #error({ code, reason, ...msg }) {
+    this.emit({ type: 'error', message: S.couldntReach, ...msg, ...journal.why(code, reason, 'an error message') });
+  }
+
+  /** Nothing can start now: out of usage until resetsAt. */
+  #noUsage(requestId, appId) {
+    journal.note({ kind: 'turn', app: appId, id: requestId, outcome: 'waiting', code: 'usage-limit', reason: 'the Claude plan is used up for now' });
+    return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
   }
 
   /** The turn's first file write: it is changing something, so the bar shows it as a dispatch (Working, Done, Undo). */
@@ -420,7 +490,7 @@ export class Engine {
       );
     }
     const early = turn.auto || turn.style ? '' : EARLY_ASK;
-    if (turn.appId === 'home') return `${HATCH_NOTE(takenIds())}\n\nThe person said, on their home screen:\n\n${turn.text}${turn.pointed ?? ''}${early}`;
+    if (turn.appId === 'home') return `${HATCH_NOTE(takenIds(), openDirs(turn) || 'none')}\n\nThe person said, on their home screen:\n\n${turn.text}${turn.pointed ?? ''}${early}`;
     if (!apps.hasEntry(turn.appId)) {
       // An app whose first making never finished (e.g. the engine stopped):
       // there is no code yet, so "fix it" alone gives Claude nothing to fix.
@@ -430,7 +500,9 @@ export class Engine {
         `Make it now in this folder: app.json (name, icon, color), then index.tsx, then NOTES.md. The person asked:\n\n${turn.text}${turn.pointed ?? ''}`
       );
     }
-    return turn.text + (turn.pointed ?? '') + grantsNote(apps.appDir(turn.appId)) + (turn.auto ? '' : ANSWER_NOTE) + SUMMARY_ASK + early;
+    const named = openDirs(turn);
+    const open = named ? `\n\n(Hatch note: in this turn you may also change ${named}. Any other app: change_part first.)` : '';
+    return turn.text + (turn.pointed ?? '') + open + grantsNote(apps.appDir(turn.appId)) + (turn.auto ? '' : ANSWER_NOTE) + SUMMARY_ASK + early;
   }
 
   async #runTurn(turn) {
@@ -439,6 +511,7 @@ export class Engine {
       return await this.#runTurnNoted(turn);
     } finally {
       this.#noteEnd(turn);
+      for (const free of turn.ended ?? []) free();
     }
   }
 
@@ -456,23 +529,27 @@ export class Engine {
     else apps.session(appId); // the session exists before the request line, so the line carries its sid
     // auto: an overnight pass or a Hatch update; the main screen's conversations skip it.
     apps.appendChat(appId, { role: 'user', text: turn.text, requestId, ...(turn.auto ? { auto: true } : null) });
-    const t0 = Date.now();
+    turn.clock.enter('prepare');
     let answer = '';
     // What was uncommitted before Claude ran (home/layout.json, a received app's
     // files), so the turn's changes to other apps can be found and, if needed,
     // put back exactly (owner 2026-12-07: one request may change several apps).
     turn.before = await git.dirtyFiles().catch(() => new Map());
     turn.existed = appFolders();
+    turn.worked = !turn.isNew && apps.hasEntry(appId);
     turn.extras = [];
     turn.created = new Set();
-    // theme.json is outside the apps repo: a turn that edits it is checked and recorded by theme.mjs.
-    turn.themeBefore = turn.auto || isReceived(appId) ? undefined : readRaw(theme.themeFile());
-    this.#noteShared(turn);
+    // What this turn may change besides its own folder (scope.mjs).
+    turn.open = new Set(scope.startingScope({ appId, text: turn.text, asked: askedFor(turn) }).open);
+    turn.wrote = new Set(); // "<id>/<file>" of every write, as the CLI showed it
+    turn.remember = [];
+    turn.look = [];
+    this.#noteBefore(turn, [appId, ...turn.open]);
     // The rules before Claude ran: the Done card says what the new ones still need allowed.
     turn.rulesBefore = turn.auto ? null : rules.snapshot();
     try {
       // Every turn sees the apps' collections on the phone (SPEC 6.6).
-      answer = await this.#claudeTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId) + (turn.auto ? '' : rules.accessNote()));
+      answer = await this.#askedTurn(turn, turn.claudeText ?? this.#promptFor(turn) + dataContext(appId) + (turn.auto ? '' : rules.accessNote()));
       if (turn.cancelled) return this.#stopped(turn);
 
       // Apps the turn asked Hatch to remove (`REMOVE APP:` lines). This app
@@ -494,10 +571,12 @@ export class Engine {
         turn.fixed = true;
         this.emit({ type: 'fixing', requestId, appId, stage: check.stage, round: turn.rounds, detail: check.error.slice(0, 500) });
         this.#step(turn, { kind: 'fixed' });
-        await this.#claudeTurn(turn, this.#checksFailedPrompt(appId, check));
-        if (turn.cancelled) return this.#stopped(turn);
-        await this.#findExtras(turn);
-        check = await this.#checksAll(turn, { skipMain: skipMain() });
+        check = await turn.clock.during('fix', async () => {
+          await this.#askedTurn(turn, this.#checksFailedPrompt(appId, check));
+          if (turn.cancelled) return check;
+          await this.#findExtras(turn);
+          return this.#checksAll(turn, { skipMain: skipMain() });
+        });
       }
       if (turn.cancelled) return this.#stopped(turn);
       if (!check.ok && check.soft) {
@@ -513,28 +592,28 @@ export class Engine {
         // may already be on disk, and it must not stay there (SPEC 6.2).
         // Every other app the turn changed goes back with it (all or nothing).
         const createdGone = [...turn.created];
+        this.#dropHeld(turn);
         await this.#revertExtras(turn);
-        this.#putThemeBack(turn);
-        await this.#putPreferencesBack(turn);
-        const removed = await this.#discard(appId);
+        const removed = await this.#putOwnBack(turn);
         if (apps.hasEntry(appId)) await this.#bundle(appId).catch(() => {});
         // why: what the sheet says about it (checks failed: say it another way), and the bar's Try again.
         apps.appendChat(appId, { role: 'error', text: check.error, requestId, why: 'checks' });
         turn.result = { error: check.error };
-        this.emit({ type: 'error', requestId, appId, message: S.gaveUp, why: 'checks', detail: check.error, removed, auto: turn.auto || undefined, ...(createdGone.length ? { closeApps: createdGone } : {}) });
+        turn.outcome = { outcome: 'failed', code: `checks-${check.stage}`, reason: failureLine(check.error) };
+        this.#error({ requestId, appId, message: S.gaveUp, why: 'checks', code: turn.outcome.code, reason: turn.outcome.reason, detail: check.error, removed, auto: turn.auto || undefined, ...(createdGone.length ? { closeApps: createdGone } : {}) });
         return;
       }
 
       // The look-over: pictures of the screens, one review and fix pass (bounded).
       if (!turn.auto && !turn.cancelled && !removingSelf && (REVIEW === 'all' || (REVIEW === 'new' && turn.isNew)) && this.tester.available()) {
-        await this.#review(turn);
+        await turn.clock.during('review', () => this.#review(turn));
         if (turn.cancelled) return this.#stopped(turn);
       }
       // A new app the Hatch agent made on home gets the same look-over as one made by a new-app turn.
       if (!turn.auto && !turn.cancelled && REVIEW !== 'off' && this.tester.available()) {
         for (const id of turn.created) {
           const sub = turn.subs?.get(id);
-          if (sub) await this.#review(sub);
+          if (sub) await turn.clock.during('review', () => this.#review(sub));
           if (turn.cancelled) return this.#stopped(turn);
         }
       }
@@ -574,8 +653,6 @@ export class Engine {
       // An `OPEN APP:` line: the window that asked opens that app after Done (one of the owner's apps that is there and built).
       const openSaid = turn.auto ? null : openRequestIn(turn.allText ?? answer);
       answer = stripOpen(answer);
-      // The look of every app (theme.json), if the agent changed it: kept only as theme.mjs allows, with its own history.
-      const themeCommit = this.#landTheme(turn);
       // One commit for every app the turn changed: it shows in each app's
       // Changes, and one Undo or Go back takes all of them back (restore).
       // A change to yet another app after the checks (the look-over) was never checked: put it back.
@@ -600,13 +677,28 @@ export class Engine {
       // the owner had dragged, so it showed as a change with Undo and no conversation opened).
       // The turn's own folder goes in only when the turn changed it; then it takes along whatever
       // else was uncommitted there (an app copied in by hand), so Undo has all of it. Home's
-      // layout.json (saved as the owner drags, never committed with a turn) and PREFERENCES.md
-      // stay out when the turn left them as they were.
+      // layout.json (saved as the owner drags) goes in only when this turn wrote it.
       const ownChanged = turn.auto || turn.isNew || turn.mainChanged !== false || removed.some((r) => r.id === appId);
-      const leaveOut = git.unchangedSince(turn.before ?? new Map(), await git.dirtyFiles().catch(() => new Map())).filter((f) => f === 'home/layout.json' || f === 'PREFERENCES.md');
+      const leaveOut = turn.wrote.has(LAYOUT) ? [] : [LAYOUT];
+      // What every app shares lands here and not before, so a turn that fails or stops changes none of it.
+      const had = new Set((readPreferences() ?? '').split('\n'));
+      const remembered = turn.remember.filter((l) => !had.has(`- ${l}`));
+      changeLines({ add: remembered.map((l) => `- ${l}`) });
+      const themeCommit = turn.look.length ? theme.applyTheme(turn.look.reduce(theme.withChange, theme.readTheme()), turn.text) : null;
       // Hatch-From: whose session wrote it, so Forget everything can take back the PREFERENCES.md lines this app added.
-      message = `${message}${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-From: ${appId}`;
-      const commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), ...(isReceived(appId) ? [] : ['PREFERENCES.md'])], message, { leaveOut });
+      // Hatch-Look: the theme change that came with it, so one Undo takes both. Hatch-Request: it landed (recoverInterrupted).
+      message = `${message}${message.includes('\n\nHatch-') ? '\n' : '\n\n'}Hatch-From: ${appId}${themeCommit ? `\nHatch-Look: ${themeCommit}` : ''}\nHatch-Request: ${requestId}`;
+      let commit;
+      turn.clock.enter('commit');
+      try {
+        commit = await git.commitPaths([...(ownChanged ? [`${appId}/`] : []), ...extras.map((x) => `${x}/`), ...(remembered.length ? [PREFERENCES] : [])], message, { leaveOut });
+      } catch (e) {
+        changeLines({ remove: remembered.map((l) => `- ${l}`) });
+        if (themeCommit) theme.restoreTheme(`${themeCommit}^`);
+        throw Object.assign(e, { failed: 'commit' });
+      }
+      turn.clock.enter('prepare');
+      if (remembered.length) line ??= S.remembered(remembered);
       // The smoke check could not run on a build that goes live now: the change stays, and the person is told.
       const untested = !!commit && [...(ownChanged ? [appId] : []), ...extras].some((x) => this.untested.has(x) && !removed.some((r) => r.id === x));
       if (untested) this.#step(turn, { kind: 'untested' });
@@ -636,6 +728,7 @@ export class Engine {
         summarizeChange(appId, commit, turn.text).then((line) => line && this.emit({ type: 'summary', appId, commit, summary: line }));
       }
       turn.result = { commit, answer };
+      turn.outcome = { outcome: commit || themeCommit || removed.length ? 'done' : 'answered', ...(commit ? { commit } : null), ...(extras.length ? { with: extras } : null) };
       // Chat or dispatch, as the turn turned out: a change is a dispatch, only an answer a chat.
       const style = commit || themeCommit || removed.length || turn.style === 'dispatch' ? 'dispatch' : (turn.style ?? 'chat');
       const created = [...turn.created].filter((x) => extras.includes(x));
@@ -666,10 +759,10 @@ export class Engine {
         ...(allow.length ? { allow } : {}),
         ...(removed.length ? { removedApps: removed.map((r) => r.id) } : {}),
         ...(openApp ? { openApp } : {}),
-        ms: Date.now() - t0,
+        ...turn.clock.result(),
         rounds: turn.rounds,
         model: turn.model ?? null,
-        timing: turn.timing ?? null,
+        ...(turn.reviewed ? { reviewed: turn.reviewed } : {}),
         typeProblems: turn.typeProblems || 0,
         auto: turn.auto || undefined,
         ...(extras.length ? { apps: [appId, ...extras] } : {}),
@@ -677,13 +770,23 @@ export class Engine {
     } catch (e) {
       if (turn.cancelled) return this.#stopped(turn);
       await this.#findExtras(turn).catch(() => {});
+      this.#dropHeld(turn);
       await this.#revertExtras(turn).catch(() => {});
-      this.#putThemeBack(turn);
-      await this.#putPreferencesBack(turn);
+      // An app that worked goes back too, so a later turn starts from code that was checked. One
+      // still being made keeps what there is: Try again carries on with it.
+      if (turn.worked && turn.mainChanged) {
+        await this.#putOwnBack(turn).catch(() => {});
+        await this.#bundle(appId).catch(() => {});
+      }
       turn.result = { error: String(e?.message || e), needs: e?.needs };
       apps.appendChat(appId, { role: 'error', text: String(e?.message || e), requestId, why: e?.needs === 'login' || e?.needs === 'limit' ? e.needs : 'reach' });
-      if (e?.needs) return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
-      this.emit({ type: 'error', requestId, appId, message: S.couldntReach, why: 'reach', detail: String(e?.message || e) });
+      const reason = failureLine(e?.message || e);
+      if (e?.needs) {
+        turn.outcome = { outcome: 'waiting', code: e.needs === 'login' ? 'signed-out' : 'usage-limit', reason };
+        return this.emit({ type: 'needs', requestId, kind: e.needs, detail: e.detail || null });
+      }
+      turn.outcome = { outcome: 'failed', code: e?.failed ?? 'engine', reason };
+      this.#error({ requestId, appId, why: 'reach', code: turn.outcome.code, reason, detail: String(e?.message || e) });
     }
   }
 
@@ -702,20 +805,18 @@ export class Engine {
   /**
    * Which other app folders this turn changed (git status against the snapshot
    * taken before Claude ran), into turn.extras. Changes it may not keep are put
-   * back at once: any change by a turn for an app from someone else (it keeps
-   * its locks and changes only itself), changes to an app from someone else,
-   * to a folder that was not an app before the turn, or to an app another turn
-   * is changing right now.
+   * back at once: anything outside its own folder, the parts open to it
+   * (scope.mjs) and, on home, the new apps it started.
    */
   async #findExtras(turn) {
     if (!turn.before) return;
     const now = await git.dirtyFiles().catch(() => null);
     if (!now) return;
-    const changed = git.appsChangedBetween(turn.before, now);
+    // The person drags icons while a turn runs: only a turn that wrote the layout changed it.
+    const ours = (files) => (turn.wrote.has(LAYOUT) ? files : new Map([...files].filter(([f]) => f !== LAYOUT)));
+    const changed = git.appsChangedBetween(ours(turn.before), ours(now));
     turn.mainChanged = changed.has(turn.appId);
     changed.delete(turn.appId);
-    // An app from someone else changes only itself; so does an overnight pass (nobody asked for more).
-    const ownReceived = isReceived(turn.appId) || !!turn.auto;
     const busy = new Set();
     for (const t of this.turns.values()) {
       if (t === turn) continue;
@@ -723,32 +824,33 @@ export class Engine {
       for (const x of t.extras ?? []) busy.add(x);
     }
     const keep = [];
-    for (let id of [...changed].sort()) {
-      if (!apps.ID_RE.test(id) || (apps.RESERVED.has(id) && id !== 'home')) {
+    for (const id of [...changed].sort()) {
+      if (busy.has(id) && !turn.open.has(id)) continue; // another turn's work, not ours
+      if (!turn.existed.has(id)) {
+        // A folder that was not there: the turn's only when the turn wrote in it (an app someone sends can arrive meanwhile).
+        if (![...turn.wrote].some((f) => f.startsWith(`${id}/`))) continue;
+        // A new app the Hatch agent made on home (owner 2026-12-07): a new folder with an app.json.
+        const made = turn.hatch && askedFor(turn) && apps.ID_RE.test(id) && !apps.RESERVED.has(id) ? this.#adoptCreated(turn, id) : null;
+        if (made) keep.push(made);
         // Never an app, so in no commit and no Undo: it does not stay.
-        await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
+        else await git.revertToDirty(id, turn.before, false).catch(() => {});
         continue;
       }
-      if (busy.has(id)) continue; // another turn's work, not ours
-      // A new app the Hatch agent made on home (owner 2026-12-07): a new folder with an app.json.
-      if (turn.hatch && !turn.auto && !turn.existed?.has(id)) {
-        const made = this.#adoptCreated(turn, id);
-        if (made) {
-          keep.push(made);
-          continue;
-        }
-      }
-      const allowed = !ownReceived && turn.existed?.has(id) && apps.readManifest(id) != null && !isReceived(id);
-      if (!allowed) {
-        await git.revertToDirty(id, turn.before, turn.existed?.has(id)).catch(() => {});
-        appLog(turn.appId, `put back a change to "${id}": ${ownReceived ? 'this turn changes only its own app' : 'that app may not be changed from here'}`);
-        if (turn.existed?.has(id) && apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
+      if (!turn.open.has(id) || apps.readManifest(id) == null || isReceived(id)) {
+        await git.revertToDirty(id, turn.before, true, this.#notOurs(turn)).catch(() => {});
+        appLog(turn.appId, `put back a change to "${id}": this turn may not change it`);
+        if (apps.hasEntry(id)) await this.#bundle(id).catch(() => {});
         continue;
       }
       keep.push(id);
       this.#touching(turn, id);
     }
     turn.extras = keep;
+  }
+
+  /** Files under a part that changed without this turn writing them. */
+  #notOurs(turn) {
+    return turn.wrote?.has(LAYOUT) ? [] : [LAYOUT];
   }
 
   /**
@@ -796,7 +898,7 @@ export class Engine {
   async #revertExtras(turn) {
     for (const id of turn.extras ?? []) {
       const isNewOne = !!turn.created?.has(id);
-      await git.revertToDirty(id, turn.before, !isNewOne).catch(() => {});
+      await git.revertToDirty(id, turn.before, !isNewOne, this.#notOurs(turn)).catch(() => {});
       if (isNewOne) {
         turn.created.delete(id);
         this.pool.drop(id);
@@ -814,10 +916,10 @@ export class Engine {
 
   /**
    * The apps a turn's `REMOVE APP:` lines name, checked: {ok: [{id, name}], refused: [name]}.
-   * Allowed: this app, or another of the owner's own apps (never home, never an
-   * app from someone else unless the turn is in that app, never an app another
-   * turn is changing, never an overnight pass), and only an app with a commit,
-   * so Undo can bring it back.
+   * Allowed: this app, or another of the owner's own apps that the person named
+   * or says yes to now (never home, never an app from someone else unless the
+   * turn is in that app, never an app another turn is changing, never an
+   * overnight pass), and only an app with a commit, so Undo can bring it back.
    */
   async #removalsIn(turn, text) {
     const ok = [];
@@ -826,7 +928,8 @@ export class Engine {
       const id = this.#appNamed(said, turn.appId);
       const name = (id && apps.readManifest(id)?.name) || String(said).replace(/^["'`]+|["'`]+$/g, '').slice(0, 40);
       if (id && ok.some((r) => r.id === id)) continue;
-      if (id && (await this.#mayRemove(id, turn))) ok.push({ id, name });
+      const may = id && (await this.#mayRemove(id, turn));
+      if (may && (id === turn.appId || turn.open.has(id) || (await this.#askPerson(turn, S.askRemove(name))) === 'yes')) ok.push({ id, name });
       else refused.push(name);
     }
     return { ok, refused };
@@ -887,6 +990,7 @@ export class Engine {
       this.pool.drop(appId);
       apps.stashLeftovers(appId);
       appLog(appId, `removed from home${commit ? `, commit ${commit}` : ''}`);
+      journal.note({ kind: 'remove', app: appId, id: requestId, outcome: 'done', commit });
       this.emit({ type: 'appRemoved', requestId, appId, name, commit });
       return { ok: true, commit };
     });
@@ -898,20 +1002,19 @@ export class Engine {
    * {ok} or {ok:false, stage, error, soft, typeErrors, failedApps}.
    */
   async #checksAll(turn, { skipMain = false } = {}) {
-    const main = skipMain ? { ok: true } : await this.#checks(turn);
-    if (!turn.extras?.length) return main.ok ? main : { ...main, failedApps: [turn.appId] };
-    const results = [[turn.appId, main]];
-    for (const id of turn.extras) {
+    const parts = skipMain ? [] : [turn];
+    for (const id of turn.extras ?? []) {
       turn.subs ??= new Map();
       let sub = turn.subs.get(id);
       if (!sub) {
-        sub = { requestId: turn.requestId, appId: id, isNew: !!turn.created?.has(id), auto: turn.auto, steps: [], rounds: 0, firstBundle: false, final: false, parent: turn };
+        sub = { requestId: turn.requestId, appId: id, isNew: !!turn.created?.has(id), auto: turn.auto, steps: [], rounds: 0, firstBundle: false, final: false, parent: turn, clock: turn.clock };
         turn.subs.set(id, sub);
       }
       sub.rounds = turn.rounds;
       sub.selfTestTaps = turn.auto ? 0 : undefined;
-      results.push([id, await this.#checks(sub)]);
+      parts.push(sub);
     }
+    const results = await this.#checkTogether(turn, parts);
     const failed = results.filter(([, r]) => !r.ok);
     if (!failed.length) return { ok: true };
     const label = (id) => (id === turn.appId ? '' : `In ../${id} (${id === 'home' ? 'the home screen app' : `the app "${apps.readManifest(id)?.name ?? id}"`}), which this turn also changed:\n`);
@@ -923,6 +1026,48 @@ export class Engine {
       typeErrors: failed.reduce((n, [, r]) => n + (r.typeErrors || 0), 0),
       failedApps: failed.map(([id]) => id),
     };
+  }
+
+  /**
+   * One request, several parts: none of them is shown until every one of them is built and
+   * passed, and then one after the other, so what does not open keeps the next from being
+   * shown. One build at a time (memory on the phone). Resolves [[appId, result]].
+   */
+  async #checkTogether(turn, parts) {
+    const was = turn.clock.enter('checks');
+    let good = true;
+    let release;
+    const allJudged = new Promise((r) => (release = r));
+    let shown = Promise.resolve();
+    const runs = [];
+    for (const part of parts) {
+      const before = shown;
+      let judged;
+      const verdict = new Promise((r) => (judged = r));
+      const run = this.#check(part, async (ok) => {
+        good &&= ok;
+        judged();
+        await allJudged;
+        await before;
+        return good;
+      });
+      shown = run.then(
+        (r) => void (good &&= r.ok || !!r.soft),
+        () => void (good = false)
+      ).then(judged);
+      runs.push(run);
+      await verdict;
+    }
+    release();
+    try {
+      const ended = await Promise.allSettled(runs);
+      return ended.map((r, i) => {
+        if (r.status === 'rejected') throw r.reason;
+        return [parts[i].appId, r.value];
+      });
+    } finally {
+      turn.clock.enter(was);
+    }
   }
 
   /**
@@ -940,7 +1085,7 @@ export class Engine {
     const testMs = Date.now() - t0;
     if (!test || test.skipped || !(test.shots || []).some((s) => s.file)) {
       appLog(appId, `look-over skipped: no pictures (${testMs} ms)`);
-      turn.timing = { ...(turn.timing || {}), reviewMs: Date.now() - t0, reviewTestMs: testMs, reviewed: false };
+      (turn.parent ?? turn).reviewed = 'skipped (no pictures)';
       return;
     }
     turn.lastTest = test;
@@ -956,7 +1101,7 @@ export class Engine {
         `\nRead every picture. Check them against "The premium checklist" and the Avoid list in CLAUDE.md. Then fix the three most visible problems ` +
         `(a missing or timid signature, generic stock widgets, a weak hierarchy count first), ` +
         `in as few edits as you can (this pass is short: no new features, no rewrites). If it already meets the checklist, change nothing. ` +
-        `Keep every action and saved key working. Reply with one short line for yourself, not for the person.`;
+        `Change this app only. Keep every action and saved key working. Reply with one short line for yourself, not for the person.`;
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(Object.assign(new Error('look-over took too long'), { reviewTimeout: true })), Math.max(Math.min(10000, REVIEW_MAX_MS), REVIEW_MAX_MS - testMs));
       });
@@ -965,6 +1110,7 @@ export class Engine {
       await Promise.race([reviewing, timeout]);
       clearTimeout(timer);
       if (turn.cancelled) return;
+      turn.lastLook = true; // no fix round after this one
       const check = await this.#checks(turn);
       if (!check.ok && !check.soft) {
         outcome = 'dropped (checks failed)';
@@ -989,7 +1135,7 @@ export class Engine {
       turn.reviewing = false;
     }
     const ms = Date.now() - t0;
-    turn.timing = { ...(turn.timing || {}), reviewMs: ms, reviewTestMs: testMs, reviewed: outcome };
+    (turn.parent ?? turn).reviewed = outcome;
     appLog(appId, `look-over: ${outcome}, ${Math.round(ms / 1000)} s (pictures ${Math.round(testMs / 1000)} s)`);
     console.log(new Date().toISOString(), `look-over ${appId}: ${outcome}, ${ms} ms`);
   }
@@ -1006,15 +1152,12 @@ export class Engine {
    * with the error and the log tail, shown in the chat and History as "Fix it".
    */
   async fix({ appId, error, requestId }) {
-    if (!apps.isApp(appId)) return this.emit({ type: 'error', requestId, message: S.couldntReach });
-    if (Date.now() < this.limitedUntil) {
-      return this.emit({ type: 'needs', requestId, kind: 'limit', detail: { resetsAt: this.limitedUntil } });
-    }
+    if (!apps.isApp(appId)) return this.#error({ requestId, code: 'no-app', reason: 'that app is not on this phone' });
+    if (Date.now() < this.limitedUntil) return this.#noUsage(requestId, appId);
     const turn = { requestId, appId, text: S.fixIt, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [] };
     turn.claudeText = this.#fixPrompt(appId, { stage: 'crash', error: String(error || 'the app stopped with an error').slice(0, 4000) });
-    this.turns.set(requestId, turn);
     this.emit({ type: 'started', requestId, appId, isNew: false, name: apps.readManifest(appId)?.name ?? appId, summary: S.fixingIt, style: 'dispatch' });
-    return this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    return this.#start(turn);
   }
 
   /**
@@ -1025,11 +1168,10 @@ export class Engine {
    * .hatch/selftest/after). Resolves {commit, answer, summary} or {error, needs}.
    */
   async improve({ appId, text, claudeText, requestId, taps = 6, landAs = 'overnight', rule = null }) {
-    if (!apps.isApp(appId)) return { error: 'no such app' };
-    if (Date.now() < this.limitedUntil) return { error: 'usage limit', needs: 'limit' };
+    if (!apps.isApp(appId)) return { error: 'no such app', refused: 'no-app' };
+    if (Date.now() < this.limitedUntil) return { error: 'usage limit', needs: 'limit', refused: 'usage-limit' };
     const turn = { requestId, appId, text, claudeText, auto: true, landAs, rule, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: taps, selfTestTag: 'after' };
-    this.turns.set(requestId, turn);
-    await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    await this.#start(turn);
     return { ...(turn.result || { error: 'stopped' }), summary: turn.summary ?? null, afterTest: turn.lastTest ?? null };
   }
 
@@ -1048,7 +1190,7 @@ export class Engine {
    */
   async resolveUpdate({ appId, conflicts = [], merged = [], version = '' }) {
     const requestId = `update-${appId}-${Date.now()}`;
-    const turn = { requestId, appId, text: S.updateMerge, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: 0, selfTestTag: 'update' };
+    const turn = { requestId, appId, text: S.updateMerge, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], selfTestTaps: 0, selfTestTag: 'update', lastLook: true, clock: new journal.Phases('queue') };
     const short = version.slice(0, 8);
     const said = [];
     // The chat shows the update as one turn: Hatch's request, then what Claude said, or why it waits.
@@ -1060,6 +1202,16 @@ export class Engine {
     };
     const ended = (r) => {
       const words = said.filter(Boolean).join(' ');
+      journal.note({
+        kind: 'merge',
+        app: appId,
+        id: requestId,
+        ...(r.ok ? { outcome: 'done' } : { outcome: 'waiting', code: r.code, reason: r.reason }),
+        to: short,
+        ...(conflicts.length ? { conflicts } : null),
+        ...(turn.fixed ? { rounds: 1 } : null),
+        ...turn.clock.result(),
+      });
       if (r.ok) {
         appLog(appId, `Hatch update ${short}: merged${conflicts.length ? `, resolved ${conflicts.join(', ')}` : ''}${turn.fixed ? ', fixed after the checks' : ''}, checks passed${words ? `. Claude: ${failureLine(words, 400)}` : ''}`);
         if (inChat) apps.appendChat(appId, { role: 'assistant', text: words || S.updateMerged, requestId });
@@ -1070,13 +1222,14 @@ export class Engine {
       return words ? { ...r, said: failureLine(words, 400) } : r;
     };
     await this.#slot(requestId);
+    turn.clock.enter('prepare');
     let timer;
     try {
       const oneTurn = async (prompt) => {
-        if (Date.now() < this.limitedUntil) throw new Error('usage limit');
+        if (Date.now() < this.limitedUntil) throw Object.assign(new Error('the Claude plan is used up for now'), { failed: 'usage-limit' });
         toChat();
         const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`the merge took longer than ${Math.round(MERGE_MAX_MS / 1000)} s`)), MERGE_MAX_MS);
+          timer = setTimeout(() => reject(Object.assign(new Error(`the merge took longer than ${Math.round(MERGE_MAX_MS / 1000)} s`), { failed: 'too-slow' })), MERGE_MAX_MS);
         });
         const run = this.#claudeTurn(turn, prompt);
         run.catch(() => {}); // after a timeout it rejects when its process is stopped
@@ -1122,10 +1275,10 @@ export class Engine {
         );
         check = await this.#checks(turn);
       }
-      if (!check.ok && !check.soft) return ended({ ok: false, reason: `checks: ${failureLine(check.error)}` });
+      if (!check.ok && !check.soft) return ended({ ok: false, code: `checks-${check.stage}`, reason: `checks: ${failureLine(check.error)}` });
       return ended({ ok: true });
     } catch (e) {
-      return ended({ ok: false, reason: failureLine(e?.message || e) });
+      return ended({ ok: false, code: e?.failed ?? 'engine', reason: failureLine(e?.message || e) });
     } finally {
       clearTimeout(timer);
       this.#release();
@@ -1135,6 +1288,11 @@ export class Engine {
   /** Builds an app again from its files (after a Hatch update put the owner's version back). */
   rebundle(appId) {
     return this.#bundle(appId);
+  }
+
+  /** One static-check process for many checkApp calls; close() it after the last. */
+  checker() {
+    return new Checker();
   }
 
   /** The build number of the last bundle hatchd wrote for appId this run, or null. */
@@ -1148,13 +1306,15 @@ export class Engine {
    * render-only self-test when a client offers one. Queued behind any turn on
    * the app, no working slot, no Claude. Type errors alone (and an icon glyph)
    * do not count as broken, as in every turn (SPEC 4.4). Resolves {ok:true}
-   * or {ok:false, stage, error}.
+   * or {ok:false, stage, error}. `checker`: one process for the static checks
+   * of every app of the run (checker()), else one for this app.
    */
-  checkApp(appId) {
+  checkApp(appId, checker = null) {
     return this.queued(appId, async () => {
       if (!apps.hasEntry(appId)) return { ok: false, stage: 'bundle', error: 'app.json or index.tsx is missing' };
-      const turn = { requestId: `check-${appId}-${Date.now()}`, appId, auto: true, isNew: false, steps: [], rounds: 0, firstBundle: true, selfTestTaps: 0, selfTestTag: 'update' };
+      const turn = { requestId: `check-${appId}-${Date.now()}`, appId, auto: true, isNew: false, steps: [], rounds: 0, firstBundle: true, selfTestTaps: 0, selfTestTag: 'update', lastLook: true, checker, clock: new journal.Phases('checks') };
       const r = await this.#checks(turn);
+      journal.note({ kind: 'check', app: appId, ...(r.ok || r.soft ? { outcome: 'done' } : { outcome: 'failed', code: `checks-${r.stage}`, reason: failureLine(r.error) }), ...turn.clock.result() });
       if (r.ok || r.soft) return { ok: true, typeErrors: r.typeErrors || 0 };
       return { ok: false, stage: r.stage, error: r.error };
     });
@@ -1173,9 +1333,8 @@ export class Engine {
     const name = apps.readManifest(appId)?.name ?? appId;
     const turn = { requestId, appId, text: S.updateFixText, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, firstBundle: false, steps: [], afterUpdate: true, selfTestTaps: 0, selfTestTag: 'update' };
     turn.claudeText = this.#afterUpdatePrompt(appId, String(error || 'the app stopped working').slice(0, 4000), version);
-    this.turns.set(requestId, turn);
     this.emit({ type: 'started', requestId, appId, isNew: false, name, summary: S.updateFixing, style: 'dispatch', afterUpdate: true });
-    await this.#enqueue(appId, requestId, () => this.#runTurn(turn)).finally(() => this.turns.delete(requestId));
+    await this.#start(turn);
     return turn.result || { error: 'stopped' };
   }
 
@@ -1238,76 +1397,45 @@ export class Engine {
    * {skipped} / {error}.
    */
   async ruleTask({ appId, prompt, rule, requestId, answer = null, notifications = null }) {
-    if (!apps.isApp(appId) || !rules.isLocalApp(appId)) return { skipped: 'not one of your apps' };
+    if (!apps.isApp(appId) || !rules.isLocalApp(appId)) return { skipped: 'not one of your apps', code: 'not-yours' };
     // "answer": Claude only reads and answers values for the rule's later steps (ruleAsk.mjs).
     if (Array.isArray(answer) && answer.length) {
-      if (Date.now() < this.limitedUntil) return { error: 'usage limit' };
-      if (!rules.claudeTake({ app: appId, rule, ask: true }).ok) return { skipped: 'daily limit' };
-      return ruleAsk({ prompt, rule, fields: answer, notifications });
+      if (Date.now() < this.limitedUntil) return { error: 'usage limit', code: 'usage-limit' };
+      if (!rules.claudeTake({ app: appId, rule, ask: true }).ok) return { skipped: 'daily limit', code: 'daily-limit' };
+      const r = await ruleAsk({ prompt, rule, fields: answer, notifications });
+      return r.error ? { ...r, code: 'claude' } : r;
     }
     const take = rules.claudeTake({ app: appId, rule });
-    if (!take.ok) return { skipped: 'daily limit' };
+    if (!take.ok) return { skipped: 'daily limit', code: 'daily-limit' };
     const claudeText =
       `This is a background task from the automation "${rule}" in Hatch. Nobody is watching; nobody can answer questions.\n\n${prompt}${notificationsBlock(notifications)}\n\n` +
       `Make only the change asked for. Never delete or reset the person's data. ` +
       `End your reply with one line "SUMMARY: <what changed, under 8 plain words>: <why>".`;
     const r = await this.improve({ appId, requestId, text: `Automation: ${rule}`, claudeText, taps: 0, landAs: 'rule', rule });
-    if (!r.commit) return { error: String(r.error || 'no change').slice(0, 200) };
-    return { commit: r.commit, line: r.summary?.what ?? 'Changed', left: take.left };
-  }
-
-  /** The agent's edit to theme.json, checked and recorded (its own history and Undo). The change id, or null. */
-  #landTheme(turn) {
-    if (turn.themeBefore === undefined) return null;
-    const now = readRaw(theme.themeFile());
-    if (now === turn.themeBefore) return null;
-    let next = null;
-    let before = {};
-    try {
-      next = JSON.parse(now ?? '{}');
-    } catch {}
-    try {
-      before = theme.validTheme(JSON.parse(turn.themeBefore ?? '{}'));
-    } catch {}
-    if (!next) {
-      this.#putThemeBack(turn);
-      turn.themeBefore = undefined;
-      return null;
-    }
-    turn.themeBefore = undefined;
-    const id = theme.applyTheme(next, turn.text, before);
-    if (!id) theme.writeTheme(next); // same look: only keys theme.mjs allows stay in the file
-    return id;
-  }
-
-  /** theme.json exactly as before the turn (a stopped or failed turn changes nothing). */
-  #putThemeBack(turn) {
-    if (turn.themeBefore === undefined) return;
-    try {
-      if (readRaw(theme.themeFile()) === turn.themeBefore) return;
-      if (turn.themeBefore === null) fs.rmSync(theme.themeFile(), { force: true });
-      else fs.writeFileSync(theme.themeFile(), turn.themeBefore);
-    } catch {}
-  }
-
-  /** PREFERENCES.md the same: every later turn reads it, so a line from a turn that changed nothing must not stay. */
-  async #putPreferencesBack(turn) {
-    if (turn.before && !isReceived(turn.appId)) await git.revertFile('PREFERENCES.md', turn.before).catch(() => {});
+    if (!r.commit) return { error: String(r.error || 'no change').slice(0, 200), ...(r.refused ? { code: r.refused } : { turned: true }) };
+    return { turned: true, commit: r.commit, line: r.summary?.what ?? 'Changed', left: take.left };
   }
 
   async #stopped(turn) {
+    turn.outcome = { outcome: 'stopped' };
+    this.#dropHeld(turn);
     if (turn.before) {
       await this.#findExtras(turn).catch(() => {});
       const createdGone = [...(turn.created ?? [])];
       await this.#revertExtras(turn).catch(() => {});
       if (createdGone.length) turn.closeApps = createdGone;
     }
-    this.#putThemeBack(turn);
-    await this.#putPreferencesBack(turn);
-    const removed = await this.#discard(turn.appId).catch(() => false);
+    const removed = await this.#putOwnBack(turn).catch(() => false);
     if (!removed) await this.#bundle(turn.appId).catch(() => {});
     apps.appendChat(turn.appId, { role: 'stopped', requestId: turn.requestId });
     this.emit({ type: 'done', requestId: turn.requestId, appId: turn.appId, commit: null, stopped: true, removed, ...(turn.closeApps ? { closeApps: turn.closeApps } : {}) });
+  }
+
+  /** The turn's own app as it was before the turn; a new one that never worked is removed (true). */
+  async #putOwnBack(turn) {
+    if (!turn.worked) return this.#discard(turn.appId);
+    await git.revertToDirty(turn.appId, turn.before, true, this.#notOurs(turn));
+    return false;
   }
 
   /**
@@ -1354,21 +1482,133 @@ export class Engine {
     );
   }
 
+  /** What the CLI lets this turn do (claude.mjs turnPolicy). */
+  #walls(turn) {
+    const received = isReceived(turn.appId);
+    if (received) return { received };
+    const open = [...(turn.open ?? [])].sort();
+    const asked = askedFor(turn);
+    // On home a turn may start new apps: every folder that was there before it is closed unless open.
+    const closed = turn.hatch && asked ? [...turn.existed].filter((id) => id !== turn.appId && !open.includes(id)).sort() : null;
+    return { received, open, closed, alone: !asked };
+  }
+
+  /**
+   * A claude turn, and what follows a change_part call in it: the bar asks the person, and
+   * with a Yes Claude goes on in the same session with that part open too. The CLI's rules
+   * are fixed when it starts, so going on is another process (WarmPool.get), and the tool
+   * tells Claude to end its reply instead of waiting inside the call.
+   */
+  async #askedTurn(turn, text) {
+    turn.asks = new Map();
+    let answer = await this.#claudeTurn(turn, text);
+    while (turn.asks.size && !turn.cancelled) {
+      turn.askRounds = (turn.askRounds ?? 0) + 1;
+      const said = [];
+      for (const [id, reply] of turn.asks) {
+        const was = turn.clock.enter('asking');
+        let r = await reply;
+        turn.clock.enter(was);
+        if (r === 'yes' && !turn.open.has(id) && id !== turn.appId) {
+          if (this.appQueues.has(id)) r = 'busy'; // taken while the question was up
+          else await this.#openPart(turn, id);
+        }
+        said.push(
+          r === 'yes'
+            ? `They said yes: in this turn you may now change ../${id} too.`
+            : r === 'busy'
+              ? `../${id} is being changed by another request right now: leave it, and tell them to ask again in a moment.`
+              : `${r === 'no' ? 'They said no' : 'Nobody answered'}: leave ../${id} as it is.`
+        );
+      }
+      if (turn.cancelled) break;
+      turn.asks = new Map();
+      turn.allText = stripSummary(turn.allText);
+      answer = await this.#claudeTurn(turn, `(From Hatch, about your change_part call) ${said.join(' ')} Now finish what they asked, and say in your reply if something had to be left out.${SUMMARY_ASK}`);
+    }
+    turn.asks = null;
+    return answer;
+  }
+
+  /** The part is this turn's from now on: later turns on it wait, and a restart puts it back as it is now. */
+  async #openPart(turn, id) {
+    this.#hold(id, new Promise((res) => (turn.ended ??= []).push(res)));
+    const now = await git.dirtyFiles().catch(() => new Map());
+    for (const f of [...turn.before.keys()]) if (f.startsWith(`${id}/`)) turn.before.delete(f);
+    for (const [f, data] of now) if (f.startsWith(`${id}/`)) turn.before.set(f, data);
+    turn.open.add(id);
+    this.#noteBefore(turn, [id]);
+  }
+
+  /** One question in the bar, in Hatch's words: 'yes', 'no', or null (nobody answered, or the turn was stopped). One at a time. */
+  #askPerson(turn, question) {
+    const run = (turn.asking ?? Promise.resolve()).then(
+      () =>
+        new Promise((resolve) => {
+          if (turn.cancelled) return resolve(null);
+          const ask = `${turn.requestId}:${(turn.askSeq = (turn.askSeq ?? 0) + 1)}`;
+          const options = [{ pick: 'yes', label: S.yes }, { pick: 'no', label: S.no }];
+          const done = (pick) => {
+            clearTimeout(timer);
+            turn.question = null;
+            this.emit({ type: 'chosen', requestId: turn.requestId, appId: turn.appId, ask, pick });
+            resolve(pick);
+          };
+          const timer = setTimeout(() => done(null), ASK_MAX_MS);
+          turn.question = { ask, question, options, done };
+          this.emit({ type: 'choose', requestId: turn.requestId, appId: turn.appId, ask, question, options });
+        })
+    );
+    turn.asking = run;
+    return run;
+  }
+
+  /** {type:"answer", requestId, ask, pick}: what the person tapped. */
+  answer({ requestId, ask, pick }) {
+    const q = this.turns.get(requestId)?.question;
+    if (!q || q.ask !== ask || !q.options.some((o) => o.pick === pick)) return false;
+    q.done(pick);
+    return true;
+  }
+
+  /** A call of one of Hatch's own tools that the CLI accepted (turnTools.mjs answerShared said it makes sense; checked again here). */
+  #toolUsed(turn, name, input) {
+    if (!turn.remember || !askedFor(turn) || isReceived(turn.appId)) return;
+    if (name === 'change_part') {
+      const p = scope.partCalled(input?.part);
+      if (!p || p.received || !turn.asks || turn.asks.has(p.id)) return;
+      // Claude ends its reply after this tool, so every call gets an answer, also one that needs no question.
+      if (p.id === turn.appId || turn.open.has(p.id)) turn.asks.set(p.id, 'yes');
+      else if ((turn.askRounds ?? 0) < MAX_ASKS) turn.asks.set(p.id, this.appQueues.has(p.id) ? 'busy' : this.#askPerson(turn, S.askChange(p.name)));
+    } else if (name === 'remember') {
+      const { line } = cleanPreference(input?.preference);
+      if (line && !turn.remember.includes(line) && turn.remember.length < PREFERENCES_PER_TURN) turn.remember.push(line);
+    } else if (name === 'set_look') {
+      const { change } = theme.lookChange(input);
+      if (!change) return;
+      turn.look.push(change);
+      this.#dispatching(turn);
+      this.#step(turn, { kind: 'changed', part: 'the look' });
+    }
+  }
+
   /** One claude turn on the app's warm process; streams text and steps to the client. */
   async #claudeTurn(turn, text) {
     const { appId, requestId } = turn;
     const s = apps.session(appId);
-    const proc = this.pool.get(appId, apps.appDir(appId), s, { received: isReceived(appId) });
+    const proc = this.pool.get(appId, apps.appDir(appId), s, this.#walls(turn));
     turn.proc = proc;
     turn.final = false;
     let lastLine = '';
     let answer = '';
-    const writes = new Set();
     const pending = new Map();
     const started = Date.now();
     const warm = proc.alive;
+    turn.warm ??= warm;
+    const was = turn.clock.enter(warm ? 'claude' : 'start');
     const result = await proc.run(text, (ev) => {
-      if (ev.kind === 'text') {
+      if (ev.kind === 'ready') turn.clock.enter('claude');
+      else if (ev.kind === 'text') {
         const said = ev.text.match(EARLY_RE);
         if (said) {
           ev = { ...ev, text: ev.text.slice(said[0].length) };
@@ -1390,6 +1630,8 @@ export class Engine {
       } else if (ev.kind === 'tool') {
         answer = '';
         pending.set(ev.id, ev);
+        // Noted before the write happens, so a restart in the middle of it knows.
+        if (/^(Write|Edit|MultiEdit)$/.test(ev.name)) this.#writing(turn, ev.input?.file_path);
         const line = stepLine(ev);
         const st = sheetStep(ev);
         if (st) this.#step(turn, st, false);
@@ -1399,8 +1641,8 @@ export class Engine {
       } else if (ev.kind === 'toolResult') {
         const tool = pending.get(ev.id);
         pending.delete(ev.id);
-        if (tool && /^(Write|Edit|MultiEdit|Bash)$/.test(tool.name) && !ev.isError) {
-          writes.add(tool.input?.file_path);
+        if (tool?.name.startsWith(TOOL_PREFIX) && !ev.isError) this.#toolUsed(turn, tool.name.slice(TOOL_PREFIX.length), tool.input);
+        if (tool && /^(Write|Edit|MultiEdit)$/.test(tool.name) && !ev.isError) {
           // A write into another app's folder (a home screen button for this app):
           // that app shows as being changed, and its watcher waits for the checks.
           const other = otherAppOf(tool.input?.file_path, appId);
@@ -1408,7 +1650,7 @@ export class Engine {
             // A new app taking shape: its icon appears once app.json is there.
             if (/app\.json$/.test(String(tool.input?.file_path))) this.#adoptCreated(turn, other, { final: false });
           } else if (other) this.#touching(turn, other);
-          if (tool.name !== 'Bash') this.#dispatching(turn);
+          this.#dispatching(turn);
           this.#scheduleLiveBundle(turn);
         }
       } else if (ev.kind === 'login') {
@@ -1417,16 +1659,17 @@ export class Engine {
         this.limitedUntil = ev.resetsAt || Date.now() + 15 * 60 * 1000;
         turn.needs = { needs: 'limit', detail: { resetsAt: ev.resetsAt } };
       }
-    });
+    })
+      .catch((e) => Promise.reject(Object.assign(e, { failed: 'claude' })))
+      .finally(() => turn.clock.enter(was));
     const ms = Date.now() - started;
-    turn.timing = { ...(turn.timing || {}), [`turn${turn.fixed ? 'Fix' : ''}Ms`]: ms, warm };
     // Which model made this turn, in the app's log and hatchd's (SPEC 4.1: Hatch picks the model).
     turn.model = proc.model ?? proc.asked ?? 'cli default';
     const kind = turn.reviewing ? 'review' : turn.fixed ? 'fix' : 'turn';
     appLog(appId, `${kind}: model ${turn.model}${proc.asked && proc.model && !proc.model.includes(proc.asked) ? ` (asked for ${proc.asked})` : ''}, ${Math.round(ms / 1000)} s${warm ? '' : ', cold start'}`);
     console.log(new Date().toISOString(), `${kind} ${appId}: model ${turn.model}, ${ms} ms`);
     if (result.isError) {
-      const err = new Error(result.text || 'claude reported an error');
+      const err = Object.assign(new Error(result.text || 'claude reported an error'), { failed: 'claude' });
       if (turn.needs) Object.assign(err, turn.needs);
       else if (/not logged in|\/login/i.test(result.text)) err.needs = 'login';
       throw err;
@@ -1435,9 +1678,21 @@ export class Engine {
     return answer || stripEarly(result.text);
   }
 
+  /** A write the CLI is about to try: which file of which part. */
+  #writing(turn, file) {
+    if (!turn.wrote) return;
+    const rel = inApps(file, turn.appId);
+    if (!rel || turn.wrote.has(rel)) return;
+    turn.wrote.add(rel);
+    const id = rel.split('/')[0];
+    if (rel === LAYOUT) this.#noteMore(turn, (e) => ({ ...e, wroteLayout: true }));
+    else if (turn.hatch && !turn.existed.has(id)) this.#noteMore(turn, (e) => (e.made.includes(id) ? e : { ...e, made: [...e.made, id] }));
+  }
+
   // ---- bundling -------------------------------------------------------
 
-  async #bundle(appId, extra = {}) {
+  /** `gate`: a last check once the code passed the smoke check; what it rejects is not written, so it never reaches the screen. */
+  async #bundle(appId, extra = {}, gate = null) {
     const seq = ++this.bundleSeq;
     const manifest = apps.readManifest(appId);
     const { actions: decl, errors: actionErrors } = readDeclared(manifest);
@@ -1449,7 +1704,7 @@ export class Engine {
       if (v.skipped) this.untested.add(appId);
       else this.untested.delete(appId);
       if (v.skipped) appLog(appId, 'the smoke check did not run: its interpreter did not start; only the checks on the phone tried this build');
-      return v;
+      return v.ok && gate ? gate() : v;
     };
     const r = await bundleApp(apps.appDir(appId), { verify, banner: `// hatch-bundle ${seq}` });
     this.lastSeq.set(appId, seq);
@@ -1457,8 +1712,12 @@ export class Engine {
     return r;
   }
 
-  /** Bundles (only a bundle that passes the smoke check is written), then waits briefly for the phone's first-render report. */
-  async #bundleAndCheck(turn) {
+  /**
+   * Bundles, then waits briefly for the phone's first-render report. Only a bundle
+   * that passes the smoke check and `gate` is written, and so shown to the person;
+   * one the gate holds back is {ok: true, kept: true}: its problems are in #checks.
+   */
+  async #bundleAndCheck(turn, gate) {
     const { appId } = turn;
     if (!apps.hasEntry(appId)) return { ok: false, stage: 'bundle', error: 'app.json or index.tsx is missing' };
     // No more live bundles for this claude turn: one landing after this one
@@ -1466,21 +1725,34 @@ export class Engine {
     clearTimeout(turn.liveTimer);
     turn.final = true;
     if (turn.liveBundle) await turn.liveBundle.catch(() => {});
-    const waitRender = this.#waitRender(appId, turn, this.bundleSeq + 1);
+    let waitRender = null;
+    let kept = false;
+    const seq = this.bundleSeq + 1;
     try {
-      await this.#bundle(appId, { final: true });
+      await this.#bundle(appId, { final: true }, async () => {
+        kept = !(await gate());
+        if (kept) return { ok: false, error: 'held back' };
+        waitRender = this.#waitRender(appId, turn, seq); // its time starts when the build is written
+        return { ok: true };
+      });
     } catch (e) {
-      waitRender.cancel();
+      waitRender?.cancel();
+      if (kept) return { ok: true, kept: true };
       return { ok: false, stage: 'bundle', error: String(e?.message || e).slice(0, 4000) };
     }
     if (turn.isNew && !turn.firstBundle) {
       turn.firstBundle = true;
       this.emit({ type: 'appReady', requestId: turn.requestId, appId });
     }
-    const report = await waitRender.promise;
+    const was = turn.clock.enter('reload');
+    const report = await waitRender?.promise;
+    if (report?.waitedMs) turn.clock.move('calm', report.waitedMs);
+    if (report?.held) this.#holds(turn, report);
+    turn.clock.enter(was);
     if (report && !report.ok) return { ok: false, stage: 'render', error: report.error || 'render failed' };
-    // Overnight turns always tap through the app, even if a window has it open.
-    if ((!report || turn.auto) && (turn.selfTestTaps != null || (!this.open.has(appId) && !turn.isNew))) {
+    // Overnight turns always tap through the app, even if a window has it open. An open app whose
+    // person is in the middle of something (`held`) shows the build later: it is tried off screen now.
+    if ((!report || report.held || turn.auto) && (report?.held || turn.selfTestTaps != null || (!this.open.has(appId) && !turn.isNew))) {
       // Not on screen: render it off screen (and, for overnight turns, tap
       // through it) on the phone (SPEC 4.4 check c).
       if (this.tester.available()) {
@@ -1499,17 +1771,35 @@ export class Engine {
 
   /**
    * Every check before a change goes live (SPEC 4.4): bundle and smoke check,
-   * then the typecheck and the UI-thread rule (child process) while the phone
-   * renders the new build. Resolves {ok:true} or
+   * with the typecheck and the UI-thread rule (child process) beside it, then the
+   * phone renders the new build. A build that fails any of them is not shown: the
+   * person keeps the version they are using until a fix round passes. Resolves {ok:true} or
    * {ok:false, stage, error, soft, typeErrors}: `error` is what Claude is told,
    * `soft` means only type errors are left.
    */
   async #checks(turn) {
+    return (await this.#checkTogether(turn, [turn]))[0][1];
+  }
+
+  /** `together(ok)`: told how this part did before it is shown; resolves whether it may be. */
+  async #check(turn, together) {
     const { appId, requestId } = turn;
     this.emit({ type: 'tool', requestId, appId, summary: S.checking });
     turn.status = S.checking;
-    const t0 = Date.now();
-    const [render, stat] = await Promise.all([this.#bundleAndCheck(turn), this.#staticChecks(appId)]);
+    const statics = this.#staticChecks(appId, turn.checker);
+    // rules.json (SPEC 6.9): the app's background rules must be valid, and name declared actions.
+    const ruleErrors = rules.checkApp(appId);
+    // app.json "handles" (SPEC 6.6): what Hatch may open the app for, and that the code reads it.
+    const handleErrors = checkHandles(apps.appDir(appId));
+    const passes = async () => {
+      const s = await statics;
+      if (ruleErrors.length || handleErrors.length || s.worklets?.ok === false) return false;
+      // Type errors alone are accepted in the end (SPEC 4.4): held back only while a fix round can still come.
+      return s.typecheck?.ok !== false || turn.rounds >= MAX_FIX_ROUNDS || !!turn.lastLook;
+    };
+    // After Stop nothing new comes on screen.
+    const gate = async () => (await together(await passes())) && !(turn.parent ?? turn).cancelled;
+    const [render, stat] = await Promise.all([this.#bundleAndCheck(turn, gate), statics]);
     const fails = [];
     let stage = null;
     if (!render.ok) {
@@ -1522,14 +1812,10 @@ export class Engine {
             : `The app could not be built:\n${render.error}`
       );
     }
-    // rules.json (SPEC 6.9): the app's background rules must be valid, and name declared actions.
-    const ruleErrors = rules.checkApp(appId);
     if (ruleErrors.length) {
       stage = stage || 'rules';
       fails.push(`rules.json (see "Rules" in CLAUDE.md):\n- ${ruleErrors.slice(0, 12).join('\n- ')}`);
     }
-    // app.json "handles" (SPEC 6.6): what Hatch may open the app for, and that the code reads it.
-    const handleErrors = checkHandles(apps.appDir(appId));
     if (handleErrors.length) {
       stage = stage || 'handles';
       fails.push(`app.json "handles" (see "Opened for something" in CLAUDE.md):\n- ${handleErrors.join('\n- ')}`);
@@ -1561,7 +1847,6 @@ export class Engine {
       stage = stage || 'icon';
       fails.push(`Notes on the icon (icon.svg is drawn as it is; improve it if you agree, or leave it):\n- ${glyph.notes.join('\n- ')}${preview}`);
     }
-    turn.timing = { ...(turn.timing || {}), [`checks${turn.rounds}Ms`]: Date.now() - t0, [`static${turn.rounds}Ms`]: stat.wallMs ?? null };
     const skipped = [stat.error, stat.typecheck?.skipped, stat.worklets?.skipped].filter(Boolean);
     if (skipped.length) apps.appendChat(appId, { role: 'checks', skipped: skipped.join('; '), requestId });
     if (!fails.length) return { ok: true };
@@ -1569,9 +1854,10 @@ export class Engine {
   }
 
   /** Checks (a) and (b) in a child process; an app that does not bundle is not checked. */
-  async #staticChecks(appId) {
+  async #staticChecks(appId, checker) {
     if (!apps.hasEntry(appId) || process.env.HATCH_STATIC_CHECKS === 'off') return {};
-    return staticChecks(apps.appDir(appId));
+    const dir = apps.appDir(appId);
+    return checker ? checker.check(dir) : staticChecks(dir);
   }
 
   /**
@@ -1603,16 +1889,45 @@ export class Engine {
     };
   }
 
-  /** {type:"rendered", appId, ok, error?} from the host after a (re)load. */
-  rendered({ appId, ok, error, seq }) {
+  /** {type:"rendered", appId, ok, error?, held?, waitedMs?} from the host after a (re)load; held: ready, waiting for the person to pause. */
+  rendered({ appId, ok, error, seq, held, waitedMs }) {
     const r = this.renderWaits.get(appId);
-    if (r) r({ ok: !!ok, error, seq: Number.isFinite(seq) ? seq : null });
+    const report = { ok: !!ok, error, held: !!held, seq: Number.isFinite(seq) ? seq : null, waitedMs: waitedMs > 0 ? Number(waitedMs) : 0 };
+    if (r) r(report);
+    if (!report.held) this.#cameIn(appId, report);
   }
 
-  /** While Claude writes files, try a bundle so the app appears (and changes) as it is built. */
+  /** The phone keeps this build for a calm moment. A newer one takes its place in the same wait. */
+  #holds(turn, report) {
+    const { appId } = turn;
+    const since = this.heldBuilds.get(appId)?.since ?? performance.now() - report.waitedMs;
+    this.heldBuilds.set(appId, { id: turn.requestId, seq: report.seq, since });
+    ((turn.parent ?? turn).held ??= new Set()).add(appId);
+  }
+
+  /** A build that waited is on screen, or did not open: its own journal line, as its turn has long ended. */
+  #cameIn(appId, { ok, error, seq }) {
+    const h = this.heldBuilds.get(appId);
+    if (!h || (seq != null && h.seq != null && seq < h.seq)) return;
+    this.heldBuilds.delete(appId);
+    const end = ok ? { outcome: 'done' } : { outcome: 'failed', code: 'checks-render', reason: failureLine(error || 'render failed') };
+    journal.note({ kind: 'shown', app: appId, id: h.id, ...end, waitedMs: Math.round(performance.now() - h.since) });
+  }
+
+  /** What this turn built goes back: nothing of it will come in. */
+  #dropHeld(turn) {
+    for (const [appId, h] of this.heldBuilds) if (h.id === turn.requestId) this.heldBuilds.delete(appId);
+    turn.held?.clear();
+  }
+
+  /**
+   * A new app appears as soon as its files first build. Only that once, and never for an
+   * app that is there: between two edits the code can build and still be half a change
+   * (a name used before it is written), and each build shown is a change under the person.
+   */
   #scheduleLiveBundle(turn) {
     clearTimeout(turn.liveTimer);
-    if (turn.final) return;
+    if (turn.final || !turn.isNew || turn.firstBundle) return;
     turn.liveTimer = setTimeout(async () => {
       if (turn.cancelled || turn.final || !apps.hasEntry(turn.appId)) return;
       try {
@@ -1643,13 +1958,20 @@ export class Engine {
         if (!/\.(tsx?|jsx?|json)$/.test(f)) return;
         if ([...this.turns.values()].some((t) => t.appId === appId || t.touched?.has(appId))) return; // the turn bundles
         clearTimeout(timer);
-        timer = setTimeout(async () => {
+        const build = async () => {
+          // A turn in another app may be writing here (home's button for it): hatchd hears of
+          // the first write after it is on disk. Its checks build it; half of it is never shown.
+          if (this.turns.size) {
+            timer = setTimeout(build, 2000);
+            return;
+          }
           try {
             await this.#bundle(appId);
           } catch (e) {
             this.emit({ type: 'bundleError', appId, message: String(e?.message || e).slice(0, 2000) });
           }
-        }, 150);
+        };
+        timer = setTimeout(build, 150);
       });
     } catch {
       return;
@@ -1658,6 +1980,7 @@ export class Engine {
   }
 
   closeApp(appId) {
+    this.#cameIn(appId, { ok: true, seq: null }); // it is there the next time the app opens
     this.open.get(appId)?.close();
     this.open.delete(appId);
   }
@@ -1668,20 +1991,26 @@ export class Engine {
     const t = this.turns.get(requestId);
     if (!t) return false;
     t.cancelled = true;
+    t.question?.done(null);
     if (t.proc) this.pool.drop(t.appId);
     return true;
   }
 
   async restore({ appId, commit, requestId }) {
     if (appId === 'theme') {
-      return this.#enqueue('theme', requestId, async () => {
+      return this.#enqueue(['theme'], requestId, async () => {
         const made = theme.restoreTheme(commit);
+        journal.note({ kind: 'restore', app: appId, id: requestId, outcome: made ? 'done' : 'same', to: commit });
         this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: false, theme: theme.readTheme() });
       });
     }
-    return this.#enqueue(appId, requestId, async () => {
+    return this.#enqueue([appId], requestId, async () => {
       // Changes made by one request across several apps (Hatch-Apps) go back together.
       const others = await this.#linkedRestore(appId, commit);
+      // One change taken back takes back what it changed for every app too: preferences and the look.
+      const shared = await git.onlyChangeSince(appId, commit, PREFERENCES);
+      const prefs = !!shared && changeLines({ add: shared.removed, remove: shared.added });
+      const look = shared?.look ? theme.undoChange(shared.look) : null;
       const { existed } = await git.restoreTo(appId, commit);
       // A removed app coming back: its chat, session and bundle come back with it.
       if (existed) apps.unstashLeftovers(appId);
@@ -1705,11 +2034,14 @@ export class Engine {
         if (apps.hasEntry(id)) await this.#bundle(id).catch((e) => this.emit({ type: 'bundleError', appId: id, message: String(e?.message || e) }));
       }
       let label = existed ? `Go back to ${commit}` : `Remove ${appId}`;
-      if (others.length) label += `\n\nHatch-Apps: ${[appId, ...others].join(', ')}`;
-      const made = await git.commitPaths([`${appId}/`, ...others.map((x) => `${x}/`)], label);
+      label += `\n\n${others.length ? `Hatch-Apps: ${[appId, ...others].join(', ')}\n` : ''}Hatch-From: ${appId}${look ? `\nHatch-Look: ${look}` : ''}`;
+      const made = await git.commitPaths([`${appId}/`, ...others.map((x) => `${x}/`), ...(prefs ? [PREFERENCES] : [])], label);
+      // A built-in app: the version Hatch last gave it goes back too, so its next update is merged from the right one.
+      await upstream.wentBack(appId, commit, shippedVersion(appId)?.known ?? {}).catch((e) => appLog(appId, `going back: ${String(e?.message || e).slice(0, 200)}`));
+      journal.note({ kind: 'restore', app: appId, id: requestId, outcome: made ? 'done' : 'same', to: commit, ...(others.length ? { with: others } : null) });
       if (existed) apps.appendChat(appId, { role: 'restore', commit: made, to: commit });
       for (const id of others) apps.appendChat(id, { role: 'restore', commit: made, to: commit, via: appId });
-      this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: !existed, ...(others.length ? { apps: [appId, ...others] } : {}) });
+      this.emit({ type: 'restored', requestId, appId, commit: made, to: commit, removed: !existed, ...(look ? { theme: theme.readTheme() } : {}), ...(others.length ? { apps: [appId, ...others] } : {}) });
     });
   }
 
@@ -1774,16 +2106,7 @@ export class Engine {
       fs.rmSync(notes);
       paths.push(`${appId}/NOTES.md`);
     }
-    const prefs = path.join(config.apps, 'PREFERENCES.md');
-    if (fs.existsSync(prefs)) {
-      const added = new Set((await git.linesAddedBy(appId, 'PREFERENCES.md')).map((l) => l.trim()));
-      const before = fs.readFileSync(prefs, 'utf8');
-      const after = before.split('\n').filter((l) => !(l.trim() && added.has(l.trim()))).join('\n');
-      if (after !== before) {
-        fs.writeFileSync(prefs, after);
-        paths.push('PREFERENCES.md');
-      }
-    }
+    if (readPreferences() !== null && changeLines({ remove: await git.linesAddedBy(appId, PREFERENCES) })) paths.push(PREFERENCES);
     const name = apps.readManifest(appId)?.name ?? appId;
     const commit = paths.length ? await git.commitPaths(paths, `Forget what Claude learned in ${name}\n\nHatch-Summary: ${S.forgot(name)}\nHatch-From: ${appId}`) : null;
     appLog(appId, `forgot everything: conversations, ${paths.join(' and ') || 'no notes'}${commit ? ` (commit ${commit})` : ''}`);
@@ -1797,6 +2120,29 @@ export class Engine {
     return apps.newConversation(appId);
   }
 
+  /** A process is up for home's next conversation. */
+  #homeWaits() {
+    const p = this.homeNext && this.pool.procs.get('home');
+    return !!p && p.alive && p.sessionId === this.homeNext;
+  }
+
+  /**
+   * The person is about to ask something here (the bar was touched): its Claude process
+   * starts now, so the request does not wait for that. With the walls the request would
+   * have; if it turns out to need others, it starts its own as always. chat: a reply in
+   * the conversation, else on home a request starts a new one (prompt).
+   */
+  warm({ appId, chat }) {
+    const id = appId ?? 'home';
+    if (!apps.ID_RE.test(String(id)) || !apps.hasEntry(id) || this.busyApps().has(id) || Date.now() < this.limitedUntil) return false;
+    const hatch = id === 'home';
+    const turn = { appId: id, hatch, existed: appFolders(), open: new Set(scope.startingScope({ appId: id, text: '', asked: true }).open) };
+    const fresh = hatch && !chat;
+    if (fresh && !this.#homeWaits()) this.homeNext = crypto.randomUUID();
+    this.pool.warm(id, apps.appDir(id), fresh ? { sessionId: this.homeNext, started: false } : apps.session(id), this.#walls(turn));
+    return true;
+  }
+
   /** App ids with a turn running or waiting in line now (the conversations list's running). */
   busyApps() {
     return new Set([...this.turns.values()].map((t) => t.appId));
@@ -1804,7 +2150,7 @@ export class Engine {
 
   /** Turns running now, for a client that connects late (a new app's window opens mid-turn). */
   liveTurns() {
-    return [...this.turns.values()].filter((t) => !t.auto).map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, style: t.style ?? 'dispatch', steps: collapseSteps(t.steps || []) }));
+    return [...this.turns.values()].filter((t) => !t.auto).map((t) => ({ requestId: t.requestId, appId: t.appId, isNew: t.isNew, name: t.name, text: t.text, status: t.status, style: t.style ?? 'dispatch', steps: collapseSteps(t.steps || []), ...(t.question ? { choose: { ask: t.question.ask, question: t.question.question, options: t.question.options } } : {}) }));
   }
 
   shutdown() {
@@ -1923,15 +2269,27 @@ function appFolders() {
   }
 }
 
+/** A written file as "<id>/<file>" in the apps repo, or null when it is not in an app. Links and /sdcard's other spelling count as what they are. */
+function inApps(file, appId) {
+  if (typeof file !== 'string' || !file) return null;
+  const rel = path.relative(realSpelling(config.apps), realSpelling(path.resolve(apps.appDir(appId), file))).split(path.sep).join('/');
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && rel.includes('/') ? rel : null;
+}
+
 /** The id of another app folder a written file belongs to ("../home/index.tsx" from a turn on "vaping"), or null. */
 export function otherAppOf(file, appId) {
-  if (typeof file !== 'string' || !file) return null;
-  const abs = path.resolve(apps.appDir(appId), file);
-  const rel = path.relative(config.apps, abs);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  const id = rel.split(path.sep)[0];
-  return id !== appId && rel.includes(path.sep) && apps.ID_RE.test(id) ? id : null;
+  const id = inApps(file, appId)?.split('/')[0];
+  return id && id !== appId && apps.ID_RE.test(id) ? id : null;
 }
+
+/** Someone asked for this turn and is there to answer (not overnight, a rule, an update, or the look-over of a new app). */
+const askedFor = (turn) => !turn.auto && !turn.afterUpdate && !turn.parent;
+
+/**
+ * The parts open to a turn, for its prompt: "../water, ../home", or ''. Folder ids only: a
+ * part's name is written by turns and people, and nothing like that goes into Hatch's own words.
+ */
+const openDirs = (turn) => [...(turn.open ?? [])].map((id) => `../${id}`).join(', ');
 
 /** Ids a new app may not take: every folder, and every removed app (Bring back must never land on a new app). */
 function takenIds() {
@@ -1940,13 +2298,4 @@ function takenIds() {
     removed = fs.readdirSync(path.dirname(apps.removedDir('x')));
   } catch {}
   return [...new Set([...appFolders(), ...removed, ...apps.RESERVED])].filter((x) => !x.startsWith('.')).sort().join(', ') || 'none';
-}
-
-/** A file's text, or null when it is not there. */
-function readRaw(file) {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
 }

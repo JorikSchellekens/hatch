@@ -38,6 +38,7 @@ import Reanimated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Canvas, Points } from '@shopify/react-native-skia';
 import { requireOptionalNativeModule } from 'expo';
 import HatchLauncher, {
@@ -51,11 +52,12 @@ import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
 import { velocityTracker } from './velocity';
+import { scrubTouch } from './letterScrub';
 import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { iconFace, iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
-import { useAppStatus, useAppStatuses } from './appStatus';
+import { statusIdOf, statusOpened, useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
 const runtime = requireOptionalNativeModule<Runtime>('HatchRuntime');
@@ -66,7 +68,7 @@ export type { Rect };
 
 /** Anything that can sit in a grid cell, the dock, a folder or the drawer. */
 export type LauncherItem =
-  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean }
+  | { type: 'app'; key: string; package: string; activity?: string; user?: number; label: string; suspended?: boolean; work?: boolean; /** An app copy changed with Hatch: shows the Hatch dot. */ edited?: boolean; /** An app copy: the original it stands in for (its ring and status follow the original). */ copyOf?: string }
   | { type: 'mini'; key: string; id: string; label: string; color?: string | null; ready?: boolean; /** Changes when the generated icon would (app.json, icon.svg, ui.json icons). */ iconStamp?: string }
   | { type: 'shortcut'; key: string; package: string; shortcutId: string; user?: number; label: string; icon?: string | null };
 
@@ -134,7 +136,8 @@ function hookIconEvents() {
 function itemIconKey(item: LauncherItem, look: Required<Omit<IconLook, 'pack'>> & { pack: string | null }, themed: string): string {
   switch (item.type) {
     case 'app':
-      return `app|${item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
+      // A copy draws the original's icon (IconCache): the same key, so the tile never reloads when the copy takes over.
+      return `app|${item.copyOf ?? item.package}|${item.activity ?? ''}|${item.user ?? ''}|${look.size}|${look.shape}|${look.pack ?? ''}|${themed}`;
     case 'mini':
       return `mini|${item.id}|${look.size}|${item.label}|${item.color ?? ''}|${item.iconStamp ?? ''}`;
     case 'shortcut':
@@ -322,11 +325,17 @@ function useIconState(item: LauncherItem, look: IconLook = {}): { uri: string | 
   return { uri: entry.uri ?? null, fetched: entry.uri !== undefined, retry };
 }
 
-/** Launches an item the standard way, growing it out of `rect`. */
-export function launchItem(item: LauncherItem, rect?: Rect | null): boolean {
+/** The icon under the finger, measured when it went down: an app opens out of it, not out of its cell. */
+let touchedIcon: { key: string; rect: Rect } | null = null;
+
+/** Launches an item the standard way, growing it out of its icon (or `rect`, where the icon is not known). */
+export function launchItem(item: LauncherItem, cell?: Rect | null): boolean {
   if (!HatchLauncher) return false;
+  const rect = touchedIcon?.key === item.key ? touchedIcon.rect : cell;
   switch (item.type) {
     case 'app':
+      // A changed Android app (its copy) opened: its ready or needs mark goes, as for Hatch apps.
+      statusOpened(statusIdOf(item));
       return HatchLauncher.launch(item.package, { activity: item.activity, user: item.user, rect: rect ?? null });
     case 'mini':
       return HatchLauncher.launchMiniApp(item.id, { name: item.label, color: item.color ?? undefined, rect: rect ?? null });
@@ -341,7 +350,7 @@ export function dotKey(item: LauncherItem): string | null {
   return item.work && item.user != null ? `${item.package}@${item.user}` : item.package;
 }
 
-/** 8 dp `tertiary` dot at the icon's top right; a small count when `count` is shown. */
+/** 8 dp `tertiary` dot on the icon's top right edge, ringed in `surface` so it shows on any icon; a small count when `count` is shown. */
 export function NotificationDot({ count, showCount = false, style }: { count?: number; showCount?: boolean; style?: ViewStyle }) {
   const t = useTheme();
   if (!count) return null;
@@ -355,8 +364,12 @@ export function NotificationDot({ count, showCount = false, style }: { count?: n
       </View>
     );
   }
-  return <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.tertiary }, style]} />;
+  const box = size + 2 * DOT_RING;
+  return <View style={[{ width: box, height: box, borderRadius: box / 2, borderWidth: DOT_RING, borderColor: t.colors.surface, backgroundColor: t.colors.tertiary }, style]} />;
 }
+
+/** The dot's ring, dp. */
+const DOT_RING = 2;
 
 function MadeBadge({ size }: { size: number }) {
   const t = useTheme();
@@ -366,7 +379,7 @@ function MadeBadge({ size }: { size: number }) {
       accessibilityLabel="Made with Hatch"
       style={{
         position: 'absolute',
-        right: (56 - size) / 2 - 2,
+        right: -2,
         bottom: -2,
         width: b,
         height: b,
@@ -383,20 +396,62 @@ function MadeBadge({ size }: { size: number }) {
   );
 }
 
-/** Label style on the wallpaper: white with a soft shadow (Pixel), or a theme colour. */
-function labelStyle(labelColor: string | undefined) {
-  return labelColor
-    ? { color: labelColor }
-    : { color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 };
+/** How to draw straight on the wallpaper. `dark`: the wallpaper is pale, so ink is dark. */
+export type WallpaperInk = { dark: boolean; color: string; /** For text: the colour, and a soft shadow under white. */ text: TextStyle };
+const LIGHT_INK: WallpaperInk = { dark: false, color: '#FFFFFF', text: { color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.65)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 } };
+const DARK_INK: WallpaperInk = { dark: true, color: '#0B0B0D', text: { color: '#0B0B0D' } };
+let ink: WallpaperInk | null = null;
+const inkListeners = new Set<() => void>();
+function readInk(): WallpaperInk {
+  try {
+    return HatchLauncher?.wallpaperColors()?.supportsDarkText ? DARK_INK : LIGHT_INK;
+  } catch {
+    return LIGHT_INK;
+  }
 }
+const inkNow = () => (ink ??= readInk());
+function onInk(listener: () => void) {
+  if (inkListeners.size === 0 && !inkHooked) {
+    inkHooked = true;
+    HatchLauncher?.addListener('onColorsChanged', () => {
+      const next = readInk();
+      if (next === ink) return;
+      ink = next;
+      inkListeners.forEach((l) => l());
+    });
+  }
+  inkListeners.add(listener);
+  return () => void inkListeners.delete(listener);
+}
+let inkHooked = false;
+/** Ink for text and marks on the wallpaper: white, or dark when Android says the wallpaper is pale enough. Live. */
+export function useWallpaperInk(): WallpaperInk {
+  return React.useSyncExternalStore(onInk, inkNow, inkNow);
+}
+
+/** Icon names: tight, since they sit in a narrow column, and the colour of where they are. */
+function labelStyle(labelColor: string | undefined, on: WallpaperInk, lines: number): TextStyle {
+  return {
+    letterSpacing: 0,
+    // Names of one and two lines keep their icons level.
+    ...(lines > 1 ? { minHeight: lines * tokens.type.small.lineHeight * PixelRatio.getFontScale() } : null),
+    ...(labelColor ? { color: labelColor } : on.text),
+  };
+}
+/** A name wraps between words, never inside one: a single long word is cut instead. */
+/** With larger text a single long word shrinks back a little before it is cut. */
+const fitWord = (name: string) => (PixelRatio.getFontScale() > 1 && !/\s/.test(name.trim()) ? { adjustsFontSizeToFit: true, minimumFontScale: 0.75 } : null);
+const linesFor = (name: string, lines: number) => (/\s/.test(name.trim()) ? lines : 1);
 
 export type AppIconProps = {
   item: LauncherItem;
   look?: IconLook;
   /** Show the name under the icon (default true). */
   label?: boolean;
-  /** Label colour; default is white with a shadow, for the wallpaper. */
+  /** Label colour; default is the wallpaper's ink (useWallpaperInk). */
   labelColor?: string;
+  /** Lines the name may take (default 1; 2 suits large text where there is room). */
+  labelLines?: 1 | 2;
   /** Notification count: a dot when > 0. */
   dot?: number;
   showDotCount?: boolean;
@@ -546,9 +601,10 @@ function StatusMark({ id, size }: { id: string; size: number }) {
 
 const BORN_FRESH_MS = 2000;
 
-function IconBody({ item, look, label = true, labelColor, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
+function IconBody({ item, look, label = true, labelColor, labelLines = 1, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
   const t = useTheme();
   const size = look?.size ?? tokens.home.iconSize;
+  const on = useWallpaperInk();
   const { uri, fetched, retry } = useIconState(item, look);
 
   // First full frame: this icon is pending until its URI is known and its image is drawn.
@@ -572,22 +628,26 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
   }, [uri, retry]);
   const ref = innerRef;
   const imageRef = React.useRef<ViewRef>(null);
-  const showBadge = badge ?? item.type === 'mini';
+  // The Hatch dot: mini-apps, and app copies changed with Hatch.
+  const showBadge = badge ?? (item.type === 'mini' || (item.type === 'app' && item.edited === true));
   const dim = (item.type === 'app' && item.suspended) || (item.type === 'mini' && item.ready === false);
   const miniId = item.type === 'mini' ? item.id : null;
-  const makingState = useMaking(miniId);
-  const status = useAppStatus(miniId);
+  // Mini-apps by id; Android apps by "android:<original>" while Hatch changes them (hatchd androidTurns.mjs).
+  const statusId = statusIdOf(item);
+  const makingState = useMaking(statusId);
+  const status = useAppStatus(statusId);
   const bornAt = useBorn(miniId);
 
-  // Press feedback (0.96) and drag lift (1.1) on the spatialFast spring, on the UI thread.
+  // Press feedback and drag lift (1.1) on the spatialFast spring, on the UI thread.
   const press = useSharedValue(1);
-  const scale = lifted ? 1.1 : pressed ? 0.96 : 1;
+  const scale = lifted ? 1.1 : pressed ? tokens.motion.press.icon : 1;
   const lastScale = React.useRef(1);
   React.useEffect(() => {
     if (scale === lastScale.current) return;
     lastScale.current = scale;
     press.value = withSpring(scale, tokens.motion.spring.spatialFast);
-  }, [scale, press]);
+    if (pressed) measure(imageRef.current, (r) => r.width > 0 && (touchedIcon = { key: item.key, rect: r }));
+  }, [scale, press]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Born (INTERACTION 4.8 step 2): grows out of the landed drop.
   const grow = useSharedValue(1);
@@ -667,18 +727,19 @@ function IconBody({ item, look, label = true, labelColor, dot, showDotCount, bad
       }
     >
       <View ref={imageRef} collapsable={false} style={{ width: size, height: size }} onLayout={measureRect}>
-        {miniId ? <MakingRing id={miniId} size={size} /> : null}
+        {statusId ? <MakingRing id={statusId} size={size} /> : null}
         <Reanimated.View style={imageStyle}>
           {image}
           <NotificationDot count={dot} showCount={showDotCount} style={{ position: 'absolute', top: 0, right: 0 }} />
           {showBadge ? <MadeBadge size={size} /> : null}
-          {miniId ? <StatusMark id={miniId} size={size} /> : null}
+          {statusId ? <StatusMark id={statusId} size={size} /> : null}
         </Reanimated.View>
       </View>
       {label ? (
         <Reanimated.Text
-          numberOfLines={1}
-          style={[t.type.small as TextStyle, styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(labelColor), labelAnim]}
+          numberOfLines={linesFor(item.label, labelLines)}
+          {...fitWord(item.label)}
+          style={[t.type.small as TextStyle, styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + tokens.home.labelOverhang }, labelStyle(labelColor, on, labelLines), labelAnim]}
         >
           {item.label}
         </Reanimated.Text>
@@ -751,7 +812,7 @@ export function ItemCell<T>({
         st.timer = setTimeout(() => {
           st.long = true;
           setPressed(false);
-          h.tap();
+          h.hold();
           hRef.current.onLongPress?.(item, st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 });
         }, LONG_PRESS_MS);
       }}
@@ -795,7 +856,7 @@ export function ItemCell<T>({
         }
         if (st.drag) {
           lift(false);
-          h.tap(); // drop
+          h.drop();
           hRef.current.onDragEnd?.(item, { x, y });
         } else if (st.swipe) {
           vel.add(e);
@@ -955,6 +1016,7 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
   const cellW = size.width / columns;
   const cellH = Math.max(0, (size.height - dotsH) / rows);
   const pageCount = Math.max(1, props.pages.length);
+  const on = useWallpaperInk();
   const empty = useEmptySpace({ onLongPress: props.onEmptyLongPress, onDoubleTap: props.onEmptyDoubleTap, onSwipe: props.onSwipe });
   const haptics = useHaptics();
 
@@ -1052,7 +1114,7 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
             ? Array.from({ length: pageCount }, (_, i) => (
                 <View
                   key={i}
-                  style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: 4, backgroundColor: '#FFFFFF', opacity: i === page ? 1 : 0.4 }}
+                  style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: 4, backgroundColor: on.color, opacity: i === page ? 1 : 0.4 }}
                 />
               ))
             : null}
@@ -1116,25 +1178,55 @@ export function Dock<T extends { key: string }>({
 // ---- folder -------------------------------------------------------------
 
 /** Closed folder: a 56 dp circle with up to 4 small previews. */
-export function FolderIcon({ items, name, look, label = true, dot, pressed }: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; dot?: number; pressed?: boolean }) {
+/** The folder under the last touch, and the one whose card is out: the card grows from that circle and goes back into it. */
+type TouchedFolder = { icon: object; rect: Rect; size: number; look?: IconLook };
+let touchedFolder: TouchedFolder | null = null;
+let folderOut: object | null = null;
+const folderOutSubs = new Set<() => void>();
+const onFolderOut = (fn: () => void) => {
+  folderOutSubs.add(fn);
+  return () => void folderOutSubs.delete(fn);
+};
+function setFolderOut(icon: object | null) {
+  folderOut = icon;
+  folderOutSubs.forEach((fn) => fn());
+}
+
+/** What a closed folder shows: its first four icons. */
+function FolderFace({ items, size, look }: { items: LauncherItem[]; size: number; look?: IconLook }) {
+  return (
+    <View style={{ width: size, height: size, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', padding: size * 0.12, gap: size * 0.04 }}>
+      {items.slice(0, 4).map((it) => (
+        <FolderPreview key={it.key} item={it} size={size * 0.36} look={look} />
+      ))}
+    </View>
+  );
+}
+
+export function FolderIcon({ items, name, look, label = true, labelLines = 1, dot, pressed }: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; dot?: number; pressed?: boolean }) {
   const t = useTheme();
+  const on = useWallpaperInk();
   const size = look?.size ?? tokens.home.iconSize;
-  const mini = size * 0.36;
   const press = useSharedValue(1);
   React.useEffect(() => {
-    press.value = withSpring(pressed ? 0.96 : 1, tokens.motion.spring.spatialFast);
+    press.value = withSpring(pressed ? tokens.motion.press.icon : 1, tokens.motion.spring.spatialFast);
   }, [pressed, press]);
+  const circle = React.useRef<ViewRef>(null);
+  const me = React.useRef({}).current;
+  const out = React.useSyncExternalStore(onFolderOut, () => folderOut === me);
+  React.useEffect(() => {
+    if (pressed) measure(circle.current, (rect) => rect.width > 0 && (touchedFolder = { icon: me, rect, size, look }));
+  }, [pressed]); // eslint-disable-line react-hooks/exhaustive-deps
   const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
   return (
     <Reanimated.View style={[styles.icon, pressStyle]} accessibilityRole="button" accessibilityLabel={name}>
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', padding: size * 0.12, gap: size * 0.04 }}>
-        {items.slice(0, 4).map((it) => (
-          <FolderPreview key={it.key} item={it} size={mini} look={look} />
-        ))}
+      {/* Open, the card is this icon: its place stays empty until the card is back. */}
+      <View ref={circle} collapsable={false} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: out ? 0 : 1 }}>
+        <FolderFace items={items} size={size} look={look} />
         <NotificationDot count={dot} style={{ position: 'absolute', top: 0, right: 0 }} />
       </View>
       {label ? (
-        <Text variant="small" numberOfLines={1} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + 24 }, labelStyle(undefined)]}>
+        <Text variant="small" numberOfLines={linesFor(name, labelLines)} {...fitWord(name)} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + tokens.home.labelOverhang }, labelStyle(undefined, on, labelLines)]}>
           {name}
         </Text>
       ) : null}
@@ -1149,13 +1241,13 @@ function FolderPreview({ item, size, look }: { item: LauncherItem; size: number;
 
 /**
  * An open folder: a card (radius lg, surfaceContainerHigh) over a 32 % scrim,
- * 3 columns, editable name at the top. It grows from the folder icon.
+ * 3 columns, editable name at the top. It is the folder's icon, grown.
  */
 export function Folder<T extends LauncherItem>({
   open,
-  name,
-  items,
-  from,
+  name: nameNow,
+  items: itemsNow,
+  from: fromNow,
   onClose,
   onRename,
   renderItem,
@@ -1175,34 +1267,74 @@ export function Folder<T extends LauncherItem>({
 }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
+  // While it closes it still shows what it held, until it is back in its icon.
+  const held = React.useRef({ name: nameNow, items: itemsNow, from: fromNow });
+  if (open) held.current = { name: nameNow, items: itemsNow, from: fromNow };
+  const { name, items, from } = held.current;
+  const [closing, setClosing] = React.useState(false);
   const [draft, setDraft] = React.useState(name);
   React.useEffect(() => setDraft(name), [name]);
-  const anim = React.useRef(new Animated.Value(0)).current;
-  React.useEffect(() => {
-    Animated.timing(anim, { toValue: open ? 1 : 0, duration: tokens.motion.duration.medium, useNativeDriver: true }).start();
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const cardW = Math.min(width - 2 * t.space.xl, 360);
   const cellW = cardW / columns;
-  const dx = from ? from.x + from.width / 2 - width / 2 : 0;
-  const dy = from ? from.y + from.height / 2 - height / 2 : 0;
+  // One object all the way: the icon's own circle grows into the card, and shrinks back into it.
+  const icon = React.useRef<TouchedFolder | null>(null);
+  const [cardH, setCardH] = React.useState(0);
+  const p = useSharedValue(0);
+  const was = React.useRef(open);
+  if (open && !was.current) {
+    const c = touchedFolder?.rect;
+    const here = c && from && c.x + c.width / 2 >= from.x && c.x + c.width / 2 <= from.x + from.width && c.y >= from.y - 1 && c.y <= from.y + from.height;
+    icon.current = here ? touchedFolder : null;
+  }
+  const back = React.useCallback(() => {
+    setFolderOut(null);
+    setClosing(false);
+  }, []);
+  React.useEffect(() => {
+    if (was.current && !open) setClosing(true);
+    was.current = open;
+    if (open) setFolderOut(icon.current?.icon ?? null);
+  }, [open]);
+  React.useEffect(() => {
+    if (!cardH) return;
+    p.value = withSpring(open ? 1 : 0, { ...(open ? tokens.motion.spring.settle : tokens.motion.spring.spatialFast), overshootClamping: true }, (finished) => {
+      'worklet';
+      if (finished && !open) scheduleOnRN(back);
+    });
+  }, [open, cardH, p, back]);
+  React.useEffect(() => () => setFolderOut(null), []);
+  const size = icon.current?.size ?? tokens.home.iconSize;
+  const c = icon.current?.rect ?? { x: (from ? from.x + from.width / 2 : width / 2) - size / 2, y: (from ? from.y + from.height / 2 : height / 2) - size / 2, width: size, height: size };
+  const corner = t.radius.lg;
+  const card = useAnimatedStyle(() => {
+    const v = p.value;
+    const to = (a: number, b: number) => {
+      'worklet';
+      return a + (b - a) * v;
+    };
+    return { left: to(c.x, (width - cardW) / 2), top: to(c.y, (height - cardH) / 2), width: to(c.width, cardW), height: to(c.height, cardH), borderRadius: to(c.width / 2, corner) };
+  }, [c.x, c.y, c.width, c.height, width, height, cardW, cardH, corner]);
+  const face = useAnimatedStyle(() => ({ opacity: 1 - p.value / 0.35 }));
+  const inside = useAnimatedStyle(() => {
+    const v = p.value;
+    return {
+      opacity: (v - 0.15) / 0.35,
+      transform: [{ translateX: (c.x + c.width / 2 - width / 2) * (1 - v) }, { translateY: (c.y + c.height / 2 - height / 2) * (1 - v) }, { scale: (c.width + (cardW - c.width) * v) / cardW }],
+    };
+  }, [c.x, c.y, c.width, c.height, width, height, cardW]);
+  const dim = useAnimatedStyle(() => ({ opacity: 0.32 * p.value }));
   return (
-    <Modal visible={open} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: 0.32 }]} onPress={onClose} accessibilityLabel="Close folder" />
+    <Modal visible={open || closing || (was.current && !open)} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <Reanimated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim }, dim]}>
+        <Pressable style={styles.fill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close folder" />
+      </Reanimated.View>
+      <Reanimated.View pointerEvents="none" style={[{ position: 'absolute', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.surfaceContainerHigh }, cardH ? null : { opacity: 0 }, card]}>
+        <Reanimated.View style={face}>
+          <FolderFace items={items} size={size} look={icon.current?.look} />
+        </Reanimated.View>
+      </Reanimated.View>
       <View style={styles.center} pointerEvents="box-none">
-        <Animated.View
-          style={{
-            width: cardW,
-            borderRadius: t.radius.lg,
-            backgroundColor: t.colors.surfaceContainerHigh,
-            padding: t.space.lg,
-            opacity: anim,
-            transform: [
-              { translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [dx, 0] }) },
-              { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [dy, 0] }) },
-              { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
-            ],
-          }}
-        >
+        <Reanimated.View onLayout={(e) => setCardH(e.nativeEvent.layout.height)} style={[{ width: cardW, padding: t.space.lg }, inside]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
@@ -1218,7 +1350,7 @@ export function Folder<T extends LauncherItem>({
               </ItemCell>
             ))}
           </View>
-        </Animated.View>
+        </Reanimated.View>
       </View>
     </Modal>
   );
@@ -1360,57 +1492,80 @@ function chunk<T>(list: T[], n: number): T[][] {
   return out;
 }
 
+/** The strip's width, one letter's height, the least a letter may shrink to before some are skipped, the big letter (dp). */
+const STRIP_W = 24;
+const LETTER_H = 20;
+const LETTER_MIN_H = 15;
+const BUBBLE = 56;
+
 /**
- * The letter scrubber on the right edge of a list (the drawer's A-Z). A
- * building block for apps that draw their own list. Home's drawer has its own
- * scrubber (apps-default/home/drawer.tsx), so the owner can change it.
+ * The A-Z strip on the right edge of a long list (draw it over the list, as a
+ * sibling after it; 24 dp wide): tap a letter or slide along it, and the
+ * list jumps to that letter, with a tick per letter and the letter shown big beside the finger.
  */
-export function LetterScroller({ letters, onLetter, bottomInset }: { letters: string[]; onLetter: (l: string) => void; bottomInset: number }) {
+export function LetterScroller({ letters, onLetter, top = 0, bottomInset }: { letters: string[]; onLetter: (l: string) => void; /** dp to keep clear above (a search field). */ top?: number; bottomInset: number }) {
   const t = useTheme();
   const h = useHaptics();
   const [active, setActive] = React.useState<string | null>(null);
-  // The strip's top in page coordinates, taken from the touch itself (pageY -
-  // locationY) when the finger goes down. A measure at layout time goes stale
-  // when a parent moves by transform (home's drawer slides in with
-  // translateY), and every touch then read as the first letter.
+  const height = React.useRef(0);
+  // Short on room (the keyboard is up): show every second or third letter; the finger still finds them all.
+  const [every, setEvery] = React.useState(1);
+  const latest = React.useRef({ letters, onLetter, tap: h.tick });
+  latest.current = { letters, onLetter, tap: h.tick };
+  const touch = React.useMemo(
+    () =>
+      scrubTouch((l) => {
+        setActive(l);
+        latest.current.tap();
+        latest.current.onLetter(l);
+      }),
+    []
+  );
+  // The strip's top, taken from the touch itself: measured at layout it goes stale when a parent
+  // moves by transform (home's drawer), and every touch then read as the first letter.
   const origin = React.useRef(0);
-  const height = React.useRef(1);
-  const last = React.useRef<string | null>(null);
-  const pick = (pageY: number) => {
-    const i = Math.max(0, Math.min(letters.length - 1, Math.floor(((pageY - origin.current) / height.current) * letters.length)));
-    const l = letters[i];
-    if (l != null && l !== last.current) {
-      last.current = l;
-      setActive(l);
-      h.tap();
-      onLetter(l);
-    }
-  };
+  const pick = (pageY: number) => touch.move(pageY - origin.current, height.current, letters);
   const end = () => {
-    last.current = null;
+    touch.end();
     setActive(null);
   };
+  const at = active ? letters.indexOf(active) : -1;
   return (
-    <View
-      collapsable={false}
-      pointerEvents="box-only"
-      style={[styles.scroller, { bottom: bottomInset + t.space.md }]}
-      onLayout={(e) => (height.current = Math.max(1, e.nativeEvent.layout.height))}
-      onStartShouldSetResponder={() => true}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={(e) => {
-        origin.current = e.nativeEvent.pageY - e.nativeEvent.locationY;
-        pick(e.nativeEvent.pageY);
-      }}
-      onResponderMove={(e) => pick(e.nativeEvent.pageY)}
-      onResponderRelease={end}
-      onResponderTerminate={end}
-    >
-      {letters.map((l) => (
-        <Text key={l} variant="small" style={{ color: l === active ? t.colors.primary : t.colors.onSurfaceVariant, textAlign: 'center', fontSize: 11, lineHeight: 15 }}>
-          {l}
-        </Text>
-      ))}
+    <View pointerEvents="box-none" style={[styles.strip, { top, bottom: bottomInset }]}>
+        <View
+          collapsable={false}
+          pointerEvents="box-only"
+          hitSlop={{ left: STRIP_W / 2 }}
+          onStartShouldSetResponder={() => true}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={(e) => {
+            origin.current = e.nativeEvent.pageY - e.nativeEvent.locationY;
+            pick(e.nativeEvent.pageY);
+          }}
+          onResponderMove={(e) => pick(e.nativeEvent.pageY)}
+          onResponderRelease={end}
+          onResponderTerminate={end}
+          onLayout={(e) => {
+            height.current = e.nativeEvent.layout.height;
+            setEvery(Math.max(1, Math.ceil((letters.length * LETTER_MIN_H) / Math.max(1, height.current))));
+          }}
+          style={{ height: letters.length * LETTER_H, flexShrink: 1 }}
+        >
+          {letters.map((l, i) => (
+            <View key={l} style={styles.stripLetter}>
+              {i % every === 0 ? (
+                <Text variant="small" maxFontSizeMultiplier={1.2} style={[styles.stripText, { color: l === active ? t.colors.primary : t.colors.onSurfaceVariant }]}>
+                  {l}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+          {at >= 0 ? (
+            <View pointerEvents="none" style={[styles.bubble, { top: ((at + 0.5) / letters.length) * height.current - BUBBLE / 2, backgroundColor: t.colors.surfaceContainerHighest }]}>
+              <Text variant="headline" maxFontSizeMultiplier={1.2}>{active}</Text>
+            </View>
+          ) : null}
+        </View>
     </View>
   );
 }
@@ -1550,9 +1705,12 @@ const styles = StyleSheet.create({
   icon: { alignItems: 'center' },
   over: { position: 'absolute', left: 0, top: 0 },
   label: { textAlign: 'center' },
-  dot: { borderWidth: 0 },
   dotCount: { minWidth: 16, height: 16, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   dock: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
-  scroller: { position: 'absolute', right: 0, top: 40, width: 24, justifyContent: 'space-between' },
+  // Over the list, centred in what is left of the screen: in reach of a thumb, clear of the field.
+  strip: { position: 'absolute', right: 0, width: STRIP_W, justifyContent: 'center' },
+  stripLetter: { flex: 1, justifyContent: 'center' },
+  stripText: { textAlign: 'center', fontSize: 11, lineHeight: LETTER_MIN_H, letterSpacing: 0 },
+  bubble: { position: 'absolute', right: STRIP_W + 16, width: BUBBLE, height: BUBBLE, borderRadius: BUBBLE / 2, alignItems: 'center', justifyContent: 'center' },
 });

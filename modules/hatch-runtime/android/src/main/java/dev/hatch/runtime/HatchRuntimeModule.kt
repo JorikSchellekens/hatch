@@ -38,7 +38,7 @@ class HatchRuntimeModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchRuntime")
 
-    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onUiChanged", "onBarRequest", "onSelfTest", "onAppVisible", "onOpenTarget")
+    Events("onBundleChanged", "onReloadRequest", "onThemeChanged", "onUiChanged", "onBarRequest", "onSelfTest", "onAppVisible", "onOpenTarget", "onMemoryShort")
 
     // Only a trusted instance receives the scripting intents' reload events.
     OnCreate {
@@ -218,6 +218,13 @@ class HatchRuntimeModule : Module() {
     Function("contentReady") { id: String ->
       requireOwn(id)
       android.os.Handler(android.os.Looper.getMainLooper()).post { MiniAppActivity.running[id]?.get()?.contentReady() }
+      Unit
+    }
+
+    // The app's screen is gone to save memory (app/src/runtime/putAway.ts).
+    Function("putAway") { id: String ->
+      hatchOnly()
+      android.os.Handler(android.os.Looper.getMainLooper()).post { MiniAppActivity.running[id]?.get()?.putAway() }
       Unit
     }
 
@@ -449,6 +456,12 @@ class HatchRuntimeModule : Module() {
         } catch (_: Exception) {
         }
       }
+    }
+
+    /** Memory is short: the host puts away the hidden apps that can be (putAway.ts). */
+    fun emitMemoryShort(all: Boolean) {
+      val list = synchronized(trusted) { trusted.mapNotNull { it.get() } }
+      for (m in list) runCatching { m.sendEvent("onMemoryShort", mapOf("all" to all)) }
     }
 
     /** Self-test: tells the test surface (JS filters by testId) to remount from fresh data. */

@@ -1,0 +1,30 @@
+// Stage stand-in for reanimated: final values, but derived values stay live, reactions
+// run, and finished animations call back, so screens reach the state a person sees.
+import React from 'react';
+import * as base from '../shims/reanimated.js';
+export * from '../shims/reanimated.js';
+const B = base.default;
+const bus = globalThis.__reaBus || (globalThis.__reaBus = new Set());
+const tick = () => bus.forEach((f) => f());
+const wrapSet = (s) => {
+  const d = { get value() { return s.value; }, set value(v) { s.value = unwrap(v); tick(); }, get() { return s.value; }, set(v) { d.value = typeof v === 'function' ? v(s.value) : v; }, modify(f) { s.value = f ? f(s.value) ?? s.value : s.value; tick(); }, addListener() {}, removeListener() {} };
+  return d;
+};
+const unwrap = (v) => (v && v.__done ? (setTimeout(() => v.__done(true), 0), v.to) : v);
+export const makeMutable = (v) => wrapSet(base.makeMutable(v));
+export const useSharedValue = (v) => { const r = React.useRef(null); return (r.current ??= makeMutable(v)); };
+export const useDerivedValue = (f) => { const r = React.useRef(f); r.current = f; const o = React.useRef({ get value() { return r.current(); }, get() { return r.current(); } }); return o.current; };
+export const useAnimatedReaction = (prep, react, deps) => { const prev = React.useRef(null); React.useEffect(() => { const run = () => { const v = prep(); if (JSON.stringify(v) === JSON.stringify(prev.current)) return; const p = prev.current; prev.current = v; react(v, p); }; run(); bus.add(run); return () => bus.delete(run); }, deps); };
+export const withTiming = (to, _c, cb) => (cb ? { __done: cb, to } : to);
+export const withSpring = withTiming;
+export const withDelay = (_d, v) => v;
+export const withRepeat = (v) => (v && v.__done ? v.to : v);
+export const withSequence = (...v) => v[v.length - 1];
+export const useFrameCallback = (f) => {
+  const r = React.useRef(f); r.current = f;
+  React.useEffect(() => { let n = 0; const id = setInterval(() => { if (n++ > 70) return clearInterval(id); try { r.current({ timeSincePreviousFrame: 32, timeSinceFirstFrame: n * 32, timestamp: n * 32 }); } catch {} }, 12); return () => clearInterval(id); }, []);
+  return { setActive() {}, isActive: true };
+};
+export const useScrollViewOffset = () => useSharedValue(0);
+export const useAnimatedScrollHandler = (h) => (e) => { const f = typeof h === 'function' ? h : h.onScroll; try { f && f(e.nativeEvent ?? e); } catch {} };
+export default B;

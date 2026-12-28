@@ -225,7 +225,7 @@ export function RescueStage() {
 
 // ---- Yours ------------------------------------------------------------------------
 
-export function YoursStage() {
+export function YoursStage({ onBackup }: { onBackup?: () => void }) {
   const t = useTheme();
   const facts = [
     { glyph: 'cellphone-lock', text: O.yoursData },
@@ -245,6 +245,15 @@ export function YoursStage() {
           </View>
         </Rise>
       ))}
+      {/* Not under the dots: that place is for "Not now" on the other steps. */}
+      {onBackup ? (
+        <View style={{ alignItems: 'center', marginTop: t.space.sm }}>
+          <Text variant="small" color="onSurfaceVariant" style={{ textAlign: 'center' }}>
+            {O.yoursBackupWhat}
+          </Text>
+          <Button title={O.yoursBackup} variant="text" onPress={onBackup} />
+        </View>
+      ) : null}
     </View>
   );
 }

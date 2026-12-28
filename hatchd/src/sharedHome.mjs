@@ -12,7 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
+import { blobHash, shippedVersion } from './defaults.mjs';
 import * as git from './git.mjs';
+import * as upstream from './upstream.mjs';
 
 export const incomingHome = () => path.join(config.root, '.incoming', 'home');
 
@@ -124,6 +126,8 @@ export async function applySharedHome({ log = () => {} } = {}) {
     [...written, ...removed].map((f) => `home/${f}`),
     `${message}\n\nHatch-Summary: ${message}\nHatch-Shared-From: ${from || 'a file'}`
   );
+  const now = Object.fromEntries(listFiles(home).filter((f) => !f.startsWith('dist/')).map((f) => [f, blobHash(fs.readFileSync(path.join(home, f)))]));
+  await upstream.replaced('home', now, shippedVersion('home')?.known ?? {});
   fs.rmSync(src, { recursive: true, force: true });
   log(`shared home applied${from ? ` from ${from}` : ''}: ${written.length} files, ${removed.length} removed, ${keepLayout ? 'your layout kept' : 'their layout'}${commit ? `, commit ${commit}` : ''}`);
   return { result: 'applied', commit, from, keepLayout, written, removed };

@@ -37,6 +37,10 @@ import expo.modules.core.interfaces.ReactNativeHostHandler
  * opening a received app does not pay for a cold Hermes start. A spare is
  * already "received" (locked for everything) before it is assigned to an app.
  *
+ * Libraries behind a permission are left out of an instance until its app is
+ * allowed them (GatedModules). A spare has none, so an app that was allowed
+ * one starts cold, and a new Allow starts the app's instance again.
+ *
  * Built like expo's ExpoReactHostFactory, minus its process-wide singleton
  * (the same approach as hatch-launcher's HomeHost).
  */
@@ -53,6 +57,8 @@ object Instances {
   private var spareSeq = 0
   /** Every host this object made, with its instance id ("received:<appId>" or "spare:<n>"). */
   private val ids = HashMap<ReactHost, String>()
+  /** host -> the capabilities whose libraries it was built with. */
+  private val built = HashMap<ReactHost, Set<String>>()
   /** Every ReactContext one of those hosts ever made. Weak, so dead contexts go away. */
   private val contexts = java.util.WeakHashMap<ReactContext, ReactHost>()
 
@@ -88,7 +94,8 @@ object Instances {
   @Synchronized
   fun hostFor(app: Application, appId: String): ReactHost {
     byApp[appId]?.let { return it }
-    val host = spare?.also { spare = null } ?: create(app)
+    val allowed = GatedModules.CAPABILITIES.filterTo(HashSet()) { Grants.isGranted(RECEIVED_PREFIX + appId, it) }
+    val host = (if (allowed.isEmpty()) spare?.also { spare = null } else null) ?: create(app, allowed)
     ids[host] = RECEIVED_PREFIX + appId
     byApp[appId] = host
     Log.i(TAG, "received app $appId runs in its own instance")
@@ -102,6 +109,29 @@ object Instances {
   fun release(appId: String) {
     val host = byApp.remove(appId) ?: return
     retire(host, "received app closed")
+  }
+
+  /**
+   * The app's answer for [capability] changed. If its running instance has the library and may
+   * not any more, or may have it and was built without, the app starts again in a new one:
+   * true then. Its "Allow once" answers stay, because the new instance has the same id.
+   */
+  fun allowChanged(appId: String, capability: String, allowed: Boolean): Boolean {
+    if (capability !in GatedModules.CAPABILITIES) return false
+    val old = synchronized(this) {
+      val host = byApp[appId] ?: return false
+      if ((capability in built[host].orEmpty()) == allowed) return false
+      byApp.remove(appId)
+      // Locked with no app behind it from here on, so its teardown ends nobody's answers.
+      ids[host] = RECEIVED_PREFIX
+      host
+    }
+    main.post {
+      val screen = MiniAppActivity.running[appId]?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+      if (screen == null) retire(old, "permission changed") else screen.restart { retire(old, "permission changed") }
+    }
+    Log.i(TAG, "received app $appId starts again: $capability ${if (allowed) "allowed" else "taken back"}")
+    return true
   }
 
   /** Prepare a spare after returning to Hatch and release it when Android asks for UI memory back. */
@@ -141,7 +171,10 @@ object Instances {
         host.destroy(reason, null) { destroyed ->
           // Keep it locked through native teardown, including a host still starting.
           if (destroyed) {
-            synchronized(this) { ids.remove(host) }
+            synchronized(this) {
+              ids.remove(host)
+              built.remove(host)
+            }
             host.invalidate()
           } else Log.w(TAG, "destroy did not finish: $reason")
         }
@@ -156,7 +189,7 @@ object Instances {
   private fun warmSpare(app: Application) {
     if (!Foreground.inForeground || spare != null || !ReceivedApps.any(app)) return
     try {
-      val host = create(app)
+      val host = create(app, emptySet())
       spareSeq += 1
       ids[host] = "spare:$spareSeq"
       spare = host
@@ -175,22 +208,24 @@ object Instances {
   }
 
   @Suppress("UNCHECKED_CAST")
+  private fun expoPackages(): List<Package> =
+    Class.forName("expo.modules.ExpoModulesPackageList").getMethod("getPackageList").invoke(null) as List<Package>
+
   private fun expoHostHandlers(context: Context): List<ReactNativeHostHandler> = try {
-    val cls = Class.forName("expo.modules.ExpoModulesPackageList")
-    val list = cls.getMethod("getPackageList").invoke(null) as List<Package>
-    list.flatMap { it.createReactNativeHostHandlers(context) }
+    expoPackages().flatMap { it.createReactNativeHostHandlers(context) }
   } catch (e: Throwable) {
     Log.w(TAG, "no expo host handlers", e)
     emptyList()
   }
 
-  private fun create(app: Application): ReactHost {
+  private fun create(app: Application, allowed: Set<String>): ReactHost {
     val context: Context = app.applicationContext
     val hostHandlers = expoHostHandlers(context)
     val componentFactory = ComponentFactory()
     DefaultComponentsRegistry.register(componentFactory)
     hostHandlers.forEach { it.onWillCreateReactInstance(false) }
-    val impl = ReactHostImpl(context, Delegate(context, packages(app)), componentFactory, false, false)
+    val impl = ReactHostImpl(context, Delegate(context, GatedModules.filter(packages(app), expoPackages(), allowed)), componentFactory, false, false)
+    built[impl] = allowed
     hostHandlers.forEach { it.onDidCreateReactHost(context, impl) }
     impl.addReactInstanceEventListener(object : ReactInstanceEventListener {
       override fun onReactContextInitialized(context: ReactContext) {

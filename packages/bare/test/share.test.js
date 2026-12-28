@@ -8,7 +8,7 @@ import path from 'path';
 import crypto from 'crypto';
 import b4a from 'b4a';
 import createTestnet from 'hyperdht/testnet.js';
-import { setup, until } from './helpers.js';
+import { setup, start, until } from './helpers.js';
 import hcrypto from 'hypercore-crypto';
 const parseShareLinkTopic = (key) => hcrypto.discoveryKey(key);
 import { spawnProcess, bareBin } from './client.js';
@@ -220,4 +220,33 @@ test(`share between two groups processes (${runtime}): fetched with the link, re
   // Apps cannot share or fetch: only Hatch can.
   await assert.rejects(b.callAs('tip-splitter', 'shareFetch', s.link), /cannot call shareFetch/);
   await assert.rejects(a.callAs('tip-splitter', 'shareApp', 'x', { path: '/etc/hosts' }), /cannot call shareApp/);
+});
+
+test('the sender\'s Hatch is killed and starts again: the link works without waiting for the dead connection to time out', async (t) => {
+  const testnet = await createTestnet(3);
+  const bootstrap = testnet.bootstrap.map((x) => `${x.host}:${x.port}`).join(',');
+  const [da, db] = [tmp(), tmp()];
+  const sender = async () => {
+    const p = spawnProcess('node', ['groups', '--dir', da, '--bootstrap', bootstrap]);
+    await p.waitEvent((e) => e.type === 'ready');
+    return p;
+  };
+  let a = await sender();
+  const b = await start(db, testnet, 'Sam');
+  t.after(async () => {
+    a.kill();
+    await b.close();
+    await testnet.destroy();
+    for (const d of [da, db]) fs.rmSync(d, { recursive: true, force: true });
+  });
+  const { link } = await a.call('shareApp', 'notes', { base64: zipOf(10 * 1024).toString('base64'), name: 'Notes', version: 'v1' });
+  await b.shareFetch(link, { reach: 20000 });
+  a.kill(); // no goodbye: to the receiver the connection looks open for some 15 s more
+  await a.exited;
+  a = await sender();
+  assert.equal(b.swarm.connections.size, 1, 'the dead connection still looks open');
+  const t0 = Date.now();
+  assert.equal((await b.shareFetch(link, { reach: 45000 })).version, 'v1');
+  console.log(`  back after ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 14000, `fetched ${Date.now() - t0} ms after the sender came back`);
 });

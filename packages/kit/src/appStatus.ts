@@ -19,7 +19,7 @@ export type AppStatusItem = {
   /** A new app being made (its icon is the placeholder until Claude draws one). */
   isNew: boolean;
   /** For needs: what happened. */
-  why: 'failed' | 'interrupted' | 'signin' | 'limit' | null;
+  why: 'failed' | 'interrupted' | 'signin' | 'limit' | 'question' | null;
   /** A new app that never worked: hatchd removed it, so there is no icon. */
   removed: boolean;
   /** What the owner asked for. */
@@ -27,6 +27,11 @@ export type AppStatusItem = {
   t: number;
   /** Work nobody asked for (the after-update fix): quiet, never in the bar's line. */
   unasked?: boolean;
+  /**
+   * The first copy of an Android app failed: there is no copy to open, so the line offers
+   * Try again (not Open), and opening the original does not clear it.
+   */
+  retry?: boolean;
 };
 
 /** home/ui.json "status": how it looks. Hatch fills in defaults and checks every value. */
@@ -76,6 +81,36 @@ export function useAppStatus(id: string | null | undefined): AppStatusItem | nul
 
 export function getAppStatus(id: string): AppStatusItem | null {
   return byId.get(id) ?? null;
+}
+
+/**
+ * The status id an icon shows: a mini-app's own id; for an ordinary Android
+ * app, "android:<package>" of the original (a copy's row carries copyOf), so
+ * the ring stays on the same tile when the copy takes the original's place
+ * (hatchd androidTurns.mjs).
+ */
+export function statusIdOf(item: { type: string; id?: string; package?: string; copyOf?: string }): string | null {
+  if (item.type === 'mini') return item.id ?? null;
+  if (item.type === 'app' && item.package) return `android:${item.copyOf ?? item.package}`;
+  return null;
+}
+
+let onOpened: ((id: string) => void) | null = null;
+
+/** Host only: an app with a ready or needs mark was opened from an icon (tell hatchd it was seen). */
+export function setStatusOpened(fn: ((id: string) => void) | null): void {
+  onOpened = fn;
+}
+
+/**
+ * An icon opened the app behind `id` (statusIdOf): its ready or needs mark goes, as when
+ * a Hatch app's window shows. Android apps have no Hatch window to say so. A failed first
+ * copy stays (its line is Try again; opening the original is not seeing it).
+ */
+export function statusOpened(id: string | null): void {
+  const e = id ? byId.get(id) : null;
+  if (!e || e.state === 'working' || e.retry) return;
+  onOpened?.(e.appId);
 }
 
 const RANK: Record<AppStatusState, number> = { needs: 0, ready: 1, working: 2 };

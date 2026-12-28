@@ -1,6 +1,6 @@
 // Which app the bar's small status line talks about (packages/kit/src/appStatus.ts).
 import { expect, test } from 'bun:test';
-import { getAppStatus, setAppStatus, statusSummary, type AppStatusItem } from '../src/appStatus';
+import { getAppStatus, setAppStatus, setStatusOpened, statusOpened, statusSummary, type AppStatusItem } from '../src/appStatus';
 
 const item = (appId: string, state: AppStatusItem['state'], t: number, extra: Partial<AppStatusItem> = {}): AppStatusItem => ({
   appId,
@@ -39,4 +39,29 @@ test('work nobody asked for is never the line', () => {
   const items = [item('a', 'ready', 1), item('b', 'working', 2, { unasked: true })];
   expect(statusSummary(items)).toEqual({ top: items[0], others: 0, working: 0 });
   expect(statusSummary([items[1]])).toBeNull();
+});
+
+test('statusIdOf: mini-apps by id; Android apps by their original package, copy or not, so the ring stays on one tile', async () => {
+  const { statusIdOf } = await import('../src/appStatus');
+  expect(statusIdOf({ type: 'mini', id: 'tip' })).toBe('tip');
+  // Before the copy exists: the original's row.
+  expect(statusIdOf({ type: 'app', package: 'de.danoeh.antennapod' })).toBe('android:de.danoeh.antennapod');
+  // After install the copy's row stands in for it (CopyCatalog): the same id.
+  expect(statusIdOf({ type: 'app', package: 'dev.hatch.copy.c0123', copyOf: 'de.danoeh.antennapod' })).toBe('android:de.danoeh.antennapod');
+  expect(statusIdOf({ type: 'shortcut', package: 'x.y' })).toBe(null);
+});
+
+test('opening an Android app from its icon clears ready and needs, never working or a failed first copy', () => {
+  const seen: string[] = [];
+  setStatusOpened((id) => seen.push(id));
+  setAppStatus([
+    item('android:a', 'ready', 1),
+    item('android:b', 'needs', 2, { why: 'failed' }),
+    item('android:c', 'working', 3),
+    item('android:d', 'needs', 4, { why: 'failed', retry: true }),
+  ]);
+  for (const id of ['android:a', 'android:b', 'android:c', 'android:d', 'android:x', null]) statusOpened(id);
+  expect(seen).toEqual(['android:a', 'android:b']);
+  setStatusOpened(null);
+  setAppStatus([]);
 });

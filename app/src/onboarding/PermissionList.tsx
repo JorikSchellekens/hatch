@@ -1,6 +1,6 @@
 // The permissions step's list (SPEC 5, onboarding screen 5). One row per
 // permission: a glyph on a tonal tile, the name, a one-line reason, and the
-// state on the right: an empty ring (to do), a turning ring (its system screen
+// state on the right: nothing (to do), a turning ring (its system screen
 // is up now), or a filled tick that pops in (done). Rows sit on one
 // surfaceContainerLow card that scrolls when the phone is short, and the row in
 // progress scrolls into view. Motion runs on the UI thread (Reanimated).
@@ -89,12 +89,14 @@ function Row({ glyph, label, state }: { glyph: string; label: string; state: Sta
   );
 }
 
-/** The state on the right: ring, turning ring, or a filled tick that pops in. */
+/** The state on the right: nothing yet, a turning ring, or a filled tick that pops in. */
 function Mark({ state }: { state: State }) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const turn = useSharedValue(0);
   const pop = useSharedValue(state === 'done' ? 1 : 0);
+  // Nothing to do here with a finger, so no empty ring: that reads as a box to tick.
+  const shown = useSharedValue(state === 'working' ? 1 : 0);
   const first = React.useRef(true);
 
   React.useEffect(() => {
@@ -105,13 +107,14 @@ function Mark({ state }: { state: State }) {
       cancelAnimation(turn);
       turn.value = 0;
     }
+    shown.value = state === 'todo' ? 0 : 1;
     // Already done when the screen opens: no pop. Done later: spring in.
     const to = state === 'done' ? 1 : 0;
     pop.value = first.current || reduced ? to : withSpring(to, M.spring.spatialFast);
     first.current = false;
-  }, [state, reduced, turn, pop]);
+  }, [state, reduced, turn, pop, shown]);
 
-  const ring = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }], opacity: 1 - pop.value }));
+  const ring = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }], opacity: shown.value * (1 - pop.value) }));
   const tick = useAnimatedStyle(() => ({ opacity: pop.value, transform: [{ scale: 0.5 + 0.5 * pop.value }] }));
 
   const working = state === 'working';

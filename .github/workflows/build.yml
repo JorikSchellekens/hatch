@@ -27,7 +27,7 @@ jobs:
       # recreated on 2026-12-06 and its run count restarted at 1, while phones
       # already had build 111 from the old repo; the offset keeps every new
       # build above that so Android accepts it as an update.
-      HATCH_VERSION_CODE_OFFSET: 300
+      HATCH_VERSION_CODE_OFFSET: 400
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_MAXSIZE: 2G
       # Gradle downloads the NDK fresh on every run, so its mtime changes and
@@ -162,6 +162,14 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             || { df -h /; free -h; exit 1; }
 
+      # App copies (ApkCopies.kt): JVM tests for the manifest review, the guardrails, the
+      # listApps replacement, the bubble's show/hide rules and the build journal. The release build
+      # above already fetched the pinned APKEditor jar (fetchApkEditor, sha256 checked) and
+      # compiled the Kotlin and Java.
+      - name: App copy unit tests
+        working-directory: app/android
+        run: ./gradlew :hatch-launcher:testDebugUnitTest --console=plain --max-workers=2 --build-cache
+
       - name: Remove release keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/hatch.jks"
@@ -192,6 +200,10 @@ jobs:
           name: hatch-apk-${{ github.ref_name }}
           path: app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
+
+      # Each part of the APK has a ceiling, so it cannot grow unnoticed.
+      - name: APK size
+        run: bun scripts/perf/apk-size.mjs app/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Publish to the rolling "latest" release
         if: github.ref == 'refs/heads/main'

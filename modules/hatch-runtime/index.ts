@@ -13,6 +13,8 @@ type Events = {
   onSelfTest(e: { testId: string; action: 'reset' }): void;
   /** A mini-app's window came to the front (visible) or left it: usage sessions (SPEC 4.4). */
   onAppVisible(e: { appId: string; visible: boolean }): void;
+  /** The phone is short of memory (MemoryCare.kt). `all`: Android is about to end Hatch itself. */
+  onMemoryShort(e: { all: boolean }): void;
   /** An open app was opened again for something (SPEC 6.6): `json` is the open target. */
   onOpenTarget(e: { appId: string; json: string }): void;
 };
@@ -30,6 +32,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   closeApp(id: string): void;
   /** The app's first screen is committed: its window may draw (MiniAppActivity holds the first draw). Optional: older shells lack it. */
   contentReady?(id: string): void;
+  /** This hidden app gave its screen back (putAway.ts): its window waits for contentReady when the person returns. Host only. */
+  putAway?(id: string): void;
   /** The app's window is resumed (really in front). Host only. Optional: older shells lack it. */
   isInFront?(id: string): boolean;
   watchBundle(id: string): void;

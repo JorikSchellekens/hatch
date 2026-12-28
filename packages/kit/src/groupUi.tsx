@@ -22,7 +22,7 @@ const T = {
   close: 'Close', // safe.menu.close
   send: 'Send the link', // group.invite.share
   message: (g: string, link: string) => `Join ${g} on Hatch: ${link}`, // group.invite.message
-  name: 'Name', // PLACEHOLDER
+  name: 'Group name', // PLACEHOLDER
   start: 'Start', // PLACEHOLDER
   new: 'Start another', // PLACEHOLDER
   members: (n: number) => (n === 1 ? 'Just you' : `${n} people`), // PLACEHOLDER
@@ -135,14 +135,16 @@ export function GroupSwitch({
   useBack(open ? () => setPicked('') : null);
   if (open) return <>{children(open, () => setPicked(''))}</>;
   return (
-    <Screen scroll>
+    <>
       <AppBar title={name} />
+      <Screen scroll>
       {!g.ready ? null : !g.groups.length ? (
         <GroupStart title={title} body={body} placeholder={placeholder} onStarted={(x) => setPicked(x.id)} />
       ) : (
         <GroupList groups={g.groups} placeholder={placeholder} onPick={setPicked} />
       )}
-    </Screen>
+      </Screen>
+    </>
   );
 }
 

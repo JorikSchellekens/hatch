@@ -139,10 +139,13 @@ Undo and Go back sweep right to left, in `secondary`.
 
 ### 3.6 Version wash and afterglow (what changed)
 
-When a new version of the app on screen is loaded (hatchd `bundled`, then reload):
+When a new version of the app on screen is loaded (hatchd `bundled`, once per request):
 
-1. **Swap without a flash.** Keep a snapshot of the old frame on top and cross-fade
-   it out over `short`, so the reload never blinks.
+1. **Swap without a flash.** Most versions update the screen in place, in one frame.
+   When a part of it has to be built new, a picture of the old screen stays on top
+   until the new one has drawn, then fades over `short`. The version waits for a calm
+   moment first (SPEC 6.2); once it has waited 1.5 s the idle pill says "Your change is
+   ready" with Show, then settles into a dot. Undo and Go back run the wash the other way.
 2. **Wash:** a 220 dp band runs from the bottom edge to above the top in 700 ms
    (`emphasizedDecelerate`). It is a vertical gradient: transparent, then `primary` at
    12 %, then `tertiary` at 8 %, then transparent. It draws above the app and below

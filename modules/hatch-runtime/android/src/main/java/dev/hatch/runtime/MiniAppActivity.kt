@@ -73,9 +73,12 @@ class MiniAppActivity : ReactActivity() {
   // setKeepOnScreenCondition holds a window. HOLD_CAP_MS bounds the wait when
   // JS is slow (a cold received-app instance) or never answers; when the cap
   // releases, the open behaves as before (empty surface first). Each hold
-  // logs "HatchOpen <id> held <ms> ms (content|cap)" for measuring on the phone.
+  // logs "HatchOpen <id> held <ms> ms (content|cap)" for measuring on the phone, and
+  // "<id> ready <ms> ms" when the app's first screen is there, also past the cap
+  // (scripts/perf/instances.mjs).
 
   private var drawHeld = false
+  private var readyLogged = false
   private var heldAt = 0L
   private val main = Handler(Looper.getMainLooper())
   private val releaseOnCap = Runnable { releaseFirstDraw("cap") }
@@ -89,7 +92,12 @@ class MiniAppActivity : ReactActivity() {
   }
 
   /** MiniAppHost's first screen (the app, a crash or Getting fixed) is committed. Main thread. */
-  fun contentReady() = releaseFirstDraw("content")
+  fun contentReady() {
+    isPutAway = false
+    if (!readyLogged) Log.i(OPEN_TAG, "$appId ready ${SystemClock.uptimeMillis() - heldAt} ms")
+    readyLogged = true
+    releaseFirstDraw("content")
+  }
 
   private fun releaseFirstDraw(why: String) {
     if (!drawHeld) return
@@ -101,10 +109,36 @@ class MiniAppActivity : ReactActivity() {
     Log.i(OPEN_TAG, "$appId held ${SystemClock.uptimeMillis() - heldAt} ms ($why)")
   }
 
+  /** The app's screen was given back while hidden: the next start waits for it, as an open does. */
+  private var isPutAway = false
+
+  fun putAway() {
+    isPutAway = true
+  }
+
+  override fun onStart() {
+    super.onStart()
+    if (!isPutAway) return
+    isPutAway = false
+    // Until it draws, the system keeps its own picture of this window up.
+    readyLogged = false
+    if (!drawHeld) holdFirstDraw()
+  }
+
+  /** Run when this screen is gone (its old React instance can go then). */
+  private var onGone: (() -> Unit)? = null
+
+  /** The same app again, in the React instance it should have now (Instances.allowChanged). */
+  fun restart(gone: () -> Unit) {
+    onGone = gone
+    recreate()
+  }
+
   override fun onDestroy() {
     main.removeCallbacks(releaseOnCap)
     if (running[appId]?.get() === this) running.remove(appId)
     super.onDestroy()
+    onGone?.invoke()
     if (isFinishing) {
       BackgroundService.stop(this, appId)
       // "Allow once" for personal data ends with this run of the app (local apps too).

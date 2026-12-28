@@ -161,7 +161,7 @@ function Trip({ group, back }: { group: GroupInfo; back: () => void }) {
                     }}
                   >
                     <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
-                      {name(p.from)} {p.from === info.me ? 'pay' : 'pays'} {name(p.to)}
+                      {name(p.from)} {p.from === info.me ? 'pay' : 'pays'} {p.to === info.me ? 'you' : name(p.to)}
                     </Text>
                     <Text variant="title" style={tabular}>
                       {fmt(p.cents)}
@@ -248,7 +248,7 @@ function Composer({ onAdd }: { onAdd: (what: string, cents: number) => void }) {
     borderRadius: t.radius.md,
     backgroundColor: t.colors.surfaceContainerLow,
     borderWidth: 1,
-    borderColor: t.colors.outlineVariant,
+    borderColor: t.colors.outline,
     color: t.colors.onSurface,
     fontSize: 16,
   };
@@ -266,13 +266,14 @@ function Composer({ onAdd }: { onAdd: (what: string, cents: number) => void }) {
       <TextInput
         value={what}
         onChangeText={setWhat}
-        placeholder="Dinner, flights..."
+        placeholder="Dinner, flights…"
         placeholderTextColor={t.colors.onSurfaceVariant}
         returnKeyType="done"
         onSubmitEditing={submit}
         style={[fieldStyle, { flex: 1 }]}
       />
       <Press
+        haptic={false}
         onPress={submit}
         disabled={!ready}
         accessibilityLabel="Add expense"

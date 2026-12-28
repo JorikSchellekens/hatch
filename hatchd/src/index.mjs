@@ -78,18 +78,24 @@
 //                                         rule; id is the rule's key "<app>/<id>". The switch is native now:
 //                                         hatch.automations.setEnabled; automationSet answers an error)
 //   {type:"rulesSync"} -> {type:"rulesSync", changed} (compile every app's rules.json again)
+//   {type:"journal", limit?}           -> {type:"journal", items:[{t, v, kind, app, outcome, code?, reason?, phases?, ms?, ...}]} (journal.mjs)
 //   {type:"ruleTask", requestId, appId, prompt, rule, answer?, notifications?} -> {type:"ruleTaskDone", requestId, commit?, line?, answer?, skip?, skipped?, error?}
 //                                         (a rule's background Claude step, sent by Android's Rules.kt; at most 3 changes a day;
 //                                         with "answer" it only reads and answers those values, ruleAsk.mjs, at most 20 a day)
 //   {type:"nightly", requestId, force?, appId?} -> {type:"nightlyDone", requestId, results:[{appId, name, commit, line, error?}], skipped?}
+//   {type:"warm", appId, chat?}        (the bar was touched: the request that follows finds Claude started)
 //   {type:"visible", appId, visible} (this window shows the app, "home" for the home screen; showing it
 //                                         clears its ready or needs line, appStatus.mjs)
 //   {type:"seen", appId}               (the owner dismissed the app's ready or needs line in the bar)
+//   {type:"answer", requestId, ask, pick} (the person's answer to a choose)
+//   {type:"androidTurn", op, requestId, ...}  a change to an ordinary Android app, run by the window
+//                                      that asked, reported as a normal turn (androidTurns.mjs)
 // A hello may carry caps {selfTest:true}: that client runs self-tests
 //   ({type:"selfTest", testId, appId, dir, taps, timeoutMs}, sent to it alone).
 // hatchd -> client (broadcast): text, tool (summary, steps), bundled, bundleError,
 //   done, error, fixing (auto-fix is starting: show Error, then "Fixing it…"),
-//   needs, started, appCreated, appReady, choose, restored,
+//   needs, started, appCreated, appReady, restored, choose {requestId, appId, ask, question, options:[{pick,label}]}
+//   (a running turn asks the person; also in hello's turns) and chosen {requestId, ask, pick|null},
 //   appStatus {items:[{appId, name, state:"working"|"ready"|"needs", isNew, why, removed, text, t}]}
 //   (also in hello: apps being worked on, ready, or needing the owner; appStatus.mjs).
 //   A turn may change the owner's other apps too (owner 2026-12-07): touching {requestId, appId, from, name}
@@ -101,7 +107,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { runCheckAppCli } from './checks.mjs';
+import { runCheckAppCli, runCheckAppsCli } from './checks.mjs';
 import { WebSocketServer } from 'ws';
 import { config, VERSION } from './config.mjs';
 import { refreshStaleGlyphs } from './glyph.mjs';
@@ -120,18 +126,23 @@ import * as defaults from './defaults.mjs';
 import { applySharedHome } from './sharedHome.mjs';
 import { bundleApp } from '../bundler/bundle.mjs';
 import { appLog } from './selftest.mjs';
+import * as journal from './journal.mjs';
 import { AppStatus } from './appStatus.mjs';
 import { AfterUpdate } from './afterUpdate.mjs';
 import { ExpiryClock, checkSet } from './expiry.mjs';
 import { S } from './strings.mjs';
-import { noteOwnApps } from './received.mjs';
+import { editApkCopy } from './apkCopy.mjs';
+import { AndroidTurns, isAndroidApp } from './androidTurns.mjs';
+import { noteOwnApps, ownAppsNoted } from './received.mjs';
 
 // `hatchd --check-app <dir>`: checks (a) and (b) of SPEC 4.4 in a child
 // process, so the TypeScript program's memory is freed when it ends.
 if (process.argv[2] === '--check-app') await runCheckAppCli(process.argv[3]);
-// `hatchd --check-mcp <dir>`: Claude's hatch check tool (checkTool.mjs), a stdio
-// MCP server the claude CLI starts for one turn's app folder. It never returns.
-if (process.argv[2] === '--check-mcp') await (await import('./checkTool.mjs')).serveCheckTool(process.argv[3]);
+// The same for many apps, after an update (checks.mjs Checker). It never returns.
+if (process.argv[2] === '--check-apps') await runCheckAppsCli();
+// `hatchd --turn-tools <dir> [who]`: a turn's own tools (turnTools.mjs), a stdio MCP
+// server the claude CLI starts for one app's folder. It never returns.
+if (process.argv[2] === '--turn-tools') await (await import('./turnTools.mjs')).serveTurnTools(process.argv[3], process.argv[4]);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Which engine runs this hatchd: "v2" (inside Hatch, set by EngineV2.kt) or "termux".
@@ -164,6 +175,9 @@ actions.attachRunner({
   send: (ws, msg) => send(ws, msg),
 });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+/** {type:"error"} to one window, with the code and reason every error has (journal.why). */
+const fail = (ws, { code, reason, ...msg }) => send(ws, { type: 'error', message: reason, ...msg, ...journal.why(code, reason, 'an error message') });
+const words = (e) => String(e?.message || e);
 /** Apps that expire (set below). */
 let expiry = null;
 const broadcast = (msg) => {
@@ -179,12 +193,21 @@ const broadcast = (msg) => {
 // Apps being worked on, ready, or needing the owner, for when they moved away (appStatus.mjs).
 const status = new AppStatus({
   file: path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'app-status.json'),
-  exists: (id) => apps.isApp(id),
+  exists: (id) => isAndroidApp(id) || apps.isApp(id),
   notify: () => statusNotify(),
   onChange: (items) => broadcast({ type: 'appStatus', items }),
   // The v2 engine (EngineV2.kt) reads these lines and posts or cancels the Android notification.
   onNotice: (n) => console.log(`@@hatch:notice ${JSON.stringify(n)}`),
 }).load();
+
+// Changes to ordinary Android apps run as turns too (androidTurns.mjs): every window and AppStatus hear them.
+const androidTurns = new AndroidTurns({
+  broadcast: (m) => {
+    broadcast(m);
+    status.observe(m);
+  },
+  note: journal.note,
+});
 
 /** home/ui.json status.notify: the owner can turn the notifications off by asking (default on). */
 function statusNotify() {
@@ -317,13 +340,16 @@ async function handle(ws, msg) {
       return;
     case 'undoUpdate': {
       const requestId = msg.requestId || crypto.randomUUID();
-      if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', requestId, undoUpdate: true, message: 'bad appId' });
+      if (!apps.ID_RE.test(String(msg.appId))) return fail(ws, { requestId, undoUpdate: true, code: 'bad-request', reason: 'bad appId' });
       const r = await afterUpdate.goBack(msg.appId, requestId);
-      if (!r.ok) send(ws, { type: 'error', requestId, appId: msg.appId, undoUpdate: true, message: r.reason });
+      if (!r.ok) {
+        journal.note({ kind: 'restore', app: msg.appId, id: requestId, outcome: 'failed', code: 'no-way-back', reason: r.reason });
+        fail(ws, { requestId, appId: msg.appId, undoUpdate: true, code: 'no-way-back', reason: r.reason });
+      }
       return;
     }
     case 'retryDefault':
-      if (!apps.ID_RE.test(String(msg.appId))) return send(ws, { type: 'error', message: 'bad appId' });
+      if (!apps.ID_RE.test(String(msg.appId))) return fail(ws, { code: 'bad-request', reason: 'bad appId' });
       return void retryDefault(msg.appId);
     case 'status':
       // busy: Hatch's self-update (SelfUpdate.kt) installs only when this is false (SPEC 10).
@@ -347,8 +373,33 @@ async function handle(ws, msg) {
       }
       engine.prompt(msg, (m) => (m.type === 'action' ? send(ws, m) : broadcast(m))).catch((e) => log('prompt failed', e));
       return;
+    case 'answer':
+      engine.answer(msg);
+      return;
     case 'cancel':
-      return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: engine.cancel(msg.requestId) });
+      return send(ws, { type: 'cancelled', requestId: msg.requestId, ok: androidTurns.cancel(msg.requestId) || engine.cancel(msg.requestId) });
+    case 'androidTurn':
+      return androidTurns.handle(ws, msg);
+    case 'editApkCopy': {
+      const { requestId } = msg;
+      const reply = (body) => send(ws, { type: 'apkCopyEdited', requestId, ...body });
+      if (ENGINE !== 'v2') return reply({ error: 'App copies need Hatch’s built-in engine.' });
+      if (state.loggedIn === false && !(await checkLogin()).loggedIn) {
+        return reply({ error: 'Sign in to Claude in Hatch first.' });
+      }
+      const release = holdWake();
+      // Stop in the bar ends the Claude run of the turn it belongs to (msg.turn).
+      const abort = new AbortController();
+      const claudeDone = androidTurns.attach(String(msg.turn), abort);
+      try {
+        return reply(await editApkCopy({ ...msg, signal: abort.signal }));
+      } catch (error) {
+        return reply({ error: error.code ? 'This app edit is unavailable.' : error.message });
+      } finally {
+        claudeDone();
+        release();
+      }
+    }
     case 'history':
       if (msg.appId === 'theme') return send(ws, { type: 'history', appId: 'theme', items: theme.history() });
     {
@@ -410,11 +461,12 @@ async function handle(ws, msg) {
       return;
     case 'restore':
       if (!apps.ID_RE.test(msg.appId) || !/^[0-9a-f]{4,40}(\^|~\d+)?$/.test(String(msg.commit))) {
-        return send(ws, { type: 'error', requestId: msg.requestId, message: 'bad restore request' });
+        return fail(ws, { requestId: msg.requestId, code: 'bad-request', reason: 'bad restore request' });
       }
-      engine.restore({ ...msg, requestId: msg.requestId || crypto.randomUUID() }).catch((e) =>
-        send(ws, { type: 'error', requestId: msg.requestId, appId: msg.appId, message: String(e?.message || e) })
-      );
+      engine.restore({ ...msg, requestId: msg.requestId || crypto.randomUUID() }).catch((e) => {
+        journal.note({ kind: 'restore', app: msg.appId, id: msg.requestId, outcome: 'failed', code: 'restore', reason: words(e), to: msg.commit });
+        fail(ws, { requestId: msg.requestId, appId: msg.appId, code: 'restore', reason: words(e) });
+      });
       return;
     case 'chat': {
       const win = Number.isFinite(msg.start) && Number.isFinite(msg.end) ? { start: msg.start, end: msg.end } : null;
@@ -455,7 +507,10 @@ async function handle(ws, msg) {
       if (state.login?.proc.exitCode === null) state.login.proc.stdin.write(String(msg.code).trim() + '\n');
       return;
     case 'visible':
-      return status.visible(ws, msg.appId, msg.visible !== false);
+      status.visible(ws, msg.appId, msg.visible !== false);
+      return engine.pool.onScreen(status.hatchOnScreen());
+    case 'warm':
+      return state.loggedIn === false ? undefined : engine.warm(msg);
     case 'seen':
       return status.seen(msg.appId);
     case 'open':
@@ -485,7 +540,7 @@ async function handle(ws, msg) {
       if (apps.isApp(msg.appId)) usage.clearUsage(msg.appId);
       return send(ws, { type: 'learns', appId: msg.appId, lines: [], enabled: apps.isApp(msg.appId) ? usage.appSettings(msg.appId).enabled : true });
     case 'improveSet':
-      if (!apps.isApp(msg.appId) || typeof msg.enabled !== 'boolean') return send(ws, { type: 'error', message: 'bad improveSet' });
+      if (!apps.isApp(msg.appId) || typeof msg.enabled !== 'boolean') return fail(ws, { code: 'bad-request', reason: 'bad improveSet' });
       usage.setAppSettings(msg.appId, { enabled: msg.enabled });
       return send(ws, { type: 'learns', appId: msg.appId, lines: usage.digest(msg.appId), enabled: msg.enabled });
     case 'nightly': {
@@ -502,7 +557,7 @@ async function handle(ws, msg) {
       return send(ws, { type: 'automations', items: rules.list() });
     case 'automationSet':
       // Switches are Android's now (Rules.kt state.json), so they work with the engine stopped.
-      return send(ws, { type: 'error', message: 'automation switches moved to hatch.automations.setEnabled' });
+      return fail(ws, { code: 'moved', reason: 'automation switches moved to hatch.automations.setEnabled' });
     case 'rulesSync':
       return send(ws, { type: 'rulesSync', changed: (rules.compile() && (rules.sync(), true)) || false });
     case 'ruleTask': {
@@ -518,8 +573,12 @@ async function handle(ws, msg) {
         })
         .catch((e) => ({ error: String(e?.message || e) }));
       log('rule task', msg.appId, JSON.stringify(r));
+      // A rule that changed its app is a turn of its own in the journal; every other end is noted here.
+      if (!r.turned) journal.note({ kind: 'rule', app: String(msg.appId || ''), id: msg.requestId, rule: String(msg.rule || '').slice(0, 60), ...(r.error ? { outcome: 'failed', code: r.code, reason: r.error } : r.skipped ? { outcome: 'failed', code: r.code, reason: r.skipped } : { outcome: r.skip ? 'same' : 'answered' }) });
       return send(ws, { type: 'ruleTaskDone', requestId: msg.requestId, ...r });
     }
+    case 'journal':
+      return send(ws, { type: 'journal', requestId: msg.requestId, items: journal.read(Math.min(Number(msg.limit) || 200, 2000)) });
     case 'improveSettings':
       return send(ws, { type: 'improveSettings', ...(msg.patch ? usage.setGlobalSettings(msg.patch) : usage.globalSettings()) });
     case 'actionResult':
@@ -532,7 +591,7 @@ async function handle(ws, msg) {
       return send(ws, { type: 'actionRan', requestId: msg.requestId, appId: msg.appId, action: msg.action, ...r });
     }
     default:
-      return send(ws, { type: 'error', message: `unknown message type ${msg.type}` });
+      return fail(ws, { code: 'bad-request', reason: `unknown message type ${msg.type}` });
   }
 }
 
@@ -567,10 +626,14 @@ function updateDefaults() {
       if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });
+      for (const r of results) noteUpdate(r);
       for (const r of updated) broadcast({ type: 'restored', appId: r.appId, commit: r.commit, to: null, removed: false, update: true });
       return results;
     })
-    .catch((e) => log('built-in app update failed', e))
+    .catch((e) => {
+      log('built-in app update failed', e);
+      journal.note({ kind: 'update', outcome: 'failed', code: 'engine', reason: words(e) });
+    })
     .finally(() => {
       defaultsRun = null;
       if (defaultsAgain) {
@@ -579,6 +642,13 @@ function updateDefaults() {
       }
     });
   return defaultsRun;
+}
+
+/** How a built-in app's Hatch update ended, in the journal (nothing to do is not worth a line). */
+function noteUpdate(r) {
+  if (r.result === 'current' || (r.result === 'skipped' && r.reason === 'not installed')) return;
+  const ended = r.result === 'updated' ? { outcome: 'done', commit: r.commit } : { outcome: 'waiting', code: r.result === 'kept' ? 'not-merged' : 'not-updated', reason: r.reason ?? 'an earlier try was not merged' };
+  journal.note({ kind: 'update', app: r.appId, ...ended, ...(r.merged ? { merged: true } : null) });
 }
 
 /**
@@ -597,6 +667,7 @@ function retryDefault(appId) {
       })
     )
     .then((r) => {
+      noteUpdate(r);
       if (r.result === 'updated') {
         broadcast({ type: 'defaultsUpdated', results: [r] });
         broadcast({ type: 'restored', appId, commit: r.commit, to: null, removed: false, update: true });
@@ -606,6 +677,7 @@ function retryDefault(appId) {
     })
     .catch((e) => {
       log('built-in app retry failed', e);
+      journal.note({ kind: 'update', app: appId, outcome: 'waiting', code: 'engine', reason: words(e) });
       broadcast({ type: 'defaultRetried', appId, result: 'kept' });
     });
 }
@@ -629,13 +701,16 @@ function resetHome(ws, requestId) {
     .then((r) => {
       if (r.result === 'unavailable') {
         log('reset home: not possible here:', r.reason);
-        return send(ws, { type: 'error', requestId, appId: 'home', reset: true, message: 'The shipped home screen is not here', detail: r.reason });
+        journal.note({ kind: 'restore', app: 'home', id: requestId, outcome: 'failed', code: 'nothing-shipped', reason: r.reason });
+        return fail(ws, { requestId, appId: 'home', reset: true, message: 'The shipped home screen is not here', code: 'nothing-shipped', reason: r.reason, detail: r.reason });
       }
+      journal.note({ kind: 'restore', app: 'home', id: requestId, outcome: r.commit ? 'done' : 'same', to: 'shipped' });
       broadcast({ type: 'restored', requestId, appId: 'home', commit: r.commit ?? null, to: null, removed: false, reset: true });
     })
     .catch((e) => {
       log('reset home failed', e);
-      send(ws, { type: 'error', requestId, appId: 'home', reset: true, message: String(e?.message || e) });
+      journal.note({ kind: 'restore', app: 'home', id: requestId, outcome: 'failed', code: 'restore', reason: words(e) });
+      fail(ws, { requestId, appId: 'home', reset: true, code: 'restore', reason: words(e) });
     });
 }
 
@@ -661,13 +736,18 @@ function sharedHome() {
       })
     )
     .then(async (r) => {
+      if (r.result === 'rejected') journal.note({ kind: 'share', app: 'home', outcome: 'failed', code: 'not-usable', reason: r.reason });
       if (r.result !== 'applied') return r;
+      journal.note({ kind: 'share', app: 'home', outcome: 'done', commit: r.commit });
       // Their bundle was built for their Hatch; build it again for this one (theirs stays if that fails).
       await bundleApp(apps.appDir('home')).catch((e) => log('shared home: rebuild failed, their bundle stays', e?.message || e));
       broadcast({ type: 'restored', appId: 'home', commit: r.commit, to: null, removed: false, shared: { from: r.from } });
       return r;
     })
-    .catch((e) => log('shared home failed', e));
+    .catch((e) => {
+      log('shared home failed', e);
+      journal.note({ kind: 'share', app: 'home', outcome: 'failed', code: 'engine', reason: words(e) });
+    });
 }
 
 /**
@@ -698,6 +778,7 @@ async function startupWork() {
   expiry.poke();
   startupStep(null);
   log(`start-up work done in ${Date.now() - t0} ms`);
+  journal.note({ kind: 'start', outcome: 'done', ms: Date.now() - t0 });
 }
 
 async function main() {
@@ -710,7 +791,7 @@ async function main() {
   fs.mkdirSync(config.logs, { recursive: true });
   await git.ensureRepo();
   // Once: which apps are the person's own, before anything can ask (received.mjs).
-  const own = noteOwnApps(await git.removedOrigins());
+  const own = ownAppsNoted() ? null : noteOwnApps(await git.removedOrigins());
   if (own) log(`apps made on this phone: ${own.join(', ') || 'none'}`);
   // A turn cut off by a restart ends now: kept if it had committed, else thrown away.
   engine.useInflightFile(path.join(process.env.HATCH_PRIVATE || path.join(os.homedir(), '.hatch'), 'turns-running.json'));
@@ -753,7 +834,7 @@ async function main() {
           clearTimeout(authTimer);
           clients.add(ws);
           caps.set(ws, msg.caps && typeof msg.caps === 'object' ? msg.caps : {});
-          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: engine.liveTurns(), ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message(), startup });
+          send(ws, { type: 'hello', ok: true, version: VERSION, engine: ENGINE, loggedIn: state.loggedIn, turns: [...engine.liveTurns(), ...androidTurns.list()], ended: engine.ended, boot: engine.bootId, appStatus: status.list(), updateFix: afterUpdate.message(), startup });
           if (state.loggedIn === false) send(ws, { type: 'needs', kind: 'login' });
         } else {
           ws.close(4001, 'auth');
@@ -764,13 +845,15 @@ async function main() {
         await handle(ws, msg);
       } catch (e) {
         log('handler error', e);
-        send(ws, { type: 'error', requestId: msg.requestId, message: String(e?.message || e) });
+        fail(ws, { requestId: msg.requestId, code: 'engine', reason: words(e) });
       }
     });
     ws.on('close', () => {
       clients.delete(ws);
       runners.delete(ws);
       status.dropWindow(ws);
+      engine.pool.onScreen(status.hatchOnScreen());
+      androidTurns.dropWindow(ws);
     });
   });
   await listening;

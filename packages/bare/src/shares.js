@@ -37,6 +37,9 @@ export const MAX_PACKAGE = 64 * 1024 * 1024;
 const APP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // How long a stopped share keeps answering "stopped" (followers who were offline learn it then).
 const STOPPED_KEEP = 30 * 86400000;
+// A phone at the other end of a connection says something at least every 5 s (HyperDHT's
+// connectionKeepAlive). Past this, with a question open, it is not there any more.
+const SILENT_MS = 6000;
 /** shares.json key: the app's direct link, or its share for one group. */
 const shareKey = (appId, scope) => (scope ? `${appId}~${scope}` : appId);
 
@@ -309,13 +312,32 @@ export class Shares {
     }
   }
 
-  /** Waits until the sender's core has data; looks the topic up again every few seconds. */
+  /**
+   * Waits until the sender's core has data; looks the topic up again every few seconds.
+   * When the sender's Hatch ended without saying goodbye (killed, or its network changed), the
+   * connection to it looks open for some 15 s more, and the swarm does not dial a phone it
+   * is connected to. So a connection to a phone that announces this share and says nothing is
+   * closed here, and the next look dials it again.
+   */
   async _reach(core, discovery, t0, reach) {
     let looked = Date.now();
+    const heard = new Map(); // connection -> {bytes, at}: when it last said something
+    const dropSilent = () => {
+      const topic = hex(core.discoveryKey);
+      for (const conn of this.swarm.connections) {
+        const now = { bytes: conn.rawBytesRead, at: Date.now() };
+        const was = heard.get(conn);
+        if (!was || was.bytes !== now.bytes) heard.set(conn, now);
+        else if (now.at - was.at > SILENT_MS && this.swarm.peers.get(hex(conn.remotePublicKey))?.topics.some((x) => hex(x) === topic)) conn.destroy();
+      }
+    };
     while (core.length === 0) {
       if (Date.now() - t0 > reach) throw new ShareError('NOT_REACHABLE', "The sender's phone isn't reachable right now");
       if (core.peers.length) await Promise.race([core.update({ wait: true }).catch(() => false), sleep(1000)]);
-      else await sleep(250);
+      else {
+        dropSilent();
+        await sleep(250);
+      }
       if (discovery && !core.peers.length && Date.now() - looked > 3000) {
         looked = Date.now();
         discovery.refresh({ client: true, server: false }).catch(() => {});
@@ -338,7 +360,8 @@ export class Shares {
     if (h.v !== 1 || !(h.blocks > 0) || !(h.size > 0) || h.size > MAX_PACKAGE || h.start + h.blocks !== core.length - 1) {
       throw new ShareError('BAD_APP', 'The app did not arrive intact');
     }
-    return h;
+    const text = (x, n) => (typeof x === 'string' ? x.slice(0, n) : null);
+    return { ...h, name: text(h.name, 80), from: text(h.from, 80), version: text(h.version, 200) };
   }
 
   /** The chunks of one version, with progress events; checks and writes the zip. */

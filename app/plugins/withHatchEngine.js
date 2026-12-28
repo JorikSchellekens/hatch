@@ -51,6 +51,8 @@ function withEngineBins(config) {
       });
       fs.copyFileSync(require.resolve('@jitl/quickjs-wasmfile-release-sync/wasm', { paths: [path.join(REPO_ROOT, 'hatchd')] }), path.join(out, 'quickjs.wasm'));
       fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/engine/tools.mjs'), path.join(out, 'tools.mjs'));
+      // The app-copy MCP tools run as their own small process next to hatchd.js (apkCopy.mjs).
+      fs.copyFileSync(path.join(REPO_ROOT, 'hatchd/src/apkCopyTools.mjs'), path.join(out, 'apkCopyTools.mjs'));
       // resvg (WebAssembly), next to hatchd.js: hatchd draws full icons and glyph masks with it (hatchd/src/iconart.mjs).
       fs.copyFileSync(require.resolve('@resvg/resvg-wasm/index_bg.wasm', { paths: [path.join(REPO_ROOT, 'hatchd')] }), path.join(out, 'resvg.wasm'));
       // The type pack next to hatchd.js: the typecheck before a change goes live (SPEC 4.4).

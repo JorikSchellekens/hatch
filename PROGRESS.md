@@ -1,6 +1,142 @@
 # Hatch progress
 
 ## Status
+- 2026-12-18: Design polish, strategy and first proof (branch design/polish; design/POLISH.md). Kit:
+  `useWallpaperInk` (white or dark ink from Android's `supportsDarkText`, live), wider icon names, ringed
+  notification dot, folder on a spring, quieter error and needs-you fills. Home: no dock panel (it came in
+  910a734), date lined up with the icons, solid drawer in one A-Z grid, Hatch mark in the drawer only (`MARK_ON_HOME`),
+  letter strip with its own space, "No apps called" shows. Bar: smoked glass at rest, answers on a card.
+  Status bar icons follow the theme in home and mini-apps. Seen only as stills from
+  research/premium/render/stage (browser, fake phone). Not built or run on a phone: TESTING.md "Design polish".
+  Motion: the drawer, folder and sheet can be caught and turned round; the bar changes colour, shape and words
+  together on a fixed view tree; it rides the keyboard on Android's own curve; apps open out of their icon, not the
+  cell. New tokens: `spring.settle`, `press`, `keyboard`, haptics `hold` `drop` `tick`. A request sent while the
+  engine is down says "Can't make changes now. Tap to fix it." instead of "Getting started..." for ever. `motion.mjs` in the stage
+  records frame strips and videos. A question in the middle of a change has "Stop the change"
+  under its answers in the bar, and the sheet now shows the question, the answers and Stop (it dropped the turn while it asked).   Then the other screens: first run, sign-in and setup, recovery (one thing to tap per way out, "no Undo" said before the
+  tap), Getting fixed, Home settings (rows on cards, full explanations), Automations (places come back with Undo, the
+  phone's own time format), Swapshop with no friends yet, and the examples. People never read "engine". In the kit:
+  `ListItem lines`, `Press hitSlop`, a Toast with an action stays 6 s, long words fit. Found and fixed on the way: taps
+  that buzzed twice, long chat messages running off the screen, a crash screen that promised a fix it did not offer.
+  Home's bundle: 180616 bytes before this work, 177653 after the motion work, 186591 now (+3.3 % on the start). Measured
+  per commit, most comes from the sheet that slides with the keyboard (the commit to judge on a phone), the settings
+  cards, the merge of perf/lean and the folder. Automations 22799 -> 24246, Swapshop 35028 -> 35546, Trip Split 21874 ->
+  21952, Chores 21301 -> 21622, Shopping List 15522 -> 16386, Group Chat 16372 -> 16798.
+  Found, not fixed: SPEC 13's backup of people's apps does not exist. Google's backup gets Hatch's shared preferences only,
+  so first run now says that instead of "Back up to Google". Four fresh critics; the last one would ship it.
+- 2026-12-18: Lighter Hatch, part 3 (branch perf/lean). Merged fix/bar-stuck; its flattening test found one row of
+  Swapshop. A phone on the Termux engine now tries the built-in one again after an update or a phone restart (at most
+  3 per build) and changes over when nothing runs; Settings shows why it fell back. An app whose Claude session is not
+  on this engine starts a fresh one instead of resuming nothing. perf/PLAN.md 8 to 10: what the design merge must keep,
+  and how late friends' changes arrive. The Kotlin is not compiled and nothing ran on a phone.
+- 2026-12-18: Sound went on after its screen or app was closed (branch fix/bar-stuck): useAudioPlayer ended with
+  expo-audio's remove(), which on Android only forgets the player. Now keptLibrary.ts pauses and releases sound and
+  video when their screen or app goes, players an app makes without a hook end with the app, and speech stops if
+  that app is speaking. A change still carries playing sound through. useAudioRecorder, useAudioPlaylist and
+  useAudioStream use the library's own hooks, which release on leaving (read in the source). keepTest/players.test.ts.
+- 2026-12-18: The bar floating inside one app (branch fix/bar-stuck) is another bug than the one below. The bar's
+  dock was a real Android view only while its swipe handlers were on (not idle, not listening). Send goes typing
+  -> idle -> working, so the dock was deleted and made again, and its children moved twice. When React Native
+  merges those two commits into one batch it runs every delete last (FabricMountingManager.cpp, FIXME there), so
+  the new dock was deleted and every later update to it dropped. The phone's logs (builds 399, tag 5394) show
+  the errors in the order this gives; not run on a phone with the fix. Fixed at the root for home and every
+  mini-app with React Native's own switch (app/plugins/withMountOrder.js; upstream react/react-native#59761 is
+  open, so look again at each update), and the bar's tree no longer changes shape. flattening.test.ts finds Views
+  that are real in some states only. Separately, the keyboard view now also reads insets when Android dispatches
+  them, not only after a layout: possible from Android's source, never seen on the phone. Cost of the kept order
+  is not measured.
+- 2026-12-18: The bar stuck half way up (branch fix/bar-stuck). The bar, onboarding and home's "Change it" sheet
+  each remembered React Native's keyboard events. Those go to every window of a React instance, and all local
+  apps share one; a window stopped or closed with the keyboard up sends no hide, so another open app's bar kept
+  that height. Now one hook, useKeyboardInset (kit keyboard.tsx), reads the window's own insets through an
+  invisible view (HatchKeyboardModule.kt) on layout, window focus, view focus and attach. Insets that say
+  keyboard for 1 s with no field focused in the window in front are logged once ("keyboard leftover") and
+  settled. keyboardRest.test.ts simulates the event orders, old way and new. The Kotlin is not compiled; not run on a phone.
+- 2026-12-18: Hatch lighter (branch perf/lean, hatchd 0.8.70; perf/PLAN.md). Mac numbers, nothing on a phone yet:
+  the first answer from the data engine with 50 groups 2075-6026 -> 747-1074 ms (5 starts each); the check of 17 apps
+  after an update 51.6 and 40.8 s -> 14.4 and 11.9 s (one process for all); first call to Claude after a cold start
+  420-560 ms, after a 1 s head start from the first press on the bar 32-43 ms (one of four 476). The line draws only
+  while Hatch works or listens (`app/src/bar/lineMoves.ts`); hidden apps draw nothing. One warm Claude, closed 20 s
+  after leaving. Hidden apps can give their screen back when memory is short and come back in place (SPEC 6.4 Memory
+  short). In the background the data engine is on the network only for work that needs it. Large files go to the data
+  engine as a path and long answers in parts, with clear limits. Swapshop draws the rows on screen; miniAppsChanged
+  reaches every app. `defaults.test.mjs`: 20 pass in 15 s here and on test/next when run alone; it had timed out at a
+  load over 100. Not compiled: the Kotlin of this branch.
+- 2026-12-16: One branch for a phone build (test/next, hatchd 0.8.50): turn limits, app copies and the
+  bubble, keep the place, upstream versions, the journal and closed doors. Where they met:
+  several parts of one request are built and checked first and shown only when all passed
+  (engine.mjs #checkTogether); Stop lets nothing new on screen. The journal has `calm` (the person's
+  time, apart from work), `held`, a `shown` line when a waiting build comes in, and a line for each
+  change to an Android app. Hatch's start-up work (rules, self-update, the spare React instance) ran
+  in the copier's process too; it now runs in Hatch's own process only. git.mjs has one way to run git.
+  Share links: a sender whose Hatch was killed kept a dead connection open for some 15 s at the receiver,
+  and the swarm does not dial a phone it is connected to, so a fetch could end as NOT_REACHABLE. A
+  connection that says nothing for 6 s while we wait for it is now closed and dialled again (Mac: 15.4 to
+  16.4 s before, 6.3 to 7.4 s now; share.test.js kills a sender). Not built or run on a phone.
+- 2026-12-16: Changes keep the person's place (branch feat/keep-place, hatchd 0.8.40; SPEC 6.2 Reloading).
+  Causes: hatchd showed a live bundle 300 ms after every write of a turn (half-done code, "Property 'GREEN'
+  doesn't exist" twice in one turn on build 273), the end-of-turn build before its checks were in, and each fix
+  round's; its file watcher could build home under a turn in another app; the host remounted the whole app for
+  each (`key={generation}`), also when the code was the same; MiniAppActivity is recreated by a text size,
+  display size, language or wallpaper colour change (from the manifest, not seen on a phone). Now one checked
+  build per request, in place, at a calm moment. React's fast refresh is not in production React, so the bundler
+  names components and hooks (keepPlace.mjs) and the host runs them from named slots (keep.tsx).
+  Tests: `bun run test:keep` runs real bundles on React Native's own production renderer (ReactFabric-prod)
+  with a fake native side; versions.test.ts; harness (one build per request, HALF_EDIT, held).
+  Mac: bundles 2.3 to 4.6 % larger (home 145712 -> 151999 bytes), build time, median of 9, home 160 -> 216 ms,
+  chores 9 -> 14 ms. First draw of 1000 components with a state and an effect: about 0.7 -> 3.6 ms in bun;
+  without hooks no clear difference. Needs measuring on the S22 Ultra: both of those on Hermes, build time,
+  memory, the picture handover, focus and scroll coming back, the hold times (TESTING.md "Keep the place").
+  Changes: after an Undo, "Now" is the change before the undone one.
+- 2026-12-16: App copies and the bubble on the new turn limits (branch feat/copies-on-walls,
+  hatchd 0.8.30). A change to an Android app has only its five project tools, no file, shell or
+  web tool, no memory, and an "@/path" in a prompt opens nothing (claude.mjs copyPolicy, quoted;
+  walls.test.mjs). One git wrapper (config.mjs SAFE_GIT, gitSafeEnv) does ownership and hooks.
+  Resource type names that are paths are refused before decoding. The whole list of what a
+  change adds is shown above the answer. The bubble's sheet is not exported; the assistant
+  gesture has its own alias. Not built or run on a phone.
+- 2026-12-11: The Hatch bubble (branch feat/bubble, hatchd 0.8.23; design/COPY_UX_AUDIT.md gap 1).
+  Hatch's own small bubble over any Android app it may change (and copies), in place of the
+  "Ask Hatch" tab injected into copies, which is gone (copyhook smali, its build step,
+  ApkCopyHook, EDIT_COPY, hatchd's copyhook guard). A copy built before loses its old tab at
+  its next change (OldAskHatchTab.kt; delete once the owner's copies were each changed once).
+  Native: Bubble.kt (a TYPE_APPLICATION_OVERLAY window the size of the bubble, not focusable,
+  not touch modal, so touches elsewhere reach the app and the untrusted-touch rule never
+  applies; snaps to an edge, spot kept per app), BubbleView.kt (the mark, the 14 s ring of
+  dots, needs/error dot, the Done | Undo pill with a 10 s drain), BubbleRules.kt (the pure
+  show/hide decision and spots, BubbleRulesTest). The app in front comes from
+  UsageStatsManager events read every 1 s (only events since the last read) while the
+  screen is on and unlocked and the bubble is on; Hatch's own windows hide it at once. Hides
+  on Hatch, other home apps, lock screen, calls (AudioManager mode, dialer and in-call
+  screens), refused apps (ApkCopies.refusal, cached per package and version in prefs,
+  checked off the poll thread), apps the person hid it on, and, through the window's
+  insets, full screen and the app's keyboard (whether an overlay hears those needs the
+  phone). Without Usage access it stays off: it could not tell which app it is on.
+  Tap opens BubbleSheetActivity ("HatchBubbleSheet", home's React instance): the real
+  HatchBar for android:<pkg> (requests go to changeAndroidApp; no point-at, resting line or
+  "open ..."), after the refusal and first-change note; it closes when the bar goes quiet
+  (HatchBar onQuiet). The assistant gesture (ACTION_ASSIST) now opens the same sheet over
+  the app instead of the form on home. bubble/BubbleBridge.tsx sends each change's state
+  (bubbleState.ts, bun test) to the bubble, runs Undo from it, marks the app under it
+  visible, and gives it the theme's colours and COPY words. Home settings: the Hatch bubble
+  row with a one-time explanation and the two permission rows. Not built or run here (swap
+  over 8 GB, no Gradle): Kotlin unchecked by a compiler; phone checks in TESTING.md.
+- 2026-12-11: PR #2 fixes after the build 264 phone test (hatchd 0.8.24). Copies rename every
+  name Android gives one package (CopyIdentity: provider authorities literal or from a string
+  resource, permissions, permission groups, account types; manifest, values*, res/xml, smali
+  const-strings) and each build checks none is still the original's or another app's before
+  install. Measured on the Mac with AntennaPod 3.12.3: decode 14.5 s, identity pass 2.6 s
+  (mostly the 111 MB smali scan), the per-build pass 28 ms; the phone's times need measuring.
+  A failed first copy keeps its line with Try again (no Open); the copy no longer opens by
+  itself, so Done and Undo play as for Hatch apps, and opening it from its icon clears the
+  ready mark; the change sheet follows the keyboard; the "starts fresh" note is per app.
+  hatchd runs every git through git.mjs with safe.directory=* also in the environment
+  (GIT_CONFIG_COUNT), and the v2 engine sets it for all of hatchd ("dubious ownership" on a
+  built-in app update). Play Protect: no legitimate way found to skip its scan of a copy;
+  each copy is a new APK Google has never seen. Measures already in place: one key per
+  copy kept for its updates, PACKAGE_SOURCE_OTHER, updates without user action. Android
+  developer verification (Google, 2026) may require the "advanced flow" for copies signed
+  on the phone; needs checking on the S23 when it reaches the owner's region.
 - 2026-12-11: The engine starts once after an update (branch fix/engine-start, hatchd 0.8.21).
   Build 249 -> 258 on the S23: hatchd merged the built-in apps (a Claude turn for home) before it
   opened its socket, EngineV2 gave up after 60 s ("did not report ready"), the bar's reconnect
@@ -104,6 +240,98 @@
   keptWords.test.ts, conversations.test.ts failLine, harness (why on errors and chat lines,
   all conversations). Phone checks: TESTING.md "UX pass". Not done: conversation search, a cap
   on chat.jsonl (its size after real use needs measuring on the S23).
+
+- App copy voice entry: say or type "Edit Notes to add folders" in the home
+  bar to review an edit for a clearly named Android app. Configure Hatch as
+  the Android digital assistant to open the edit prompt from an app already
+  on screen. The prompt has a Speak button using Android's speech UI.
+  Hatch mini-apps use their own bar. Android assistant and speech input
+  still need physical phone checks (TESTING.md).
+- 2026-12-10: App copies, review fixes before landing (PR #2, hatchd 0.8.19). The APK
+  toolchain runs in ApkCopyService (":apkcopy" process, its own thread; the module resolves
+  promises from its replies), so listApps and icons never wait behind a build and an
+  out-of-memory ends only the copier. android:largeHeap is app-wide in Android, so it is
+  gone from the manifest; the copier process asks for the large heap itself
+  (VMRuntime.clearGrowthLimit, logged as "copier heap limit"): needs measuring on the S23
+  with AntennaPod, which needed more than 256 MiB on a Pixel 7. Builds use the
+  application context; install is a PackageInstaller session whose confirm screen opens
+  over home or as a "ready to install" notification. A manifest change (new permission,
+  exported or new component, provider, receiver, service, sharedUserId, looser settings)
+  is listed in plain words and built only after a yes (ManifestDiff). Hatch refuses
+  CHECK_LICENSE, LVL, Play Integrity, SafetyNet and PairIP apps and banking/payment
+  packages (CopyGuard), asks for a one-time note, and the prompt no longer says the owner
+  is authorized. Edits are overlays applied to the one decoded tree with a journal;
+  projects go when the copy is uninstalled, on Back to the original, or a week after a
+  build never installed. (Until feat/bubble every build injected an Ask Hatch tab; the
+  Hatch bubble replaced it.) listApps lets an active
+  copy stand in for its original (CopyCatalog: original's key and label, Hatch dot), and
+  pinned shortcuts of the original move to the copy when it has them. Checked on the Mac:
+  JVM tests for ManifestDiff, CopyGuard, CopyCatalog, ApkCopyHook and Journal, and an
+  AntennaPod 3.13.0 round trip (decode, identity, camera permission listed, hook, build:
+  the hook lands in classes2.dex). Not done: widgets of the original stay bound to the
+  original (they keep working, it is still installed); the phone checks are in TESTING.md.
+- Android app copies: hold an installed app and choose Edit a copy. The owner
+  describes the change and Claude edits the decompiled resources and Smali
+  through a file tool scoped to that attempt. The built-in engine, APKEditor
+  and Android Keystore run the process on the phone. A successful build opens
+  Android's installer for a distinct package. Failed edits leave the previous
+  project intact. The original app and its saved data are separate.
+  XML resources and DEX must round-trip through APKEditor. Native binaries,
+  obfuscated resources, apps tied to the original signing key, and split apps
+  missing modules can limit what a copy can do. System apps, apps in another
+  profile, and apps with a shared Android user ID are excluded.
+  Verified on the Mac: APKEditor 1.4.3 merged a fixture's base and French
+  language split. A named voice request went through the bundled Hatch
+  engine and its scoped file tools with a fake Claude. The rebuilt APK
+  retained the French label, included the edited default label and Smali,
+  and verified under a distinct package ID with a test v2 signature. An
+  edit that restored the original package ID was rejected. Apktool 3.0.3
+  rebuilt the equivalent single APK with the same two edits using the
+  SDK's aapt2. On a Pixel 7 running Android 17, a disposable test app
+  ran Hatch's APK copy code against an installed fixture. The phone
+  rebuilt and signed the copy with Android Keystore. Both revisions
+  installed through ADB, opened with the edited label, and ran the edited
+  code. The second revision kept the package ID and signing key. The
+  original kept its label and behavior. Android's interactive installer
+  opened from the probe. The installed Hatch build did not expose the
+  new assistant entry point. The complete flow inside Hatch, including
+  voice and the real model, still needs validation (TESTING.md).
+  A separate test used the four APKs from a Play Store installation of
+  Podcst on the same Pixel 7. Hatch merged, decoded and rebuilt them.
+  Android initially refused the copy because it redeclared the original's
+  generated AndroidX receiver permission. Hatch now gives that permission
+  and its matching requests the copy's package name and keeps signature
+  protection. The corrected APK installed. Podcst opened its Play license
+  error screen instead of the player. This distribution cannot validate a
+  working edited copy with its license checks intact.
+  A real-app test used AntennaPod 3.13.0 from F-Droid on the Pixel 7.
+  The first decode exhausted the standard 256 MiB Java heap. The same
+  native copy code decoded and rebuilt the installed APK with the device's
+  512 MiB large heap. Hatch's launcher manifest now requests that heap, and
+  APKEditor heap exhaustion surfaces a copy error. The AntennaPod edit also
+  had to give its private FileProvider a new authority in its string
+  resources, where the app looks it up for sharing and exports. The model
+  prompt now calls out this case. Android's standard installer installed
+  AntennaPod Listening Lab alongside the F-Droid original. The new
+  Listening presets UI applied Deep listening and Fast catch-up, and
+  Fast catch-up's 15 s rewind, 90 s forward and 1.50× speed survived
+  restarting the app. A follow-up rebuild added 90 s to AntennaPod's
+  existing skip-time menu. The update reused the signing key and package
+  ID, preserved the preset, and the original playback controls showed
+  90 s forward and 15 s rewind. Codex applied the scoped edits from the
+  Mac through a disposable test harness.
+  A later Pixel run used an isolated Android test runner that packaged
+  Hatch's native copy code and v2 engine. The runner fetched Claude Code
+  and signed in on the phone. For a home redesign request, live Claude
+  changed AntennaPod's layout and strings through Hatch's phone-local MCP
+  tools, including its private provider authority. The Pixel rebuilt and
+  signed the result, and Android's interactive installer installed and
+  launched AntennaPod Studio alongside the original. A second request in
+  the runner's text form had Claude correct a stray backslash in the
+  rendered headline. Android installed the update in place. The installed
+  APK's SHA-256 matched the signed output on the phone, and the corrected
+  headline rendered on launch. Hatch's release bar and assistant entry
+  still need verification.
 - 2026-12-08: Automations tell the truth (branch fix/automations-truth, hatchd 0.8.6; the
   routing-gaps branch may also bump HATCHD_VERSION: take the next free number when merging).
   Measured on the S22 (build 227): a `once` play step said ok while Spotify only opened its
@@ -1211,6 +1439,52 @@
   "Overnight".
 
 ## Done
+### Hatch's private files and gated libraries are closed natively (2026-12-16, arch/next)
+- Before: `expo-file-system` reached every file of Hatch's own in any app, the person's "No" only hid a library in JavaScript, and an app from someone else could still call the native module. Both are closed in native code now (SPEC 13).
+- Files: `patches/expo-modules-core` asks PrivateFiles.kt in Expo's one permission check, for every app. Nothing is allowed until Hatch has set it at process start.
+- Found on the way: the older file library's resumable download was the one call that wrote to any path without asking. `patches/expo-file-system` adds the check; that one library is now built from source (app/package.json `buildFromSource`).
+- Libraries: GatedModules.kt leaves the ones an app from someone else was not allowed out of its React instance. The app stops when the list no longer matches the library. The warm spare has none of them, so an app holding such a permission opens cold.
+- A new Allow starts the app again (MiniAppActivity.restart); "Allow once" lasts across that. Taking a permission back does the same.
+- JavaScript: denied.ts stands in for a refused library without loading it. The kit's boot cache, the onboarding and the rest of the host load gated libraries only when used (gates.test.ts).
+- `examples/closed-doors` is the hostile test app. `scripts/perf/instances.mjs` is ready to measure 2, 4 and 8 instances, before one instance per app is decided; it ran against a fake adb only.
+- Kotlin and patches, none of it built into an APK: GatedModules.kt, PrivateFiles.kt, Instances.kt, Grants.kt, MiniAppActivity.kt, HatchRuntimePackage.kt, Journal.kt and its calls, and the two patches. All of hatch-runtime, hatch-launcher and hatch-engine, and the patched files of both libraries, compile with kotlinc on the Mac against the jars of an earlier build; PrivateFilesTest passes there.
+### One journal (2026-12-16, arch/next, hatchd 0.8.29)
+- `/sdcard/Hatch/logs/journal.jsonl` (SPEC 4.5): one line for everything Hatch did and how it ended. Every failure has a code and a reason, in the file and in the engine's `error` messages. No request, reply or person is in it.
+- Every turn starts in one place now (engine.mjs `#start`), so none can end without a line. `turn.timing` is gone: `done` carries `phases` and `ms`, and the phases add up to the total.
+- Phone side: Journal.kt plus one call each in SharedApps.kt, Share.kt, ShareLinkActivity.kt, JoinActivity.kt and Rules.kt.
+- `bun scripts/journal.mjs journal.jsonl` prints how things ended, why some failed, and the median, p90 and share of each phase. No real numbers yet: needs measuring on the S23.
+- hatchd.log, the app logs and the render log stay: they are for reading one problem, not for counting.
+- Tests: journal.test.mjs; harness.mjs and review.mjs run with `HATCH_STRICT=1` and check the journal at the end (journalCheck.mjs).
+### Built-in apps know which shipped version they have (2026-12-16, arch/next, hatchd 0.8.28)
+- The exact shipped version a phone last took is kept in its own apps repository, `refs/upstream/<app>` (hatchd/src/upstream.mjs), and is the base of the next merge. Before, the base was guessed from file hashes in history. Files that are byte for byte a shipped one still take the new version without a merge.
+- Go back moves the record back with the files, so what an undone update had added comes with the next one.
+- An app from before the record gets its first entry from history at the first update; from then on it is exact.
+- Replay of 330 journeys of updates and edits, 1544 replays (spike/merge-replay, the real defaults.mjs and upstream.mjs):
+
+| Replays | | Today | Exact record only | Built: record and shortcut |
+|---|---|---|---|---|
+| All (1544) | clean and valid | 1284 (83.2%) | 1327 (85.9%) | 1389 (90.0%) |
+| | conflict | 255 (16.5%) | 217 (14.1%) | 155 (10.0%) |
+| | broken build | 5 | 0 | 0 |
+| | wrong base | 598 (38.7%) | 0 | 0 |
+| Both changed the same file (500) | clean and valid | 266 (53.2%) | 366 (73.2%) | 366 (73.2%) |
+| The same, after an earlier update landed (324) | clean and valid | 151 (46.6%) | 251 (77.5%) | 251 (77.5%) |
+| The person's file is a shipped one (89) | clean and valid | 72 | 6 | 68 |
+| Go back, then the next update (245) | right | 178 | 0, record not moved back | 236 |
+| | quietly wrong | 60 | 150 | 0 |
+| Journeys with no conflict or broken merge | | 69.0% | 88.6% | 88.6% |
+
+- Not solved: in the 89 replays where the person's file is a shipped one, 4 more conflict than today. Of 257 Go back cases that include those, 6 end quietly different from a straight update. A conflict still goes to one Claude turn, as before; that turn was not part of the replay.
+- Tests: upstream.test.mjs (first record from a generated older repository, Go back, files added by an undone update, the shortcut). Phone steps: TESTING.md "Updates of the built-in apps".
+### A change stays in the app it was asked in, unless you say otherwise (2026-12-16, arch/next, hatchd 0.8.27)
+- hatchd/src/scope.mjs holds the whole policy. A turn writes its own folder and the apps the person's own words name (matched by hatchd). For another app Claude calls `change_part`, the bar asks "Also change Home?" (Yes, No), and a Yes is for that turn. The CLI's rules say the same (claude.mjs turnPolicy `open`, `closed`), so a fooled Claude can only ask. Turns nobody asked for change only their own app.
+- Relax it with one setting: `{"otherParts": "home"}` (home always open) or `"open"` (all own apps, as before) in /sdcard/Hatch/engine.json. The owner has not confirmed the default yet.
+- Different from the plan: a request on home may write Automations' rules without a question ("remind me at nine" names no app, and home could hold the same rule itself).
+- PREFERENCES.md and theme.json are written by the engine only, from the tools `remember` (one line, 120 characters, 3 per turn, shown in the bar) and `set_look` (theme.mjs's keys). Both land with the change and leave with its Undo; going back further than one change leaves them. If the look was changed again since, Undo keeps the newer look.
+- After an engine restart mid-turn every app the turn could write goes back to how it was before the turn (turns-running.json notes the uncommitted files of each), and folders it started for new apps go. Whether a turn had landed is read from its commit (`Hatch-Request`).
+- Fixed on the way: stopping a change on home threw away icons moved since the last commit; stopping the first change of a received app with no commit deleted the app; a turn that lost its connection left half a change in the app.
+- `node scripts/count-taps.mjs <apps folder>` counts, from git alone, how many past requests would have asked. Not run on real history.
+- Tests: scope.test.mjs, walls.test.mjs (real CLI 2.1.346: refused writes to closed apps, other spellings, shared files; new apps on home), harness.mjs (sharedRun, askFirstRun, restartRun with home half written), client.test.ts, appStatus.test.mjs. Phone steps: TESTING.md "Also change Home?".
 ### Who made an app is Hatch's own record (2026-12-14, fix/walls, hatchd 0.8.25)
 - The engine took `origin` from app.json, which a turn can write. Now received.mjs reads received.json (Android) and own-apps.json (engine) in $HATCH_PRIVATE, the same way as ReceivedApps.isReceived; unknown, unreadable or contradicted is locked. Used for the turn's walls, actions, rules, conversations, removing and cross-app changes; Android's Rules and the launcher's app list use it too (they also read app.json).
 - First start: apps on the phone and removed ones in git are sorted once. In received.json: locked, whatever app.json says now. Else app.json "received": locked. Else the owner's. An app copied in by hand later is locked until Unlock.
@@ -2180,3 +2454,9 @@ The upstream and candidate were release builds installed in separate app sandbox
 - The final native release build and full repository checks passed [fork CI](https://github.com/swapnilraj/hatch/actions/runs/48445318256). The compiler and update fixes ship in hatchd 0.8.12 so an older running daemon picks them up.
 - A separate native test app scrolled for 10 s in nine balanced trials, three per condition. Its median p95 was 5.12 ms with both benchmark Hatch packages stopped, 5.18 ms with upstream Hatch in the background, and 5.18 ms with the candidate in the background. All three conditions had zero missed deadlines. This isolates a second app's frame timing on the virtual display.
 - On the Pixel, test APK 208 upgraded APK 205. All six shipped apps passed the after-update check, including Home. The process tree showed esbuild start during the checks and stop after the idle period while hatchd and Bare stayed up. Automations and the received fixture both subsequently opened to content on the final APK.
+
+## Making Hatch light: the plan and the measuring (2026-12-18, branch perf/lean)
+
+- `perf/PLAN.md`: where memory, time and size go, budgets, a ranked list with how sure each gain is, and what the owner decides. From reading the code and the APK of build 399; nothing new was measured on a phone.
+- `scripts/perf/table.mjs`: the whole table from a phone with one command. It only reads unless given `--drive` or `--cold`, and prints no app names. Tested against a pretend phone only.
+- `scripts/perf/apk-size.mjs`: a ceiling for each part of the APK, checked in CI on every release build. Build 399 is 187.1 MB and passes; 7.5 MB of growth since 273 is the app copier.

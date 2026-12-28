@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["dev.hatch.core.HatchNetModule", "dev.hatch.core.HatchBleModule"]
+    "modules": ["dev.hatch.core.HatchNetModule", "dev.hatch.core.HatchBleModule", "dev.hatch.core.HatchKeyboardModule"]
   }
 }

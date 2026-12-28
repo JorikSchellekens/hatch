@@ -5,6 +5,9 @@
 //     through the transparent React root.
 //   - Its own task (taskAffinity), never in Recents, never recreated on config
 //     changes (palette, dark mode, rotation, font scale).
+// The bar's sheet over Android apps (BubbleSheetActivity, the Hatch bubble):
+// translucent, its own task, never in Recents; Android's assistant gesture opens
+// it too (ACTION_ASSIST).
 // The rescue screen (RescueActivity, SPEC 3.3): its own task, never in Recents,
 // on the mini-app theme (withHatch.js), so it opens on a plain surface.
 // The services (the rescue tile too) and the pin-request activity are declared
@@ -14,6 +17,9 @@ const { withAndroidManifest, withAndroidStyles, AndroidConfig } = require('expo/
 const HOME = 'dev.hatch.launcher.HomeActivity';
 const THEME = 'Theme.Hatch.Home';
 const RESCUE = 'dev.hatch.launcher.RescueActivity';
+const SHEET = 'dev.hatch.launcher.BubbleSheetActivity';
+const ASSIST = 'dev.hatch.launcher.AssistActivity';
+const SHEET_THEME = 'Theme.Hatch.Bubble';
 // Defined by withHatch.js (withMiniAppTheme): AppTheme with an opaque surface background.
 const RESCUE_THEME = 'Theme.Hatch.MiniApp';
 
@@ -53,6 +59,38 @@ function withHomeActivity(config) {
         },
       ],
     });
+    app.activity = app.activity.filter((a) => a.$['android:name'] !== SHEET);
+    app.activity.push({
+      $: {
+        'android:name': SHEET,
+        // Hatch's alone: the bubble opens it with an explicit intent.
+        'android:exported': 'false',
+        'android:launchMode': 'singleTask',
+        'android:taskAffinity': 'dev.hatch.bubble',
+        'android:excludeFromRecents': 'true',
+        'android:theme': `@style/${SHEET_THEME}`,
+        'android:configChanges': CONFIG_CHANGES,
+        'android:windowSoftInputMode': 'adjustResize',
+      },
+    });
+    // ASSIST (Hatch as the digital assistant) is exported on purpose: any app can start it, so
+    // BubbleSheetActivity takes only the package from it and opens the bar for the person to type
+    // into. An alias, so the sheet can tell it from the bubble (and after its activity: Android
+    // reads the manifest in order).
+    const aliases = (app['activity-alias'] || []).filter((a) => a.$['android:name'] !== ASSIST);
+    delete app['activity-alias'];
+    app['activity-alias'] = [
+      ...aliases,
+      {
+        $: { 'android:name': ASSIST, 'android:targetActivity': SHEET, 'android:exported': 'true' },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.intent.action.ASSIST' } }],
+            category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+          },
+        ],
+      },
+    ];
     app.activity = app.activity.filter((a) => a.$['android:name'] !== RESCUE);
     app.activity.push({
       $: {
@@ -75,7 +113,7 @@ function withHomeActivity(config) {
 function withHomeTheme(config) {
   return withAndroidStyles(config, (cfg) => {
     const res = cfg.modResults.resources;
-    res.style = (res.style || []).filter((s) => s.$.name !== THEME);
+    res.style = (res.style || []).filter((s) => s.$.name !== THEME && s.$.name !== SHEET_THEME);
     const item = (name, value) => ({ $: { name }, _: value });
     res.style.push({
       $: { name: THEME, parent: 'AppTheme' },
@@ -89,6 +127,20 @@ function withHomeTheme(config) {
         item('android:windowDrawsSystemBarBackgrounds', 'true'),
       ],
     });
+    // The sheet: see-through, so the Android app stays in view above the bar.
+    res.style.push({
+      $: { name: SHEET_THEME, parent: 'AppTheme' },
+      item: [
+        item('android:windowIsTranslucent', 'true'),
+        item('android:windowBackground', '@android:color/transparent'),
+        item('android:colorBackgroundCacheHint', '@null'),
+        item('android:backgroundDimEnabled', 'false'),
+        item('android:windowAnimationStyle', '@null'),
+        item('android:statusBarColor', '@android:color/transparent'),
+        item('android:navigationBarColor', '@android:color/transparent'),
+        item('android:windowDrawsSystemBarBackgrounds', 'true'),
+      ],
+    });
     return cfg;
   });
 }
@@ -96,3 +148,4 @@ function withHomeTheme(config) {
 module.exports = function withHatchLauncher(config) {
   return withHomeTheme(withHomeActivity(config));
 };
+module.exports.CONFIG_CHANGES = CONFIG_CHANGES;

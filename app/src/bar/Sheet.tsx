@@ -18,9 +18,10 @@ import React from 'react';
 import { BackHandler, Image, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useTheme } from '@hatch/kit';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { Button, Chip, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useKeyboardRide, useTheme } from '@hatch/kit';
 import { beforeUri, hasBefore, hasSnap, snapInfo, snapUri } from './snaps';
-import { cardText, focusFor, placeCrop, type Focus } from './historyFocus';
+import { cardText, currentRow, focusFor, placeCrop, wentBackIn, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
@@ -55,8 +56,8 @@ function clock(ms: number) {
     const d = new Date(ms);
     const today = new Date().toDateString() === d.toDateString();
     return today
-      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   } catch {
     return '';
   }
@@ -125,7 +126,7 @@ export default function Sheet({
   const [wentBackTo, setWentBackTo] = React.useState<string | null>(null);
   const scroll = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  const live = useEngineSlice((s) => (appId ? s.turns.find((x) => x.appId === appId && x.phase === 'working') ?? null : null), [appId], Object.is);
+  const live = useEngineSlice((s) => (appId ? s.turns.find((x) => x.appId === appId && (x.phase === 'working' || x.phase === 'choosing')) ?? null : null), [appId], Object.is);
 
   // Answers from an earlier view (another conversation, another mode) are dropped.
   const gen = React.useRef(0);
@@ -235,13 +236,13 @@ export default function Sheet({
     [appId, mode, refresh]
   );
 
-  // Open: slide up (emphasizedDecelerate, medium). Close: slide down, then unmount.
+  // Opens and closes on springs that can be caught at any moment (DESIGN 4); `v` is the finger's speed, dp/s.
   const y = useSharedValue(height);
   React.useEffect(() => {
-    y.value = withTiming(0, { duration: tokens.motion.duration.long, easing: Easing.bezier(...tokens.motion.easing.emphasizedDecelerate) });
+    y.value = withSpring(0, { ...tokens.motion.spring.spatial, overshootClamping: true });
   }, [y]);
-  const close = React.useCallback(() => {
-    y.value = withTiming(height, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasizedAccelerate) }, (fin) => {
+  const close = React.useCallback((v = 0) => {
+    y.value = withSpring(height, { ...tokens.motion.spring.spatialFast, velocity: v, overshootClamping: true }, (fin) => {
       if (fin) runOnJS(onClose)();
     });
   }, [height, onClose, y]);
@@ -263,23 +264,49 @@ export default function Sheet({
     };
   }, [appId, close, mode, canList]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Drag the handle down to close; release springs back otherwise (DESIGN 4: spatial).
+  // Drag the handle: the sheet stays under the finger from wherever it was caught. On release it goes
+  // where it was heading: down past 120 dp (with its speed counted in) closes, anything else comes back.
+  const grip = useSharedValue<number | null>(null);
+  // When the finger last moved: PanResponder keeps the speed of that move, however long the finger then rests.
+  const moved = React.useRef(0);
   const drag = React.useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
         onPanResponderMove: (_e, g) => {
-          y.value = Math.max(0, g.dy);
+          moved.current = Date.now();
+          scheduleOnUI((dy: number) => {
+            'worklet';
+            grip.value ??= y.value - dy;
+            y.value = Math.max(0, grip.value + dy);
+          }, g.dy);
         },
-        onPanResponderRelease: (_e, g) => {
-          if (g.dy > 120 || g.vy > 0.8) close();
-          else y.value = withSpring(0, tokens.motion.spring.spatial);
-        },
+        onPanResponderRelease: (_e, g) => letGo(Date.now() - moved.current > 60 ? 0 : g.vy * 1000),
+        onPanResponderTerminate: () => letGo(0),
       }),
-    [close, y]
+    [close, grip, y] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  function letGo(v: number) {
+    scheduleOnUI((vy: number) => {
+      'worklet';
+      grip.value = null;
+      if (y.value + vy * 0.15 > 120) scheduleOnRN(close, vy);
+      else y.value = withSpring(0, { ...tokens.motion.spring.spatial, velocity: vy, overshootClamping: true });
+    }, v);
+  }
 
-  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  // Keyboard up: the sheet's lower edge rides on it and its top stays below the status bar, both with it as it moves.
+  const ride = useKeyboardRide(kb);
+  const sheetStyle = useAnimatedStyle(() => {
+    const k = ride.value;
+    return {
+      transform: [{ translateY: y.value }],
+      bottom: Math.max(0, k - resizedBy),
+      maxHeight: Math.min(height * 0.85, height - k - insets.top - t.space.lg),
+      // A clear gap above the keyboard: the owner saw the Reply field's edge clipped by it.
+      paddingBottom: t.space.md + Math.max(0, insets.bottom - k),
+    };
+  }, [resizedBy, height, insets.top, insets.bottom, t.space.lg, t.space.md]);
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.32 * Math.max(0, 1 - y.value / height) }));
 
   // No confirm: Go back can itself be undone from the bar (INTERACTION 4.11).
@@ -288,7 +315,7 @@ export default function Sheet({
     h.tap();
     setWentBackTo(commit);
     engine.restoreTo(appId, commit, { from: from === undefined ? appId : from, kind: 'goBack', doneText: S.sheetWentBack(clock(time)) });
-    setTimeout(close, 250);
+    setTimeout(() => close(), 250);
   };
 
   // Remove (SPEC 4.4): not a revert; a normal turn that takes the feature out, with Undo.
@@ -296,7 +323,7 @@ export default function Sheet({
     if (!appId) return;
     h.tap();
     engine.askFor(appId, S.historyRemoveAsk(it.summary || it.message, it.commit), from === undefined ? appId : from);
-    setTimeout(close, 250);
+    setTimeout(() => close(), 250);
   };
 
   // A list opens at its top: the same scroll view kept the last chat's offset, so the
@@ -447,6 +474,7 @@ export default function Sheet({
   } else if (mode === 'history') {
     // The visual history (SPEC 4.4): every change as a card, newest first.
     const list = hist ?? [];
+    const nowAt = currentRow(list.map((x) => ({ commit: x.commit, to: wentBackIn(x.message) })));
     const firstNight = since ? list.findIndex((it) => it.auto && it.time >= since) : -1;
     // ui.json changes.layout (SPEC 3.4): one card per row, or two.
     const grid = ui.changes.layout === 'grid';
@@ -491,8 +519,8 @@ export default function Sheet({
               appId={appId as string}
               item={it}
               prev={list[i + 1] ?? null}
-              now={i === 0}
-              onGoBack={i > 0 ? () => goBack(it.commit, it.time) : undefined}
+              now={i === nowAt}
+              onGoBack={i > 0 && i !== nowAt ? () => goBack(it.commit, it.time) : undefined}
               onRemove={i < list.length - 1 && removable(it.message) ? () => remove(it) : undefined}
               width={cardW}
               pictures={ui.changes.pictures}
@@ -506,7 +534,8 @@ export default function Sheet({
     const items = chat ?? [];
     const liveInLog = live ? items.some((x) => x.kind === 'turn' && x.requestId === live.requestId) : false;
     const turns = items.filter((x) => x.kind === 'turn');
-    const lastCommit = [...turns].reverse().find((x) => x.kind === 'turn' && x.commit) as Extract<engine.ChatItem, { kind: 'turn' }> | undefined;
+    const changes = items.filter((x) => x.kind === 'restore' || (x.kind === 'turn' && x.commit)).reverse();
+    const nowItem = changes[currentRow(changes.map((x) => (x.kind === 'restore' ? { commit: x.commit, to: x.to } : { commit: x.kind === 'turn' ? x.commit ?? null : null, to: null })))];
     const backIdx = wentBackTo ? items.findIndex((x) => x.kind === 'turn' && x.commit === wentBackTo) : -1;
     content = (
       <View>
@@ -529,7 +558,7 @@ export default function Sheet({
               key={it.requestId ?? `t${i}`}
               appId={appId}
               commit={it.commit ?? null}
-              now={!live && it === lastCommit}
+              now={!live && it === nowItem}
               dim={backIdx >= 0 && i > backIdx}
               time={it.t}
               prompt={it.prompt}
@@ -541,13 +570,14 @@ export default function Sheet({
               onRetry={failed && it === turns[turns.length - 1] && !live ? () => sendReply(it.prompt) : undefined}
               running={!!isLive}
               onStop={isLive ? () => engine.cancel(live.requestId) : undefined}
-              onGoBack={it.commit && it !== lastCommit ? () => goBack(it.commit as string, it.t) : undefined}
+              asking={isLive ? live : undefined}
+              onGoBack={it.commit && it !== nowItem ? () => goBack(it.commit as string, it.t) : undefined}
               onSee={it.commit ? () => seeChange(it.commit as string) : undefined}
             />
           );
         })}
         {live && !liveInLog ? (
-          <Turn appId={appId} commit={null} time={live.t} prompt={live.text} steps={live.steps} answer={live.answer} running onStop={() => engine.cancel(live.requestId)} />
+          <Turn appId={appId} commit={null} time={live.t} prompt={live.text} steps={live.steps} answer={live.answer} running onStop={() => engine.cancel(live.requestId)} asking={live} />
         ) : null}
       </View>
     );
@@ -556,21 +586,16 @@ export default function Sheet({
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim }, scrimStyle]}>
-        <Pressable style={styles.fill} onPress={close} accessibilityLabel={S.crashClose} />
+        <Pressable style={styles.fill} onPress={() => close()} accessibilityLabel={S.crashClose} />
       </Animated.View>
       <Animated.View
         style={[
           styles.sheet,
           sheetStyle,
           {
-            // Keyboard up: ride on it (whether or not the window resized for it) and stay below the status bar.
-            bottom: kb > 0 ? Math.max(0, kb - resizedBy) : 0,
-            maxHeight: kb > 0 ? Math.min(height * 0.85, height - kb - insets.top - t.space.lg) : height * 0.85,
             backgroundColor: t.colors.surfaceContainerHigh,
             borderTopLeftRadius: t.radius[ui.sheet.radius],
             borderTopRightRadius: t.radius[ui.sheet.radius],
-            // A clear gap above the keyboard: the owner saw the Reply field's edge clipped by it.
-            paddingBottom: kb > 0 ? t.space.md : insets.bottom + t.space.md,
             elevation: tokens.elevation[3].androidElevation,
           },
         ]}
@@ -646,6 +671,7 @@ export default function Sheet({
               value={dict.value}
               onChangeText={dict.onChangeText}
               onPressIn={dict.hold}
+              onFocus={() => engine.warm(appId, true)}
               placeholder={dict.listening ? S.voiceFieldListening : chatEmpty ? (appId === 'home' ? S.barPlaceholderHome : S.barPlaceholderApp) : S.sheetReply}
               placeholderTextColor={t.colors.onSurfaceVariant}
               style={[t.type.body as object, { flex: 1, color: t.colors.onSurface, paddingVertical: t.space.sm }]}
@@ -703,6 +729,7 @@ function Turn({
   onRetry,
   running,
   onStop,
+  asking,
   onGoBack,
   onSee,
 }: {
@@ -721,6 +748,8 @@ function Turn({
   onRetry?: () => void;
   running?: boolean;
   onStop?: () => void;
+  /** The running turn: its question, while it asks one, is answered here too. */
+  asking?: engine.Turn;
   onGoBack?: () => void;
   /** The picture: this change in Changes, before and after (never a Go back: that is its own button). */
   onSee?: () => void;
@@ -729,8 +758,9 @@ function Turn({
   const [open, setOpen] = React.useState(false);
   const pic = appId && commit && hasSnap(appId, commit) ? snapUri(appId, commit) : null;
   const summary = steps.length ? steps[steps.length - 1] : '';
+  const ask = asking?.phase === 'choosing' ? asking.choose : null;
   return (
-    <View style={[styles.turn, { marginTop: t.space.lg, opacity: dim ? 0.45 : 1 }]}>
+    <View collapsable={false} style={[styles.turn, { marginTop: t.space.lg, opacity: dim ? 0.45 : 1 }]}>
       {/* Rail node: the live wave, or the picture of the app after this turn. */}
       <View style={styles.node}>
         {running ? (
@@ -802,8 +832,18 @@ function Turn({
             {detail}
           </Text>
         ) : null}
+        {ask ? (
+          <View style={{ gap: t.space.sm, marginTop: t.space.sm }}>
+            <Text>{ask.question}</Text>
+            <View style={[styles.row, { justifyContent: 'flex-start', flexWrap: 'wrap', gap: t.space.sm }]}>
+              {ask.options.map((o) => (
+                <Chip key={o.pick} label={o.label} onPress={() => asking && engine.answer(asking, o.pick)} />
+              ))}
+            </View>
+          </View>
+        ) : null}
         <View style={[styles.row, { justifyContent: 'flex-start', gap: t.space.sm }]}>
-          {running && onStop ? <Button title={S.stop} variant="tonal" onPress={onStop} /> : null}
+          {running && onStop ? <Button title={ask ? S.stopChange : S.stop} variant={ask ? 'text' : 'tonal'} onPress={onStop} /> : null}
           {onRetry ? <Button title={S.sheetTryAgain} variant="tonal" onPress={onRetry} /> : null}
           {!running ? (
             <Text variant="small" color="onSurfaceVariant">

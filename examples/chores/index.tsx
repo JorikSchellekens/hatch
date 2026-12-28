@@ -15,6 +15,7 @@ import {
   useData,
   useGroup,
   useHaptics,
+  Toast,
   useList,
   useTheme,
 } from '@hatch/kit';
@@ -38,6 +39,8 @@ export default function Chores() {
 type Tint = 'primary' | 'tertiary' | 'secondary';
 const TINTS: Tint[] = ['primary', 'tertiary', 'secondary'];
 
+const cadence = (days: number) => (days === 1 ? 'every day' : days === 7 ? 'every week' : `every ${days} days`);
+
 function House({ group, back }: { group: GroupInfo; back: () => void }) {
   const t = useTheme();
   const haptics = useHaptics();
@@ -45,6 +48,7 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
   const g = useGroup(group.id);
   const chores = useList<Chore>('chores', { group: group.id, order: 'oldest', limit: 100 });
   const done = useList<Done>('done', { group: group.id, limit: 200 });
+  const [marked, setMarked] = React.useState<string | null>(null);
   const [now, setNow] = React.useState(Date.now());
   React.useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 60_000);
@@ -56,7 +60,7 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
   const tint = (id: string | null): Tint => TINTS[Math.max(0, info.members.findIndex((m) => m.id === id)) % TINTS.length];
   const when = (ms: number) => {
     const days = Math.round((ms - now) / 86_400_000);
-    return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days > 1 ? `in ${days} days` : `${-days}d late`;
+    return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days > 1 ? `in ${days} days` : days === -1 ? 'a day late' : `${-days} days late`;
   };
 
   const rows = chores.items
@@ -74,8 +78,8 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
   };
 
   const markDone = (choreId: string) => {
-    haptics.tap();
-    void db.add('done', { chore: choreId });
+    haptics.done();
+    void db.add('done', { chore: choreId }).then((r) => setMarked(r.id));
   };
 
   return (
@@ -97,7 +101,7 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
             <Text color="onSurfaceVariant" style={{ flex: 1 }}>
-              {none ? 'Add the first chore below. Turns rotate automatically.' : `${rows.length} chores · ${g.status}`}
+              {none ? 'Add the first chore below. Turns rotate automatically.' : `${rows.length} ${rows.length === 1 ? 'chore' : 'chores'} · ${g.status}`}
             </Text>
             <InviteButton groupId={group.id} variant="text" />
           </View>
@@ -107,7 +111,6 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
           <View style={{ gap: t.space.sm }}>
             {rows.map(({ chore: c, state: s }, i) => {
               const mine = s.turn === info.me;
-              const accent = s.overdue ? t.colors.error : mine ? t.colors.primary : t.colors.outlineVariant;
               return (
                 <Appear key={c.id} index={i}>
                   <View
@@ -118,36 +121,34 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
                       padding: t.space.md,
                       borderRadius: t.radius.lg,
                       backgroundColor: mine ? t.colors.primaryContainer : t.colors.surfaceContainerLow,
-                      borderLeftWidth: 4,
-                      borderLeftColor: accent,
                     }}
                   >
-                    <Initial name={who(s.turn)} tint={tint(s.turn)} />
+                    <Initial name={info.members.find((m) => m.id === s.turn)?.name ?? '?'} tint={tint(s.turn)} />
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="title" style={{ color: mine ? t.colors.onPrimaryContainer : t.colors.onSurface }} numberOfLines={1}>
+                      <Text variant="title" style={{ color: mine ? t.colors.onPrimaryContainer : t.colors.onSurface }} numberOfLines={2}>
                         {c.name}
                       </Text>
                       <Text
                         variant="label"
                         style={{ color: s.overdue ? t.colors.error : mine ? t.colors.onPrimaryContainer : t.colors.onSurfaceVariant }}
                       >
-                        {who(s.turn)} · {when(s.due)} · every {c.everyDays}d
+                        {who(s.turn)} · {when(s.due)} · {cadence(c.everyDays)}
                       </Text>
                     </View>
                     <Press
+                      haptic={false}
+                      hitSlop={10}
                       onPress={() => markDone(c.id)}
                       accessibilityLabel={`Mark ${c.name} done`}
                       style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 22,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: mine ? t.colors.primary : t.colors.surfaceContainerHighest,
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        marginHorizontal: t.space.xs,
+                        borderWidth: 2,
+                        borderColor: mine ? t.colors.onPrimaryContainer : t.colors.outline,
                       }}
-                    >
-                      <MaterialCommunityIcons name="check" size={22} color={mine ? t.colors.onPrimary : t.colors.onSurface} />
-                    </Press>
+                    />
                   </View>
                 </Appear>
               );
@@ -181,6 +182,18 @@ function House({ group, back }: { group: GroupInfo; back: () => void }) {
           </View>
         ) : null}
       </Screen>
+      <Toast
+        message={marked ? 'Marked done' : null}
+        onDismiss={() => setMarked(null)}
+        action={{
+          label: 'Undo',
+          onPress: () => {
+            haptics.undo();
+            if (marked) void db.del('done', marked);
+            setMarked(null);
+          },
+        }}
+      />
     </>
   );
 }
@@ -233,13 +246,14 @@ function Composer({ onAdd }: { onAdd: (name: string, everyDays: number) => void 
       <TextInput
         value={name}
         onChangeText={setName}
-        placeholder="Add a chore (Bins, Kitchen...)"
+        placeholder="Bins, kitchen…"
         placeholderTextColor={t.colors.onSurfaceVariant}
         returnKeyType="done"
         onSubmitEditing={submit}
         style={inputStyle}
       />
       <Press
+        haptic={false}
         onPress={cycleEvery}
         accessibilityLabel={`Repeat every ${every} days`}
         style={{
@@ -252,10 +266,11 @@ function Composer({ onAdd }: { onAdd: (name: string, everyDays: number) => void 
         }}
       >
         <Text variant="label" color="primary">
-          {every}d
+          {every === 1 ? 'Daily' : every === 7 ? 'Weekly' : `${every} days`}
         </Text>
       </Press>
       <Press
+        haptic={false}
         onPress={submit}
         disabled={!ready}
         accessibilityLabel="Add chore"

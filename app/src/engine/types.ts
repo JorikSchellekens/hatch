@@ -4,7 +4,8 @@
 // Code CLI. In v2 it runs inside Hatch itself (no Termux): on first start Hatch
 // downloads the claude CLI, checks it, prepares the bundled tools and starts
 // hatchd. If v2 cannot run on this phone, Hatch falls back to the Termux engine
-// (v1) and says so in `engine`.
+// (v1) and says so in `engine`. It tries v2 again after an update and after a
+// restart of the phone (EngineRetry.kt), and moves back once no change runs.
 //
 // Use it from host code (onboarding, the bar) through `hatchEngine` in
 // ./hatchEngine.ts:
@@ -72,6 +73,8 @@ export type EngineStatus = {
   engine: EngineKind;
   /** True when v2 was tried on this phone and Hatch fell back to Termux. */
   fellBack: boolean;
+  /** While fellBack: the phone, the Hatch build and why v2 failed, for Settings and for sending to us by hand. */
+  fallback: string | null;
   /** Set while phase is "downloading". */
   progress: EngineProgress | null;
   /** Set while phase is "failed". */

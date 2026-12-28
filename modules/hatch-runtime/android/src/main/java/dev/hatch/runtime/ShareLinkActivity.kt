@@ -84,6 +84,7 @@ class ShareLinkActivity : Activity() {
         finish()
       } catch (e: Exception) {
         Log.w(TAG, "fetch failed: ${e.message}")
+        Journal.failed("share", null, e, mapOf("what" to "received"))
         progress.dismiss()
         val code = (e as? GroupsEngine.GroupsException)?.code
         if (code == "BAD_LINK" || code == "BAD_SECRET" || code == "STOPPED" || e is SharedApps.NotAnApp) {

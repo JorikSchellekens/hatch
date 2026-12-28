@@ -49,13 +49,18 @@ class HomeActivity : ReactActivity() {
 
   override fun onResume() {
     super.onResume()
+    inFront = true
     current = WeakReference(this)
     Launcher.emit("onHomeShown", mapOf("t" to System.currentTimeMillis()))
+    // Home has the real bar: the bubble goes at once. Back from Android Settings: read its grants again.
+    Bubble.hatchInFront()
+    Bubble.refreshPermissions()
   }
 
   override fun onPause() {
     // Home left the front (an app opened over it, or another app): the engine's
     // "working away" notifications use this (hatchd appStatus.mjs).
+    inFront = false
     Launcher.emit("onHomeHidden", mapOf("t" to System.currentTimeMillis()))
     super.onPause()
   }
@@ -88,5 +93,7 @@ class HomeActivity : ReactActivity() {
 
   companion object {
     var current: WeakReference<HomeActivity>? = null
+    /** Resumed: an app copy's installer screen may open over it (ApkCopyInstallReceiver). */
+    @Volatile var inFront = false
   }
 }

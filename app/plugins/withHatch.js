@@ -11,6 +11,7 @@ const {
   withAndroidStyles,
   AndroidConfig,
 } = require('expo/config-plugins');
+const { CONFIG_CHANGES } = require('./withHatchLauncher');
 
 const { appVersion } = require('./shippedVersions');
 const { shipIcon } = require('./shippedIcons');
@@ -111,7 +112,6 @@ function withManifest(config) {
     const app =AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     app.$['android:usesCleartextTraffic'] = 'true';
     app.activity = app.activity || [];
-    const main = app.activity.find((a) => a.$['android:name'] === '.MainActivity');
     const name = 'dev.hatch.runtime.MiniAppActivity';
     if (!app.activity.some((a) => a.$['android:name'] === name)) {
       app.activity.push({
@@ -122,9 +122,9 @@ function withManifest(config) {
           // Not the splash theme MainActivity starts with: mini-apps open straight to content,
           // on a starting window the colour of the app's own surface (withMiniAppTheme).
           'android:theme': `@style/${MINI_THEME}`,
-          'android:configChanges': main
-            ? main.$['android:configChanges']
-            : 'keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|smallestScreenSize',
+          // All of them, like home: a new text size, display size, language or wallpaper colour
+          // must not close and reopen the app under the person (SPEC 6.2 Reloading).
+          'android:configChanges': CONFIG_CHANGES,
           'android:windowSoftInputMode': 'adjustResize',
           'android:screenOrientation': 'portrait',
         },

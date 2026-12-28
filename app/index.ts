@@ -39,3 +39,7 @@ AppRegistry.registerComponent('HatchHome', surface(() => require('./src/home/Hom
 // "HatchRescue" is the rescue screen (RescueActivity, SPEC 3.3): compiled in, in
 // this shared instance, so a home that crashes in a loop cannot reach it.
 AppRegistry.registerComponent('HatchRescue', surface(() => require('./src/rescue/Rescue').default));
+// "HatchBubbleSheet" is the Hatch bar over an Android app (BubbleSheetActivity, opened by
+// the Hatch bubble or the assistant gesture), in the home screen's instance (HomeHost.kt),
+// where changes to Android apps run as turns.
+AppRegistry.registerComponent('HatchBubbleSheet', surface(() => require('./src/bubble/BubbleSheet').default));

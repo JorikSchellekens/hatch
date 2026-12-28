@@ -31,7 +31,8 @@ export const withSequence = (...v) => v[v.length - 1];
 export const cancelAnimation = () => {};
 export const runOnJS = (f) => f, runOnUI = (f) => f, scheduleOnRN = (f, ...a) => f(...a);
 export const interpolate = (x, i, o) => { if (x <= i[0]) return o[0]; for (let k = 1; k < i.length; k++) if (x <= i[k]) return o[k - 1] + ((x - i[k - 1]) / (i[k] - i[k - 1])) * (o[k] - o[k - 1]); return o[o.length - 1]; };
-export const interpolateColor = (_x, _i, o) => o[o.length - 1];
+/** The nearest stop: enough for a still, and right at both ends. */
+export const interpolateColor = (x, i, o) => { let k = 0; while (k < i.length - 1 && x >= (i[k] + i[k + 1]) / 2) k++; return o[k]; };
 export const Extrapolation = { CLAMP: 'clamp', EXTEND: 'extend', IDENTITY: 'identity' }, Extrapolate = Extrapolation;
 const ease = Object.assign((t) => t, { in: (f) => f, out: (f) => f, inOut: (f) => f, bezier: () => (t) => t, linear: (t) => t, ease: (t) => t, quad: (t) => t, cubic: (t) => t, exp: (t) => t, sin: (t) => t, circle: (t) => t, back: () => (t) => t, elastic: () => (t) => t, bounce: (t) => t, poly: () => (t) => t });
 export const Easing = ease;

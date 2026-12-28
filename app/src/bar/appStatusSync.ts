@@ -3,12 +3,15 @@
 // "being made" ring from it, so the ring turns on every icon of an app Claude
 // is working on, whichever window asked, and closes when it is done.
 import React from 'react';
-import { getMaking, setAppStatus, setMaking, type AppStatusItem } from '@hatch/kit';
+import { getMaking, setAppStatus, setMaking, setStatusOpened, type AppStatusItem } from '@hatch/kit';
+import * as engine from '../engine/client';
 import { useEngineSlice } from '../engine/useEngine';
 import { useHatchUi } from '../ui/useHatchUi';
 import type { HatchUi } from '../ui/hatchUi';
 
 let working = new Set<string>();
+// An icon opening an Android app clears its mark in hatchd (kit statusOpened).
+setStatusOpened((id) => engine.dismissStatus(id));
 
 function sync(items: AppStatusItem[], look: HatchUi['status']) {
   setAppStatus(items, look);

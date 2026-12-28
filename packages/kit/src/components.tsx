@@ -25,6 +25,7 @@ import { useAppIdOrNull } from './app';
 import { reportScreen, reportScroll, reportTap } from './usage';
 import { fabAway, hatchBarInset, screenBottom } from './barInset';
 import { holdBarAside } from './barAside';
+import { KeptInput, KeptScroll } from './keptViews';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
 type Src = { hatchSource?: HatchSource };
@@ -136,9 +137,9 @@ export function Screen({
     <ScreenFloatContext.Provider value={float}>
       <View style={[styles.fill, { backgroundColor: t.colors.surface }, style]}>
         {scroll ? (
-          <ScrollView contentContainerStyle={inner} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={100}>
+          <KeptScroll keptType={ScrollView} contentContainerStyle={inner} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={100}>
             {children}
-          </ScrollView>
+          </KeptScroll>
         ) : (
           <View style={[styles.fill, inner]}>{children}</View>
         )}
@@ -272,12 +273,15 @@ export function ListItem({
   supporting,
   icon,
   trailing,
+  lines = 2,
   onPress,
   hatchSource,
 }: {
   title: string;
   supporting?: string;
   icon?: string;
+  /** How many lines `supporting` may take. Give an explanation room for all of it. */
+  lines?: number;
   trailing?: React.ReactNode;
   onPress?: () => void;
 } & Src) {
@@ -292,9 +296,11 @@ export function ListItem({
       accessibilityLabel={supporting ? `${title}, ${supporting}` : title}
       style={{ minHeight: supporting ? 72 : 56, justifyContent: 'center' }}
       titleStyle={[t.type.body as TextStyle, { color: t.colors.onSurface }]}
-      descriptionStyle={[t.type.label as TextStyle, { color: t.colors.onSurfaceVariant }]}
+      titleNumberOfLines={2}
+      descriptionNumberOfLines={lines}
+      descriptionStyle={[t.type.label as TextStyle, { fontWeight: '400', color: t.colors.onSurfaceVariant }]}
       left={icon ? (p) => <PaperList.Icon {...p} icon={icon} /> : undefined}
-      right={trailing ? () => <View style={styles.center}>{trailing}</View> : undefined}
+      right={trailing ? () => <View style={[styles.center, { marginLeft: t.space.md }]}>{trailing}</View> : undefined}
     />
     </View>
   );
@@ -324,7 +330,8 @@ export function TextField({
   const tag = useTag('field', 'TextField', keyProps({ label, placeholder, multiline, keyboardType }), hatchSource, { borderRadius: t.radius.sm });
   return (
     <View ref={tag as any} collapsable={false} style={style}>
-      <TextInput
+      <KeptInput
+        keptType={TextInput}
         mode="flat"
         label={label}
         value={value}
@@ -376,13 +383,14 @@ export function NumberField({
   return (
     <View ref={tag as any} collapsable={false} style={[styles.row, { gap: t.space.xs }, style]}>
       <IconButton icon="minus" mode="contained-tonal" onPress={() => bump(-step)} accessibilityLabel={`Less ${label}`} />
-      <TextInput
+      <KeptInput
+        keptType={TextInput}
         mode="flat"
         label={label}
         value={text}
         keyboardType={decimals > 0 ? 'decimal-pad' : 'number-pad'}
         accessibilityLabel={label}
-        onChangeText={(s) => {
+        onChangeText={(s: string) => {
           setText(s);
           if (s.trim() === '') return onChange(null);
           const n = Number(s.replace(',', '.'));

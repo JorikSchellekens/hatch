@@ -281,3 +281,19 @@ test('restart: an old ready entry and an unasked working one are dropped', () =>
   const s = new AppStatus({ file, now: () => 10 ** 9, timers: null }).load();
   expect(states(s)).toEqual({ mine: 'needs:interrupted' });
 });
+
+test('a question waits for the person, and the app goes back to working when it is answered or seen', () => {
+  const notices = [];
+  const s = new AppStatus({ now: () => 1, onNotice: (n) => notices.push(n), timers: null });
+  s.observe(started('r1', 'tip', 'Tip Splitter'));
+  s.observe({ type: 'choose', requestId: 'r1', appId: 'tip', ask: 'r1:1', question: 'Also change Home?', options: [] });
+  expect(states(s)).toEqual({ tip: 'needs:question' });
+  expect(notices.at(-1)).toMatchObject({ op: 'post', appId: 'tip', state: 'needs', body: 'It has a question for you.' });
+  s.seen('tip');
+  expect(states(s)).toEqual({ tip: 'working' });
+  s.observe({ type: 'choose', requestId: 'r1', appId: 'tip', ask: 'r1:2', question: 'Also change Gym?', options: [] });
+  s.observe({ type: 'chosen', requestId: 'r1', appId: 'tip', ask: 'r1:2', pick: null });
+  expect(states(s)).toEqual({ tip: 'working' });
+  s.observe(done('r1', 'tip'));
+  expect(states(s)).toEqual({ tip: 'ready' });
+});

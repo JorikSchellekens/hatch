@@ -27,7 +27,29 @@ export type InstalledApp = {
   installed: number;
   /** Hatch's own entry (the app list and settings). */
   hatch: boolean;
+  /** An app copy (ApkCopies.kt): the original's package. The row shows the original's label and key. */
+  copyOf?: string;
+  /** Changed with Hatch: the kit shows the Hatch dot. */
+  edited?: boolean;
+  /** False after "Back to the original" (rows only listed with { all: true }). */
+  active?: boolean;
+  /** The original was updated since the copy was made: offer to make the copy again. */
+  originalUpdated?: boolean;
+  /** With { all: true }: this original is hidden behind its copy. */
+  replacedBy?: string;
 };
+
+export type AppCopyInstallResult = {
+  original: string;
+  outcome: 'installed' | 'waiting' | 'cancelled' | 'failed';
+  copy: string | null;
+  request: string | null;
+  commit: string | null;
+  name: string | null;
+  first: boolean;
+};
+
+export type AppCopyBuild = { ready: true } | { ready: false; changes: string[]; fingerprint: string };
 
 export type IconOptions = {
   activity?: string;
@@ -94,6 +116,9 @@ export type PinRequest =
 
 export type CrashState = { recent: number; safe: boolean; lastError: string | null };
 
+/** The Hatch bubble (Bubble.kt). `why`: the reason it shows or not now (BubbleRules.Why, lower case). */
+export type BubbleStatus = { on: boolean; explained: boolean; canDraw: boolean; usage: boolean; hidden: string[]; why: string | null };
+
 type Events = {
   onAppsChanged(e: { reason: string; packages: string[]; user: number }): void;
   onShortcutsChanged(e: { package: string; user: number }): void;
@@ -103,6 +128,11 @@ type Events = {
   onHomePressed(e: { alreadyOnHome: boolean }): void;
   onHomeBack(e: { t: number }): void;
   onHomeShown(e: { t: number }): void;
+  /** Undo in the bubble's Done pill (Bubble.kt). */
+  onBubbleUndo(e: { requestId: string; pkg: string }): void;
+  /** The changeable Android app on screen under the bubble (its original), or null. */
+  onBubbleFront(e: { pkg: string | null }): void;
+  onAppCopyInstall(e: { original: string }): void;
   /** Home left the front (HomeActivity paused). */
   onHomeHidden(e: { t: number }): void;
   onPinRequest(e: PinRequest): void;
@@ -112,7 +142,32 @@ type Events = {
 };
 
 declare class HatchLauncherNative extends NativeModule<Events> {
-  listApps(): Promise<InstalledApp[]>;
+  listApps(opts?: { all?: boolean } | null): Promise<InstalledApp[]>;
+  /** The person accepted the "starts fresh" note for this app (or it has a copy already). */
+  appCopyAcknowledged(pkg: string): boolean;
+  acknowledgeAppCopy(pkg: string): void;
+  /** Why Hatch won't change this app (banking, copy checks, system app), or null. */
+  appCopyRefusal(pkg: string): Promise<string | null>;
+  beginAppCopy(pkg: string, user: number | null, request: string): Promise<string>;
+  discardAppCopy(id: string): Promise<void>;
+  buildAppCopy(id: string, accept: string | null): Promise<AppCopyBuild>;
+  installAppCopy(pkg: string, request?: string | null, commit?: string | null): Promise<void>;
+  /** Stages the version before the last change for installAppCopy. False: it was the first change. */
+  undoAppCopy(pkg: string): Promise<boolean>;
+  /** Android's answers to installs not taken yet (CopyInstallResults.kt). */
+  takeAppCopyResults(): AppCopyInstallResult[];
+  homeInFront(): boolean;
+  revertAppCopy(pkg: string): Promise<string>;
+  redoAppCopy(pkg: string): Promise<string[]>;
+  bubbleStatus(): BubbleStatus;
+  setBubbleOn(on: boolean): BubbleStatus;
+  setBubbleHidden(pkg: string, hidden: boolean): void;
+  showBubbleEverywhere(): void;
+  openOverlaySettings(): boolean;
+  bubbleTurn(pkg: string, phase: 'idle' | 'working' | 'needs' | 'error' | 'done', requestId: string | null, undo: boolean): void;
+  bubbleLook(look: Record<string, string>): void;
+  closeBubbleSheet(): void;
+  dictateAppCopy(): Promise<string | null>;
   icon(pkg: string, opts?: IconOptions | null): Promise<string | null>;
   clearIconCache(): Promise<void>;
   launch(pkg: string, opts?: { activity?: string; user?: number; rect?: Rect | null } | null): boolean;

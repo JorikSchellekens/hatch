@@ -454,7 +454,7 @@ object SelfUpdate {
   private fun screenOn(c: Context): Boolean = c.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
   /** Asks hatchd whether any change runs ({type:"status"}.busy). Null when hatchd does not answer. */
-  private fun engineBusy(c: Context): Boolean? {
+  internal fun engineBusy(c: Context): Boolean? {
     val open = try {
       Socket().use { it.connect(InetSocketAddress("127.0.0.1", PORT), 1000); true }
     } catch (_: Exception) {

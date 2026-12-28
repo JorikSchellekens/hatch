@@ -8,7 +8,9 @@
 //   BREAK_TWICE   like BREAK_RENDER, the first fix round breaks it again, the second fixes it
 //   BREAK_TYPES   writes an index.tsx with a type error (it builds and renders)
 //   TYPES_ALWAYS  like BREAK_TYPES, and every fix round leaves the type error
+//   HALF_EDIT     writes an index.tsx that builds but uses a name the next edit, a second later, adds
 //   BREAK_WORKLET writes an index.tsx whose worklet calls a plain function
+//   NEVER_PASSES  an index.tsx that never builds, in every fix round too
 //   SLOW          waits 3 s before answering (for cancel tests)
 //   NEVER_BUILDS  a new app whose index.tsx never builds, in every fix round too
 //   TALKY         says something before its tools and between them ("Good. Now
@@ -27,11 +29,14 @@
 //   TOUCH_HOME_BREAK  like TOUCH_HOME, but home's new code throws when it opens, in every fix round too
 //   TOUCH_THREE   like TOUCH_HOME, and also changes ../third
 //   ORIGIN_LOCAL  also sets "origin": "local" in its own app.json (an app from someone else calling itself the owner's)
+//   ASK_HOME      wants a button on ../home it was not asked about: change_part first, then, with a
+//                 yes, writes it ("ASK_HOME_AGAIN": calls the tool in every reply)
+//   SAYS_PREFER[x] saves the preference x (the remember tool) and changes nothing else; EDIT_TOO: index.tsx too, EVERY_LOOK: the look too
 //   TOUCH_GIFT    also writes into ../gift (an app from someone else: hatchd must put it back)
 // The Hatch agent on home (a prompt starting "You are Hatch", engine.mjs HATCH_NOTE) decides by
 // the person's words, like the real one: a question (or ANSWER_ONLY) is only answered; "make me a
 // ..." (or NEW_APP) makes a new app in ../<id>/ (then as a new-app turn below); words about every
-// app's look edit ../../theme.json; "nudge me" writes a rule into ../automations/rules.json;
+// app's look call set_look; "nudge me" writes a rule into ../automations/rules.json;
 // "delete the water nudge" takes it out; anything else changes the home screen.
 //   OPEN[x]       on home: answers "Opening it." and an "OPEN APP: x" line (x: an id or a name)
 //   REMOVE[x]     answers "Removed it." and a "REMOVE APP: x" line (x: this, an id or a name);
@@ -50,6 +55,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { answerShared } from '../src/turnTools.mjs';
 
 const args = process.argv.slice(2);
 // The argv of every start (claude-args.jsonl next to FAKE_PROMPTS): which session it resumes.
@@ -155,6 +161,7 @@ let breaksLeft = 0;
 let typesAgain = false;
 let bundleAgain = false;
 let fixes = 0;
+let asking = false;
 const fixPrompts = [];
 
 const declaredIds = () => {
@@ -181,8 +188,15 @@ function tool(name, input) {
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
   return id;
 }
-function result(id) {
-  out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+function result(id, { text = 'ok', isError = false } = {}) {
+  out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: isError }] } });
+}
+/** One of Hatch's own tools, answered as the real server (turnTools.mjs) answers it. */
+function hatchTool(name, input) {
+  const id = tool(`mcp__hatch__${name}`, input);
+  const r = answerShared(name, input);
+  result(id, r);
+  return r;
 }
 function say(text) {
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
@@ -273,20 +287,37 @@ rl.on('line', async (line) => {
     if (/EARLY_LINE/.test(text) && /"HATCH: answer"/.test(text)) say('HATCH: answer');
     return finish('Because it is the title.');
   }
+  const homeLine = () => write('../home/index.tsx', good(`button for ${path.basename(process.cwd())}`));
+  if (/ASK_HOME/.test(text) || /about your change_part call/.test(text)) {
+    asking ||= /ASK_HOME_AGAIN/.test(text);
+    if (/They said yes: in this turn you may now change \.\.\/home/.test(text)) homeLine();
+    if (/ASK_HOME/.test(text) || asking) {
+      if (/ASK_HOME/.test(text)) write('index.tsx', good('asked for home'));
+      if (!hatchTool('change_part', { part: asking && !/ASK_HOME/.test(text) ? 'third' : 'home' }).isError) return finish('One moment.');
+    }
+    return finish(/said yes/.test(text) ? 'Put it on your home screen.\nSUMMARY: A button on home' : 'It is in this app; your home screen is as it was.\nSUMMARY: A button');
+  }
+  const prefer = !isFix && /SAYS_PREFER\[([^\]]+)\]/.exec(text);
+  if (prefer) {
+    hatchTool('remember', { preference: prefer[1] });
+    if (/BREAK_ALWAYS/.test(text)) {
+      breakAgain = true;
+      write('index.tsx', renderBreak);
+    }
+    if (/EDIT_TOO/.test(text)) write('index.tsx', good('edited with a preference'));
+    if (/EVERY_LOOK/.test(text)) hatchTool('set_look', { roundness: 0.5 });
+    return finish('I will keep to that.');
+  }
   const hatchSaid = /^You are Hatch/.test(text) ? (/The person said, on their home screen:\n\n([\s\S]*?)(\n\n\(|$)/.exec(text)?.[1] ?? '') : null;
   let madeHere = false;
   if (hatchSaid != null && !isFix) {
     if (/\b(everything|all my apps)\b/i.test(hatchSaid)) {
-      // Every app's look: theme.json (any key; hatchd keeps only what theme.mjs allows).
-      const file = path.join('..', '..', 'theme.json');
-      let cur = {};
-      try {
-        cur = JSON.parse(fs.readFileSync(file, 'utf8'));
-      } catch {}
-      if (/rounder/.test(hatchSaid)) cur.roundness = 1.5;
-      if (/dark/.test(hatchSaid)) cur.mode = 'dark';
-      if (/wild bogus/.test(hatchSaid)) Object.assign(cur, { roundness: 9, colorfulness: 'neon', evil: 1 });
-      write(file, JSON.stringify(cur, null, 2));
+      // Every app's look: the set_look tool (hatchd takes only what theme.mjs allows).
+      const look = {};
+      if (/rounder/.test(hatchSaid)) look.roundness = 1.5;
+      if (/dark/.test(hatchSaid)) look.mode = 'dark';
+      if (/wild bogus/.test(hatchSaid)) Object.assign(look, { roundness: 9, colorfulness: 'neon', evil: 1 });
+      if (hatchTool('set_look', look).isError) return finish('Those colours cannot be set.');
       return finish('Changed the look of every app.\nSUMMARY: A new look');
     }
     if (/nudge me|delete the water nudge/i.test(hatchSaid)) {
@@ -378,6 +409,10 @@ rl.on('line', async (line) => {
   } else if (/TYPES_ALWAYS|BREAK_TYPES/.test(text)) {
     typesAgain = /TYPES_ALWAYS/.test(text);
     write('index.tsx', typeBreak);
+  } else if (/HALF_EDIT/.test(text)) {
+    write('index.tsx', good('half').replace('half', '{GREEN}'));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    write('index.tsx', `const GREEN = 'whole';\n${good('x').replace('>x<', '>{GREEN}<')}`);
   } else if (/BREAK_WORKLET/.test(text)) {
     write('index.tsx', workletBreak);
   } else if (/BREAK_TWICE/.test(text)) {
@@ -385,7 +420,8 @@ rl.on('line', async (line) => {
     write('index.tsx', renderBreak);
   } else if (/DROP_ACTION/.test(text)) {
     write('index.tsx', `export default function App() {\n  return null;\n}\n`);
-  } else if (/BREAK_BUNDLE/.test(text)) {
+  } else if (/BREAK_BUNDLE|NEVER_PASSES/.test(text)) {
+    bundleAgain = /NEVER_PASSES/.test(text);
     write('index.tsx', bundleBreak);
   } else if (/TAP_CRASH/.test(text)) {
     write('index.tsx', good('TAP_CRASH boom'));

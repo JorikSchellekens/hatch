@@ -135,15 +135,16 @@ const SCHEMES = { calm: SchemeNeutral, default: SchemeTonalSpot, vivid: SchemeVi
 
 /**
  * The amber "Needs you" family (DESIGN 1): attention.seed harmonized toward
- * the current primary, as M3 tones (40/100/90/10 light, 80/20/30/90 dark).
+ * the current primary, as M3 tones (40/100/95/10 light, 80/20/20/90 dark: quieter containers than M3's,
+ * the words carry the state).
  */
 export function attentionColors(primary: string, dark: boolean) {
   try {
     const p = TonalPalette.fromInt(Blend.harmonize(argbFromHex(tokens.attention.seed), argbFromHex(primary)));
     const tone = (n: number) => hexFromArgb(p.tone(n));
     return dark
-      ? { attention: tone(80), onAttention: tone(20), attentionContainer: tone(30), onAttentionContainer: tone(90) }
-      : { attention: tone(40), onAttention: tone(100), attentionContainer: tone(90), onAttentionContainer: tone(10) };
+      ? { attention: tone(80), onAttention: tone(20), attentionContainer: tone(20), onAttentionContainer: tone(90) }
+      : { attention: tone(40), onAttention: tone(100), attentionContainer: tone(95), onAttentionContainer: tone(10) };
   } catch {
     return dark ? tokens.attention.dark : tokens.attention.light;
   }
@@ -159,7 +160,7 @@ const CRISP_LIGHT = {
   surfaceContainerHigh: '#E9E9E5',
   surfaceContainerHighest: '#E0E0DB',
   surfaceVariant: '#E9E9E5',
-  outline: '#C6C6CE',
+  outline: '#85858E',
   outlineVariant: '#E5E5E0',
   inverseSurface: '#141417',
   inverseOnSurface: '#F5F5F7',
@@ -175,7 +176,9 @@ const CRISP_DARK = {
   surfaceContainerHigh: '#1E1E24',
   surfaceContainerHighest: '#272730',
   surfaceVariant: '#1E1E24',
-  outline: '#3D3D47',
+  errorContainer: '#46161A',
+  onErrorContainer: '#FFB4AB',
+  outline: '#74747F',
   outlineVariant: '#23232A',
   inverseSurface: '#F5F5F7',
   inverseOnSurface: '#0B0B0D',
