@@ -42,7 +42,7 @@ test('the first start sorts the apps already there once, and nothing in an app c
   await G.ensureRepo();
   for (const id of ['removed-own', 'removed-gift']) fs.rmSync(path.join(apps, id), { recursive: true });
   await G.commitPaths(['removed-own/', 'removed-gift/'], 'removed two');
-  expect(R.noteOwnApps(await G.removedOrigins())).toEqual(['home', 'water', 'removed-own']);
+  expect(R.noteOwnApps(await G.removedOrigins()).sort()).toEqual(['home', 'removed-own', 'water']); // folders come in any order on Linux
   expect(locked('home', 'water', 'removed-own', 'removed-gift', 'altered', 'gift', 'never-seen')).toEqual(['removed-gift', 'altered', 'gift', 'never-seen']);
   app('gift', 'local'); // a turn, or the app, writes "local"
   expect(locked('gift')).toEqual(['gift']);
