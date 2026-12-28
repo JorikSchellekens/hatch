@@ -52,7 +52,7 @@ globalThis.__NATIVE = {
     bubbleStatus: () => ({ on: false, explained: false, canDraw: false, usage: false, hidden: [], why: null }),
   },
   HatchRuntime: {
-    paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
+    paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, requestAllFilesAccess: () => { scene.noFiles = !!scene.refuses; document.dispatchEvent(new Event('visibilitychange')); }, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
     appIcon: (id) => MINIS[id]?.icon ?? null, appIconAsync: async (id) => MINIS[id]?.icon ?? null, engineToken: () => 'stage', readTheme: () => null, readUi: () => JSON.stringify(globalThis.__UI), materialYouColors: () => null,
     isInFront: () => true, hatchFileExists: () => false, readHatchFile: () => null, termuxStatus: () => ({ installed: false, permission: false, ...scene.termux }),
   },

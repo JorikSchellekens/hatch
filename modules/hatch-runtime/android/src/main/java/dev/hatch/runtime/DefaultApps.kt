@@ -28,6 +28,11 @@ object DefaultApps {
 
   val shipped: File get() = File(HatchPaths.root, ".shipped")
 
+  /**
+   * One at a time: on a new phone Hatch's own window and home both ask for this in the same
+   * second, and two copies at once took each other's half-written folders away.
+   */
+  @Synchronized
   fun install(context: Context): List<String> {
     val am = context.assets
     val ids = am.list(ASSET_ROOT)?.toList() ?: emptyList()
@@ -36,7 +41,14 @@ object DefaultApps {
     for (id in ids) {
       if (!HatchPaths.isValidId(id)) continue
       val dest = HatchPaths.appDir(id)
-      if (dest.exists()) continue
+      if (dest.exists()) {
+        if (unfinished(context, id, dest)) {
+          copyAssetDir(context, "$ASSET_ROOT/$id", dest)
+          installed.add(id)
+          Log.i(TAG, "finished an unfinished copy of $id")
+        }
+        continue
+      }
       val tmp = File(HatchPaths.apps, ".$id.installing")
       tmp.deleteRecursively()
       copyAssetDir(context, "$ASSET_ROOT/$id", tmp)
@@ -51,6 +63,19 @@ object DefaultApps {
       Log.w(TAG, "could not stage the shipped apps", e)
     }
     return installed
+  }
+
+  /** A copy that was cut short: no built app.js, and nothing in it that differs from this APK's. */
+  private fun unfinished(context: Context, id: String, dest: File): Boolean {
+    if (File(dest, "dist/app.js").isFile) return false
+    return dest.walkTopDown().filter { it.isFile }.all { f ->
+      val path = f.relativeTo(dest).path.replaceFirst(Regex("^\\.hatch/"), "$ASSET_HATCH/")
+      try {
+        context.assets.open("$ASSET_ROOT/$id/$path").use { it.readBytes() }.contentEquals(f.readBytes())
+      } catch (_: java.io.IOException) {
+        false
+      }
+    }
   }
 
   /** Puts this APK's copies in .shipped/ for hatchd. Returns true when it wrote a new set. */

@@ -142,6 +142,7 @@ class HatchRuntimeModule : Module() {
         if (ctx !is android.app.Activity) fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(fallback)
       }
+      if (ctx is android.app.Activity) backWhenAllowed(ctx)
     }
 
     /** Copies shipped mini-apps from APK assets into /sdcard/Hatch/apps, skipping ids that already exist. */
@@ -372,6 +373,19 @@ class HatchRuntimeModule : Module() {
       if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       if (locked) whenGranted(Grants.START_INTENT) { ctx.startActivity(intent) } else ctx.startActivity(intent)
     }
+  }
+
+  /** Android's switch is on: Hatch comes back by itself, no Back to look for. */
+  private fun backWhenAllowed(from: android.app.Activity) {
+    val ops = from.getSystemService(android.app.AppOpsManager::class.java)
+    val back = Intent(from, from.javaClass).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    ops.startWatchingMode("android:manage_external_storage", from.packageName, object : android.app.AppOpsManager.OnOpChangedListener {
+      override fun onOpChanged(op: String?, pkg: String?) {
+        if (!Environment.isExternalStorageManager()) return
+        ops.stopWatchingMode(this)
+        from.runOnUiThread { if (!from.isDestroyed) from.startActivity(back) }
+      }
+    })
   }
 
   // ---- grants (SPEC 13): this module is per React instance ----

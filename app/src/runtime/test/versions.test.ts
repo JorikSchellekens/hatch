@@ -68,6 +68,28 @@ test('someone watching sees it at once, in place; the same code again changes no
   expect(take()).toEqual(['ok 4', 'same']);
 });
 
+test('told twice about one build: a broken one is tried once, a waiting one keeps waiting', async () => {
+  await v.offer(code(2, 'NOLOAD'));
+  await v.offer(code(2, 'NOLOAD'));
+  expect(take()).toEqual(['bad 2']);
+  // It broke on screen and the good one came back: a second try would end in safe mode.
+  await v.offer(code(3, 'three'));
+  v.error(new Error('x'));
+  v.error(new Error('x'));
+  expect(take().filter((l) => l.startsWith('draw'))).toEqual(['draw three 1', 'draw three 2', 'draw one 3']);
+  await v.offer(code(3, 'three'));
+  expect(take()).toEqual([]);
+  noteBusy(app, 'touch', true);
+  await v.offer(code(4, 'four'));
+  await v.offer(code(4, 'four'));
+  noteBusy(app, 'touch');
+  await wait(450);
+  expect(take().filter((l) => l.startsWith('draw'))).toEqual(['draw four 3']);
+  // Try again always tries.
+  await v.offer(code(4, 'four'), true);
+  expect(take()).toContain('clean');
+});
+
 test('held under a finger and while typing, then in by itself; a newer one takes its place', async () => {
   noteBusy(app, 'touch', true);
   await v.offer(code(2, 'two'));

@@ -22,7 +22,7 @@ export function registerAutomationTask() {
       } catch {}
       const { actionRunner }: typeof import('./actionHost') = require('./actionHost');
       const r = await actionRunner().run(data.appId, data.action, params, { via: 'rule', rule: data.rule || undefined, event });
-      answer = r.ok ? { ok: true, text: r.text, ms: r.ms } : { ok: false, error: r.error, ms: r.ms };
+      answer = r.ok ? { ok: true, text: r.text, ms: r.ms } : { ok: false, error: (r.detail ?? r.error).slice(0, 200), ms: r.ms };
     } catch (e) {
       answer = { ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) };
     }

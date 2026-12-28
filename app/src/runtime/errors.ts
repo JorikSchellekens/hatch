@@ -17,6 +17,9 @@ export function registerSurface(appId: string, onCrash: (e: Error) => void) {
   };
 }
 
+/** True while a screen of the app is open. */
+export const hasSurface = (appId: string) => surfaces.has(appId);
+
 /** An error thrown by `appId`'s code outside React rendering (a handler, a timer). */
 export function crashApp(appId: string, e: unknown): boolean {
   const err = e instanceof Error ? e : new Error(String(e));

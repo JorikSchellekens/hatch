@@ -1,7 +1,6 @@
 // Minimal engine setup (SPEC 5, screens 2 to 4), A2 version: get Termux from
 // GitHub (swap out a Play build), allow Hatch to run commands in it, paste one
-// line to bootstrap, then sign in to Claude. A3 turns this into the full
-// onboarding with the hero wave.
+// line to bootstrap. Signing in to Claude is the first run's own step (onboarding/FirstRun.tsx).
 //
 // Why a paste: Termux only accepts RUN_COMMAND after allow-external-apps=true
 // is set in ~/.termux/termux.properties, which only a command typed inside
@@ -10,12 +9,13 @@ import React from 'react';
 import { AppState, Linking, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { Button, Progress, Text, TextField, Wave, useTheme } from '@hatch/kit';
+import { Button, Progress, Text, Wave, useTheme } from '@hatch/kit';
 import HatchRuntime, { type TermuxStatus } from '../../../modules/hatch-runtime';
 import { S } from '../strings';
 import * as engine from './client';
 import { useEngine } from './useEngine';
 import { hatchEngine, useEngineStatus } from '../onboarding/engineStatus';
+import { failedLine, readyLine } from '../onboarding/readyLine';
 import { O } from '../onboarding/strings';
 import ScreenStatusBar from '../ui/ScreenStatusBar';
 
@@ -77,19 +77,11 @@ export function useEngineStage() {
   return { stage, setup: s.setup, setPasted, st, status: es };
 }
 
-/** Why setup stopped, and what helps. */
-export function failedLine(reason: string | null | undefined): string {
-  if (reason === 'offline') return O.failedOffline;
-  if (reason === 'download' || reason === 'checksum') return O.failedDownload;
-  return reason === 'storage' ? O.failedStorage : O.failedOther;
-}
-
 export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; onSkip?: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { stage, setup, setPasted, st, status } = useEngineStage();
-  const [code, setCode] = React.useState('');
+  const { stage, setup, setPasted, status } = useEngineStage();
 
   React.useEffect(() => {
     // Engine files must be on /sdcard before the paste's wait loop can finish.
@@ -104,7 +96,7 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       const id = setInterval(() => engine.connect(), 2000);
       return () => clearInterval(id);
     }
-    if (stage === 'ready') {
+    if (stage === 'ready' || stage === 'signIn') {
       const id = setTimeout(onDone, 900);
       return () => clearTimeout(id);
     }
@@ -125,18 +117,16 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
 
   switch (stage) {
     case 'v2working':
-      title = O.readyTitle;
-      body = O.readyBody;
+      title = S.setupTitle;
+      body = S.setupBody;
       progress = status.progress?.fraction ?? null;
       extra = (
-        <Text color="onSurfaceVariant">
-          {status.phase === 'starting' ? O.readyStarting : status.phase === 'preparing' ? O.readyPreparing : O.readyDownloading}
-        </Text>
+        <Text color="onSurfaceVariant">{readyLine(status)}</Text>
       );
       break;
     case 'v2failed':
       title = S.setupStuck;
-      body = failedLine(status.reason);
+      body = failedLine(status);
       action = { label: O.retry, onPress: () => void hatchEngine.retry() };
       break;
     case 'getTermux':
@@ -179,25 +169,11 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
     case 'stuck':
       title = S.setupStuck;
       body = S.setupStuckBody;
-      action = { label: S.signinRetry, onPress: paste };
+      action = { label: S.setupRetry, onPress: paste };
       break;
-    case 'signIn':
-      title = S.signinTitle;
-      body = S.signinBody;
-      action = { label: S.signinButton, onPress: () => engine.startLogin() };
-      if (st.login.stage === 'url') {
-        // With a code in the field the one button sends it; before that it opens the page again.
-        action = code.trim() ? { label: S.signinButton, onPress: () => engine.sendLoginCode(code.trim()) } : { label: S.signinAgain, onPress: () => engine.startLogin() };
-        extra = (
-          <>
-            <Text color="onSurfaceVariant">{S.signinCopyCode}</Text>
-            <TextField label={S.signinPasteCode} value={code} onChangeText={setCode} />
-          </>
-        );
-      } else if (st.login.stage === 'failed') extra = <Text color="error">{S.signinFailed}</Text>;
-      break;
+    case 'signIn': // the Claude step has its own screen (onboarding/FirstRun.tsx)
     case 'ready':
-      title = st.login.stage === 'done' ? S.signinSuccess : S.setupDone;
+      title = S.setupDone;
       body = null;
       break;
   }
@@ -218,7 +194,7 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
         </View>
       </ScrollView>
       <View style={{ gap: t.space.sm }}>
-        {onSkip && stage !== 'ready' ? <Button title={S.notNow} variant="text" onPress={onSkip} /> : null}
+        {onSkip && stage !== 'ready' && stage !== 'signIn' ? <Button title={S.notNow} variant="text" onPress={onSkip} /> : null}
         {action ? <Button title={action.label} size="large" onPress={action.onPress} /> : null}
       </View>
     </View>

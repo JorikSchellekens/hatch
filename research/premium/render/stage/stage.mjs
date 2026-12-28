@@ -51,8 +51,9 @@ import LiveTheme from ${R('app/src/home/LiveTheme.tsx')};
 import * as engine from ${R('app/src/engine/client.ts')};
 import { emit } from ${R('app/src/runtime/bus.ts')};
 import { hatchEngine } from ${R('app/src/onboarding/engineStatus.ts')};
-import Onboarding from ${R('app/src/onboarding/Onboarding.tsx')};
-import WhatsNew from ${R('app/src/onboarding/WhatsNew.tsx')};
+import FirstRun from ${R('app/src/onboarding/FirstRun.tsx')};
+import SetupScreen from ${R('app/src/onboarding/SetupScreen.tsx')};
+import HomeCards from ${R('app/src/onboarding/HomeCards.tsx')};
 import EngineSetup from ${R('app/src/engine/EngineSetup.tsx')};
 import Rescue from ${R('app/src/rescue/Rescue.tsx')};
 import GettingFixed from ${R('app/src/fixing/GettingFixed.tsx')};
@@ -71,7 +72,10 @@ const safe = { undoTo: 'c2', busy: false, undo: nop, fix: nop, reset: nop, rescu
 const fixing = { appId: 'home', name: 'Home', state: 'fixing', why: null, status: null, requestId: 'r', attempts: 1, canGoBack: true, resetsAt: null, commit: null, ...scene.fixing } as any;
 /** Screens other than home and the bar: scene.view names one. */
 const VIEWS: Record<string, () => React.ReactElement> = {
-  onboarding: () => <Onboarding onFinish={nop} startAt={scene.startAt} tour={scene.tour} />,
+  // The first run, and home once it is over (Grid.tsx and HomeHost.tsx do this on a phone).
+  first: () => <First />,
+  signin: () => <FirstRun signInOnly onFinish={nop} />,
+  may: () => <SetupScreen onClose={nop} onSignIn={nop} />,
   setup: () => <LiveTheme><EngineSetup onDone={nop} onSkip={nop} /></LiveTheme>,
   rescue: () => <Rescue />,
   fixing: () => <GettingFixed item={fixing} target={scene.target ?? 'home'} name={fixing.name} onClose={nop} onShippedHome={nop} />,
@@ -82,12 +86,18 @@ const VIEWS: Record<string, () => React.ReactElement> = {
   kit: () => <LiveTheme><HatchAppProvider appId="kit"><HatchBarProvider hidden={false}><ScreenStatusBar />{React.createElement((Kit as any)[scene.part])}</HatchBarProvider></HatchAppProvider></LiveTheme>,
 };
 void hatchEngine.status();
-AppRegistry.registerComponent('app', () => () => scene.view ? <SafeAreaProvider>{VIEWS[scene.view]()}</SafeAreaProvider> : (
-  <SafeAreaProvider><LiveTheme>
+const HomeScreen = () => (
+  <LiveTheme>
     <View style={fill}><HatchAppProvider appId="home"><HatchBarProvider hidden={false}><Home /></HatchBarProvider></HatchAppProvider></View>
-    <HatchBar appId={null} onHomeOptions={() => true} />{scene.whatsNew ? <WhatsNew /> : null}
-  </LiveTheme></SafeAreaProvider>
-));
+    {scene.cards || scene.view ? <HomeCards /> : null}
+    <HatchBar appId={null} onHomeOptions={() => true} />
+  </LiveTheme>
+);
+function First() {
+  const [over, setOver] = React.useState(false);
+  return over ? <HomeScreen /> : <FirstRun onFinish={() => setOver(true)} />;
+}
+AppRegistry.registerComponent('app', () => () => <SafeAreaProvider>{scene.view ? VIEWS[scene.view]() : <HomeScreen />}</SafeAreaProvider>);
 AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
 `;
 
@@ -97,7 +107,7 @@ fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.strin
 fs.copyFileSync(S('kitStates.tsx'), path.join(work, 'kitStates.tsx'));
 await build(here, work, {
   source,
-  alias: { expo: S('expo.js'), 'react-native': S('rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
+  alias: { expo: S('expo.js'), 'react-native': S('rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
 });
 const server = await serve(work);
 const b = await browser();

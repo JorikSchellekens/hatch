@@ -42,7 +42,8 @@ export type HatchWorker = {
   stop(): void;
 };
 
-export function appWorker(appId: string): HatchWorker {
+/** `release` (the host's onRelease): the app's listeners go with it. Stopping the worker is the host's call. */
+export function appWorker(appId: string, release?: (fn: () => void) => void): HatchWorker {
   const fns: { [K in keyof WorkerEventMap]: Set<(e: any) => void> } = { message: new Set(), bytes: new Set(), exit: new Set() };
   let subs: { remove(): void }[] | null = null;
   const fire = (k: keyof WorkerEventMap, v: unknown) => {
@@ -66,6 +67,10 @@ export function appWorker(appId: string): HatchWorker {
         if (e.appId === appId) fire('exit', { code: e.code, error: e.error ?? null });
       }),
     ];
+    release?.(() => {
+      subs?.forEach((s) => s.remove());
+      subs = null;
+    });
   };
   return {
     start: async () => {

@@ -12,20 +12,119 @@ this file.
 
 ---
 
-## 1. Onboarding
+## 1. The first minute
 
-Progress is shown as dots. Every screen: one headline, at most two lines of body,
-one main button.
+One question, then only what the answer needs (SPEC 5). Every screen: one headline,
+at most two lines of body, one main button. No dots, no steps to count. Numbers
+are the real ones or not there.
 
-### 1. Hello
+### Say it, keep it, sign in
 
 | Key | String |
 |---|---|
-| `onboarding.hello.title` | Say what you need. Get an app. |
-| `onboarding.hello.body` | Hatch is your home screen, plus any app you can describe. |
-| `onboarding.hello.button` | Let's go |
+| `start.wish.title` | What do you want on your phone? |
+| `start.wish.body` | Say it, and Hatch makes it. You can change it by asking, too. |
+| `start.look` | Look around first |
+| `start.yours` | You asked for |
+| `start.yours.change` | Change |
+| `start.folder.title` | Keep it on this phone |
+| `start.folder.body` | Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch. |
+| `start.folder.button` | Allow the folder |
+| `start.folder.refused` | Hatch can't keep or open anything without its folder. Find Hatch on the next screen and turn it on. |
+| `start.signin.title` | Sign in with Claude |
+| `start.signin.body` | Claude makes it, on the Claude Pro or Max plan you have. There's nothing else to pay for. |
+| `start.signin.button` | Sign in |
+| `start.signin.waiting` | Sign-in opens as soon as Hatch is ready. |
+| `start.signin.open` | Finish in your browser. Hatch goes on by itself. |
+| `start.signin.pasteCode` | If it shows a code, paste it here |
+| `start.signin.send` | Use this code |
+| `start.signin.again` | Open sign-in again |
+| `start.signin.failed` | Claude didn't sign you in. Check you're online, then try again. |
+| `start.signin.noPlan` | No Claude plan? |
+| `start.signin.noPlan.body` | Making and changing things needs Claude Pro or Max. Your home screen and apps friends send you work without it. |
+| `start.signin.noPlan.button` | See the plans |
+| `start.ready` | Getting Hatch ready… |
+| `start.ready.mb` | Getting Hatch ready: {got} of {all} MB |
+| `start.failed.offline` | You're offline. Hatch goes on when you're back. |
+| `start.failed.download` | The download stopped. Hatch keeps trying. |
+| `start.failed.storage` | This phone is short on space. Free some up and try again. |
+| `start.failed.space` | Hatch needs {need} MB free. This phone has {have} MB. |
+| `start.failed.other` | Setup stopped. Check you're online, then try again. |
+| `start.failed.freeUp` | Free up space |
+| `start.retry` | Try again |
+| `common.notNow` | Not now |
+| `start.bar.hold` | Hold to talk |
+| `start.bar.orType` | or tap to type |
+| `start.bar.listening` | Listening |
+| `start.bar.letGo` | Let go when done |
+| `start.bar.tapDone` | Tap when done |
+| `start.bar.talkNow` | Talk now |
+| `start.bar.placeholder` | Anything you like |
+| `start.bar.askingMic` | Allow the microphone so Hatch can hear you. |
+| `start.bar.micNeeded` | Hatch needs the microphone to hear you. You can type instead. |
+| `start.bar.unavailable` | Talking isn't available on this phone. Tap to type. |
+| `start.bar.nothing` | Didn't catch that. Try again. |
+| `bar.a11y.send` | Send |
 
-### 2. Get the engine
+The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
+
+### On home, once each, when it matters
+
+| Key | String |
+|---|---|
+| `home.wish.signIn` | Sign in below, and Claude starts on it. |
+| `home.wish.forget` | Forget it |
+| `home.ask.notifications.title` | Hear when it’s ready? |
+| `home.ask.notifications.body` | It takes a few minutes. You can put your phone away. |
+| `home.ask.notifications.yes` | Tell me |
+| `home.ask.home.title` | Keep Hatch as your home screen? |
+| `home.ask.home.body` | What you make is then one press of Home away. |
+| `home.ask.home.yes` | Set as home |
+| `home.ask.rescue.title` | Add a rescue button? |
+| `home.ask.rescue.body` | If home ever breaks, it brings it back. It sits with Wi-Fi in Quick Settings. |
+| `home.ask.rescue.yes` | Add it |
+| `home.ask.battery.title` | Keep automations running? |
+| `home.ask.battery.body` | Android may pause Hatch when the screen is off. |
+| `home.ask.battery.yes` | Keep running |
+| `home.ask.updates.title` | Let Hatch update itself? |
+| `home.ask.updates.body` | An update is waiting for you to allow it. |
+| `home.ask.updates.yes` | Allow |
+
+### What Hatch may do (Settings, and the rescue)
+
+| Key | String |
+|---|---|
+| `setup.title` | What Hatch may do |
+| `setup.line` | Notifications, updates, the rescue button and more |
+| `setup.intro` | Tap one to turn it on. To turn one off, use Android’s settings. |
+| `setup.on` | On |
+| `setup.off` | Off |
+| `setup.close` | Close |
+| `setup.claude` | Claude |
+| `setup.claude.off` | Signed out. Tap to sign in. |
+| `setup.claude.on` | Signed in |
+| `setup.backup` | Google's backup |
+| `setup.backup.why` | Saves Hatch's settings. It doesn't save your apps. |
+| `setup.home.name` | Home screen |
+| `setup.home.why` | Home always comes back to Hatch |
+| `setup.notifications.name` | Notifications |
+| `setup.notifications.why` | Tells you when something is ready |
+| `setup.battery.name` | Run with the screen off |
+| `setup.battery.why` | So Android does not pause your automations |
+| `setup.updates.name` | Update itself |
+| `setup.updates.why` | New versions of Hatch install by themselves |
+| `setup.rescue.name` | Rescue button |
+| `setup.rescue.why` | In Quick Settings, gets your home screen back |
+| `setup.dots.name` | Notification access |
+| `setup.dots.why` | Dots on icons, and automations about other apps' notifications |
+| `setup.mic.name` | Microphone |
+| `setup.mic.why` | So you can talk to Hatch |
+| `setup.nearby.name` | Nearby devices |
+| `setup.nearby.why` | For apps that connect to the phone next to you |
+| `setup.restricted` | On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back. |
+| `setup.battery.guide` | Tap Never sleeping apps, then add Hatch, and Termux if it is in the list. |
+
+### Only when Hatch falls back to Termux: get it
 
 | Key | String |
 |---|---|
@@ -44,7 +143,7 @@ one main button.
 | `onboarding.engine.swap.note` | Android may show it under another name. That's fine. |
 | `onboarding.engine.swap.button` | Uninstall the old one |
 
-### 3. Set up the engine
+### Only when Hatch falls back to Termux: set it up
 
 | Key | String |
 |---|---|
@@ -63,210 +162,15 @@ one main button.
 | `onboarding.setup.stuck.body` | Check you're online, then try again. |
 | `onboarding.setup.retry` | Try again |
 
-### 2 and 3 with the built-in engine: Getting Hatch ready
-
-With the engine inside Hatch (v2), screens 2 and 3 become this one screen.
-Progress shows in the wave, never as a number. The Termux screens above are
-only shown when Hatch falls back to the separate engine.
+### One permission (the safe screen)
 
 | Key | String |
 |---|---|
-| `onboarding.ready.title` | Getting Hatch ready |
-| `onboarding.ready.body` | This takes a minute or two. Stay on Wi-Fi if you can. |
-| `onboarding.ready.status.downloading` | Getting the tools… |
-| `onboarding.ready.status.preparing` | Unpacking… |
-| `onboarding.ready.status.starting` | Almost there… |
-| `onboarding.ready.done` | Ready |
-| `onboarding.ready.files` | Hatch keeps your apps in a folder on this phone. Allow that first. |
-| `onboarding.ready.files.button` | Allow |
-| `onboarding.ready.failed.offline` | You're offline. Connect to the internet and try again. |
-| `onboarding.ready.failed.download` | The download stopped. Check your internet and try again. |
-| `onboarding.ready.failed.storage` | This phone is short on space. Free some up and try again. |
-| `onboarding.ready.failed.other` | Setup stopped. Check you're online, then try again. |
-| `onboarding.ready.retry` | Try again |
-| `onboarding.perms.restricted` | On the next screen, tap the three dots at the top, then Allow restricted settings. Then come back. |
-| `onboarding.next` | Next |
-| `onboarding.signin.pasteCode` | Paste the code |
-
-### 4. Sign in with Claude
-
-| Key | String |
-|---|---|
-| `onboarding.signin.title` | Sign in with Claude |
-| `onboarding.signin.body` | Hatch makes apps with your Claude subscription. There's nothing else to pay for. |
-| `onboarding.signin.button` | Sign in |
-| `onboarding.signin.copyCode` | Copy the code, then come back. |
-| `onboarding.signin.success` | You're in |
-| `onboarding.signin.again` | Open sign-in again |
-| `onboarding.signin.failed` | Claude didn't sign you in. Check you're online, then try again. |
-| `onboarding.signin.retry` | Try again |
-| `onboarding.signin.noPlan` | Hatch needs a Claude Pro or Max plan. |
-
-### 5. Permissions
-
-| Key | String |
-|---|---|
-| `onboarding.perms.title` | A few permissions |
 | `safe.files.title` | Hatch needs your files |
 | `safe.files.body` | So it can keep your apps on this phone. |
 | `onboarding.perms.one` | One permission |
 | `onboarding.perms.one.button` | Allow |
 | `onboarding.perms.termux` | Let Hatch use Termux, so it can make your apps. |
-| `onboarding.perms.body` | So your apps can do more. You can change these any time in Settings. |
-| `onboarding.perms.button` | Allow everything |
-| `onboarding.perms.skip` | Not now |
-| `onboarding.perms.mic` | Microphone: so you can talk to Hatch |
-| `onboarding.perms.notifications` | Notifications: to tell you when an app is ready |
-| `onboarding.perms.dots` | Notification access: for dots on apps with something new |
-| `onboarding.perms.nearby` | Nearby devices: to send apps to the phone next to you |
-| `onboarding.perms.location` | Location: for apps that need where you are, like weather |
-| `onboarding.perms.camera` | Camera: for apps that use the camera |
-| `onboarding.perms.contacts` | Contacts and calendar: for apps that use them |
-| `onboarding.perms.files` | Files: so Hatch can keep your apps on this phone |
-| `onboarding.perms.install` | Install apps: so Hatch can update itself |
-| `onboarding.perms.sleep` | Never sleeping apps: so the phone doesn't pause Hatch |
-| `onboarding.perms.sleep.guide` | Tap Never sleeping apps, then add Hatch, and Termux if it is in the list. |
-| `onboarding.perms.itemDone` | |
-| `onboarding.perms.state.todo` | Not yet |
-| `onboarding.perms.state.working` | Waiting for you |
-| `onboarding.perms.state.done` | Done |
-
-Each permission line is drawn as a row: the part before the colon is the name,
-the part after it is the one-line reason. The three `state` strings are read
-out by screen readers only; on screen the state is a ring, a turning ring or a
-filled tick.
-
-### 6. Keep your apps safe
-
-| Key | String |
-|---|---|
-| `onboarding.backup.title` | Keep your apps safe |
-| `onboarding.backup.body` | Back them up to your Google account, so a new phone gets them too. |
-| `onboarding.backup.button` | Turn on |
-| `onboarding.backup.skip` | Skip |
-
-### 7. Home screen
-
-| Key | String |
-|---|---|
-| `onboarding.home.title` | Make Hatch your home screen |
-| `onboarding.home.body` | All your apps, plus the ones you make. And the home screen itself is yours to rebuild, just by asking. |
-| `onboarding.home.button` | Set as home |
-| `onboarding.home.hint` | Pick Hatch in the list. |
-| `onboarding.home.skip` | Not now |
-
-### 8. Your first app
-
-| Key | String |
-|---|---|
-| `onboarding.first.title` | Make your first app |
-| `onboarding.first.body` | Tap one, or say your own. |
-| `onboarding.first.chip.habits` | A habit tracker with streaks |
-| `onboarding.first.chip.budget` | A budget: what I can still spend this month |
-| `onboarding.first.chip.gym` | A gym log where "same again" repeats my last set |
-| `onboarding.first.bodyBar` | Tap one, or hold the bar and say your own. |
-| `onboarding.first.needsSignIn` | Sign in to Claude first. Then make your first app. |
-| `onboarding.first.signIn` | Sign in |
-| `onboarding.first.later` | Not now |
-| `onboarding.first.tourDone` | Done |
-
-The finale shows three things people pay for every month, each a real app made in
-one go (design/EXAMPLES.md picks them; no toys).
-
-### The tour (SPEC 5: teach by doing)
-
-The tour runs between Hello and the setup steps. Every scene has one display
-line, at most two lines of body, and something to do. "Skip" (top right) jumps
-to the next setup step. "Close" ends the tour again from Settings.
-
-| Key | String |
-|---|---|
-| `onboarding.skip` | Skip |
-| `onboarding.hello.skip` | Skip the tour |
-| `onboarding.hello.tiles` | Habits / Budget / Gym |
-| `onboarding.close` | Close |
-| `onboarding.engine.line` | Getting Hatch ready… |
-| `onboarding.engine.readyLine` | Hatch is ready |
-| `onboarding.engine.stuckLine` | Setup got stuck. Tap to try again. |
-| `onboarding.engine.offlineLine` | You're offline. Tap to try again. |
-| `onboarding.signin.waiting` | Getting Hatch ready first… |
-| `onboarding.files.title` | Your apps live on this phone |
-| `onboarding.files.body` | Hatch keeps them in a folder here and can't work without it. Allow it on the next screen, then come back. |
-| `onboarding.files.button` | Allow |
-| `onboarding.bar.hold` | Hold to talk |
-| `onboarding.bar.orType` | or tap to type |
-| `onboarding.bar.listening` | Listening |
-| `onboarding.bar.letGo` | Let go when done |
-| `onboarding.bar.tapDone` | Tap when done |
-| `onboarding.bar.talkNow` | Talk now |
-| `onboarding.bar.placeholder` | Type anything… |
-| `onboarding.bar.askingMic` | Allow the microphone so Hatch can hear you. |
-| `onboarding.bar.micNeeded` | Hatch needs the microphone to hear you. You can type instead. |
-| `onboarding.bar.unavailable` | Talking isn't available on this phone. Tap to type. |
-| `onboarding.bar.nothing` | Didn't catch that. Try again. |
-| `onboarding.bar.done` | Done |
-| `onboarding.talk.title` | Hold the bar and talk |
-| `onboarding.talk.body` | Say anything. Let go when you are done. Nothing is sent. |
-| `onboarding.talk.heard` | That's all it takes. Say what you need, and Hatch makes it. |
-| `onboarding.change.title` | Change anything by asking |
-| `onboarding.change.body` | Try it on this little app. Tap a change, or hold the bar and say one. |
-| `onboarding.change.chip.blue` | Make it blue |
-| `onboarding.change.chip.bigger` | Bigger buttons |
-| `onboarding.change.chip.round` | Rounder |
-| `onboarding.change.chip.dark` | Dark mode |
-| `onboarding.change.chip.sunset` | Warmer colours (said only) |
-| `onboarding.change.working` | Changing it… |
-| `onboarding.change.undo` | Undo |
-| `onboarding.change.undone` | Back as it was. |
-| `onboarding.change.guessed` | Here, this one only knows a few changes. Hatch itself does what you ask. |
-| `onboarding.change.card.name` | Water |
-| `onboarding.change.card.unit` | glass today / glasses today |
-| `onboarding.change.card.add` | Add a glass |
-| `onboarding.actions.title` | Use apps without opening them |
-| `onboarding.actions.body` | Apps can do things right from the bar, on any screen. |
-| `onboarding.actions.say` | Log a glass of water |
-| `onboarding.actions.working` | Logging it… |
-| `onboarding.actions.done` | Water: {count} glasses today |
-| `onboarding.actions.try` | Try it |
-| `onboarding.actions.again` | Again |
-| `onboarding.rules.title` | When this happens, do that |
-| `onboarding.rules.body` | Say a rule in the bar. Your phone does it, even with Hatch closed. Undo takes it back. |
-| `onboarding.rules.when` / `.if` / `.do` | When / If / Do |
-| `onboarding.rules.example.ride` | The ride: "When Uber says my driver is 2 minutes away, play my get-up song. Loud." When Uber's notification says 2 min or less, Do Play your get-up song at 80% volume; notification "Playing your get-up song" |
-| `onboarding.rules.example.spend` | Spending: "If I spend more than £150 this week, tell me." When Budget logs something you spent, If More than £150 this week, Do A heads-up with what you spent; notification "£164 spent this week. That's over your £150." |
-| `onboarding.rules.example.water` | Water nudge: "At 9 pm, if I've had fewer than 6 glasses, nudge me." When 9:00 pm, If Fewer than 6 glasses today, Do A nudge with an Add a glass button; notification "Time for a glass? You are at 4 of 6." |
-| `onboarding.rules.dots` | Rules about other apps' notifications, and the dots on icons, need notification access. |
-| `onboarding.rules.dots.button` | Allow |
-| `onboarding.rules.dots.done` | Notification access is on |
-| `onboarding.rescue.title` | Nothing can lock you out |
-| `onboarding.rescue.body` | Every change can be undone. Swipe up on the bar to see every change and conversation. And the rescue tile always gets your home screen back. |
-| `onboarding.rescue.tile` | Hatch rescue |
-| `onboarding.rescue.qsTiles` | Wi-Fi / Bluetooth / Torch |
-| `onboarding.rescue.tapTile` | Tap the tile |
-| `onboarding.rescue.add` | Add the tile |
-| `onboarding.rescue.added` | The rescue tile is in Quick Settings |
-| `onboarding.rescue.notNow` | Not now |
-| `onboarding.yours.title` | Yours, on your phone |
-| `onboarding.yours.data` | Your apps keep what they record on this phone, not on a Hatch server. |
-| `onboarding.yours.ask` | Apps ask before they use your places, calendar or notifications. |
-| `onboarding.yours.send` | Share an app with a link. Friends get your changes too. |
-| `onboarding.yours.updates` | Hatch updates itself, and your changes come along. |
-| `onboarding.yours.backup` | Open Google's backup settings |
-| `onboarding.yours.backup.what` | Google can save Hatch's settings. It doesn't save your apps. |
-| `onboarding.extras.title` | A few more things |
-| `onboarding.extras.body` | Each one opens Android's own screen. Skip any you like. |
-| `onboarding.extras.button` | Allow these |
-| `onboarding.whatsNew.title` | New: a tour of Hatch |
-| `onboarding.whatsNew.body` | A short, hands-on look at talking, changing, rules and the rescue. |
-| `onboarding.whatsNew.show` | Show me |
-| `onboarding.whatsNew.later` | Not now |
-| `onboarding.showTour` | Show the tour again |
-| `onboarding.showTour.line` | A short, hands-on tour. Nothing on your phone changes. |
-
-The rescue scene's options reuse `rescue.undo`, `rescue.resetHome` and
-`rescue.androidHome`; its tile hint reuses `rescue.addTile.hint`. The extras
-step reuses the `onboarding.perms.*` lines for notifications, nearby devices,
-install apps and never sleeping apps.
 
 ### Welcome back (restored from Google)
 
@@ -1101,12 +1005,15 @@ Sharing links is never allowed for apps from other people.
 | `home.menu.permissions` | Permissions |
 | `grants.title` | What {name} can use |
 | `grants.empty` | {name} hasn't asked for anything yet. |
+| `grants.retry` | {row} (ask again) |
 | `grants.done` | Done |
 
 Each allowed thing is a ticked line: the `ask.row.*` name ("Health Connect",
 "Contacts", "Notifications from WhatsApp"), "Calendar" for reading and
 "Calendar: add events" for adding. Health kinds get a line each
 (`grants.healthKind`: "Health Connect: steps", "Health Connect: heart rate"). Untick and tap Done to take it back.
+What the owner refused while the app is open has the same name, not ticked, with `grants.retry`: "Health Connect:
+steps (ask again)". Tick it and tap Done to be asked again; Cancel or No leaves it refused.
 
 ### Health Connect privacy screen
 
@@ -1238,6 +1145,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 | `notify.overnight.line` | {name}: {change} |
 | `notify.overnight.channel` | Overnight changes |
 | `notify.auto.channel` | Automations |
+| `notify.auto.runningChannel` | Automations running (silent) |
 | `notify.auto.title` | {name} (always the automation's name, so the owner knows where a nudge came from) |
 | `notify.auto.open` | Tap to open {name} |
 | `notify.auto.running` | Running an automation |

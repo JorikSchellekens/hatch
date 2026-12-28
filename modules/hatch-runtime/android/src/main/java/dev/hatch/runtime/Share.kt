@@ -65,6 +65,18 @@ object Share {
     }
   }
 
+  /**
+   * A link opened before Hatch has its folder (a new phone): Hatch's own window asks for that one
+   * thing, then opens the link again (app/src/onboarding/FirstRun.tsx). True when it took over.
+   */
+  fun folderFirst(activity: Activity, link: String): Boolean {
+    if (android.os.Environment.isExternalStorageManager()) return false
+    val main = activity.packageManager.getLaunchIntentForPackage(activity.packageName) ?: return false
+    activity.startActivity(main.setAction(android.content.Intent.ACTION_VIEW).setData(android.net.Uri.parse(link)))
+    activity.finish()
+    return true
+  }
+
   // ---- share as file ----
 
   fun shareFile(activity: Activity, appId: String) {

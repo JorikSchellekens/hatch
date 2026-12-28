@@ -1,6 +1,6 @@
 // "Tell me when it's back" (INTERACTION 4.12, owner decision 9): one local
 // notification at the time Claude's limit resets. Uses the notification
-// permission onboarding already asks for (asked again here if missing).
+// permission home asks for when the first app is being made.
 import * as Notifications from 'expo-notifications';
 
 const ID = 'hatch-limit-back';

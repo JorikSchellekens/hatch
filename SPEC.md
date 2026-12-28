@@ -550,37 +550,57 @@ turn, Hatch update, merge, sent or received app, rule run, Go back, removal and 
 
 ---
 
-## 5. Onboarding: the first impression (teach by doing, and beautiful)
+## 5. The first minute: say what you want, and watch it appear
 
-Onboarding is a showcase, not a setup wizard (owner 2026-12-07: "a beautiful onboarding process, explaining the features ... visual and interactive. Real premium experience").
-- **Look:** full-screen, big type, one idea per screen, one obvious button. Hatch's own fixed look (`ThemeProvider fixed`, like the rescue and Getting fixed): it is compiled into the APK and runs before home can be trusted, so it reads nothing from `apps/home`, `ui.json` or `theme.json`.
-- **Motion:** the hero wave is the thread through the whole flow (one wave, never restarted: hero size on Hello, Files, Sign in and the finale; lifted to the top on the scenes, where it fills as the engine downloads). Soft colour fields drift behind for depth. Everything runs on the UI thread (Reanimated, Skia); "Remove animations" stills it.
-- **Progress:** dots (the current one a short pill), never "Step 3 of 7".
-- **No technical details:** the user never sees a command or the word Termux.
-- **Words:** everything comes from `design/COPY.md` ("The tour" and the screens around it).
-- **Teach by doing:** each scene gives the person something to do and Hatch answers it. Nothing in the scenes is sent to Claude; only the finale starts a real turn.
-- **Never grant anything programmatically:** every permission is the system's own prompt or settings page, asked at the moment it matters, with a one-line why, and a Skip where it is optional.
+There is no tour and no list of permissions (owner 2026-12). A new person says what they want, and
+only what stands between them and that comes first (`app/src/onboarding/`, `flow.ts` unit tested).
 
-The steps, in order (`app/src/onboarding/flow.ts`, unit tested):
+**Before the first result, in this order:**
 
-1. **Hello.** Three apps hatch out of the wave and float, each a sentence. *Let's go*, or *Skip the tour*.
-2. **Your apps live on this phone.** All files access (the system's screen). Required: the engine and the apps live in `/sdcard/Hatch`. The engine starts downloading as soon as it is allowed; the scenes below play while it does, and the wave at the top fills with its progress ("Getting Hatch ready…", then "Hatch is ready" with the Done pulse). Hidden when already allowed.
-3. **Hold the bar and talk.** The practice bar: the real bar's look, wave, hold charge and Listening state, on the real speech recognizer. The microphone is asked for on the first hold (the system prompt). Tap to type instead. The words come back word by word; nothing is sent. While the keyboard is up, Next and the bar ride on top of it, and a tap on empty space closes it.
-4. **Change anything by asking.** A live little app (Water: a count and an Add a glass button that works). Tap a change chip, or hold the bar and say one: the bar plays Working, the card glides to its new look with the version wash, the bar plays Done, and Undo sits in the pill for 10 s. Words that match no demo change still change something, and the scene says Hatch itself does what you ask.
-5. **Use apps without opening them** (6.8). A phone with another app open; its bar types "Log a glass of water", works, and the water app answers in a notification. The same count as the card.
-6. **When this happens, do that** (6.9). Three example rules (the ride: Uber 2 minutes away plays the get-up song; spending over £150 this week; the water nudge) as When / If / Do that click together, then the notification the phone would show. Optional: notification access (for rules about other apps' notifications and for dots), with the restricted-settings hint on Android 13+.
-7. **Nothing can lock you out** (3.3). A pretend Quick Settings with the Hatch rescue tile: tap it and the rescue's options come up. *Add the tile* (Android 13+ system prompt) or *Not now*.
-8. **Yours, on your phone.** What stays on the phone, apps ask first, share an app with a link, updates keep your changes. Optional *Back up to Google*.
-9. **Sign in with Claude.** Waits for the engine (disabled button and "Getting Hatch ready first…" until it is), then the CLI's login in a Custom Tab, with the paste-the-code field when the CLI needs it. "You're in" with the Done pulse. Hidden when signed in. The Termux screens only appear here, when the engine falls back to Termux.
-10. **A few more things.** Notifications, Nearby devices, Install apps (self-update, §10), Never sleeping apps; each the system's own screen, *Allow these* walks them, *Not now* skips. Camera, location and contacts are not here: the app that uses them asks.
-11. **Make Hatch your home screen.** A phone whose home fills in; the system's picker. Hidden when Hatch is already home.
-12. **Make your first app.** Three ideas, each something people pay for every month (habits, a budget, a gym log; design/EXAMPLES.md), or hold the bar and say your own. Picking one fills it, the hero wave shrinks into the bar where home's bar will be, the real turn starts (`ask(text, null, 'new')`), and the person lands on home with it being made. *Not now* goes home without one. If they skipped sign-in, the chips wait and *Sign in* goes back.
+1. **What do you want on your phone?** Hold the bar and say it, type it, or tap one of three ideas. The
+   microphone is asked for on the first hold. First, because it costs nothing and everything after it
+   has a reason. The download of Claude's tools starts at the same moment.
+2. **Keep it on this phone.** The folder (all files access). Needed: apps, their data and Changes live
+   in `/sdcard/Hatch`. Hatch comes back by itself when the switch goes on.
+3. **Sign in with Claude.** Needed: Claude makes it. Tapped before the engine is ready, the sign-in
+   opens as soon as it is. "No Claude plan?" says plainly what works without one.
 
-**Skip, resume, back.** *Skip* (top right on the scenes) jumps past every scene to the next setup step still needed. The step is saved on every change (`hatch.onboarding.step.v1`), so a kill or a long trip to a system screen resumes there; a setup step that got done meanwhile moves on by itself. The system back gesture goes one step back, never out.
+Then home, with the wish being made in the bar. What is already done is not shown. The words are kept
+from the moment they are said and sent once, under an id of their own (`wishKeeper.ts`): killed, offline
+or restarted, nothing is said twice and nothing is made twice.
 
-**Fresh install or not (no wipes, no forced tour).** The tour shows only when there is no onboarded flag (Hatch's private storage, cleared on uninstall) and no apps of the owner's own (anything in `/sdcard/Hatch/apps` except the shipped apps: the ones `bun run bundle:defaults` builds, listed in `SHIPPED_APPS`, app/src/onboarding/flow.ts). A phone with the flag goes straight home. A phone without the flag but with apps of its own (an existing user) is marked onboarded and goes straight home. Nothing is reset either way. People who had Hatch before the tour get one "New: a tour of Hatch" card on home (host-drawn, fixed look), once.
+- **Look around first** needs only the folder. Home then works as a launcher; the first ask in the
+  bar brings the sign-in.
+- **A link from a friend** tapped before Hatch is set up needs only the folder, then opens.
+- **Waiting shows real numbers** ("48 of 142 MB") or no number. Offline and a broken download go on by
+  themselves; too little space says how much is needed and opens Android's storage page.
+- **Restore** (a backup) has the corner at the top right of the first screen.
+- **Home never waits for the engine.** Home and the built-in apps are in the APK ready built;
+  `DefaultApps.install` puts them in place, one window at a time, and finishes a copy that was cut
+  short (`app/src/home/firstBundle.ts`).
+- **Termux** screens appear only when the engine falls back to Termux, before the sign-in.
+- **Hatch's own fixed look** (`ThemeProvider fixed`): this runs before home can be trusted.
 
-**The tour again.** "Show the tour again" in the rescue screen and in home's Settings (`hatch.launcher.system.showTour()`, so an edited home can keep a link to it). It sets a flag and opens MainActivity, which shows the tour with every setup step that is already done hidden (and never the permission list), then goes home. *Close* (top right) ends it at any point.
+**Everything else is asked once, on home, when it matters** (`asks.ts`, one question a visit, never
+over a bar that is saying something; a No is for good):
+
+| What | When |
+|---|---|
+| Notifications | the first time something is being made |
+| Home screen | after the first app of the person's own |
+| Rescue button | once Hatch is the home screen |
+| Run with the screen off | with the first automation that is on |
+| Update itself | when an update waits for it |
+| Microphone | the first hold of the bar |
+| Notification access, nearby, camera, places, contacts, calendar | by the app or automation that uses it |
+
+**What Hatch may do** (Settings on home, and the rescue; `hatch.launcher.system.showSetup()`) lists all of
+them with one line of why, the sign-in and Google's backup, and turns each on. It is drawn by the host,
+so it works when home does not.
+
+**Nobody goes through it twice.** The first run shows only without the onboarded flag and without apps of
+the person's own; someone who updates goes straight home, and questions they answered in the old
+list are not asked again.
 
 ---
 
@@ -987,7 +1007,12 @@ process) and never through hatchd (Bun would start on every fire). Watchers are 
 while some enabled rule or live subscription needs them:
 - Time, once, interval, sun and calendar: **one** exact alarm at the earliest next fire
   (`setExactAndAllowWhileIdle`, `USE_EXACT_ALARM`), re-armed after boot, clock and time-zone
-  changes and updates. Sun times come from the last known location (no extra fix); calendar
+  changes and updates. Each timed rule has a saved cursor (`schedules` in state.json), so
+  setting the same rule again moves nothing. What was missed runs once when it can: an interval and a
+  one-off however late, a time of day, sun or calendar rule up to 30 minutes (then the log says
+  "missed"). The alarm runs due rules in order in `RuleAlarmService`, in the foreground only while one
+  runs; WorkManager takes over when Android refuses that. A rule with a `claude` step runs beside the
+  others. Sun times come from the last known location (no extra fix); calendar
   starts are read for the next 24 hours, and a calendar change re-arms.
 - Place: Google Play services geofencing (`GeofencingClient`). Play services location is
   already in the APK (expo-location depends on it) and the S23 has it; geofences are
@@ -1009,10 +1034,12 @@ while some enabled rule or live subscription needs them:
   CPU and battery cost needs measuring on the S22); without it, only Hatch's own launches
   (home, drawer, search), which also always feed opens of Hatch apps. Data: the DataStore append hook,
   debounced 2 s. Events: `emit`.
-- A fire runs as an expedited WorkManager job. States and every step except `action` run in
+- Any other fire runs as an expedited WorkManager job. States and every step except `action` run in
   Kotlin, so most rules never start React. `action` steps start the shared React instance
   if needed and run the action as the headless task `HatchAutomation` (5 s limit, the same
-  runner as the bar).
+  runner as the bar). Each such run evaluates the app fresh, and its timers, sockets, Bluetooth,
+  nearby links, listeners and the worker it started end with it; sound it plays goes on. It is
+  started once: an action that gave no answer may already have saved something.
 - **Loops and limits:** a rule runs at most once a minute unless its cooldown says
   otherwise, and at most 30 times an hour; all rules together at most 120 runs an hour.
   Events emitted, and records written, by a rule's steps carry a depth: past depth 3 they
@@ -1336,7 +1363,7 @@ am start -n dev.hatch/.MainActivity -a dev.hatch.RELOAD --es id <id>
   - When: never while a change runs. hatchd's `{type:"status"}` answer carries `busy` (a turn running or queued, a built-in app update, a sign-in, an overnight pass); no answer counts as busy and is asked again in 10 minutes while the screen stays off. Otherwise the screen going off starts the install. Update now in the rescue does not wait for the screen.
   - After: the first start of a new versionCode records it; the bar shows "Hatch updated" once. The rescue screen shows "Hatch version N" with Up to date or Update to N.
 - **Built-in apps follow the APK** (owner request 2026-12-06): home and the other shipped apps already on the phone are brought to the new APK's version at the next start (hatchd/src/defaults.mjs). layout.json, `.hatch/` and data are kept. An app the owner changed (code that matches no shipped version) gets a three-way merge, so owners who change home still get Hatch's fixes (section 0): base = the exact shipped version this phone last took, files included, kept in git under `refs/upstream/<app>` (hatchd/src/upstream.mjs; an app from before that record gets its first entry from its history). Go back moves that record back with the files, so the next update brings again what the undone one had added. A file that is byte for byte one Hatch shipped takes the new version without a merge, ours = their files, theirs = the new shipped files. A clean merge passes the normal checks and a self-test render, then lands. Conflicts get one bounded Claude turn that keeps the owner's intent, then the same checks. If that fails, the owner's version stays exactly as it was, the update waits, and Changes shows a calm note with Try again. The owner's changes are never lost: an app or file they deleted stays deleted. The update is one change in the app's history ("Hatch updated your home screen"), so Go back works.
-- **The Hatch icon opens the home screen** (owner 2026-12-06): one landing page. After onboarding, MainActivity hands over to HomeActivity, default launcher or not.
+- **The Hatch icon opens the home screen** (owner 2026-12-06): one landing page. After the first run, MainActivity hands over to HomeActivity, default launcher or not.
 - **Installing on the S23:** download `hatch.apk` in Chrome, allow "Install unknown apps" for Chrome once, then install.
 - **Distribution:** direct download only. The Play Store bans apps that download and run new code, which is the core of Hatch. F-Droid is an option later. Don't depend on Play-only features.
 
@@ -1403,7 +1430,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 - **A5. Make it feel unbelievably good.**
   - voice: press and hold, with the mic waveform;
   - the full wave and every bar state, and point-at mode;
-  - everything from `design/`, and the beautiful onboarding (§5);
+  - everything from `design/`, and the first minute (§5);
   - the Lawnchair P1 polish.
 - **Then:**
   1. `hatch.net` + `udp-ping`; `hatch.ble` + `ble-scanner`.
@@ -1434,7 +1461,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 10. "Make everything rounder" restyles every app via `theme.json`.
 
 **Onboarding and sign-in**
-11. Onboarding from no Termux takes under 3 minutes on Wi-Fi: no typing, Termux visible for at most one paste, and one-button Claude sign-in.
+11. From opening Hatch to the wish being made takes three screens (§5); the wait for the download is measured on the phone (TESTING.md).
 12. With no API key anywhere on the phone, building works through the subscription login alone. When the login expires, the bar shows "Sign in to Claude".
 
 **Hardware and sharing**
@@ -1464,7 +1491,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 ### Backup and restore with no setup
 
 - **What's backed up:** mini-apps (source, `NOTES.md`, compressed git history, grants), plus `theme.json` and `PREFERENCES.md`. These are mirrored into Hatch's private storage, and **Android Auto Backup** saves that to the user's Google account.
-- **Limits:** Auto Backup works for sideloaded apps too, but it needs Google backup switched on (onboarding screen 6) and has a **25 MB per app** limit. Keep the mirror lean: no logs, no `dist/`, newest versions first.
+- **Limits:** Auto Backup works for sideloaded apps too, but it needs Google backup switched on and has a **25 MB per app** limit. Keep the mirror lean: no logs, no `dist/`, newest versions first.
 - **Configuration:** `allowBackup="true"`, with `dataExtractionRules` that include the mirror and exclude caches, logs and tokens.
 - **Restoring:**
   - On first launch, if the mirror has data but the apps folder is empty, restore automatically ("Welcome back, your 12 apps are here") and rebuild the bundles.
@@ -1475,7 +1502,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 ### Keep the engine alive on Samsung
 
 - hatchd holds `termux-wake-lock` while a build runs.
-- Hatch and Termux are both exempt from battery optimisation and listed under **Never sleeping apps**, set during onboarding.
+- Hatch and Termux are both exempt from battery optimisation and listed under **Never sleeping apps**, asked with the first automation (§5) and in "What Hatch may do".
 - The Hatch shell itself (home and background instances) is exempt too, so One UI doesn't kill the launcher.
 
 ---

@@ -1,9 +1,11 @@
-// MainActivity (the Hatch icon). First run: onboarding. Engine setup on the
-// Termux path. Otherwise it hands over to the home screen (HomeActivity), so
+// MainActivity (the Hatch icon). First run: say what you want (onboarding/FirstRun.tsx).
+// Hatch's own screens somebody asked for: What Hatch may do, Sign in with Claude. Engine setup
+// on the Termux path. Otherwise it hands over to the home screen (HomeActivity), so
 // there is one landing page, whether or not Hatch is the default home app
 // (owner, 2026-12-06: "why are there two?"). The A1 grid below is only a
 // fallback for builds without showHome or when the hand-over fails.
 import React from 'react';
+import * as Application from 'expo-application';
 import { Alert, AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Text, tokens, toneOf, useHatchBarInset, useTheme } from '@hatch/kit';
@@ -14,9 +16,11 @@ import HatchBar from './bar/HatchBar';
 import EngineSetup, { useEngineStage } from './engine/EngineSetup';
 import * as engine from './engine/client';
 import { HatchGrants, HatchShare } from '../../modules/hatch-runtime/sharing';
-import Onboarding from './onboarding/Onboarding';
-import { decideStart, ownAppCount, type Start } from './onboarding/flow';
-import { isOnboarded, savedStep, setOnboarded, setTourOffered, setTourRequested, tourRequested } from './onboarding/store';
+import FirstRun from './onboarding/FirstRun';
+import HomeCards from './onboarding/HomeCards';
+import SetupScreen from './onboarding/SetupScreen';
+import { isFirstRun, ownAppCount } from './onboarding/flow';
+import { isOnboarded, requestSetup, setOnboarded, setupRequested } from './onboarding/store';
 
 type Tile = { id: string; name: string; color: string; ready: boolean; icon: string | null };
 
@@ -46,15 +50,6 @@ function shareMenu(tile: Tile) {
     { text: 'Share as file', onPress: () => void HatchShare.shareFile(tile.id).catch(() => {}) },
     permissions,
   ], { cancelable: true });
-}
-
-/** Sync answer when there is one (onboarded or the tour asked for); null: count the apps first. */
-function quickStart(): Start | null {
-  if (tourRequested()) return { show: 'tour' };
-  if (isOnboarded()) return { show: 'home', markOnboarded: false, offerTour: false };
-  const saved = savedStep();
-  if (saved) return decideStart({ onboarded: false, tourRequested: false, savedStep: saved, ownApps: null });
-  return null;
 }
 
 /** The owner's own apps (not the shipped ones); null when Hatch cannot read its folder yet. */
@@ -119,37 +114,42 @@ export default function Grid() {
   const { stage } = useEngineStage();
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [setupSkipped, setSetupSkipped] = React.useState(false);
-  // First run, the tour again, or straight home (onboarding/flow.ts decideStart).
-  const [start, setStart] = React.useState<Start | null>(() => quickStart());
+  // First run or not (onboarding/flow.ts isFirstRun); null: the apps are being counted.
+  const [first, setFirst] = React.useState<boolean | null>(() => (isOnboarded() ? false : null));
   React.useEffect(() => {
-    if (start) return;
+    if (first !== null) return;
     let live = true;
-    countOwnApps().then((ownApps) => {
+    void countOwnApps().then((ownApps) => {
       if (!live) return;
-      const s = decideStart({ onboarded: isOnboarded(), tourRequested: tourRequested(), savedStep: savedStep(), ownApps });
-      if (s.show === 'home' && s.markOnboarded) {
-        // Apps of their own but no flag: an existing user. Nothing is reset; they get the "See what's new" card.
-        setOnboarded(true);
-        if (!s.offerTour) setTourOffered();
-      }
-      setStart(s);
+      const run = isFirstRun({ onboarded: isOnboarded(), ownApps });
+      // Apps of their own but no flag: Hatch was here before. Straight home.
+      if (!run) setOnboarded();
+      setFirst(run);
     });
     return () => {
       live = false;
     };
-  }, [start]);
-  // "Show the tour again" opens this activity again: look at the flag each time it comes to the front.
+  }, [first]);
+  // "What Hatch may do", asked for in another window (onboarding/open.ts), and its Sign in. The request is
+  // used up once it is on screen: leaving with Home does not bring it back next time.
+  const [open, setOpen] = React.useState<'setup' | 'signin' | null>(() => (setupRequested() ? 'setup' : null));
+  React.useEffect(() => {
+    if (open === 'setup') requestSetup(false);
+  }, [open]);
   React.useEffect(() => {
     const sub = AppState.addEventListener('change', (a) => {
-      if (a === 'active' && tourRequested()) setStart({ show: 'tour' });
+      if (a === 'active' && setupRequested()) setOpen('setup');
     });
     return () => sub.remove();
   }, []);
-  // The request is used up once the tour is on screen (leaving it with Home does not bring it back next time).
-  React.useEffect(() => {
-    if (start?.show === 'tour') setTourRequested(false);
-  }, [start]);
-  const onboarded = start?.show === 'home';
+  // A link that opened Hatch before it was set up: it opens over home.
+  const link = React.useRef<string | null>(null);
+  const goHome = React.useCallback(() => {
+    setOpen(null);
+    setFirst(false);
+    setSetupSkipped(true);
+    setHandOver(HatchLauncher?.showHome ? 'trying' : 'failed');
+  }, []);
 
   const refresh = React.useCallback(async () => {
     const ok = HatchRuntime.hasAllFilesAccess();
@@ -177,15 +177,20 @@ export default function Grid() {
 
   // Engine not set up yet: show setup first (once per launch; the bar offers it again).
   const needsSetup = access && stage !== 'ready' && stage !== 'starting' && !setupSkipped;
-  const setupShown = access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'signIn' || stage === 'v2failed')));
+  const setupShown = access && (setupOpen || (needsSetup && (stage === 'getTermux' || stage === 'swap' || stage === 'paste' || stage === 'permission' || stage === 'v2failed')));
+  const signInShown = access && needsSetup && stage === 'signIn';
   // One landing page: the home screen. 'trying' draws a plain surface, never a second app list.
   const [handOver, setHandOver] = React.useState<'trying' | 'failed'>(() => (HatchLauncher?.showHome ? 'trying' : 'failed'));
-  const wantHome = onboarded && access && !setupShown && handOver === 'trying';
+  const wantHome = first === false && !open && access && !setupShown && !signInShown && handOver === 'trying';
   React.useEffect(() => {
     if (!wantHome) return;
     let live = true;
     (HatchLauncher?.showHome?.() ?? Promise.resolve(false)).then(
-      (ok) => live && !ok && setHandOver('failed'),
+      (ok) => {
+        if (link.current) HatchRuntime.startIntent({ action: 'android.intent.action.VIEW', data: link.current, package: Application.applicationId ?? 'dev.hatch' });
+        link.current = null;
+        if (live && !ok) setHandOver('failed');
+      },
       () => live && setHandOver('failed')
     );
     return () => {
@@ -193,23 +198,20 @@ export default function Grid() {
     };
   }, [wantHome]);
   // Deciding (only on a phone without the onboarded flag): a plain surface for a moment.
-  if (!start) return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
-  // First run, or the tour again (SPEC 5). It asks for files access itself.
-  if (start.show !== 'home') {
+  if (first === null) return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
+  // First run (SPEC 5). It asks for files access itself.
+  if (first)
     return (
-      <Onboarding
-        key={start.show}
-        tour={start.show === 'tour'}
-        startAt={start.show === 'onboarding' ? start.step : null}
-        onFinish={() => {
-          setStart({ show: 'home', markOnboarded: false, offerTour: false });
-          setSetupSkipped(true);
-          setHandOver(HatchLauncher?.showHome ? 'trying' : 'failed');
+      <FirstRun
+        onFinish={(to) => {
+          link.current = to;
+          goHome();
           refresh();
         }}
       />
     );
-  }
+  if (open === 'setup') return <SetupScreen onClose={goHome} onSignIn={() => setOpen('signin')} />;
+  if (open === 'signin' || signInShown) return <FirstRun signInOnly onFinish={goHome} />;
   // v2 downloading or preparing (v2working) is not shown here: the bar says the engine is waking.
   if (setupShown) {
     return (
@@ -250,6 +252,7 @@ export default function Grid() {
           ListEmptyComponent={tiles ? <Text color="onSurfaceVariant" style={{ padding: t.space.lg }}>{S.emptyApps}</Text> : undefined}
         />
       )}
+      <HomeCards />
       {access ? <HatchBar appId={null} onOpenSetup={() => setSetupOpen(true)} /> : null}
     </View>
   );

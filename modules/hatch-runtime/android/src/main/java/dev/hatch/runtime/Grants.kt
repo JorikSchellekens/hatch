@@ -256,27 +256,52 @@ object Grants {
 
   /**
    * "Permissions" in the app's menu: what this app was allowed ("Always"),
-   * ticked. Untick and tap Done to take it back; the next use asks again.
+   * ticked, and what it was refused in this run, not ticked. Untick to take back
+   * (the next use asks again); tick a refused one to be asked now.
    */
   fun manage(activity: Activity, appId: String, done: () -> Unit = {}) {
     val ctx = activity.applicationContext
-    val name = appName(ctx, appId)
     val json = saved(ctx, appId)
     val caps = json.keys().asSequence().filter { json.optBoolean(it, false) }.sorted().toList()
+    val sessionKey = if (ReceivedApps.isReceived(ctx, appId)) Instances.RECEIVED_PREFIX + appId else LOCAL_SESSION + appId
+    val denied = synchronized(this) {
+      session[sessionKey].orEmpty().filter { (cap, allowed) -> !allowed && !savedHas(json, cap) }.keys.sorted()
+    }
+    val name = appName(ctx, appId)
     val b = Dialogs.builder(activity).setTitle(Copy.grantsTitle(name))
-    if (caps.isEmpty()) {
+    if (caps.isEmpty() && denied.isEmpty()) {
       b.setMessage(Copy.grantsEmpty(name)).setPositiveButton(Copy.GRANTS_DONE) { _, _ -> }
       b.setOnDismissListener { done() }
       b.show()
       return
     }
-    val keep = BooleanArray(caps.size) { true }
-    val labels = caps.map { Copy.grantLabel(ctx, it) }.toTypedArray<CharSequence>()
-    b.setMultiChoiceItems(labels, keep) { _, i, on -> keep[i] = on }
+    val checked = BooleanArray(caps.size + denied.size) { it < caps.size }
+    val labels = caps.map { Copy.grantLabel(ctx, it) } + denied.map { Copy.grantsRetry(ctx, it) }
+    var retry = emptyList<String>()
+    b.setMultiChoiceItems(labels.toTypedArray<CharSequence>(), checked) { _, i, on -> checked[i] = on }
       .setPositiveButton(Copy.GRANTS_DONE) { _, _ ->
-        caps.forEachIndexed { i, cap -> if (!keep[i]) revoke(ctx, appId, cap) }
+        caps.forEachIndexed { i, cap -> if (!checked[i]) revoke(ctx, appId, cap) }
+        retry = denied.filterIndexed { i, _ -> checked[caps.size + i] }
       }
-      .setOnDismissListener { done() }
+      .setOnDismissListener {
+        if (retry.isEmpty()) done()
+        else scope.launch {
+          // One ask for the health kinds, as on first use; the others one by one.
+          val (health, other) = retry.partition { isHealthKind(it) }
+          val allowed = ArrayList<String>()
+          for (caps in listOf(health).filter { it.isNotEmpty() } + other.map { listOf(it) }) {
+            // The "No" stays until the owner answers, so the app's own calls meanwhile are refused, not asked.
+            // It is gone when the app closed: the next use asks by itself.
+            if (synchronized(this@Grants) { caps.any { session[sessionKey]?.get(it) != false } }) continue
+            val answer = CompletableDeferred<Boolean>()
+            ask(ctx, sessionKey, appId, caps, answer)
+            if (answer.await()) allowed.addAll(caps)
+          }
+          // An open app from someone else gets the library too (see checkFor); one new start is enough for all.
+          for (c in allowed) if (Instances.allowChanged(appId, c, true)) break
+          done()
+        }
+      }
       .show()
   }
 
