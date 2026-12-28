@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference
 
 class HatchRuntimeModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val watchers = HashMap<String, BundleWatcher>()
   private var themeWatcher: android.os.FileObserver? = null

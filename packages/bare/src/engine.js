@@ -21,6 +21,7 @@ import { Scope, NS_RE, C_RE, ID_RE, KEY_RE, MAX_VALUE, fits, recordSize } from '
 import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
 import { Net } from './net.js';
+import { exportData, importData, Waiting, REJOIN, rejoinKey } from './carry.js';
 import { legacyGroups, importLegacy, readImported, importLines, MARK_V } from './legacy.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
@@ -183,6 +184,8 @@ export class Engine {
       this.imported = imported;
       if (imported) this.onEvent({ type: 'import', mode: 'done', lines: importLines(imported, 'done before') });
     }
+    this.waiting = new Waiting(this);
+    void this.opened.then(() => this.waiting.start());
     groups.then(() => this.closing || this.shares.ready()).catch((err) => this._failed('shares', err)).then(this._allOpen);
     return { device: this.device };
   }
@@ -741,7 +744,7 @@ export class Engine {
 
   async _invite(e, ms) {
     const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key);
-    const iid = hex(discoveryKey).slice(0, 16);
+    const iid = hex(publicKey).slice(0, 16); // its own: a new link leaves the ones sent before as they are
     const expires = Date.now() + ms;
     await e.scope.append({ t: 'invite', id: iid, publicKey: hex(publicKey), discoveryKey: hex(discoveryKey), expires, at: Date.now() });
     await e.scope.update();
@@ -758,41 +761,48 @@ export class Engine {
     return { link, id: iid, expires };
   }
 
-  async _watchInvites(e) {
-    if (e.rec.removed || e.rec.left) return;
+  /** The invites that are still good, the newest MAX_INVITES. The one for members with a new phone is always among them. */
+  async _openInvites(e) {
     const now = Date.now();
-    const invites = (await e.scope.list('i/').catch(() => []))
-      .filter(({ value: v }) => fits(KEY_RE, v.discoveryKey) && fits(KEY_RE, v.publicKey) && typeof v.expires === 'number' && v.expires >= now)
-      .sort((a, b) => b.value.expires - a.value.expires)
+    return (await e.scope.list('i/').catch(() => []))
+      .map(({ key, value: v }) => ({ key, expires: v?.expires, discoveryKey: v?.discoveryKey, publicKey: key === REJOIN ? rejoinKey(v?.publicKey) : v?.publicKey }))
+      .filter((v) => fits(KEY_RE, v.discoveryKey) && fits(KEY_RE, v.publicKey) && typeof v.expires === 'number' && v.expires >= now)
+      .sort((a, b) => (b.key === REJOIN) - (a.key === REJOIN) || b.expires - a.expires)
       .slice(0, MAX_INVITES);
-    for (const { key, value } of invites) {
-      const dk = value.discoveryKey;
-      if (this.members.has(dk)) continue;
-      const publicKey = unhex(value.publicKey);
-      const m = this.pairing.addMember({
-        discoveryKey: unhex(dk),
-        onadd: async (candidate) => {
-          try {
-            if (!e.scope.writable || e.rec.removed || e.rec.left) return;
-            const inv = await e.scope.get('i/' + key);
-            if (!inv || inv.expires < Date.now()) return;
-            candidate.open(publicKey);
-            const u = JSON.parse(b4a.toString(candidate.userData));
-            if (!fits(KEY_RE, u?.d) || !fits(KEY_RE, u.w)) return;
-            const old = await e.scope.get('m/' + u.d);
-            if (old?.removed) return;
-            await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: shown(u.n, 40) ?? '', at: Date.now() });
-            if (e.rec.kind === 'personal') await e.scope.append({ t: 'uninvite', id: key }); // a device code works once
-            candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
-            if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: shown(u.n, 40) ?? '' });
-            else this._emit(e, { type: 'joined', name: shown(u.n, 40) ?? '' });
-          } catch (err) {
-            this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) });
-          }
-        },
-      });
-      this.members.set(dk, m);
-    }
+  }
+
+  /** Every invite of a scope answers on one topic, the scope's own: one listener for all of them, which finds the invite someone comes with. */
+  async _watchInvites(e) {
+    const dk = hex(e.scope.discoveryKey);
+    if (e.rec.removed || e.rec.left || this.members.has(dk) || !(await this._openInvites(e)).length || this.members.has(dk)) return;
+    const m = this.pairing.addMember({
+      discoveryKey: e.scope.discoveryKey,
+      onadd: async (candidate) => {
+        try {
+          if (!e.scope.writable || e.rec.removed || e.rec.left) return;
+          const inv = (await this._openInvites(e)).find((v) => {
+            try {
+              return candidate.open(unhex(v.publicKey));
+            } catch {
+              return false;
+            }
+          });
+          if (!inv) return;
+          const u = JSON.parse(b4a.toString(candidate.userData));
+          if (!fits(KEY_RE, u?.d) || !fits(KEY_RE, u.w)) return;
+          const old = await e.scope.get('m/' + u.d);
+          if (old?.removed) return;
+          await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: shown(u.n, 40) ?? '', at: Date.now() });
+          if (e.rec.kind === 'personal') await e.scope.append({ t: 'uninvite', id: inv.key }); // a device code works once
+          candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
+          if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: shown(u.n, 40) ?? '' });
+          else this._emit(e, { type: 'joined', name: shown(u.n, 40) ?? '' });
+        } catch (err) {
+          this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) });
+        }
+      },
+    });
+    this.members.set(dk, m);
   }
 
   /** Reads an invite link without joining: what the "invited you" sheet shows. */
@@ -802,13 +812,13 @@ export class Engine {
   }
 
   /** Blind pairing as a candidate: resolves the scope's keys and the namespace prepared for it. */
-  async _pair(invite, timeout) {
-    const ns = hex(crypto.randomBytes(8));
+  async _pair(invite, timeout, ns = hex(crypto.randomBytes(8))) {
     const nsStore = this.store.namespace('s-' + ns);
     const local = Autobase.getLocalCore(nsStore);
     await local.ready();
     const writer = hex(local.key);
     await local.close();
+    if (this.closing) throw new EngineError('CLOSED', 'Hatch is stopping');
     const userData = b4a.from(JSON.stringify({ d: this.device, w: writer, n: this.me.name }));
     const result = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -887,7 +897,7 @@ export class Engine {
       await this._drop(e);
       throw new EngineError('BAD_CODE', 'That code is not from one of your devices');
     }
-    const copied = await this._copyRecords(old, e, { rewriteFiles: true });
+    const copied = await this._copyRecords(old, e, { rewriteFiles: true, onlyNew: !!old.rec.restored });
     old.rec.left = true;
     this._save();
     await old.scope.close().catch(() => {});
@@ -919,9 +929,10 @@ export class Engine {
   /**
    * Copies every record of one scope into another, BATCH per append. With
    * rewriteFiles, files referenced by the records are copied too (the new
-   * scope has other keys), and the references rewritten.
+   * scope has other keys), and the references rewritten. With onlyNew, records the
+   * other scope has stay as they are there (this phone's came from a backup).
    */
-  async _copyRecords(from, to, { rewriteFiles = false } = {}) {
+  async _copyRecords(from, to, { rewriteFiles = false, onlyNew = false } = {}) {
     let ops = [];
     let n = 0;
     const flush = async () => {
@@ -934,6 +945,7 @@ export class Engine {
       const tns = to.rec.kind === 'group' ? '_' : ns;
       let v = value.v;
       if (recordSize(v) === Infinity) continue; // nobody could read it
+      if (onlyNew && (await to.scope.has(tns, c, id))) continue;
       if (rewriteFiles) v = await this._copyFiles(from, to, ns, tns, v);
       ops.push({ t: 'put', ns: tns, c, id, v, at: value.at });
       n++;
@@ -1070,6 +1082,25 @@ export class Engine {
     }
   }
 
+  // ---- backup and restore (carry.js, SPEC 13) ----
+
+  exportData(o) {
+    return exportData(this, o);
+  }
+
+  importData(dir) {
+    return importData(this, dir);
+  }
+
+  /** Groups from a backup that nobody has let this phone into yet. */
+  waitingGroups() {
+    return this.waiting.shown();
+  }
+
+  startGroupAgain(id) {
+    return this.waiting.startAgain(id);
+  }
+
   /** Hatch left the front a while ago: no network but for what needs it (net.js). */
   suspend() {
     return this.net.setFront(false);
@@ -1088,7 +1119,7 @@ export class Engine {
   /** The catch-up job: online for `ms`, if there is anyone to hear from. Resolves whether it was. */
   async catchUp(ms) {
     await this.opened;
-    let any = this.shares.list().length + this.shares.followList().length > 0;
+    let any = this.shares.list().length + this.shares.followList().length + this.waiting.list.length > 0;
     for (const e of this.scopes.values()) any ||= !e.rec.removed && (e.scope.id === this._personalEntry()?.scope.id || e.rec.kind === 'group') && (await this.hasOthers(e.scope.id).catch(() => true));
     if (any) await this.net.hold(() => sleep(Math.min(Number(ms) || 0, 120_000)), 0);
     return any;

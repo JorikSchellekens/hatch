@@ -1034,7 +1034,7 @@ declare module 'hatch' {
   };
 
   export type HatchWorker = {
-    /** Starts this app's worker (worker.js), or attaches to the running one. Apps from someone else ask for network access first. */
+    /** Starts this app's worker (worker.js), or attaches to the running one. Apps from someone else have none until they are unlocked. */
     start(): Promise<void>;
     /** Sends a JSON-able message to the worker (hatch.on('message') there). */
     send(message: unknown): void;

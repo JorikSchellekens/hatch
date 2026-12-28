@@ -14,6 +14,7 @@ import { keepViewsOf, makeJsxDevRuntime, type Track } from './jsxDev';
 import { Keeper, keptReact, type Version } from '../../../packages/kit/src/keep';
 import type { Code } from './versions';
 import { gateClipboard } from './clipboard';
+import { ownDatabases, ownSecrets } from './ownStores';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 
 export type LoadedApp = {
@@ -132,6 +133,9 @@ function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOption
     return cached(name, () => {
       // Reading what was copied asks the owner once per app (clipboard.ts); copying stays open.
       if (name === 'expo-clipboard') return gateClipboard(get() as Record<string, unknown>, () => HatchGrants.checkFor(appId, 'clipboard'), opts?.dryRun);
+      // Its own secrets and databases (ownStores.ts). For apps from other people the native side holds that wall.
+      if (name === 'expo-secure-store') return ownSecrets(appId, get());
+      if (name === 'expo-sqlite') return ownDatabases(appId, get());
       // This app's own React and jsx-runtime tag its event handlers (guard.ts); its hooks keep the person's place (keep.tsx).
       if (name === 'react') return keptReact(guards.wrapReact(get()));
       if (name === 'react/jsx-runtime') return guards.wrapJsxRuntime(get());

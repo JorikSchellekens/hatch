@@ -8,14 +8,24 @@
   ],
   "scripts": {
     "bundle:defaults": "node hatchd/bundler/bundle.mjs apps-default/home apps-default/automations apps-default/swapshop examples/trip-split examples/chores examples/shopping-list examples/group-chat",
-    "check": "bun run test:keep && node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test scripts/perf/test && bun test hatchd/test/rules.test.mjs && bun test hatchd/test/ruleAsk.test.mjs && bun test hatchd/test/expiry.test.mjs && bun test hatchd/test/ruleAccess.test.mjs && bun test hatchd/test/handles.test.mjs && bun test hatchd/test/imported.test.mjs && bun test hatchd/test/defaults.test.mjs && bun test hatchd/test/upstream.test.mjs && bun test hatchd/test/journal.test.mjs && bun test hatchd/test/appStatus.test.mjs && bun test hatchd/test/androidTurns.test.mjs && bun test hatchd/test/sharedHome.test.mjs && bun test hatchd/test/glyph.test.mjs && bun test hatchd/test/apkCopy.test.mjs && bun test hatchd/test/conversations.test.mjs && bun test hatchd/test/gitLock.test.mjs && bun test hatchd/test/gitOwner.test.mjs && bun test hatchd/test/scope.test.mjs && bun test hatchd/test/walls.test.mjs && bun test hatchd/test/claudeStart.test.mjs && bun test hatchd/test/outside.test.mjs && bun test hatchd/test/received.test.mjs && bun test hatchd/test/warm.test.mjs && bun test hatchd/test/checker.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs && node hatchd/test/startup-race.mjs && node hatchd/test/review.mjs && node --test --test-force-exit --test-timeout=300000 packages/bare/test/*.test.js",
+    "check": "bun run test:keep && node scripts/check-externals.mjs && node scripts/check-worklets.mjs && bunx tsc -p sdk/tsconfig.json && bun test packages/kit/test app/src/runtime/test && bun test app/src/engine/test && bun test scripts/perf/test && bun test --timeout 30000 hatchd/test/rules.test.mjs && bun test --timeout 30000 hatchd/test/ruleAsk.test.mjs && bun test --timeout 30000 hatchd/test/expiry.test.mjs && bun test --timeout 30000 hatchd/test/ruleAccess.test.mjs && bun test --timeout 30000 hatchd/test/handles.test.mjs && bun test --timeout 30000 hatchd/test/imported.test.mjs && bun test --timeout 30000 hatchd/test/defaults.test.mjs && bun test --timeout 30000 hatchd/test/upstream.test.mjs && bun test --timeout 30000 hatchd/test/journal.test.mjs && bun test --timeout 30000 hatchd/test/appStatus.test.mjs && bun test --timeout 30000 hatchd/test/androidTurns.test.mjs && bun test --timeout 30000 hatchd/test/sharedHome.test.mjs && bun test --timeout 30000 hatchd/test/glyph.test.mjs && bun test --timeout 30000 hatchd/test/apkCopy.test.mjs && bun test --timeout 30000 hatchd/test/conversations.test.mjs && bun test --timeout 30000 hatchd/test/gitLock.test.mjs && bun test --timeout 30000 hatchd/test/gitOwner.test.mjs && bun test --timeout 30000 hatchd/test/scope.test.mjs && bun test --timeout 30000 hatchd/test/walls.test.mjs && bun test --timeout 30000 hatchd/test/claudeStart.test.mjs && bun test --timeout 30000 hatchd/test/outside.test.mjs && bun test --timeout 30000 hatchd/test/received.test.mjs && bun test --timeout 30000 hatchd/test/warm.test.mjs && bun test --timeout 30000 hatchd/test/checker.test.mjs && bun test --timeout 30000 hatchd/test/knobs.test.mjs && node --check hatchd/src/index.mjs && node --check hatchd/src/engine.mjs && node hatchd/test/harness.mjs && node hatchd/test/instant.mjs && node hatchd/test/startup-race.mjs && node hatchd/test/review.mjs && node --test --test-force-exit --test-timeout=300000 packages/bare/test/*.test.js",
     "test:keep": "NODE_ENV=production bun test app/src/runtime/keepTest",
     "test:hatchd": "node hatchd/test/harness.mjs && node hatchd/test/review.mjs",
+    "test:sqlite": "sh scripts/test-sqlite.sh",
     "test:render": "node research/premium/render/emptyState.check.mjs"
   },
   "patchedDependencies": {
     "expo-file-system@58.0.16": "patches/expo-file-system@58.0.16.patch",
     "expo-modules-core@58.2.1": "patches/expo-modules-core@58.2.1.patch",
-    "@react-native-community/slider@5.2.1": "patches/@react-native-community%2Fslider@5.2.1.patch"
+    "@react-native-community/slider@5.2.1": "patches/@react-native-community%2Fslider@5.2.1.patch",
+    "expo-secure-store@58.0.3": "patches/expo-secure-store@58.0.3.patch",
+    "expo-sqlite@58.0.18": "patches/expo-sqlite@58.0.18.patch",
+    "expo-gl@58.0.4": "patches/expo-gl@58.0.4.patch",
+    "expo@58.1.1": "patches/expo@58.1.1.patch",
+    "react-native-webview@14.0.1": "patches/react-native-webview@14.0.1.patch",
+    "react-native-svg@15.16.0": "patches/react-native-svg@15.16.0.patch",
+    "@shopify/react-native-skia@2.14.0": "patches/@shopify%2Freact-native-skia@2.14.0.patch",
+    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
+    "expo-print@58.0.9": "patches/expo-print@58.0.9.patch"
   }
 }

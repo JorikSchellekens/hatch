@@ -366,6 +366,8 @@ async function handle(ws, msg) {
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
       // "add a glass": an app's action by its phrases, answered to this window only (SPEC 6.8).
       if (engine.tryAction(msg, (m) => send(ws, m))) return;
+      // "hide the names under the icons": a knob the app declared, turned here at once (knobs.mjs).
+      if (await engine.tryKnob(msg)) return;
       if (state.loggedIn === false) {
         // Re-check in case the person signed in from Termux directly.
         const s = await checkLogin();

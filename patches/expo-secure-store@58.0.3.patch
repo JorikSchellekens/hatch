@@ -1,0 +1,244 @@
+diff --git a/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt b/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+index a8e50e8874b775ca852765ee0f782e3c44a95f1d..0e2584868aa3869a71f23aa4986afde3c89e3e10 100644
+--- a/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
++++ b/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+@@ -2,7 +2,6 @@ package expo.modules.securestore
+ 
+ import android.content.Context
+ import android.content.SharedPreferences
+-import android.preference.PreferenceManager
+ import android.security.keystore.KeyPermanentlyInvalidatedException
+ import android.util.Log
+ import expo.modules.kotlin.exception.CodedException
+@@ -10,6 +9,7 @@ import expo.modules.kotlin.exception.Exceptions
+ import expo.modules.kotlin.functions.Coroutine
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
++import expo.modules.kotlin.services.AppGuard
+ import expo.modules.securestore.encryptors.AESEncryptor
+ import expo.modules.securestore.encryptors.HybridAESEncryptor
+ import expo.modules.securestore.encryptors.KeyBasedEncryptor
+@@ -36,29 +36,29 @@ open class SecureStoreModule : Module() {
+ 
+     AsyncFunction("setValueWithKeyAsync") Coroutine { value: String?, key: String?, options: SecureStoreOptions ->
+       key ?: throw NullKeyException()
+-      return@Coroutine setItemImpl(key, value, options, false)
++      return@Coroutine setItemImpl(own(key, options), value, options, false)
+     }
+ 
+     AsyncFunction("getValueWithKeyAsync") Coroutine { key: String, options: SecureStoreOptions ->
+-      return@Coroutine getItemImpl(key, options)
++      return@Coroutine getItemImpl(own(key, options), options)
+     }
+ 
+     Function("setValueWithKeySync") { value: String?, key: String?, options: SecureStoreOptions ->
+       key ?: throw NullKeyException()
+       return@Function runBlocking {
+-        return@runBlocking setItemImpl(key, value, options, keyIsInvalidated = false)
++        return@runBlocking setItemImpl(own(key, options), value, options, keyIsInvalidated = false)
+       }
+     }
+ 
+     Function("getValueWithKeySync") { key: String, options: SecureStoreOptions ->
+       return@Function runBlocking {
+-        return@runBlocking getItemImpl(key, options)
++        return@runBlocking getItemImpl(own(key, options), options)
+       }
+     }
+ 
+     AsyncFunction("deleteValueWithKeyAsync") { key: String, options: SecureStoreOptions ->
+       try {
+-        deleteItemImpl(key, options)
++        deleteItemImpl(own(key, options), options)
+       } catch (e: CodedException) {
+         throw e
+       } catch (e: Exception) {
+@@ -85,23 +85,37 @@ open class SecureStoreModule : Module() {
+     }
+   }
+ 
+-  private suspend fun getItemImpl(key: String, options: SecureStoreOptions): String? {
++  /**
++   * Hatch patch: each app has its own part of the file. The prefix comes from Hatch, and a "/" ends it,
++   * which no app id has: "app/<id>/<name>" here, and "app/<id>/<keychain service>-<name>" for a value with one.
++   */
++  private class Key(val prefix: String, val name: String) {
++    override fun toString() = name
++    val stored get() = prefix + name
++  }
++
++  private fun own(name: String, options: SecureStoreOptions) = Key(
++    AppGuard.get().secretPrefix(reactContext, options.hatchApp, listOf("${options.keychainService}-$name", name)),
++    name
++  )
++
++  private suspend fun getItemImpl(key: Key, options: SecureStoreOptions): String? {
+     // We use a SecureStore-specific shared preferences file, which lets us do things like enumerate
+     // its entries or clear all of them
+     val prefs: SharedPreferences = getSharedPreferences()
+     val keychainAwareKey = createKeychainAwareKey(key, options.keychainService)
+     if (prefs.contains(keychainAwareKey)) {
+       return readJSONEncodedItem(key, prefs, options)
+-    } else if (prefs.contains(key)) { // For backwards-compatibility try to read using the old key format
++    } else if (prefs.contains(key.stored)) { // For backwards-compatibility try to read using the old key format
+       return readJSONEncodedItem(key, prefs, options)
+     }
+     return null
+   }
+ 
+-  private suspend fun readJSONEncodedItem(key: String, prefs: SharedPreferences, options: SecureStoreOptions): String? {
++  private suspend fun readJSONEncodedItem(key: Key, prefs: SharedPreferences, options: SecureStoreOptions): String? {
+     val keychainAwareKey = createKeychainAwareKey(key, options.keychainService)
+ 
+-    val legacyEncryptedItemString = prefs.getString(key, null)
++    val legacyEncryptedItemString = prefs.getString(key.stored, null)
+     val currentEncryptedItemString = prefs.getString(keychainAwareKey, null)
+     val encryptedItemString = currentEncryptedItemString ?: legacyEncryptedItemString
+ 
+@@ -122,11 +136,11 @@ open class SecureStoreModule : Module() {
+     val encryptedItem: JSONObject = try {
+       JSONObject(encryptedItemString)
+     } catch (e: JSONException) {
+-      throw DecryptException("Could not parse the encrypted JSON item in SecureStore: ${e.message}", key, options.keychainService, e)
++      throw DecryptException("Could not parse the encrypted JSON item in SecureStore: ${e.message}", key.name, options.keychainService, e)
+     }
+ 
+     val scheme = encryptedItem.optString(SCHEME_PROPERTY).takeIf { it.isNotEmpty() }
+-      ?: throw DecryptException("Could not find the encryption scheme used for key: $key", key, options.keychainService)
++      ?: throw DecryptException("Could not find the encryption scheme used for key: $key", key.name, options.keychainService)
+     val requireAuthentication = encryptedItem.optBoolean(AuthenticationHelper.REQUIRE_AUTHENTICATION_PROPERTY, false)
+     val usesKeystoreSuffix = encryptedItem.optBoolean(USES_KEYSTORE_SUFFIX_PROPERTY, false)
+ 
+@@ -142,15 +156,15 @@ open class SecureStoreModule : Module() {
+             deleteItemImpl(key, options)
+             return null
+           }
+-          return mAESEncryptor.decryptItem(key, encryptedItem, secretKeyEntry, options, authenticationHelper)
++          return mAESEncryptor.decryptItem(key.name, encryptedItem, secretKeyEntry, options, authenticationHelper)
+         }
+         HybridAESEncryptor.NAME -> {
+           val privateKeyEntry = getKeyEntryCompat(PrivateKeyEntry::class.java, hybridAESEncryptor, options, requireAuthentication, usesKeystoreSuffix)
+             ?: return null
+-          return hybridAESEncryptor.decryptItem(key, encryptedItem, privateKeyEntry, options, authenticationHelper)
++          return hybridAESEncryptor.decryptItem(key.name, encryptedItem, privateKeyEntry, options, authenticationHelper)
+         }
+         else -> {
+-          throw DecryptException("The item for key $key in SecureStore has an unknown encoding scheme $scheme", key, options.keychainService)
++          throw DecryptException("The item for key $key in SecureStore has an unknown encoding scheme $scheme", key.name, options.keychainService)
+         }
+       }
+     } catch (e: KeyPermanentlyInvalidatedException) {
+@@ -167,22 +181,22 @@ open class SecureStoreModule : Module() {
+       deleteItemImpl(key, options)
+       return null
+     } catch (e: GeneralSecurityException) {
+-      throw (DecryptException(e.message, key, options.keychainService, e))
++      throw (DecryptException(e.message, key.name, options.keychainService, e))
+     } catch (e: CodedException) {
+       throw e
+     } catch (e: Exception) {
+-      throw (DecryptException(e.message, key, options.keychainService, e))
++      throw (DecryptException(e.message, key.name, options.keychainService, e))
+     }
+   }
+ 
+-  private suspend fun setItemImpl(key: String, value: String?, options: SecureStoreOptions, keyIsInvalidated: Boolean) {
++  private suspend fun setItemImpl(key: Key, value: String?, options: SecureStoreOptions, keyIsInvalidated: Boolean) {
+     val keychainAwareKey = createKeychainAwareKey(key, options.keychainService)
+     val prefs: SharedPreferences = getSharedPreferences()
+ 
+     if (value == null) {
+       val success = prefs.edit().putString(keychainAwareKey, null).commit()
+       if (!success) {
+-        throw WriteException("Could not write a null value to SecureStore", key, options.keychainService)
++        throw WriteException("Could not write a null value to SecureStore", key.name, options.keychainService)
+       }
+       return
+     }
+@@ -211,21 +225,21 @@ open class SecureStoreModule : Module() {
+       saveEncryptedItem(encryptedItem, prefs, keychainAwareKey, options.requireAuthentication, options.keychainService)
+ 
+       // If a legacy value exists under this key we remove it to avoid unexpected errors in the future
+-      if (prefs.contains(key)) {
+-        prefs.edit().remove(key).apply()
++      if (prefs.contains(key.stored)) {
++        prefs.edit().remove(key.stored).apply()
+       }
+     } catch (e: KeyPermanentlyInvalidatedException) {
+       if (!keyIsInvalidated) {
+         Log.w(TAG, "Key has been invalidated, retrying with the key deleted")
+         return setItemImpl(key, value, options, true)
+       }
+-      throw EncryptException("Encryption Failed. The key $key has been permanently invalidated and cannot be reinitialized", key, options.keychainService, e)
++      throw EncryptException("Encryption Failed. The key $key has been permanently invalidated and cannot be reinitialized", key.name, options.keychainService, e)
+     } catch (e: GeneralSecurityException) {
+-      throw EncryptException(e.message, key, options.keychainService, e)
++      throw EncryptException(e.message, key.name, options.keychainService, e)
+     } catch (e: CodedException) {
+       throw e
+     } catch (e: Exception) {
+-      throw WriteException(e.message, key, options.keychainService, e)
++      throw WriteException(e.message, key.name, options.keychainService, e)
+     }
+   }
+ 
+@@ -245,16 +259,15 @@ open class SecureStoreModule : Module() {
+     return prefs.edit().putString(key, encryptedItemString).commit()
+   }
+ 
+-  private fun deleteItemImpl(key: String, options: SecureStoreOptions) {
++  private fun deleteItemImpl(key: Key, options: SecureStoreOptions) {
+     val success = removeItem(
+       getSharedPreferences(),
+-      PreferenceManager.getDefaultSharedPreferences(reactContext),
+-      key,
++      key.stored,
+       createKeychainAwareKey(key, options.keychainService)
+     )
+ 
+     if (!success) {
+-      throw DeleteException("Could not delete the item from SecureStore", key, options.keychainService)
++      throw DeleteException("Could not delete the item from SecureStore", key.name, options.keychainService)
+     }
+   }
+ 
+@@ -366,8 +379,8 @@ open class SecureStoreModule : Module() {
+    * Adds the keychain service as a prefix to the key in order to avoid conflicts in shared preferences
+    * when there are two identical keys but saved with different keychains.
+    */
+-  private fun createKeychainAwareKey(key: String, keychainService: String): String {
+-    return "$keychainService-$key"
++  private fun createKeychainAwareKey(key: Key, keychainService: String): String {
++    return "${key.prefix}$keychainService-${key.name}"
+   }
+ 
+   companion object {
+@@ -385,11 +398,9 @@ open class SecureStoreModule : Module() {
+ 
+ internal fun removeItem(
+   prefs: SharedPreferences,
+-  legacyPrefs: SharedPreferences,
+   key: String,
+   keychainAwareKey: String
+ ): Boolean {
+-  val removedFromPrefs = prefs.edit().remove(keychainAwareKey).remove(key).commit()
+-  val removedFromLegacyPrefs = legacyPrefs.edit().remove(key).commit()
+-  return removedFromPrefs && removedFromLegacyPrefs
++  // Hatch patch: not from the default preferences too, which are not this app's.
++  return prefs.edit().remove(keychainAwareKey).remove(key).commit()
+ }
+diff --git a/android/src/main/java/expo/modules/securestore/SecureStoreOptions.kt b/android/src/main/java/expo/modules/securestore/SecureStoreOptions.kt
+index 169973fb4c8242541bc91560a7142fd0f6522c55..d39122b2778a92bc40f6e6a37d592d76aac8d7d2 100644
+--- a/android/src/main/java/expo/modules/securestore/SecureStoreOptions.kt
++++ b/android/src/main/java/expo/modules/securestore/SecureStoreOptions.kt
+@@ -11,7 +11,9 @@ class SecureStoreOptions(
+   @Field var authenticationPrompt: String = " ",
+   @Field var keychainService: String = SecureStoreModule.DEFAULT_KEYSTORE_ALIAS,
+   @Field var requireAuthentication: Boolean = false,
+-  @Field var requireConfirmation: Boolean = true
++  @Field var requireConfirmation: Boolean = true,
++  // Hatch patch: which of the person's own apps asks. Hatch ignores it for apps from someone else.
++  @Field var hatchApp: String? = null
+ ) : Record, Serializable
+ 
+ internal data class AuthenticationPromptOptions(

@@ -19,7 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
  */
 class HatchDataModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val instanceId: String get() = Instances.idOf(appContext.reactContext)
   private val locked: Boolean get() = Instances.isLocked(instanceId)

@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
 @Suppress("DEPRECATION")
 class HatchBleModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val worker = Executors.newSingleThreadExecutor()
   private var advertiseCallback: AdvertiseCallback? = null

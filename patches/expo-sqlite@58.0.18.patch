@@ -1,0 +1,141 @@
+diff --git a/android/src/main/cpp/NativeDatabaseBinding.cpp b/android/src/main/cpp/NativeDatabaseBinding.cpp
+index 15320ee38f863e11314f2984c6c0d518460150f0..707c4df743e06762c10c6f527095efe1ab805ae6 100644
+--- a/android/src/main/cpp/NativeDatabaseBinding.cpp
++++ b/android/src/main/cpp/NativeDatabaseBinding.cpp
+@@ -5,10 +5,58 @@
+ 
+ #include "Exceptions.h"
+ 
++#include <string.h>
++
+ namespace jni = facebook::jni;
+ 
+ namespace expo {
+ 
++// Hatch patch: SQL of an app stays in the database file the app opened. The file itself is
++// checked in Kotlin; this stops the statements that name another one. Asked when a statement
++// is prepared, not when it runs.
++
++static inline int hatchAuthorize(void *, int action, const char *first,
++                                 const char *second, const char *, const char *) {
++  switch (action) {
++  case SQLITE_ATTACH:
++    // VACUUM attaches "" itself; VACUUM INTO attaches its target. No name at all: it
++    // was worked out while running, so nobody can say what it is.
++    return first != nullptr && (first[0] == '\0' || strcmp(first, ":memory:") == 0)
++               ? SQLITE_OK
++               : SQLITE_DENY;
++  case SQLITE_PRAGMA:
++    return first != nullptr &&
++                   (exsqlite3_stricmp(first, "temp_store_directory") == 0 ||
++                    exsqlite3_stricmp(first, "data_store_directory") == 0)
++               ? SQLITE_DENY
++               : SQLITE_OK;
++  case SQLITE_FUNCTION:
++    return second != nullptr && exsqlite3_stricmp(second, "load_extension") == 0
++               ? SQLITE_DENY
++               : SQLITE_OK;
++  default:
++    return SQLITE_OK;
++  }
++}
++
++static inline void hatchGuard(sqlite3 *db) {
++  exsqlite3_set_authorizer(db, hatchAuthorize, nullptr);
++}
++
++/** Loading bytes into a database attaches "main" again inside SQLite. No other thread's SQL gets in between. */
++static inline int hatchDeserialize(sqlite3 *db, const char *schema,
++                                   unsigned char *data, sqlite3_int64 size,
++                                   unsigned flags) {
++  exsqlite3_mutex *mutex = exsqlite3_db_mutex(db);
++  exsqlite3_mutex_enter(mutex);
++  exsqlite3_set_authorizer(db, nullptr, nullptr);
++  int ret = exsqlite3_deserialize(db, schema, data, size, size, flags);
++  hatchGuard(db);
++  exsqlite3_mutex_leave(mutex);
++  return ret;
++}
++// Hatch patch ends
++
+ // static
+ void NativeDatabaseBinding::registerNatives() {
+   registerHybrid({
+@@ -95,7 +143,11 @@ int NativeDatabaseBinding::sqlite3_load_extension(
+ }
+ 
+ int NativeDatabaseBinding::sqlite3_open(const std::string &dbPath) {
+-  return ::exsqlite3_open(dbPath.c_str(), &db);
++  int ret = ::exsqlite3_open(dbPath.c_str(), &db);
++  if (ret == SQLITE_OK) {
++    hatchGuard(db);
++  }
++  return ret;
+ }
+ 
+ int NativeDatabaseBinding::sqlite3_prepare_v2(
+@@ -140,9 +192,9 @@ int NativeDatabaseBinding::sqlite3_deserialize(
+   }
+   serializedData->getRegion(0, size, reinterpret_cast<signed char *>(buffer));
+   int flags = SQLITE_DESERIALIZE_RESIZEABLE | SQLITE_DESERIALIZE_FREEONCLOSE;
+-  return ::exsqlite3_deserialize(db, databaseName.c_str(),
+-                                 reinterpret_cast<unsigned char *>(buffer),
+-                                 size, size, flags);
++  return hatchDeserialize(db, databaseName.c_str(),
++                          reinterpret_cast<unsigned char *>(buffer), size,
++                          flags);
+ }
+ 
+ void NativeDatabaseBinding::sqlite3_update_hook(bool enabled) {
+diff --git a/android/src/main/java/expo/modules/sqlite/NativeDatabase.kt b/android/src/main/java/expo/modules/sqlite/NativeDatabase.kt
+index 9772139ed2052ce4b310f3d3666e995e37b82514..9d91ae1ed6c7c652e32ce6d20f623db0768d29eb 100644
+--- a/android/src/main/java/expo/modules/sqlite/NativeDatabase.kt
++++ b/android/src/main/java/expo/modules/sqlite/NativeDatabase.kt
+@@ -141,12 +141,7 @@ internal class NativeDatabase @JS constructor(
+   }
+ 
+   @Throws(AccessClosedResourceException::class, SQLiteErrorException::class)
+-  private fun loadExtension(libPath: String, entryPoint: String?) {
+-    connection.maybeThrowForClosed()
+-    connection.ref.sqlite3_enable_load_extension(1)
+-    val ret = connection.ref.sqlite3_load_extension(libPath, entryPoint ?: "")
+-    if (ret != NativeDatabaseBinding.SQLITE_OK) {
+-      throw SQLiteErrorException(connection.ref.convertSqlLiteErrorToString())
+-    }
+-  }
++  private fun loadExtension(libPath: String, entryPoint: String?): Unit =
++    // Hatch patch: an extension is native code, and it would run as Hatch itself.
++    throw SQLiteErrorException("SQLite extensions are not available in Hatch: $libPath")
+ }
+diff --git a/android/src/main/java/expo/modules/sqlite/SQLiteModule.kt b/android/src/main/java/expo/modules/sqlite/SQLiteModule.kt
+index 249241b4ea04f8c799e7168148412b1490ea8d25..03834a0bce6224754bd620b3663c5ebce1491670 100644
+--- a/android/src/main/java/expo/modules/sqlite/SQLiteModule.kt
++++ b/android/src/main/java/expo/modules/sqlite/SQLiteModule.kt
+@@ -4,6 +4,7 @@ package expo.modules.sqlite
+ 
+ import androidx.core.net.toFile
+ import androidx.core.net.toUri
++import expo.modules.kotlin.services.AppGuard
+ import io.github.expo.modules.v2.Constant
+ import io.github.expo.modules.v2.Event
+ import io.github.expo.modules.v2.ExpoModule
+@@ -89,6 +90,9 @@ class SQLiteModule : Module() {
+       if (dbFile.exists() && !forceOverwrite) {
+         return@io
+       }
++      if (AppGuard.refuses(androidContext, assetDatabasePath)) {
++        throw OpenDatabaseException(assetDatabasePath)
++      }
+       val assetFile = assetDatabasePath.toUri().toFile()
+       if (!assetFile.isFile) {
+         throw OpenDatabaseException(assetDatabasePath)
+@@ -183,7 +187,8 @@ class SQLiteModule : Module() {
+     try {
+       val parsedPath =
+         databasePath.toUri().path ?: throw IOException("Couldn't parse Uri - $databasePath")
+-      val path = File(parsedPath)
++      // Hatch patch: only the app's own databases, before a folder is made or a file opened.
++      val path = File(AppGuard.get().database(androidContext, parsedPath))
+       val parentPath =
+         path.parentFile ?: throw IOException("Parent directory is null for path '$path'.")
+       ensureDirExists(parentPath)

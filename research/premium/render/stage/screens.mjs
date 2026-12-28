@@ -31,6 +31,8 @@ const DOWN = { phase: 'downloading', progress: { bytes: 48.2e6, total: 141541527
 const typeWish = async (p) => { await press(p, 'Hold to talk or tap to type'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
 const SCENES = {
   home: {},
+  'bar-knob': { do: async (p) => { await ask(p, 'Hide the names under the icons'); await say(p, { type: 'started', appId: 'home', name: 'Home', isNew: false, summary: 'Checking it works…', style: 'dispatch' }); await say(p, { type: 'done', appId: 'home', commit: 'abc1234', line: 'Names under icons: off' }); await wait(400); } },
+  'bar-knob-large-text': { font: 1.3, do: async (p) => { await ask(p, 'Hide the names under the icons'); await say(p, { type: 'started', appId: 'home', name: 'Home', isNew: false, summary: 'Checking it works…', style: 'dispatch' }); await say(p, { type: 'done', appId: 'home', commit: 'abc1234', line: 'Names under icons: off' }); await wait(400); } },
   'home-pale': { wall: 'pale', paleWall: true },
   'home-first-run': { layout: null, minis: ['swapshop', 'automations'] },
   'home-large-text': { font: 1.3 },
@@ -120,6 +122,27 @@ const SCENES = {
   'icon-menu': { do: async (p) => { await p.mouse.move(46, 420); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
   'settings': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); await press(p, 'Home settings'); await wait(400); } },
   'settings-mid': { do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 760 }); await wait(400); } },
+  // Backup, in home settings and from the first screen of first run.
+  ...Object.fromEntries(Object.entries({
+    off: {}, place: { then: ['Turn on backup'] }, code: { then: ['Turn on backup', 'A folder'] },
+    on: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10) } },
+    failed: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'NO_PLACE' } },
+    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime() } },
+  }).flatMap(([n, { then = [], ...o }]) => [1, 1.3].map((font) => [`backup-${n}${font > 1 ? '-large' : ''}`, { font, ...o, do: async (p) => {
+    await SCENES.settings.do(p);
+    const show = () => p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() === 'Backup').pop()?.scrollIntoView({ block: 'start' }));
+    await show();
+    for (const l of then) { await press(p, l); await show(); await wait(400); }
+    await wait(300);
+  } }]))),
+  ...Object.fromEntries(Object.entries({
+    pick: { then: [] }, code: { then: ['A folder'] }, wrong: { then: ['A folder', 'type', 'Next'], back: { error: 'TYPO' } }, sure: { then: ['A folder', 'type', 'Next'] },
+    replace: { then: ['A folder', 'type', 'Next'], back: { here: 3 } }, working: { then: ['A folder', 'type', 'Next', 'Restore'] },
+    phones: { then: ['A folder'], back: { sets: [{ set: 'a', phone: 'Pixel 8', at: Date.now() }, { set: 'b', phone: 'Galaxy Tab', at: new Date(2026, 9, 2, 3, 10).getTime() }] } },
+  }).flatMap(([n, { then, ...o }]) => [1, 1.3].map((font) => [`restore-${n}${font > 1 ? '-large' : ''}`, { view: 'first', loggedIn: false, font, ...o, do: async (p) => {
+    await press(p, 'Restore'); await wait(700);
+    for (const l of then) { if (l === 'type') { await p.focus('input, textarea'); await p.keyboard.type('K7QM-2XRT-9FHD-4WVB-P3NE'); } else await press(p, l); await wait(400); }
+  } }]))),
   'settings-end': { engine: { engine: 'termux', fellBack: true, fallback: 'proot: Permission denied' }, hiddenApps: true, do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 4000 }); await wait(400); } },
   'settings-large': { font: 1.3, do: (p) => SCENES.settings.do(p) },
   'changes': { do: async (p) => { await p.evaluate(() => window.__bus('bar:sheet', { appId: null, mode: 'recent' })); await wait(700); } },

@@ -27,5 +27,9 @@ for (const p of [...new Set(turns.flatMap((l) => Object.keys(l.phases)))]) {
   console.log(`| ${p} | ${xs.length} | ${at(xs, 0.5)} | ${at(xs, 0.9)} | ${((100 * xs.reduce((a, b) => a + b, 0)) / total).toFixed(1)}% |`);
 }
 const waits = lines.filter((l) => l.kind === 'shown').map((l) => l.waitedMs);
+const early = turns.flatMap((l) => (l.shown ? [l.shown] : []));
+if (early.length) console.log(`| on screen after | ${early.length} | ${at(early, 0.5)} | ${at(early, 0.9)} | |`);
 if (turns.length) console.log(`| total | ${turns.length} | ${at(turns.map((l) => l.ms), 0.5)} | ${at(turns.map((l) => l.ms), 0.9)} | 100% |`);
 if (waits.length) console.log(`\n${waits.length} builds waited for a calm moment: median ${at(waits, 0.5)} ms, p90 ${at(waits, 0.9)} ms`);
+const knobs = lines.filter((l) => l.kind === 'knob' && l.outcome === 'done').map((l) => l.ms);
+if (knobs.length) console.log(`\n${knobs.length} knobs turned without Claude: median ${at(knobs, 0.5)} ms, p90 ${at(knobs, 0.9)} ms`);
