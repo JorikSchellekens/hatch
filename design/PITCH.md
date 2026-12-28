@@ -25,16 +25,13 @@ The full version, for a voice-over or the website. About 30 seconds read aloud.
 > while you watch. Anything can be undone. Even the home screen is yours to
 > reshape. Let's make your first one.
 
-The first onboarding screen uses the short form (see `COPY.md`, `onboarding.hello`):
-
-> **Say what you need. Get an app.**
-> Hatch is your home screen, plus any app you can describe.
+The first screen asks instead of telling (`COPY.md`, `start.wish`): **What do you want on your phone?**
 
 ## Example prompts
 
 Owner 2026-12-08: no toys. Examples come from design/EXAMPLES.md (things people pay
-for, rebuilding Hatch itself, rules that matter, apps with friends). The finale of the
-tour shows three, and the chip text is exactly what gets sent:
+for, rebuilding Hatch itself, rules that matter, apps with friends). The first
+screen has its own three (app/src/onboarding/ideas.ts). The empty bar's ideas:
 
 | Kind | Chip |
 |---|---|

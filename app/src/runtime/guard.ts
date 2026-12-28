@@ -11,12 +11,16 @@
 // A caught error goes to crashApp (friendly crash screen) and is not
 // rethrown, so it never reaches RN's fatal handler.
 import { crashApp } from './errors';
-import { isOpening, onRelease, timerEnded, timerStarted } from './resources';
+import { isOpening, onRelease, timerEnded, timerStarted, type OnRelease } from './resources';
 
 type Fn = (...args: any[]) => any;
 
-export function makeGuards(appId: string, log: (level: string, args: unknown[]) => void) {
+/** `release`: code run with no screen (an action), where everything ends with the run and errors go to the log. */
+export function makeGuards(appId: string, log: (level: string, args: unknown[]) => void, release?: OnRelease) {
   const cache = new WeakMap<Fn, Fn>();
+  // A run that is over: what it still had queued does nothing.
+  let released = false;
+  release?.(() => { released = true; });
 
   const onAsyncError = (e: unknown) => log('error', ['Error in an async handler:', e]);
 
@@ -29,6 +33,7 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
     const hit = cache.get(fn);
     if (hit) return hit as T;
     const wrapped = function (this: unknown, ...args: unknown[]) {
+      if (released) return;
       try {
         const r = fn.apply(this, args);
         // A rejected promise from an async handler is logged (so auto-fix can
@@ -38,7 +43,8 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
         }
         return r;
       } catch (e) {
-        crashApp(appId, e);
+        if (release) onAsyncError(e);
+        else crashApp(appId, e);
         return undefined;
       }
     } as unknown as T;
@@ -63,37 +69,46 @@ export function makeGuards(appId: string, log: (level: string, args: unknown[]) 
     return out ?? props;
   }
 
-  // A timer started by a module (not by a component) ends with that code.
-  const ends = <T>(id: T, clear: (id: T) => void): T => {
-    if (isOpening()) onRelease(appId, () => clear(id));
-    return id;
+  // With no screen, every timer ends with the run (`release`). On a screen a timer started by a
+  // module (not by a component) ends with that code, and all are counted while they run: an app
+  // with a timer is never put away (putAway.ts).
+  const kind = (cancel: (id: any) => void) => {
+    const forget = new Map<unknown, () => void>();
+    const ended = (id: unknown) => {
+      if (!release) timerEnded(appId, id);
+      forget.get(id)?.();
+      forget.delete(id);
+    };
+    const clear = (id?: any) => {
+      ended(id);
+      cancel(id);
+    };
+    const started = (id: any) => {
+      if (!release) timerStarted(appId, id);
+      if (release) forget.set(id, release(() => clear(id)));
+      else if (isOpening()) forget.set(id, onRelease(appId, () => clear(id)));
+      return id;
+    };
+    const once = (start: (fn: Fn) => unknown, fn: Fn) => {
+      const g = typeof fn === 'function' ? guard(fn) : fn;
+      const id = start((...a: unknown[]) => {
+        ended(id);
+        return typeof g === 'function' ? g(...a) : undefined;
+      });
+      return started(id);
+    };
+    return { started, once, clear };
   };
-  // Counted while they run: an app with a timer is never put away (putAway.ts).
-  const once = (start: (fn: Fn) => unknown, fn: Fn) => {
-    const g = typeof fn === 'function' ? guard(fn) : fn;
-    const id = start((...a: unknown[]) => {
-      timerEnded(appId, id);
-      return typeof g === 'function' ? g(...a) : undefined;
-    });
-    timerStarted(appId, id);
-    return id as any;
-  };
-  const clear = (real: (id: any) => void) => (id?: any) => {
-    timerEnded(appId, id);
-    real(id);
-  };
-  const clears = { timeout: clear(clearTimeout), interval: clear(clearInterval), frame: clear((id) => cancelAnimationFrame(id)) };
+  const timeout = kind(clearTimeout);
+  const interval = kind(clearInterval);
+  const frame = kind((id) => cancelAnimationFrame(id));
   const timers = {
-    setTimeout: (fn: Fn, ms?: number, ...a: unknown[]) => ends(once((f) => setTimeout(f, ms, ...a), fn), clears.timeout),
-    setInterval: (fn: Fn, ms?: number, ...a: unknown[]) => {
-      const id = setInterval(typeof fn === 'function' ? guard(fn) : fn, ms, ...a);
-      timerStarted(appId, id);
-      return ends(id, clears.interval);
-    },
-    requestAnimationFrame: (fn: Fn) => once((f) => requestAnimationFrame(f as FrameRequestCallback), fn),
-    clearTimeout: clears.timeout,
-    clearInterval: clears.interval,
-    cancelAnimationFrame: clears.frame,
+    setTimeout: (fn: Fn, ms?: number, ...a: unknown[]) => timeout.once((f) => setTimeout(f, ms, ...a), fn),
+    setInterval: (fn: Fn, ms?: number, ...a: unknown[]) => interval.started(setInterval(typeof fn === 'function' ? guard(fn) : fn, ms, ...a)),
+    requestAnimationFrame: (fn: Fn) => frame.once((f) => requestAnimationFrame(f as FrameRequestCallback), fn),
+    clearTimeout: timeout.clear,
+    clearInterval: interval.clear,
+    cancelAnimationFrame: frame.clear,
     setImmediate: (fn: Fn, ...a: unknown[]) => (globalThis as any).setImmediate(guard(fn), ...a),
     queueMicrotask: (fn: () => void) => queueMicrotask(guard(fn)),
   };

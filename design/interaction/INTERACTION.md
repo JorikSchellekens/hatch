@@ -413,17 +413,9 @@ All of these are the same pill. Only the fill, the icon and the wave's texture c
 | **Safe mode** | DESIGN 6 banner card over the built-in fallback home. The bar is the same. | The fallback appears instantly, with no animation, because something broke. | none |
 | **Home options** (hold 3 s on home) | M3 dialog: "Undo last change", "Fix it", "Reset home", "Close". | At 1.5 s of a silent hold on home, the pill content reads "Keep holding for home options". At 3 s, the dialog opens. | `safeMode` at 3 s |
 
-### 4.13 Onboarding finale (SPEC §5 screen 8)
+### 4.13 The first app
 
-- The hero wave (160 dp, centred) and the chips are on screen. Tapping a chip:
-  the chip fills `primary` for 150 ms. Then the hero wave **shrinks into the bar**: its
-  height and amplitude move to the pill's size on `spatial`, and its centre line moves
-  to the pill's lower edge. The chip's words become the heard line, then the first status.
-- There is no home grid yet, so the drop has nowhere to land. The app **grows out of
-  the bar** instead: a clip reveal from the pill's bounds, 500 ms, `emphasized`, on the
-  first good version. Then the rest is the same as §4.8 steps 5 and 6.
-- When the person later reaches home, the icon is already in the first free cell
-  (no flight).
+Home is there before the first app is done (SPEC 5), so it is made like any other: §4.8.
 
 ---
 
@@ -622,8 +614,7 @@ Apply these after the current bar work lands. Section numbers are DESIGN.md's.
 15. **New section "Version wash and afterglow":** §3.6 of this page. Tokens:
     `reveal = { wash: { height: 220, dur: 700 }, glow: { delay: 320, dur: 1600,
     max: 3, stroke: 2, halo: 4 } }`.
-16. **9 Onboarding look:** the finale shrinks the hero wave into the bar and grows the
-    first app out of the bar (§4.13).
+16. **9:** the first minute has no finale of its own (§4.13).
 17. **COPY.md:** add the keys in §7.
 
 ## 10. Needs an owner decision

@@ -1,5 +1,5 @@
 // Stage stand-in for expo-secure-store (its web build has none): kept for one page, seeded by the scene.
-const kept = globalThis.__SCENE?.whatsNew ? { 'hatch.onboarded.v1': '1' } : {};
+const kept = { ...globalThis.__SCENE?.kept };
 export const getItem = (k) => kept[k] ?? null;
 export const setItem = (k, v) => { kept[k] = v; };
 export const getItemAsync = async (k) => getItem(k);

@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hatchEngine, restartV2 } from './hatchEngine';
 import type { AllowItem } from '../bar/allow';
+import type { ActionContext } from '../runtime/actions';
 
 export type BarPhase = 'idle' | 'working' | 'done' | 'needs' | 'error' | 'choosing';
 
@@ -226,7 +227,8 @@ export function onVisibleChange(l: () => void): () => void {
 export type ActionRunner = (
   appId: string,
   action: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  context?: ActionContext,
 ) => Promise<{ ok: boolean; text?: string; error?: string; undo?: (() => void | Promise<void>) | null; ms: number }>;
 let actionRunner: ActionRunner | null = null;
 export function setActionRunner(fn: ActionRunner | null) {
@@ -250,7 +252,7 @@ async function runActionTurn(requestId: string, m: { appId: string; name?: strin
 
 /** hatchd's runAction (automations): no turn and no bar, just the result back. */
 async function runActionHeadless(m: { requestId: string; appId: string; action: string; params?: Record<string, unknown> }) {
-  const r = actionRunner ? await actionRunner(m.appId, m.action, m.params ?? {}) : { ok: false, error: 'failed', ms: 0 };
+  const r = actionRunner ? await actionRunner(m.appId, m.action, m.params ?? {}, { via: 'rule' }) : { ok: false, error: 'failed', ms: 0 };
   send({ type: 'actionResult', requestId: m.requestId, appId: m.appId, action: m.action, ok: r.ok, text: r.ok ? r.text : undefined, error: r.ok ? undefined : r.error, ms: r.ms });
 }
 
@@ -768,6 +770,12 @@ export function ask(text: string, from: string | null, pick?: 'new', target?: Po
   addTurn(localTurn(requestId, text, from));
   send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined });
   return requestId;
+}
+
+/** Something said before Claude could take it (onboarding/wishKeeper.ts), under the id it was kept with. */
+export function askKept(requestId: string, text: string, isNew: boolean) {
+  if (!state.turns.some((t) => t.requestId === requestId)) addTurn(localTurn(requestId, text, null));
+  send({ type: 'prompt', appId: null, text, pick: isNew ? 'new' : undefined, requestId });
 }
 
 /** The person's answer to a question a running turn asked (Turn.choose). */

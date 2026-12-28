@@ -35,6 +35,8 @@ object GroupsEngine {
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
   /** Calls that wait on other phones: up to 3 minutes. */
   private val LONG_CALLS = setOf("join", "joinDevice", "fileGet", "shareFetch", "shareFollowGet", "catchUp")
+  /** Writes every record and new file out for a backup (Backup.kt): as long as the phone needs. */
+  private const val EXPORT_MS = 30 * 60_000L
 
   private val main = Handler(Looper.getMainLooper())
   private var proc: BareHost.Proc? = null
@@ -130,7 +132,7 @@ object GroupsEngine {
     val reply = try {
       if (method == "filePut") file = fileOf(context, msg)
       p.sendJson(msg)
-      withTimeout(if (method in LONG_CALLS) 180_000 else 60_000) { d.await() }
+      withTimeout(if (method == "exportData") EXPORT_MS else if (method in LONG_CALLS) 180_000L else 60_000L) { d.await() }
     } catch (e: BareHost.TooBigException) {
       throw GroupsException("TOO_BIG", "That is too big to save at once")
     } finally {
@@ -176,6 +178,12 @@ object GroupsEngine {
   }
 
   class GroupsException(val code: String, message: String) : Exception(message)
+
+  /** Hatch is about to start again (Backup.kt). */
+  @Synchronized
+  fun stop() {
+    proc?.stop()
+  }
 
   private fun tellFront(front: Boolean) {
     val p = proc ?: return

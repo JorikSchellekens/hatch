@@ -47,6 +47,7 @@ class PrivateFiles(dataDir: File, filesDir: File, cacheDir: File, sdcard: File) 
     val parts = p.removePrefix("$root/").split('/')
     if (parts[0] == "apps" && parts.getOrNull(1) == ".git") return true
     if (parts[0] == "apps" && parts.getOrNull(2) == ".hatch") return write || parts.getOrNull(3) !in SEEN
+    if (parts[0] in RESTORE) return true
     return write && parts[0] != "apps"
   }
 
@@ -59,6 +60,8 @@ class PrivateFiles(dataDir: File, filesDir: File, cacheDir: File, sdcard: File) 
     val IN_FILES = setOf("hatch", "hatchd-token", "hatchd-token.tmp", "nightly.json", "engine", "home", "update")
     /** Work on its way through the cache: the engine's, and apps being packed or unpacked. */
     val IN_CACHE = setOf("engine-tmp", "bare-tmp", "hatch-incoming", "share-out")
+    /** Every app's folder again, on its way in from a backup or kept from before one (packages/bare/src/backup/restore.js). */
+    private val RESTORE = setOf(".restore", ".before-restore")
     /** Pictures Hatch makes for apps to show. */
     private val SEEN = setOf("icon.png", "snaps", "selftest")
     private val OTHER_DATA = listOf("/data/data", "/data/user", "/data/user_de", "/data_mirror")

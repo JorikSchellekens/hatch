@@ -119,7 +119,7 @@ cd android && ./gradlew assembleRelease
 CI does the same on every push to `main` (`.github/workflows/build.yml`) and
 publishes `hatch.apk` to the rolling `latest` release.
 
-Repo layout: `app/` (shell, bar, loader, onboarding), `modules/` (Kotlin:
+Repo layout: `app/` (shell, bar, loader, first run), `modules/` (Kotlin:
 launcher, runtime, grants, engine, voice, phone data), `packages/kit`
 (`@hatch/kit`), `hatchd/` (the engine), `apps-default/` (home and the
 built-in apps), `examples/`, `sdk/` (types and the instructions Claude gets for

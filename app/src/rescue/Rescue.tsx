@@ -15,7 +15,7 @@ import HatchUpdate from '../../../modules/hatch-engine/update';
 import { S } from '../strings';
 import * as rescue from './actions';
 import { updateRow, type UpdateStatus } from './update';
-import { showTour } from '../onboarding/tour';
+import { openSetup } from '../onboarding/open';
 import { O } from '../onboarding/strings';
 import ScreenStatusBar from '../ui/ScreenStatusBar';
 
@@ -189,11 +189,11 @@ function RescueScreen() {
         {!tile ? <Option title={S.rescueAddTile} line={tileHint ? S.rescueAddTileHint : S.rescueAddTileKeeps} onPress={addTile} /> : null}
 
         <Option
-          title={O.showTour}
-          line={O.showTourLine}
+          title={O.setupTitle}
+          line={O.setupLine}
           disabled={busy}
           onPress={() => {
-            if (showTour()) close();
+            if (openSetup()) close();
           }}
         />
 

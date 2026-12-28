@@ -2,7 +2,7 @@
 
 Owner, 2026-12-08: "The examples on the website are not that inspiring. It just seems like
 toy bullshit. The same with the standard apps that get shipped with the phone." This file
-decides which examples Hatch shows (site, tour, empty bar) and why. Copy in the product and
+decides which examples Hatch shows (site, empty bar) and why; the first minute has its own (app/src/onboarding/ideas.ts). Copy in the product and
 on the site takes its examples from here.
 
 ## The test an example must pass
@@ -96,20 +96,20 @@ into Hatch (an app can fetch a free forecast itself).
 
 All of these sync when members are online (no server keeps a copy); copy says so plainly.
 
-## The picks (site, tour, empty bar)
+## The picks (site, empty bar)
 
 Biased to "today", and to range: money, personal, only-on-the-phone, social, and Hatch itself.
 
 1. **Life stats home** (rebuild Hatch): the strongest picture of "change anything". Site
    before/after.
 2. **Text-only home** (rebuild Hatch): the other launcher, by asking. Site, animated.
-3. **Budget from the bank's notifications** (money, only on the phone). Site hero; tour.
-4. **Habits with streaks on home** (money). Tour first-app idea; site.
-5. **Workouts, "same again" from the bar** (money, actions). Site actions scene; tour.
+3. **Budget from the bank's notifications** (money, only on the phone). Site hero.
+4. **Habits with streaks on home** (money). Site.
+5. **Workouts, "same again" from the bar** (money, actions). Site actions scene.
 6. **Cycle tracker, nothing leaves the phone** (personal, private). Site.
 7. **Pills with a Taken button** (personal, rules). Site.
-8. **Uber 2 minutes away -> get-up song** (rules, the owner's own). Site and tour.
-9. **Spent over £150 this week -> nudge** (rules + money). Site and tour.
+8. **Uber 2 minutes away -> get-up song** (rules, the owner's own). Site.
+9. **Spent over £150 this week -> nudge** (rules + money). Site.
 10. **Meeting starts -> silence** (rules). Site.
 11. **Chores rota / trip costs / 5-a-side** (social, no server). Site.
 12. **Every app as an old terminal** (look of everything). Site chip.

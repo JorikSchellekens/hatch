@@ -38,6 +38,7 @@ class JoinActivity : Activity() {
       finish()
       return
     }
+    if (Share.folderFirst(this, link)) return
     scope.launch {
       val peek = try {
         JSONObject(GroupsEngine.call(this@JoinActivity, "peek", JSONArray().put(link), null))

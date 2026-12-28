@@ -10,6 +10,7 @@ import { AppState } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import * as engine from '../engine/client';
 import type { EngineStatus, HatchEngineApi } from '../engine/types';
+import { retriesItself } from './flow';
 import { hatchEngine as v2 } from '../engine/hatchEngine';
 
 function v2Status(): EngineStatus | null {
@@ -134,4 +135,21 @@ export function useEngineStatus(): EngineStatus {
 /** True when the Termux setup screens (EngineSetup) are the way forward. */
 export function needsTermux(s: EngineStatus): boolean {
   return s.engine === 'termux' && s.phase === 'failed' && s.reason === 'needsTermux';
+}
+
+/** How often a download that broke off is tried again while somebody waits. */
+const RETRY_MS = 5000;
+
+/** The engine's status, without the flicker of each new try: a failure stays until something moves again. */
+export function useSteadyStatus(): EngineStatus {
+  const now = useEngineStatus();
+  const last = React.useRef(now);
+  if (!(last.current.phase === 'failed' && now.engine === last.current.engine && (now.phase === 'preparing' || now.phase === 'idle'))) last.current = now;
+  const again = retriesItself(now);
+  React.useEffect(() => {
+    if (!again) return;
+    const id = setInterval(() => AppState.currentState === 'active' && void hatchEngine.retry(), RETRY_MS);
+    return () => clearInterval(id);
+  }, [again]);
+  return last.current;
 }

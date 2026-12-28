@@ -2,6 +2,7 @@ package dev.hatch.engine
 
 import android.app.Application
 import android.content.Context
+import dev.hatch.runtime.Backup
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
 
@@ -16,6 +17,7 @@ class HatchEnginePackage : Package {
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         if (Application.getProcessName() != application.packageName) return
+        Backup.finishRestore(application) // before anything opens a file it moves; whichever package starts first
         Rules.init(application)
         // Self-update (SPEC 10): note a new version, schedule the check, watch for screen off.
         SelfUpdate.init(application)

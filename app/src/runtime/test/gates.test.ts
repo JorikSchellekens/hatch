@@ -92,6 +92,30 @@ describe('the native side', () => {
     expect([...new Set(used)].filter((n) => !closed.has(n))).toEqual([]);
   });
 
+  test('a backup never takes one of Hatch\'s private files for an app\'s, and a restore\'s folders are private', () => {
+    const src = read(`${runtime}/PrivateFiles.kt`);
+    const names = (s: string) => [...s.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]).sort();
+    const closed = names(src.match(/IN_FILES = setOf\(([^)]*)\)/)?.[1] ?? '');
+    expect(closed.length).toBeGreaterThan(3);
+    expect(names(read('packages/bare/src/backup/sources.js').match(/HATCH_NAMES = \[([^\]]*)\]/)?.[1] ?? '')).toEqual(closed);
+    const restore = read('packages/bare/src/backup/restore.js');
+    for (const n of names(src.match(/RESTORE = setOf\(([^)]*)\)/)?.[1] ?? '')) expect(restore).toContain(`hatch: '${n}'`);
+    expect(src).toContain('if (parts[0] in RESTORE) return true');
+  });
+
+  test('backup and restore are for Hatch only, and a restore is finished before anything opens a file', () => {
+    const src = read(`${runtime}/HatchBackupModule.kt`);
+    const calls = [...src.matchAll(/^    (?:Async)?Function\("(\w+)"\)(.*(?:\n      .*)?)/gm)];
+    expect(calls.length).toBeGreaterThan(8);
+    expect(calls.filter((m) => !/hatchOnly\(\)|plain \{/.test(m[2])).map((m) => m[1])).toEqual([]);
+    for (const [f, next] of [[`${runtime}/HatchRuntimePackage.kt`, 'Foreground'], ['modules/hatch-engine/android/src/main/java/dev/hatch/engine/HatchEnginePackage.kt', 'Rules.init']]) {
+      const s = read(f);
+      const at = s.indexOf('Backup.finishRestore(application)');
+      expect(at).toBeGreaterThan(0);
+      expect(s.indexOf(next, s.indexOf('override fun onCreate(application'))).toBeGreaterThan(at);
+    }
+  });
+
   test("Expo's one file check asks Hatch, and allows nothing before Hatch has answered", () => {
     const src = read('node_modules/expo-modules-core/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt');
     expect(src).toContain('val guard = guard ?: return EnumSet.noneOf(Permission::class.java)');

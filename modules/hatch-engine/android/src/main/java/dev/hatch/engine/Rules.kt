@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -34,9 +33,14 @@ import dev.hatch.runtime.HatchPaths
 import dev.hatch.runtime.Instances
 import dev.hatch.runtime.Journal
 import dev.hatch.runtime.ReceivedApps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -68,16 +72,21 @@ import java.util.concurrent.atomic.AtomicInteger
  * last runs, what the watchers saw), rules/places.json, rules/runs.jsonl.
  *
  * Watchers (RuleWatchers.kt) arm only what the enabled rules and the live
- * subscriptions need. A fire runs in RuleWorker (expedited WorkManager);
+ * subscriptions need. The alarm service runs timed rules, and RuleWorker
+ * (expedited WorkManager) runs other rules;
  * states, notify, write, open and the phone steps are Kotlin; only `action`
  * steps start React (the headless task "HatchAutomation").
  */
 object Rules {
   internal const val TAG = "HatchRules"
   internal const val CHANNEL = "automations"
+  /** Silent: it only says that something runs. */
+  private const val RUNNING_CHANNEL = "automationsRunning"
   /** Time-like triggers: one alarm covers them all. */
   internal val TIMED = setOf("time", "once", "interval", "sun", "calendar")
-  /** A missed time (phone off, process frozen) still runs up to this late. */
+  /** Set to a time of day: "Do Not Disturb at 22:00" must not come on at noon. Intervals and one-offs run whenever they can. */
+  private val CLOCK = setOf("time", "sun", "calendar")
+  /** A missed time of day (phone off) still runs up to this late. */
   private const val LATE_LIMIT_MS = 30 * 60 * 1000L
   private const val ACTION_WAIT_MS = 12_000L
   private const val REACT_START_MS = 30_000L
@@ -94,6 +103,7 @@ object Rules {
   /** Runs in progress: data written meanwhile starts no data rule (no loops). */
   internal val running = AtomicInteger(0)
   private val results = ConcurrentHashMap<String, CompletableDeferred<String>>()
+  private val dueLock = Mutex()
 
   // ---- files -------------------------------------------------------------------
 
@@ -177,17 +187,21 @@ object Rules {
   }
 
   internal fun enabled(ctx: Context): List<JSONObject> {
-    val ov = state(ctx).optJSONObject("overrides") ?: JSONObject()
-    return all(ctx).filter { isOn(it, ov) }
+    val overrides = state(ctx).optJSONObject("overrides") ?: JSONObject()
+    return all(ctx).filter { isOn(it, overrides) }
   }
 
   /** The switch, from the Automations app or "Stop this" on a notification. */
+  @Synchronized
   fun setOn(ctx: Context, key: String, on: Boolean) {
+    val rule = find(ctx, key)
+    if (rule != null && isOn(rule, state(ctx).optJSONObject("overrides") ?: JSONObject()) == on) return
     updateState(ctx) { s -> obj(s, "overrides").put(key, JSONObject().put("on", on).put("t", System.currentTimeMillis())) }
     sync(ctx)
   }
 
   /** An app's own rules from its code (hatch.automations.set): replaces them all. Validated by the host (core.mjs). */
+  @Synchronized
   fun setRuntime(ctx: Context, app: String, rules: JSONArray) {
     val f = File(runtimeDir(ctx), "$app.json")
     if (rules.length() == 0) f.delete() else writeJson(f, JSONObject().put("rules", rules).put("t", System.currentTimeMillis()))
@@ -269,7 +283,7 @@ object Rules {
   /** Re-arms everything: the alarm and every watcher the enabled rules and live subscriptions need. Idempotent. */
   @Synchronized
   fun sync(ctx: Context) {
-    val list = enabled(ctx)
+    val list = scheduledRules(ctx)
     cache = list
     // The notification log runs only while a rule reads it, or an app reads some app's history.
     NotificationLog.all = list.any { usesLog(it) }
@@ -314,7 +328,7 @@ object Rules {
       }
       "interval" -> {
         val minutes = t.optLong("minutes", 0L)
-        if (minutes < 15) null else maxOf(after, System.currentTimeMillis() - minutes * 60_000L) + minutes * 60_000L
+        if (minutes !in 15L..10_080L) null else after + minutes * 60_000L
       }
       "sun" -> {
         val where = RuleWatchers.where(ctx) ?: return null
@@ -325,28 +339,113 @@ object Rules {
     }
   }
 
-  internal fun lastRun(ctx: Context, key: String) = state(ctx).optJSONObject("last")?.optLong(key, 0L) ?: 0L
-
-  private fun setLastRun(ctx: Context, key: String, t: Long) = updateState(ctx) { s -> obj(s, "last").put(key, t) }
-
-  /** The alarm rang (or the process came back): run what is due, then re-arm. */
-  suspend fun runDue(ctx: Context, woke: Long) {
+  /**
+   * The rules that are on, each timed one with its cursor saved ("schedules": it counts from `after`), before
+   * its first run too. An app that sets the same rule on every open moves nothing; a new or changed trigger
+   * counts from now, so a one-off already in the past stays quiet.
+   */
+  @Synchronized
+  private fun scheduledRules(ctx: Context): List<JSONObject> {
+    val rules = all(ctx)
+    val state = state(ctx)
+    val overrides = obj(state, "overrides")
+    val schedules = obj(state, "schedules")
+    val before = schedules.toString()
     val now = System.currentTimeMillis()
-    for (r in enabled(ctx).filter { typeOf(it) in TIMED }) {
-      val key = keyOf(r)
-      val last = lastRun(ctx, key).takeIf { it > 0 } ?: (r.optLong("onAt", 0L).takeIf { it > 0 } ?: (now - 60_000L))
-      val slot = nextFire(ctx, r, last) ?: continue
-      if (slot > now + 5_000) continue
-      setLastRun(ctx, key, if (typeOf(r) == "interval") now else slot)
-      if (now - slot > LATE_LIMIT_MS) {
-        log(ctx, JSONObject().put("key", key).put("app", appOf(r)).put("name", r.optString("name")).put("skipped", "missed").put("due", slot))
-        continue
-      }
-      val vars = HashMap<String, String>()
-      if (typeOf(r) == "calendar") RuleWatchers.nextCalendar(ctx, r.optJSONObject("when") ?: JSONObject(), last)?.second?.let { vars["title"] = it; vars["event"] = it }
-      fire(ctx, r, vars, JSONObject().put("why", typeOf(r)).put("due", slot).put("woke", woke))
+    val timed = rules.filter { typeOf(it) in TIMED }.associateBy(::keyOf)
+    // Right after a boot the apps' folder may not be there yet: their rules are not gone.
+    if (HatchPaths.apps.isDirectory) for (key in schedules.keys().asSequence().toList()) {
+      if (key !in timed) schedules.remove(key)
     }
-    sync(ctx)
+    for ((key, rule) in timed) {
+      val trigger = rule.getJSONObject("when").toString()
+      val saved = schedules.optJSONObject(key)
+      if (saved?.optString("trigger") == trigger) continue
+      // "last": from before cursors were kept.
+      val after = state.optJSONObject("last")?.optLong(key)?.takeIf { it > 0 } ?: now
+      schedules.put(key, JSONObject().put("trigger", trigger).put("after", after))
+      state.optJSONObject("last")?.remove(key)
+    }
+    if (schedules.toString() != before) writeJson(stateFile(ctx), state)
+    return rules.filter { isOn(it, overrides) }
+  }
+
+  private fun scheduleAfter(r: JSONObject, st: JSONObject): Long? {
+    val key = keyOf(r)
+    val saved = st.optJSONObject("schedules")?.optJSONObject(key) ?: return null
+    if (saved.optString("trigger") != r.optJSONObject("when")?.toString()) return null
+    if (saved.optBoolean("done")) return null
+    val switched = st.optJSONObject("overrides")?.optJSONObject(key)?.optLong("t") ?: 0L
+    return maxOf(saved.optLong("after"), r.optLong("onAt"), switched)
+  }
+
+  private data class Slot(val at: Long, val title: String? = null)
+
+  private fun nextSlot(ctx: Context, r: JSONObject, st: JSONObject, now: Long): Slot? {
+    val after = scheduleAfter(r, st) ?: return null
+    if (typeOf(r) == "calendar") {
+      val trigger = r.getJSONObject("when")
+      val event = RuleWatchers.nextCalendar(ctx, trigger, after)
+        // An old cursor with no matching event in its query window must not strand the schedule.
+        ?: RuleWatchers.nextCalendar(ctx, trigger, maxOf(after, now - 86_400_000L))
+        ?: return null
+      return Slot(event.first, event.second)
+    }
+    return nextFire(ctx, r, after)?.let { Slot(it) }
+  }
+
+  internal fun nextScheduled(ctx: Context, r: JSONObject, st: JSONObject, now: Long): Long? =
+    nextSlot(ctx, r, st, now)?.at
+
+  /** Advance before dispatch to avoid repeating an action's side effects after a restart. */
+  @Synchronized
+  private fun claimDue(ctx: Context, key: String, now: Long): Pair<JSONObject, Slot>? {
+    val rule = find(ctx, key) ?: return null
+    val state = state(ctx)
+    if (!isOn(rule, obj(state, "overrides"))) return null
+    val slot = nextSlot(ctx, rule, state, now)?.takeIf { it.at <= now } ?: return null
+    val schedule = state.getJSONObject("schedules").getJSONObject(key)
+    if (typeOf(rule) == "once") schedule.put("done", true) // for good: in another time zone the same hour comes again
+    // After days off, a time that has just passed is still found behind the ones long missed.
+    else schedule.put("after", if (missed(rule, slot, now)) now - LATE_LIMIT_MS else System.currentTimeMillis())
+    writeJson(stateFile(ctx), state)
+    return rule to slot
+  }
+
+  private fun missed(r: JSONObject, slot: Slot, now: Long) = typeOf(r) in CLOCK && now - slot.at > LATE_LIMIT_MS
+
+  /**
+   * The alarm rang: runs what is due, in the order it was due (Do Not Disturb on, then off), each rule
+   * once however often it was missed, and arms the next alarm. A rule that asks Claude can take an hour,
+   * so it runs beside the others: they and the next alarm do not wait for it. Returns when all are done.
+   */
+  suspend fun runDue(ctx: Context, woke: Long) = coroutineScope {
+    dueLock.withLock {
+      try {
+        val now = System.currentTimeMillis()
+        val rules = scheduledRules(ctx)
+        val st = state(ctx)
+        val due = rules.mapNotNull { r -> nextScheduled(ctx, r, st, now)?.takeIf { it <= now }?.let { it to keyOf(r) } }.sortedBy { it.first }
+        for ((_, key) in due) {
+          val (rule, slot) = claimDue(ctx, key, now) ?: continue
+          if (missed(rule, slot, now)) {
+            log(ctx, JSONObject().put("key", key).put("app", appOf(rule)).put("name", rule.optString("name")).put("skipped", "missed").put("due", slot.at))
+            continue
+          }
+          val vars = HashMap<String, String>()
+          slot.title?.let { vars["title"] = it; vars["event"] = it }
+          val info = JSONObject().put("why", typeOf(rule)).put("due", slot.at).put("woke", woke)
+          if (asksClaude(rule)) launch { fire(ctx, rule, vars, info) } else fire(ctx, rule, vars, info)
+        }
+      } finally {
+        sync(ctx)
+      }
+    }
+  }
+
+  private fun asksClaude(r: JSONObject): Boolean {
+    val steps = r.optJSONArray("do") ?: return false
+    return (0 until steps.length()).any { steps.optJSONObject(it)?.optString("type") == "claude" }
   }
 
   // ---- events: rules and live subscriptions ------------------------------------------
@@ -447,6 +546,8 @@ object Rules {
         val s = steps.optJSONObject(i) ?: continue
         val res = try {
           step(ctx, r, i, s, vars, rec, depth)
+        } catch (e: CancellationException) {
+          throw e
         } catch (e: Exception) {
           Log.w(TAG, "step ${s.optString("type")} of $key failed", e)
           JSONObject().put("ok", false).put("error", e.toString().take(120))
@@ -458,6 +559,9 @@ object Rules {
         if (res.optBoolean("stop")) break
       }
       rec.put("steps", done).put("ok", ok)
+    } catch (e: CancellationException) {
+      rec.put("ok", false).put("error", "interrupted")
+      throw e
     } catch (e: Exception) {
       Log.w(TAG, "rule $key failed", e)
       rec.put("ok", false).put("error", e.toString().take(200))
@@ -634,10 +738,10 @@ object Rules {
       rec?.put("react", "cold")?.put("reactStartMs", SystemClock.elapsedRealtime() - t0)
     } else rec?.put("react", "warm")
     val context = rc ?: return JSONObject().put("ok", false).put("error", "React did not start")
-    for (attempt in 0..1) {
-      val callId = UUID.randomUUID().toString()
-      val wait = CompletableDeferred<String>()
-      results[callId] = wait
+    val callId = UUID.randomUUID().toString()
+    val wait = CompletableDeferred<String>()
+    results[callId] = wait
+    val json = try {
       withContext(Dispatchers.Main) {
         val data = Arguments.createMap().apply {
           putString("callId", callId)
@@ -649,14 +753,14 @@ object Rules {
         }
         HeadlessJsTaskContext.getInstance(context).startTask(HeadlessJsTaskConfig("HatchAutomation", data, ACTION_WAIT_MS, true))
       }
-      val json = withTimeoutOrNull(if (attempt == 0) 8_000L else ACTION_WAIT_MS) { wait.await() }
+      // An unanswered action may already have written data. Dispatch it only once.
+      withTimeoutOrNull(ACTION_WAIT_MS) { wait.await() }
+    } finally {
       results.remove(callId)
-      if (json != null) {
-        rec?.put("actionMs", SystemClock.elapsedRealtime() - t0)
-        return try { JSONObject(json) } catch (_: Exception) { JSONObject().put("ok", false).put("error", "bad answer") }
-      }
     }
-    return JSONObject().put("ok", false).put("error", "timeout")
+    if (json == null) return JSONObject().put("ok", false).put("error", "timeout")
+    rec?.put("actionMs", SystemClock.elapsedRealtime() - t0)
+    return try { JSONObject(json) } catch (_: Exception) { JSONObject().put("ok", false).put("error", "bad answer") }
   }
 
   /** From JS (HatchRules.result / HatchEngine.automationResult): the headless task finished. */
@@ -810,15 +914,16 @@ object Rules {
     emptyList()
   }
 
-  fun foregroundInfo(ctx: Context): ForegroundInfo {
-    val nm = ctx.getSystemService(NotificationManager::class.java)
-    channel(nm)
-    val n = Notification.Builder(ctx, CHANNEL)
+  /** The notification Android wants while a rule runs. The alarm service and WorkManager each need an id of their own. */
+  fun foregroundInfo(ctx: Context, notificationId: Int = 0x7AFF): ForegroundInfo {
+    ctx.getSystemService(NotificationManager::class.java)
+      .createNotificationChannel(NotificationChannel(RUNNING_CHANNEL, "Automations running", NotificationManager.IMPORTANCE_LOW)) // notify.auto.runningChannel
+    val n = Notification.Builder(ctx, RUNNING_CHANNEL)
       .setSmallIcon(android.R.drawable.ic_popup_reminder)
       .setContentTitle("Running an automation") // notify.auto.running
       .setOngoing(true)
       .build()
-    return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(0x7AFF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(0x7AFF, n)
+    return ForegroundInfo(notificationId, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
 
   /** True when a Hatch screen is in front (Android lets Hatch start other screens only then). */

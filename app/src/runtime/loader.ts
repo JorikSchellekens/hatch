@@ -6,7 +6,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch } from './hatch';
 import { deniedModule } from './denied';
-import { detachApp, ownersOf } from './resources';
+import { createResourceScope, detachApp, onRelease, ownersOf, type OnRelease } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
 import { keptLibrary } from './keptLibrary';
@@ -95,17 +95,29 @@ export class AppCode {
  * touching the version on screen (its sockets stay open): the Hatch bar's
  * actions (SPEC 6.8). Same module scope rules as an app load.
  */
-export function evaluateHeadless(appId: string, code: string): { exports: any; seq: number | null } {
-  return run(appId, code, makeSession(appId));
+export function evaluateHeadless(appId: string, code: string, fresh: boolean) {
+  const scope = createResourceScope();
+  const unregister = fresh ? undefined : onRelease(appId, scope.release);
+  const release = () => {
+    unregister?.();
+    scope.release();
+  };
+  try {
+    const { exports } = run(appId, code, makeSession(appId, undefined, undefined, scope.onRelease));
+    return { exports, get released() { return scope.released; }, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 /** What an app's code runs with: its own `hatch`, console, timers and module map. */
 type Session = { denied?: Set<string>; args(keep: object | null): [names: string[], values: unknown[]] };
 
-function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOptions): Session {
+function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOptions, release?: OnRelease): Session {
   const { console: appConsole, write } = makeAppConsole(appId);
-  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
-  const guards = makeGuards(appId, write);
+  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun, release });
+  const guards = makeGuards(appId, write, release);
   const cache = new Map<string, unknown>();
   const cached = (key: string, get: () => unknown) => {
     if (!cache.has(key)) cache.set(key, get());

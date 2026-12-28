@@ -87,15 +87,13 @@ without asking anyone.
 
 Losing the author key means nobody can publish that app again.
 
-- **Default: the phone's Google backup.** The key is kept in Hatch's own files, which go
-  into Android's backup to the person's Google account. The person gets it back by
-  restoring their account. (A key inside the hardware keystore cannot be backed up, so the
+- **Default: Hatch's own backup (SPEC 13).** Google's backup never takes Hatch's files. The key
+  goes into Hatch's backup when the person has turned it on. (Not built: today's backup leaves
+  every key out. A key inside the hardware keystore cannot be backed up, so the
   author key is not kept there.)
 - **If backup is off:** a clear, skippable screen. "Save your app key" with Copy and
   "Save to password manager". Plain words: you can skip this, and you can get to it again
   later in settings. If you are not a technical person, don't worry about it too much.
-- Needs measuring on the phone: whether Hatch's files are in the Google backup today
-  (`allowBackup` and backup rules), and how restore behaves.
 
 ## Hosting: a blind node for Hatch apps
 
@@ -136,7 +134,7 @@ versions must land there.
 4. **Channels:** next and everyone, with the cooling-off and rollback.
 5. **Hatch apps as a published app:** the owner's phone becomes their author, and phones
    follow the Hatch apps share and catch up on first start.
-6. **Key backup:** Google backup, and the save-your-key screen.
+6. **Key backup:** Hatch's backup, and the save-your-key screen.
 7. **apps-box:** the blind peer and the committer, the path-limited token, and the
    required CI check.
 8. **Maintainer invites** (single-use links).

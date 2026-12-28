@@ -16,7 +16,8 @@ export const useWindowDimensions = () => ({ ...dims(), fontScale: globalThis.__S
 export const PixelRatio = { get: () => 2, getFontScale: () => globalThis.__SCENE?.fontScale ?? 1, getPixelSizeForLayoutSize: (n) => Math.round(n * 2), roundToNearestPixel: (n) => Math.round(n * 2) / 2 };
 export const BackHandler = { addEventListener: () => ({ remove() {} }), exitApp() {} };
 export const ToastAndroid = { show() {}, SHORT: 0, LONG: 1 };
-export const PermissionsAndroid = { PERMISSIONS: {}, RESULTS: {}, request: async () => 'granted', check: async () => true };
+export const PermissionsAndroid = { PERMISSIONS: { POST_NOTIFICATIONS: 'n', RECORD_AUDIO: 'm' }, RESULTS: {}, request: async () => 'granted', check: async () => !globalThis.__SCENE?.denied, requestMultiple: async () => ({}) };
+export const Linking = { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }), openURL: async () => {}, openSettings: async () => {} };
 export const Share = { share: async () => ({}) };
 export const AccessibilityInfo = { isReduceMotionEnabled: async () => false, isScreenReaderEnabled: async () => false, addEventListener: () => ({ remove() {} }), announceForAccessibility() {} };
 export const Platform = { OS: 'android', Version: 36, select: (o) => ('android' in o ? o.android : 'native' in o ? o.native : o.default), constants: {} };

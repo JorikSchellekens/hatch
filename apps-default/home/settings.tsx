@@ -5,7 +5,7 @@ import React from 'react';
 import { AppState, Modal, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import hatch, { type InstalledApp } from 'hatch';
-import { Button, Chip, DevicesSection, IconButton, List, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
+import { Button, Chip, BackupSection, DevicesSection, IconButton, List, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
 import type { Layout } from './layout';
 
 const L = hatch.launcher;
@@ -69,8 +69,8 @@ const T = {
   bubbleHidden: (n: number) => `Hidden on ${n} ${n === 1 ? 'app' : 'apps'}. Tap to show it on every app again.`, // settings.bubble.hidden
   assistant: 'Use Hatch as your assistant', // settings.assistant
   assistantBody: "Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open.", // settings.assistant.body
-  tour: 'Show the tour again', // onboarding.showTour
-  tourBody: 'A short, hands-on tour. Nothing on your phone changes.', // onboarding.showTour.line
+  setup: 'What Hatch may do', // setup.title
+  setupBody: 'Notifications, updates, the rescue button and more', // setup.line
 };
 
 type Automation = { id: string; name: string; on: boolean; when: string };
@@ -251,6 +251,8 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
 
           <DevicesSection />
 
+          <BackupSection />
+
           <Section title={T.grid}>
             <SegmentedButtons
               value={String(layout.grid.columns) as '4' | '5'}
@@ -339,15 +341,15 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
             </View>
           </Section>
 
-          {/* Hatch's own tour, compiled into the APK (SPEC 5). */}
+          {/* Hatch's own list, compiled into the APK (SPEC 5). */}
           <List>
           <ListItem
-            title={T.tour}
+            title={T.setup}
             lines={8}
-            supporting={T.tourBody}
-            icon="compass-outline"
+            supporting={T.setupBody}
+            icon="shield-check-outline"
             onPress={() => {
-              if (L.system.showTour?.()) onClose();
+              if (L.system.showSetup?.()) onClose();
             }}
           />
           </List>

@@ -84,7 +84,7 @@ export const S = {
   back: 'Back', // PLACEHOLDER (a11y label of the sheet's back arrow)
   retry: 'Try again', // onboarding.setup.retry
   homeTitle: 'Your apps', // PLACEHOLDER
-  homeBody: 'All your apps are here, plus the ones you make.', // onboarding.home.body
+  homeBody: 'All your apps are here, plus the ones you make.', // PLACEHOLDER
   filesTitle: 'Hatch needs your files', // safe.files.title
   filesBody: 'So it can keep your apps on this phone.', // safe.files.body
   filesButton: 'Allow', // PLACEHOLDER
@@ -212,15 +212,7 @@ export const S = {
   permsButton: 'Allow', // onboarding.perms.one.button
   notNow: 'Not now', // onboarding.perms.skip
   permsEngine: 'Let Hatch use Termux, so it can make your apps.', // onboarding.perms.termux (RUN_COMMAND)
-  signinTitle: 'Sign in with Claude', // onboarding.signin.title
-  signinBody: "Hatch makes apps with your Claude subscription. There's nothing else to pay for.", // onboarding.signin.body
-  signinButton: 'Sign in', // onboarding.signin.button
-  signinCopyCode: 'Copy the code, then come back.', // onboarding.signin.copyCode
-  signinSuccess: "You're in ✓", // onboarding.signin.success
-  signinAgain: 'Open sign-in again', // onboarding.signin.again
-  signinFailed: "Claude didn't sign you in. Check you're online, then try again.", // onboarding.signin.failed
-  signinRetry: 'Try again', // onboarding.signin.retry
-  signinPasteCode: 'Paste the code', // PLACEHOLDER
+  setupRetry: 'Try again', // start.retry
 
   // Safe mode (COPY.md "Safe mode (home screen)")
   safeTitle: 'Your home screen hit a snag', // safe.title

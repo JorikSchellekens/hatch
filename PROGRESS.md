@@ -1,6 +1,45 @@
 # Hatch progress
 
 ## Status
+- 2026-12-28: Backup and restore (branch feat/backup; SPEC 13). Off until the person turns it on in Home settings:
+  a folder, or two files for Google Drive, and a recovery code. Daily while charging and idle, sealed, incremental in a
+  folder, read back after writing, older ones kept. Restore from first run or Home settings: checked in full first, put
+  in place at Hatch's next start by renames, kept reversible for 7 days. The data engine's store is never copied: a
+  restored phone joins its groups as a new device. Tested on the Mac with a made-up phone (packages/bare/test/backup,
+  carry): 6122 files, 61.7 MB under Node: first backup 2.6 s, one changed line 109 ms and 289 KB, restore 2.1 s. The
+  process under Bare: 265 MB at most, and it ends with the job. The Bare bundle grew by 77 KB. The Kotlin was only
+  type-checked, nothing ran on a phone: TESTING.md "Backup and restore". `<RestoreButton />` from the kit is all a first
+  run screen needs. Google's settings backup now only runs when it is encrypted with the screen lock.
+- 2026-12-28: The first minute (branch feat/first-minute; SPEC 5). The tour is gone: say what you want, allow the folder,
+  sign in, and it is being made on your own home. 12 screens, 489 words and at least 12 taps on Hatch's buttons before
+  (6 with Skip) are 3 screens, 131 words and 3 taps with an idea (words counted in the stage, taps from the code; Android's
+  switch and the browser come on top in both). The words are kept from the first screen and sent once. Home no longer waits for the engine: two windows were
+  copying the ready built apps over each other and home looked before they were there; now one copies, a cut-short copy
+  is finished, and home puts them in place itself when they are missing.
+  Where everything went: Hello and "Make your first app" are the first screen; files is the second; sign-in the third.
+  Trying the bar is the first screen itself. Notifications, home screen, rescue button, battery and self-update are asked
+  on home when they matter (asks.ts). Notification access, nearby, camera, places and contacts are asked by what uses them.
+  Google's backup, and all of the above again, are in Settings, "What Hatch may do". Gone without a place: the scenes
+  about changing, bar actions, rules and "Yours, on your phone", "Show the tour again" and the "New: a tour" card.
+  Measured: the first download is Claude's own program and nothing else, 142 MB (399 MB unpacked). On this Mac's line one
+  connection took 101 and 171 s, four took 92 and 48 s; unpacking took 3 s. It starts when Hatch opens.
+  Ideas: real Claude runs from before the current data API passed then; only the weekend one still passes as it was. Small
+  apps written by hand for the other three pass today's checks and render. Nobody has asked Claude for them again yet.
+  Kotlin is not compiled and nothing ran on a phone. hatchd and the engine version are unchanged.
+- 2026-12-28: Swapnil's PRs #3 and #4 (branch feat/swapnil-prs). Timed rules keep a saved cursor, run from the
+  alarm through a short foreground service, and each action gets a scope of its own that ends with it (SPEC 6.9).
+  Swapnil ran it 24 hours on a Pixel 7: 95 runs, largest gap 15 min 2.8 s, one cold start in deep Doze 433 ms late.
+  Changed on top: one timer bookkeeping for screens and runs (guard.ts); nearby, personal data and a worker an action
+  started end with it too; a time of day more than 30 minutes late is missed again (Do Not Disturb at noon), runs in
+  the order they were due; a Claude step holds up no other rule and no alarm; a one-off already in the past
+  when it is set stays quiet; cursors survive a start before the storage is there; the running notification is
+  silent; the engine starting no longer wakes the app process for rules. Home also listens to the engine's
+  "bundled" (PR #4: a Pixel 7 kept the old home until a restart), and a fallback home looks again when the engine
+  is reached (a first build written before that was never seen); versions.ts ignores the second word about a build
+  that broke or waits, which could have ended in safe mode. Permissions: refused ones can be asked again. Rules.kt was
+  run on the Mac against stand-ins for Android (18 checks of the schedule, not in the repo) and the Kotlin type-checks;
+  no Gradle build, nothing on a phone since the changes. Not explained: why the file watcher missed that build. One
+  lead, not checked: BundleWatcher and watchUi both watch the home folder, and the later one may replace the first.
 - 2026-12-18: Design polish, strategy and first proof (branch design/polish; design/POLISH.md). Kit:
   `useWallpaperInk` (white or dark ink from Android's `supportsDarkText`, live), wider icon names, ringed
   notification dot, folder on a spring, quieter error and needs-you fills. Home: no dock panel (it came in
@@ -22,8 +61,7 @@
   per commit, most comes from the sheet that slides with the keyboard (the commit to judge on a phone), the settings
   cards, the merge of perf/lean and the folder. Automations 22799 -> 24246, Swapshop 35028 -> 35546, Trip Split 21874 ->
   21952, Chores 21301 -> 21622, Shopping List 15522 -> 16386, Group Chat 16372 -> 16798.
-  Found, not fixed: SPEC 13's backup of people's apps does not exist. Google's backup gets Hatch's shared preferences only,
-  so first run now says that instead of "Back up to Google". Four fresh critics; the last one would ship it.
+  Four fresh critics; the last one would ship it.
 - 2026-12-18: Lighter Hatch, part 3 (branch perf/lean). Merged fix/bar-stuck; its flattening test found one row of
   Swapshop. A phone on the Termux engine now tries the built-in one again after an update or a phone restart (at most
   3 per build) and changes over when nothing runs; Settings shows why it fell back. An app whose Claude session is not

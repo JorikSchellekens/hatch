@@ -52,6 +52,8 @@ export type EngineFailReason =
   | 'storage'
   /** The bundled tools do not run on this phone. Hatch switches to the Termux engine (engine becomes "termux"). */
   | 'unsupported'
+  /** Everything is ready but Hatch has no folder yet (all files access): start() again once it does. */
+  | 'folder'
   /** hatchd would not start or kept stopping. Retry. */
   | 'start'
   /** Termux engine chosen, but Termux is not set up yet: show the Termux setup screens. */

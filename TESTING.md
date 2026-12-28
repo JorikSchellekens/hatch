@@ -8,6 +8,96 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Backup and restore (branch feat/backup): do this first
+
+Use a spare phone for the restore if there is one. Needs a new native build.
+
+1. [ ] Home settings, Backup, Turn on backup, A folder: Android's picker opens. Does Google Drive show up there? (We
+       think not. If it does, tell us.) Pick a folder in Documents. The code shows; Copy and Send it to yourself work.
+2. [ ] I've kept it. Turn on: "Backing up", then "Last backup: today, ...". How long did it take, and how big is the
+       "Hatch backup" folder? Back up now again: much quicker, and the folder hardly grows.
+3. [ ] Choose another place, Google Drive or another cloud app: save two files in Drive. Both get a size in Drive after
+       two backups with a change in between. Restart the phone: Back up now still works.
+4. [ ] Leave the phone charging overnight: "Last backup" is from the night. Home and the battery page show nothing odd.
+5. [ ] Delete the folder, leave it charging: one notification, not one every few hours. Home settings says what to do.
+6. [ ] New or reset phone: first screen, Restore (top right). Allow files, pick the folder, type the code with one
+       letter wrong ("isn't right"), then right. The phone's name, date and number of apps are correct.
+7. [ ] Restore: Hatch starts again by itself and opens home, not first run. Apps, their data, conversations, Undo and
+       History, automations and places are there. Icons of Android apps fill in as the Play Store brings them.
+8. [ ] An app from a friend still says "From ..." and asks again for what it may use. Claude asks to sign in.
+9. [ ] A shared group: with a friend's phone on, new messages go both ways within some minutes. Before that the old ones
+       can be read, and Home settings lists the group with Start again. The old phone switched on again breaks nothing.
+10. [ ] Restore on a phone with apps: it says how many it replaces. Afterwards Go back to before brings them all back.
+11. [ ] Force stop Hatch while it says "Getting your apps back": everything is as it was. Try again: works.
+12. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+
+## The first minute: say what you want (branch feat/first-minute)
+
+Kotlin here is not compiled yet: EngineV2, HatchRuntimeModule, Share, JoinActivity, ShareLinkActivity, DefaultApps.
+A clean install is needed: uninstall Hatch, move /sdcard/Hatch aside, install, open. Put it back afterwards.
+
+1. [ ] **Home before the engine is ready:** clean install, open, "Look around first", allow the folder. Home is there at
+       once with Swapshop and Automations and they open, while the download still runs. Never "Your home screen hit a snag".
+2. [ ] The same with aeroplane mode on from the start. Then turn it off: the download goes on by itself, no tap.
+3. [ ] Clean install, stopwatch: tap an idea, allow the folder (turn on the switch: Hatch comes back by itself, no back
+       button), sign in (Hatch comes back by itself). Home shows it being made in the bar. Write down: seconds to home,
+       to the first thing in the app, to Done, and what the download took. Keep all three ideas' results: they work?
+4. [ ] Hold the bar instead: Android asks for the microphone, then it listens. No to the microphone: you can still type.
+       Keyboard up: the question and the field are in view.
+5. [ ] After saying it, swipe Hatch away, open it: the words are there, at the step still to do. Once more between
+       Sign in and home, and once with the phone restarted: it is made once, not twice.
+6. [ ] Sign in before the download is done: "Sign-in opens as soon as Hatch is ready", and it does. Close the browser
+       halfway: "Open sign-in again" works. No plan: "No Claude plan?" says what works without.
+7. [ ] Folder refused (press back): it says why, the button is still there.
+8. [ ] Less than 500 MB free: it says how much it needs; "Free up space" opens Android's page; after freeing, it goes on.
+9. [ ] On home: "Hear when it's ready?" while the first app is made; "Keep Hatch as your home screen?" after it is there;
+       the rescue button after that; "Keep automations running?" with the first automation. One a visit, No is for good.
+10. [ ] Home settings, "What Hatch may do", and the same from the rescue: each row turns its thing on, says On on return.
+11. [ ] A friend's link before Hatch is set up: only the folder is asked, then the link opens.
+12. [ ] Update over the build you have: straight home, no first run, no question you answered before.
+13. [ ] Settings of the engine on Termux: after the folder, the Termux steps, then the sign-in, then the wish is made.
+14. [ ] TalkBack: title, text, ideas, bar, in that order; the card reads "You asked for ... Change". Largest font: all three
+       screens scroll and the button stays in reach.
+15. [ ] Allow the folder, and at once press Home and open Hatch again (two windows): home comes up whole.
+
+## Automations with the screen off, home's reload, asking again (branch feat/swapnil-prs, PRs #3 and #4)
+
+Timed automations. Swapnil's 24 hours on a Pixel 7 were before the changes of this branch: repeat step 2.
+Get ready: `node hatchd/bundler/bundle.mjs examples/interval-probe`, copy that folder to
+`/sdcard/Hatch/apps/interval-probe`, open Interval Probe once. Logs: `adb logcat -s HatchRules`.
+
+1. [ ] Close and open Interval Probe five times. "Next run" does not move.
+2. [ ] Unplugged, screen off, 24 hours, opening the app a few times. Its runs in Automations: about 96, no two at the
+       same time, no gap much over 15 minutes (`due` and `lateMs` in the log). Then `adb shell dumpsys batterystats
+       dev.hatch`: how long the wake lock `hatch:rules` was held. No sound and no notification that stays.
+3. [ ] Close Hatch's windows, `adb shell am kill dev.hatch`, see that the process is gone (use another home app for
+       this), screen off, `adb shell dumpsys deviceidle force-idle`. The next run comes on time (`react: cold`).
+       While it runs and after: `adb shell ps -A | grep -i -e hatch -e bun -e claude`. No Bun, Claude or `:engine`
+       process that was not there before. Then `adb shell dumpsys deviceidle unforce`.
+4. [ ] "Remind me at <in 3 minutes>", phone off now, on after that time: the reminder comes once, not again after a
+       second restart.
+5. [ ] Two rules for now + 3 and now + 4 minutes: Do Not Disturb on, then off. Phone off now, on 10 minutes later:
+       both ran, in that order. The same but on after 40 minutes: neither ran, Automations says "Missed".
+6. [ ] A rule every 15 minutes, and one that asks Claude at the same time. The first runs on time while Claude still
+       works; when Claude is done the notification with Undo comes.
+7. [ ] Interval Probe open on screen while its rule runs: nothing flickers. In an app with a live connection, run its
+       rule by hand: the connection on screen stays.
+8. [ ] Android 12 only: take "Alarms & reminders" away from Hatch. Rules still run, later. Give it back: on time again.
+
+Home and permissions.
+
+9. [ ] Ask for a change to home from the conversation sheet. It is there when the turn ends, once, without a restart
+       or a flash. Go back in Changes: the old home comes back. Then ask for a change that breaks home: the good
+       home stays, no safe mode.
+       Clean install, opened at once: if "Your home screen hit a snag" shows, home replaces it by itself when the
+       engine has built it.
+10. [ ] In an app that reads steps and sleep, choose No. Use it again: it does not ask. Its menu, Permissions: "Health
+       Connect: steps (ask again)", not ticked. Tick, Cancel: nothing. Tick, Done: one question; No: still there.
+       Tick both, Done: one question for both; Always: both are ticked next time and the app reads them.
+11. [ ] The same in an app from someone else that uses Bluetooth: after Always it starts again once and Bluetooth works.
+
+---
+
 ## Design polish: home, drawer, bar (branch design/polish)
 
 1. [ ] Light mode: the clock and battery are dark in the drawer and Swapshop, white on home. Open Swapshop, go
@@ -47,7 +137,6 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 27. [ ] An app someone sent you that crashes: "Try again" is the main button, and nothing offers to have Claude fix it.
 28. [ ] Largest font: a long one-word name on home ("Authenticator") shrinks a little before it is cut.
 29. [ ] Long-press an icon: its name is on top, "Remove from Home" before "Delete", and the menu clears the status bar.
-30. [ ] First run on a small phone: "Yours, on your phone" fits with the backup link under its four rows.
 31. [ ] Text fields with several lines: the label does not touch the first line (it does in the browser's stand-in).
 
 ## Views that Android lost (branch fix/bar-stuck): do this first
@@ -100,7 +189,7 @@ To confirm the fix, on the new build:
 8. [ ] With the keyboard up: pull the shade down and up, screen off and on, a permission question, a dialog.
        Each ends with the bar on the keyboard or at the bottom, never between.
 9. [ ] The bar's sheet (Reply), home's "Change it" sheet for an Android app, the bubble's sheet, and the
-       tour's practice bar: each sits on the keyboard, and comes down with it. Drawer search: keyboard up at once.
+       first run's bar: each sits on the keyboard, and comes down with it. Drawer search: keyboard up at once.
 10. [ ] `adb logcat -d | grep "keyboard leftover"`: nothing. If the bar ever hangs for a second and then
         drops, this line says which window and what Android reported (no words you typed). Send it.
 
@@ -923,65 +1012,6 @@ hatchd's log after a failure. Not part of `bun run check`: it spends real turns.
 - [x] Keyboard (227): the bar and the sheet's Reply field sit fully above the keyboard with a gap (IME 852 px = 303 dp; Android's reported height left out the 15 dp nav bar).
 - [x] Sheet keys (227): Back closes the keyboard, then goes back to the list only if the chat was opened from it, then closes the sheet; Home closes the sheet.
 - [x] Tour: the owner opened it from the card and went through to the rules scene; no crash.
-- [ ] Rest of the tour end to end, the rescue tile scene, "Show the tour again" from the rescue screen.
-
-## The tour: onboarding that teaches by doing (APK after the feat/onboarding merge, 2026-12-07)
-A fresh install is needed for the first run: uninstall Hatch (this clears its private flags,
-not /sdcard/Hatch), move /sdcard/Hatch/apps aside if it holds apps of your own (with apps there
-the tour is skipped on purpose), install, open Hatch. Put /sdcard/Hatch/apps back afterwards.
-1. [ ] Hello: three app tiles rise out of the wave and float. Big type, a soft coloured glow
-       behind that drifts slowly. "Skip the tour" top right.
-2. [ ] Your apps live on this phone: Allow opens Android's all files screen; turning it on and
-       coming back moves on by itself. The wave lifts to the top and starts filling from the left
-       with "Getting Hatch ready…" under it.
-3. [ ] Hold the bar and talk: a ring breathes around the bar. Hold it: the charge grows from your
-       finger, Android asks for the microphone (first time only). After allowing, it listens
-       (tap to finish). Next time: hold, talk, the bar turns tinted with your words and the wave
-       follows your voice; let go: your words appear word by word. Tap the bar instead: a text
-       field; Enter does the same. Nothing is sent (no new app appears later).
-4. [ ] Change anything by asking: tap "Make it blue": the bar works, the card glides to blue
-       with a band of light crossing it, Done, and Undo in the bar with a draining line. Undo:
-       the wave runs backwards and the card goes back. Hold the bar and say "make it dark" or
-       "rounder": the matching change happens. Say something odd: something changes and a line
-       says Hatch itself does what you ask. Add a glass works on the card.
-5. [ ] Use apps without opening them: the little phone's bar types "Log a glass of water", the
-       wave works, a notification drops in with the count one higher than the card's. Again
-       repeats it.
-6. [ ] When this happens, do that: the rule card's When / If / Do click in, then the
-       notification drops in; the three chips switch examples (they also take turns by
-       themselves until touched). Allow under it opens Android's notification access (Android
-       13+: first the restricted settings hint and App info). Coming back with it on shows
-       "Notification access is on".
-7. [ ] Nothing can lock you out: tap the Hatch rescue tile in the pretend Quick Settings: the
-       three rescue options come up. Add the tile: Android's own "Add tile" prompt; after adding,
-       the button becomes Next and the line says it is in Quick Settings.
-8. [ ] Yours, on your phone: four lines rise in. Open Google's backup settings opens that screen.
-9. [ ] Somewhere around here the wave at the top fills, pulses once with a buzz and says
-       "Hatch is ready". Sign in: if the engine is still getting ready, the button waits with
-       "Getting Hatch ready first…". Sign in works as before; "You're in" pulses the big wave.
-10. [ ] A few more things: four rows; Allow these walks only those four Android screens. Not now
-       skips. Camera, location and contacts are not asked here.
-11. [ ] Make Hatch your home screen: a little phone fills in; the system picker. Picking Hatch
-       moves on by itself.
-12. [ ] Make your first app: three ideas. Tap one: it fills, the big wave shrinks into the bar,
-       you land on home and the app is being made there. Also try (on another fresh install, or
-       via Show the tour again) holding the bar and saying your own idea.
-13. [ ] Skip on any scene jumps to the next setup step still needed. The back gesture goes one
-       step back and never leaves the tour.
-14. [ ] Resume: on the change scene, swipe Hatch away from Recents and open it again: it is back
-       on the change scene. During the files screen, the same.
-15. [ ] "Remove animations" in Android's developer options: everything still works, nothing
-       moves, nothing is stuck invisible.
-16. [ ] Show the tour again: from the rescue (pull down Quick Settings, Hatch rescue, "Show the
-       tour again") and from Home settings (last row before Developer). The tour opens with only
-       the scenes and the finale (no files, sign in, permissions or home steps when done). Close
-       (top right) or Not now on the finale goes home. Nothing on the phone changed.
-17. [ ] Updating over an existing install (no uninstall): no tour. Home shows a "New: a tour of
-       Hatch" card once, after a moment, at the top. Show me opens the tour; Not now hides it for
-       good (it does not come back after a restart).
-Measure (needs the S23): frame times while the scenes play (adb shell dumpsys gfxinfo
-dev.hatch framestats on the tour, especially the change scene's card and the backdrop); whether
-the 3 long chips and the bar fit the finale on screen without overlap.
 
 ## Rules: Tasker for every app (APK after the feat/triggers merge, 2026-12-07)
 Allow once on the phone (Hatch never switches these on itself; the Automations app's setup card

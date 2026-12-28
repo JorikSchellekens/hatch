@@ -5,7 +5,7 @@
 // declares the same shape.
 import HatchLauncher, { type Rect } from '../../../modules/hatch-launcher';
 import { hatchEngine } from '../onboarding/engineStatus';
-import { showTour } from '../onboarding/tour';
+import { openSetup } from '../onboarding/open';
 import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { HatchGrants, HatchShare } from '../../../modules/hatch-runtime/sharing';
@@ -273,8 +273,8 @@ export function createLauncher() {
       profiles: () => native().profiles(),
       setProfilePaused: (user: number, paused: boolean) => native().setProfilePaused(user, paused),
       restartHome: () => native().restartHome(),
-      /** "Show the tour again": Hatch's own compiled tour (SPEC 5). False when it could not open. */
-      showTour: () => showTour(),
+      /** "What Hatch may do": Hatch's own compiled screen (SPEC 5). False when it could not open. */
+      showSetup: () => openSetup(),
     },
     iconPacks: {
       list: () => native().iconPacks(),
