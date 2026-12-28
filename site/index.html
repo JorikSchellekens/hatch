@@ -694,7 +694,7 @@
 <body>
 <nav class="nav">
   <a class="logo" href="/" aria-label="Hatch home"><img src="/assets/mark.svg" alt="" width="21" height="28">Hatch</a>
-  <span class="navr"><a class="small" href="#anything">Anything</a> <a class="small" href="#made">Apps</a> <a class="small" href="#rules">Rules</a> <a class="small" href="/blog/">Blog</a> <a class="small hi" href="#get">Get Hatch</a></span>
+  <span class="navr"><a class="small" href="#anything">Anything</a> <a class="small" href="#made">Apps</a> <a class="small" href="#rules">Rules</a> <a class="small" href="/blog/">Blog</a> <a class="small" href="#support">Back Hatch</a> <a class="small hi" href="#get">Get Hatch</a></span>
 </nav>
 
 <header class="hero">
@@ -704,7 +704,7 @@
     <p class="line">Hatch is an Android phone that rebuilds itself when you ask. The drawer, the home screen, every app, every rule. Say what you want and watch it change.</p>
     <div class="actions">
       <a class="cta" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52M7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5m10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5"/></svg>Get Hatch for Android</a>
-      <a class="cta ghost" href="/blog/">Read the notes</a>
+      <a class="cta ghost" href="#support">Back Hatch</a>
     </div>
   </div>
   <div class="phone-wrap" data-scene="make" role="img" aria-label="A phone: someone asks for a workout log where saying same again repeats their last set, and Gym appears on the home screen."></div>
@@ -1102,6 +1102,91 @@
       <li>Not in any app store</li>
     </ul>
   </section>
+
+  <style>
+    .support {
+      position: relative; overflow: hidden;
+      background:
+        radial-gradient(55% 60% at 88% 8%, rgba(28, 154, 128, 0.2) 0%, transparent 65%),
+        radial-gradient(45% 55% at 6% 96%, rgba(45, 96, 148, 0.18) 0%, transparent 65%),
+        var(--night-2);
+      color: #e4eeea;
+      padding: clamp(5.5rem, 10vw, 8.5rem) clamp(1.25rem, 7vw, 8rem);
+      border-top: 1px solid rgba(138, 245, 217, 0.1);
+    }
+    .support h2 { font-size: clamp(2.9rem, 6.6vw, 5.8rem); max-width: 10em; color: #f6fbf9; text-wrap: balance; }
+    .support .line { color: #abc0b9; max-width: 31em; text-wrap: balance; }
+    .support .lane {
+      position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      gap: 1.8rem clamp(2rem, 5vw, 4rem); align-items: center;
+      margin-top: clamp(2.4rem, 5vw, 3.6rem);
+      padding: clamp(1.8rem, 3.5vw, 3rem); border-radius: 28px;
+      background:
+        radial-gradient(90% 80% at 100% 0%, rgba(28, 168, 140, 0.34) 0%, transparent 68%),
+        linear-gradient(165deg, #10251f 0%, #0a1512 100%);
+      border: 1px solid rgba(138, 245, 217, 0.3);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 32px 72px -40px rgba(28, 154, 128, 0.6);
+      transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms ease, box-shadow 180ms ease;
+    }
+    .support .lane:hover { transform: translateY(-3px); border-color: rgba(138, 245, 217, 0.55); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 38px 80px -36px rgba(28, 154, 128, 0.75); }
+    .support .for { margin: 0 0 0.55rem; font-size: 0.94rem; font-weight: 640; line-height: 1.35; color: var(--mint); }
+    .support h3 { margin: 0; font-size: clamp(1.7rem, 2.8vw, 2.3rem); font-weight: 740; letter-spacing: -0.025em; line-height: 1.08; color: #f6fbf9; }
+    .support .price {
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.7rem; margin: 1.4rem 0 0;
+      font-size: clamp(3.4rem, 6.4vw, 5rem); font-weight: 780; font-stretch: 89%;
+      letter-spacing: -0.04em; line-height: 0.95; color: #f6fbf9; font-variant-numeric: lining-nums;
+    }
+    .support .price b {
+      font-weight: inherit; background: linear-gradient(100deg, #8af5d9 0%, #d4fff2 55%, #8fd3ff 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      padding-right: 0.06em;
+    }
+    .support .price small { font-size: 1.05rem; font-weight: 560; font-stretch: 100%; letter-spacing: -0.005em; line-height: 1.3; color: #9db4ac; }
+    .support .why { margin: 1.15rem 0 1.8rem; max-width: 28em; line-height: 1.52; color: #bfd2cb; }
+    .support .gets { list-style: none; padding: 0; margin: 0; display: grid; }
+    .support .gets li {
+      display: grid; grid-template-columns: 1.15rem 1fr; gap: 0.8rem; align-items: start;
+      padding: 0.85rem 0; border-top: 1px solid rgba(138, 245, 217, 0.12);
+      font-size: 1.04rem; line-height: 1.42; color: #dbe9e4;
+    }
+    .support .gets li:first-child { border-top: 0; padding-top: 0; }
+    .support .gets li::before {
+      content: ""; width: 1.15rem; height: 1.15rem; margin-top: 0.14rem; background: var(--mint);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.8l4.6 4.6L19.5 7' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.8l4.6 4.6L19.5 7' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    .support .lane .cta { justify-content: center; padding-left: 1.65rem; text-align: center; }
+    @media (max-width: 860px) {
+      .support .lane { grid-template-columns: minmax(0, 1fr); }
+      .support .lane .cta { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .support .lane:hover { transform: none; }
+    }
+  </style>
+
+  <section class="support" id="support">
+    <h2>Help Hatch grow.</h2>
+    <p class="line">Hatch for Android is free and open source. Back it with any amount to keep it independent, or give $49 or more to become a founding backer.</p>
+    <article class="lane">
+      <div>
+        <p class="for">Pay what you want</p>
+        <h3>Back Hatch</h3>
+        <p class="price"><b>$49</b> <small>suggested &middot; any amount welcome</small></p>
+        <p class="why">Under $49 backs the project. $49 or more unlocks everything on the right.</p>
+        <a class="cta" href="https://buy.stripe.com/fZu6oGexR4we5Am4LsaIM03">Back Hatch</a>
+      </div>
+      <div>
+        <p class="for">Founding backer ($49 or more)</p>
+        <ul class="gets">
+          <li>A private group with Jorik, for quick fixes and ideas</li>
+          <li>Your Android phone gets tested first</li>
+          <li>Your name on Hatch's About screen</li>
+          <li>First access to cloud backup when it launches</li>
+        </ul>
+      </div>
+    </article>
+  </section>
 </main>
 
 <footer class="foot">
@@ -1109,6 +1194,7 @@
   <div class="links">
     <a href="/blog/">Blog</a>
     <a href="/download/">Download</a>
+    <a href="#support">Back Hatch</a>
     <a href="https://github.com/JorikSchellekens/hatch">GitHub</a>
   </div>
 </footer>
