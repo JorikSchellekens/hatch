@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
@@ -227,7 +228,11 @@ object EngineV2 {
       termuxStatus()
       return tryAgain()
     }
-    if (prepare(s)) startHatchd()
+    if (!prepare(s)) return
+    // First run: the download went ahead while the person was still reading. hatchd lives in
+    // Hatch's folder, so it waits for that; Hatch calls start() again once it is allowed.
+    if (!Environment.isExternalStorageManager()) return emit("failed", "folder")
+    startHatchd()
   }
 
   /** Everything before hatchd starts. False when it failed (already reported). */
@@ -706,6 +711,11 @@ object EngineV2 {
     val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
     try {
       cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        /** Back online: a download that stopped goes on from where it was, also with Hatch closed. */
+        override fun onAvailable(network: Network) {
+          if (status["phase"] == "failed" && status["reason"] in listOf("offline", "download")) start(app)
+        }
+
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
           try { writeResolvConf(lp) } catch (e: Exception) { Log.w(TAG, "resolv.conf", e) }
         }

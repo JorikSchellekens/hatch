@@ -168,3 +168,18 @@ test('groups survive a restart', async (t) => {
   await a.t.put(id, 'chores.tasks', 't2', { name: 'Dishes' });
   await until(() => b2.t.get(id, 'chores.tasks', 't2'), 20000, 't2 after restart');
 });
+
+test('a second link to the same group works, and the first one still does', async () => {
+  const { engines, teardown } = await setup(3);
+  const [a, b, c] = engines;
+  try {
+    const g = await a.create({ appId: 'trip', name: 'Trip' });
+    const one = await a.invite(g.id);
+    const two = await a.invite(g.id);
+    await b.join(two.link, { appId: 'trip', timeout: 30000 });
+    await c.join(one.link, { appId: 'trip', timeout: 30000 });
+    assert.equal((await a.info(g.id)).members.length, 3);
+  } finally {
+    await teardown();
+  }
+});

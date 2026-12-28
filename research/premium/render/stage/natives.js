@@ -52,13 +52,21 @@ globalThis.__NATIVE = {
     bubbleStatus: () => ({ on: false, explained: false, canDraw: false, usage: false, hidden: [], why: null }),
   },
   HatchRuntime: {
-    paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
+    paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, requestAllFilesAccess: () => { scene.noFiles = !!scene.refuses; document.dispatchEvent(new Event('visibilitychange')); }, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
     appIcon: (id) => MINIS[id]?.icon ?? null, appIconAsync: async (id) => MINIS[id]?.icon ?? null, engineToken: () => 'stage', readTheme: () => null, readUi: () => JSON.stringify(globalThis.__UI), materialYouColors: () => null,
     isInFront: () => true, hatchFileExists: () => false, readHatchFile: () => null, termuxStatus: () => ({ installed: false, permission: false, ...scene.termux }),
   },
   HatchEngine: { status: () => ({ engine: 'v2', phase: 'ready', fellBack: false, claudeVersion: '', progress: null, reason: null, detail: null, at: 0, ...scene.engine }), takeMorning: () => null, mode: () => 'v2' },
   HatchVoice: { start: (o) => { globalThis.__holdId = o.id; }, isAvailable: () => true, hasPermission: () => true, requestPermission: async () => ({ granted: true }), performHaptic: () => true, touch: () => ({ known: false, down: false, heldMs: 0 }) },
   HatchRules: { list: async () => ruleList(), runs: async () => JSON.stringify(RUNS), needs: () => scene.needs ?? [], places: () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))), placesFull: async () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))) },
+  // Backup (SPEC 13): scene.backup is what status() says; scene.back what a picked place holds.
+  HatchBackup: {
+    status: () => ({ available: true, on: false, kind: null, place: null, lastAt: null, failed: null, running: false, hasCode: false, restored: null, restoredFrom: null, ...scene.backup }),
+    code: () => (scene.backup?.on ? 'K7QM-2XRT-9FHD-4WVB-P3NE' : null), choose: async () => 'K7QM-2XRT-9FHD-4WVB-P3NE', turnOn: () => {}, turnOff: () => {}, now: () => {},
+    restorePick: async () => JSON.stringify(scene.back?.sets ?? [{ set: 'a', phone: 'Pixel 8', at: new Date(2026, 11, 12, 3, 10).getTime() }]),
+    restoreLook: async () => { if (scene.back?.error) throw Object.assign(new Error('x'), { code: `ERR_BACKUP_${scene.back.error}` }); return JSON.stringify({ set: 'a', name: 's', at: new Date(2026, 11, 12, 3, 10).getTime(), phone: 'Pixel 8', apps: Array.from({ length: 14 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, received: i < 3 })), older: false, here: { apps: scene.back?.here ?? 0 } }); },
+    restore: () => new Promise(() => {}), restoreCancel: async () => {}, undoRestore: async () => {}, forgetRestore: async () => {},
+  },
   HatchUpdate: { status: () => scene.update ?? null },
 };
 // hatchd, played by the scene: window.__say(message) is a message from it; window.__sent what the phone sent.

@@ -13,7 +13,8 @@ import { onOpen, openTargetOf, type OpenTarget } from '../../../packages/kit/src
 import { appWorker } from '../../../packages/kit/src/worker';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { emit, on } from './bus';
-import { onRelease } from './resources';
+import { onRelease, type OnRelease } from './resources';
+import { hasSurface } from './errors';
 import { createBleFor, createNetFor } from './hardware';
 import { createNearby, createShare, isHatchLink } from './nearby';
 import { HatchNearby, HatchShare } from '../../../modules/hatch-runtime/sharing';
@@ -43,7 +44,16 @@ function ensureChannel() {
   return channelReady;
 }
 
-export function createHatch(appId: string, log: (level: string, args: unknown[]) => void, opts?: { dryRun?: boolean }) {
+export function createHatch(appId: string, log: (level: string, args: unknown[]) => void, opts?: { dryRun?: boolean; /** Code run with no screen: what it opens ends with the run. */ release?: OnRelease }) {
+  const release: OnRelease = opts?.release ?? ((fn) => onRelease(appId, fn));
+  /** A listener that goes with the code that added it. */
+  const owned = (off: () => void) => {
+    const forget = release(off);
+    return () => {
+      forget();
+      off();
+    };
+  };
   const notYet = (what: string) => () => {
     throw new Error(`hatch.${what} is not available yet in this version of Hatch`);
   };
@@ -58,16 +68,18 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
       emit('app:message', { from: appId, channel, data } satisfies AppMessage),
     /** Listen for broadcasts from other running apps. Returns an unsubscribe function. */
     onMessage: (fn: (m: AppMessage) => void) =>
-      on('app:message', (m: AppMessage) => {
-        if (m.from !== appId) fn(m);
-      }),
+      owned(
+        on('app:message', (m: AppMessage) => {
+          if (m.from !== appId) fn(m);
+        })
+      ),
     ask: notYet('app.ask'),
     /** Puts this app away at `at` (ms or Date), like Remove from home; null keeps it. Resolves the saved local time. */
     expire: (at: number | Date | null) => setExpiry(appId, at == null ? null : at instanceof Date ? at.getTime() : at),
     /** What Hatch opened the app for (an invite, a notification tap, a share), or null. */
     openTarget: (): OpenTarget | null => openTargetOf(appId),
     /** Called for every later open (useOpenTarget in components). */
-    onOpen: (fn: (t: OpenTarget) => void) => onOpen(appId, fn),
+    onOpen: (fn: (t: OpenTarget) => void) => owned(onOpen(appId, fn)),
   };
 
   const device = {
@@ -119,7 +131,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
   const groups = groupsOf(appId);
 
   // Phone to phone (SPEC 7) and sending apps (SPEC 6.5); grants are checked natively.
-  const nearby = createNearby(HatchNearby, appId);
+  const nearby = createNearby(HatchNearby, appId, (_id, fn) => release(fn));
   const share = createShare(HatchShare, appId);
 
   // Phone data: Health Connect, calendar, contacts, photos, other apps' notifications.
@@ -132,20 +144,30 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
       photos: PersonalNative.HatchPhotos,
       notifications: PersonalNative.HatchNotifications,
     },
-    appId
+    appId,
+    (_id, fn) => release(fn)
   );
 
   // The app's own worker (SPEC 6.10); native scopes it to this app.
-  // The worker stops when the app closes or reloads (resources.ts).
-  const worker = appWorker(appId);
-  onRelease(appId, () => {
+  // The worker stops when the app closes or reloads (resources.ts). An app has one worker, so an
+  // action with no screen stops the one it started, unless the app is open and may be using it.
+  const worker = appWorker(appId, release);
+  let started = false;
+  const { start } = worker;
+  worker.start = () => {
+    started = true;
+    return start();
+  };
+  release(() => {
+    if (opts?.release && (!started || hasSurface(appId))) return;
     try {
       worker.stop();
     } catch {}
   });
 
   // Rules (SPEC 6.9): live triggers end when the app closes or reloads (resources.ts).
-  const automations = appRules(appId, { release: (fn) => onRelease(appId, fn) });
+  const automations = appRules(appId, { release });
+  const ble = createBleFor(appId, release);
 
   const api = {
     app,
@@ -154,7 +176,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     data,
     groups,
     launcher: (launcherApi ??= createLauncher()),
-    ble: createBleFor(appId),
+    ble,
     nearby,
     share,
     health: personal.health,
@@ -163,7 +185,7 @@ export function createHatch(appId: string, log: (level: string, args: unknown[])
     photos: personal.photos,
     notifications: personal.notifications,
     wifiDirect: notYet('wifiDirect'),
-    net: createNetFor(appId),
+    net: createNetFor(release),
     worker,
     automations,
     fs: notYet('fs'),

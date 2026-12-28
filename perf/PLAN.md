@@ -292,7 +292,7 @@ Read in the code (test/next 9dc8ded against this branch); nothing timed on a pho
 **Proposal (not built):** wake on the clock, at :00, :15, :30 and :45, so all phones are online in the same
 minute. An exact alarm that also works in deep sleep, as timed rules use now, and only on a phone that
 shares a group or has a second device. Bound: 15 minutes plus the time to connect, if both phones have
-a network, the exact alarm right and no battery limits for Hatch (onboarding asks). Cost: up to 96 wakes
+a network, the exact alarm right and no battery limits for Hatch (asked with the first automation). Cost: up to 96 wakes
 a day instead of 48; battery needs measuring on the S23, and so does whether 20 s online is enough.
 Only shortening the current job to 15 minutes (its minimum) is one number, but bounds nothing: deep
 sleep still delays it and phones still miss each other. At once with the screen off needs a server

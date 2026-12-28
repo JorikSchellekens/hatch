@@ -19,12 +19,12 @@ import org.json.JSONObject
  * group's members. Another app's records (`ns`) need the owner's answer
  * (HatchDataModule).
  *
- * Workers: a worker has raw sockets, so an app from someone else needs the
- * `net` grant first (asked once, like hatch.net).
+ * Workers: a worker is a program of its own that reaches files as Hatch does, so
+ * only the person's own apps have one (an app from someone else after Unlock).
  */
 class HatchBareModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val instanceId: String get() = Instances.idOf(appContext.reactContext)
   private val locked: Boolean get() = Instances.isLocked(instanceId)
@@ -120,7 +120,7 @@ class HatchBareModule : Module() {
 
     AsyncFunction("workerStart") Coroutine { appId: String ->
       val who = caller(appId)
-      if (locked && !Grants.checkGrant(instanceId, Grants.NET)) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Not allowed to use the network", null)
+      if (locked) throw CodedException("ERR_HATCH_NOT_ALLOWED", "Apps from other people have no workers until you unlock them", null)
       if (!GroupsEngine.available(context)) throw CodedException("ERR_WORKER_UNAVAILABLE", "Workers are not in this version of Hatch", null)
       try {
         Workers.start(context, who, workerListener)

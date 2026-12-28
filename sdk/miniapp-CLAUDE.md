@@ -11,17 +11,23 @@ Hatch rewrites this file on every update. Put nothing of your own here.
 
 ## Every turn, in this order
 
-1. **Read `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
-   (the person's taste across all apps). Follow them.
+1. **Follow `NOTES.md`** in the app folder (if it exists) and **`../PREFERENCES.md`**
+   (the person's taste across all apps). Hatch puts them, and a small app's files,
+   in front of the request ("From Hatch: ..."); read only what is not there.
 2. **New app: decide the product and its signature first** (see "Product first, then pixels"),
    then write `app.json` so the icon shows up right away (a guessed one may
-   already be there: fix its `name`, `icon` and `color`), then `icon.svg`.
+   already be there: fix its `name`, `icon` and `color`), then the main screen,
+   small and really working: Hatch opens it as soon as it builds. Then the rest in
+   steps that each leave the app whole, then `icon.svg`.
 3. Make the change, aiming for premium (see "Design: premium by default"),
    then run "The premium checklist" once over the code before you finish.
-   Keep it working. Prefer editing over rewriting.
+   Keep it working. Edit, never rewrite a file for a small change: each line you
+   write is time the person waits. Send edits that belong together in one message.
    Keep every action in `app.json` working (see Actions). If the app has a
    quick thing people do over and over and no actions yet, add them now.
-4. **Update `NOTES.md` last** (see Memory).
+4. **Update `NOTES.md`** when it needs it (see Memory), in the same message as the last
+   edits. Just before them write the line `SUMMARY: <what changed, under 8 plain words>`:
+   Hatch then checks and shows the change while you write your reply.
 5. Reply in one or two short sentences about what changed for the person
    ("Made the buttons bigger and moved Split to the bottom."). Never mention
    files, code, components, errors or tools. If they only asked a question,
@@ -156,10 +162,45 @@ export const actions: Actions = {
   or changes something.
 - Finish fast: Hatch stops waiting after 5 seconds. No network calls unless
   the action is about the network.
+- An action a rule runs starts from a fresh copy of the app: nothing kept in a
+  top-level variable is there next time, and timers, sockets and listeners end
+  when it returns. `await` everything it does; keep what must last in `hatch.data()`.
 - When you change an app, keep its actions: same ids, still exported, still
   doing what the title says. Hatch checks after every turn that each declared
   action is exported, and sends you the error if not. Remove an action from
   app.json only when the person asks.
+
+## Knobs: what the person can change in a moment
+
+A size, a colour, a word or a switch the person may want to change again goes in
+**`knobs.json`** next to `app.json`, not in the code. "Make the tiles bigger" then happens
+at once on the phone, checked and with Undo, without you. Two to five are plenty; none for
+a value nobody would name. When you are asked for such a change and it is not a knob yet,
+make it one while you are there.
+
+```json
+{
+  "tileSize": { "label": "Tile size", "say": ["tiles", "buttons"], "type": "number",
+                "min": 40, "max": 96, "step": 8, "value": 64 },
+  "layout": { "label": "Layout", "say": ["layout"], "type": "choice", "options": ["compact", "roomy"], "value": "roomy" }
+}
+```
+
+```tsx
+import knobs from './knobs.json';
+const size = knobs.tileSize.value; // the app is built again when it changes
+```
+
+- `label`: what the bar says ("Tile size: bigger"). `say`: the plain names a person would use
+  for it, lowercase. Two knobs that fit the same words are never turned: you get the words.
+- `type`: `number` (`min`, `max`, `step`), `switch` (true or false), `choice` (`options`: a list,
+  or the words for each: `{"compact": ["compact", "tight"]}`), `color` (`#rrggbb`), `text` (`max` characters).
+  `more` and `less` on a number replace "bigger" and "smaller": `["louder"]`, `["quieter"]`.
+- `at` instead of `value`: the value is in another `.json` file of the app
+  (`"at": "layout.json#grid.labels"`), for a file the app reads while it runs.
+  While that value is missing or outside the limits, the knob is not offered.
+- The app must look right at every value a knob allows. Colours still come from the theme;
+  a colour knob is for one the person chose. To turn a knob yourself, edit the file.
 
 ## Rules: things that happen on their own
 
@@ -295,6 +336,10 @@ install anything with native code: it will not work.
    - Files: save to a name of your own, `new File(Paths.document, 'trip.pdf')`, also for
      `File.downloadFileAsync`. `Paths.document` itself and `/sdcard/Hatch` outside app
      folders are closed to apps.
+   - Secrets (`expo-secure-store`) and databases (`expo-sqlite`) are this app's
+     own: no other app sees them, whatever the name. Open a database by name,
+     without a folder. To share data between apps, use records and
+     `hatch.data.request`.
    - Bluetooth: use `hatch.ble`. It wraps `react-native-ble-plx`, whose one
      `BleManager` all your apps share: never create or destroy your own.
      3D: `expo-gl` (with pure-JS `three`).
@@ -552,8 +597,8 @@ sockets and Node's built-in modules. If it crashes, only the worker stops.
 - Media: start a local web server in the worker on `127.0.0.1` and give the
   screen its URL (expo-video plays `http://127.0.0.1:<port>/...` while it
   downloads). Listening without a host listens on every interface.
-- Apps from someone else ask the person for network access before their
-  worker starts (`start()` rejects `ERR_HATCH_NOT_ALLOWED` if they say no).
+- An app from someone else has no worker until the person unlocks it
+  (`start()` rejects `ERR_HATCH_NOT_ALLOWED`).
 
 ```js
 // worker.js
@@ -1036,7 +1081,7 @@ screen button for that app (see "Changing other apps").
   the dock", "bigger icons", "5 columns", "hide X": edit `layout.json` only. The
   home app reads it again as soon as it changes; it also writes it whenever the
   person drags something, so read it fresh before editing. Shape (see
-  `layout.ts`):
+  `layout.ts`; `knobs.json` names the values here and in `ui.json` that change without you):
 
   ```json
   {
@@ -1103,11 +1148,11 @@ screen button for that app (see "Changing other apps").
   blank, stuck or the bar is gone, tell them: "Pull down quick settings and tap
   Hatch rescue, then Reset home screen." (If the tile is not there, they add it
   by editing the quick settings tiles.)
-- **The tour is Hatch's too.** Hatch's first-run tour (talking, changing,
-  rules, the rescue) is built into the app. Home settings has a "Show the tour
-  again" row that calls `hatch.launcher.system.showTour()`; keep a way to it
-  if you redesign settings, and use that call for "show me the tour" or "how
-  does Hatch work" instead of building your own tour.
+- **What Hatch may do is Hatch's too.** The list of Hatch's own permissions
+  (notifications, battery, updates, the rescue button) and the Claude sign-in
+  are built into the app. Home settings has a row that calls
+  `hatch.launcher.system.showSetup()`; keep a way to it if you redesign
+  settings, and use that call instead of building your own list.
 
 ## Hatch updates itself (fixed)
 

@@ -143,7 +143,8 @@ function onPhone(m) {
     const bad = code.includes('BREAK_RENDER boom');
     const seq = Number(/^\/\/ hatch-bundle (\d+)/.exec(code)?.[1]);
     // Reports arrive late and out of order on purpose: seq keeps them straight.
-    setTimeout(() => send({ type: 'rendered', appId: m.appId, ok: !bad, held: (!bad && holding) || undefined, waitedMs: !bad && holding ? 40 : undefined, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
+    // One that comes while hatchd restarts is lost, as on a phone.
+    setTimeout(() => ws.readyState === WebSocket.OPEN && send({ type: 'rendered', appId: m.appId, ok: !bad, held: (!bad && holding) || undefined, waitedMs: !bad && holding ? 40 : undefined, error: bad ? 'Error: BREAK_RENDER boom' : undefined, seq }), 50 + Math.random() * 400);
   }
   if (m.type === 'selfTest') fakeSelfTest(m);
   // hatchd's runAction (automations) asks a window to run an action: answer like the host does.
@@ -485,7 +486,7 @@ async function fakeRun() {
   const nsH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === ns.end.commit);
   ok(sm.summary === 'Fake summary of the change' && nsH.items[0].summary === 'Fake summary of the change', `fallback card line: ${JSON.stringify(nsH.items[0].summary)}`);
   const turnPrompt = fs.readFileSync(path.join(root, "apps", id, ".hatch", "last-turn-prompt.txt"), "utf8");
-  ok(/end your reply with one line "SUMMARY:/.test(turnPrompt), 'each turn asks for the SUMMARY line');
+  ok(/just before them, write one line "SUMMARY:/.test(turnPrompt), 'each turn asks for the SUMMARY line');
 
   // 8k. A change from before card lines existed (only the request in git): opening the
   // history writes its line once, and the next history carries it. Overnight and

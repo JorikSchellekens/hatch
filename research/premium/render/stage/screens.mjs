@@ -23,8 +23,16 @@ const working = async (p) => { await ask(p); await say(p, { type: 'started', app
 const midAsk = { type: 'choose', ask: 'a', question: 'Also change Home?', options: [{ pick: 'yes', label: 'Yes' }, { pick: 'no', label: 'No' }] };
 /** Taps the button that says this. */
 const press = async (p, label) => { const at = await p.evaluate((l) => { const e = [...document.querySelectorAll('#root *, body > div *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() === l).pop(); const r = e?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, label); if (!at) throw new Error(`no "${label}"`); await tap(p, at.x, at.y); };
+/** The first run's words, kept. */
+const WISH = { 'hatch.goal.v1': JSON.stringify({ kind: 'wish', text: 'A list of films my friends told me to watch, with who said it', idea: false, id: 'w1' }) };
+const MADE = { 'hatch.asks.v1': '{"made":true,"answered":[]}' };
+const DOWN = { phase: 'downloading', progress: { bytes: 48.2e6, total: 141541527, fraction: 0.34 } };
+/** Types into the first run's bar with the keyboard up (grey: the stage's own). */
+const typeWish = async (p) => { await press(p, 'Hold to talk or tap to type'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
 const SCENES = {
   home: {},
+  'bar-knob': { do: async (p) => { await ask(p, 'Hide the names under the icons'); await say(p, { type: 'started', appId: 'home', name: 'Home', isNew: false, summary: 'Checking it works…', style: 'dispatch' }); await say(p, { type: 'done', appId: 'home', commit: 'abc1234', line: 'Names under icons: off' }); await wait(400); } },
+  'bar-knob-large-text': { font: 1.3, do: async (p) => { await ask(p, 'Hide the names under the icons'); await say(p, { type: 'started', appId: 'home', name: 'Home', isNew: false, summary: 'Checking it works…', style: 'dispatch' }); await say(p, { type: 'done', appId: 'home', commit: 'abc1234', line: 'Names under icons: off' }); await wait(400); } },
   'home-pale': { wall: 'pale', paleWall: true },
   'home-first-run': { layout: null, minis: ['swapshop', 'automations'] },
   'home-large-text': { font: 1.3 },
@@ -46,18 +54,36 @@ const SCENES = {
   'bar-limit': { do: async (p) => { await ask(p); await say(p, { type: 'needs', kind: 'limit', detail: { resetsAt: new Date(2026, 11, 18, 21, 0).getTime() } }); } },
   'bar-cannot-start': { offline: true, do: async (p) => { await ask(p); await wait(20000); } },
   // First run and sign-in.
-  ...Object.fromEntries([['hello', { noFiles: true }], ['files', { noFiles: true }], ['talk', {}], ['change', {}], ['actions', {}], ['rules', { noDots: true }], ['rescue', {}], ['yours', {}], ['extras', {}], ['home', { notHome: true }], ['first', {}]].map(([s, o]) => [`run-${s}`, { view: 'onboarding', startAt: s, loggedIn: s === 'first' ? true : false, notHome: true, ...o }])),
-  'run-hello-large': { view: 'onboarding', startAt: 'hello', noFiles: true, loggedIn: false, font: 1.3 },
-  'run-extras-large': { view: 'onboarding', startAt: 'extras', loggedIn: false, font: 1.3 },
-  'run-getting-ready': { view: 'onboarding', startAt: 'talk', loggedIn: false, engine: { phase: 'downloading', progress: { bytes: 1, total: 3, fraction: 0.3 } } },
-  'run-stuck': { view: 'onboarding', startAt: 'talk', loggedIn: false, engine: { phase: 'failed', reason: 'offline' } },
-  'signin': { view: 'onboarding', startAt: 'signin', loggedIn: false },
-  'signin-wait': { view: 'onboarding', startAt: 'signin', loggedIn: false, engine: { phase: 'preparing' } },
-  'signin-stuck': { view: 'onboarding', startAt: 'signin', loggedIn: false, engine: { phase: 'failed', reason: 'offline' } },
-  'signin-code': { view: 'onboarding', startAt: 'signin', loggedIn: false, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'url', url: 'https://example.com/' }); } },
-  'signin-failed': { view: 'onboarding', startAt: 'signin', loggedIn: false, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'failed' }); } },
-  'first-signed-out': { view: 'onboarding', startAt: 'first', loggedIn: false },
-  'whats-new': { whatsNew: true, do: () => wait(2400) }, // it waits 1.5 s, then slides in
+  'first-wish': { view: 'first', noFiles: true, loggedIn: false },
+  'first-wish-large': { view: 'first', noFiles: true, loggedIn: false, font: 2 },
+  'first-typing': { view: 'first', noFiles: true, loggedIn: false, do: typeWish },
+  'first-typing-large': { view: 'first', noFiles: true, loggedIn: false, font: 2, do: typeWish },
+  'first-folder': { view: 'first', noFiles: true, loggedIn: false, kept: WISH },
+  'first-folder-large': { view: 'first', noFiles: true, loggedIn: false, kept: WISH, font: 2 },
+  'first-folder-refused': { view: 'first', noFiles: true, refuses: true, loggedIn: false, kept: WISH, do: (p) => press(p, 'Allow the folder') },
+  'first-look-folder': { view: 'first', noFiles: true, loggedIn: false, kept: { 'hatch.goal.v1': '{"kind":"look"}' } },
+  'first-signin': { view: 'first', loggedIn: false, kept: WISH },
+  'first-signin-large': { view: 'first', loggedIn: false, kept: WISH, font: 2, engine: DOWN, offline: true },
+  'first-downloading': { view: 'first', offline: true, kept: WISH, engine: DOWN },
+  'first-tapped-early': { view: 'first', offline: true, kept: WISH, engine: DOWN, do: (p) => press(p, 'Sign in') },
+  'first-offline': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'offline' } },
+  'first-no-space': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'storage', detail: 'need 580 MB, have 212 MB' } },
+  'first-stopped': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'start' } },
+  'first-no-plan': { view: 'first', loggedIn: false, kept: WISH, do: (p) => press(p, 'No Claude plan?') },
+  'first-browser': { view: 'first', loggedIn: false, kept: WISH, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'url', url: 'https://example.com/' }); } },
+  'first-signin-failed': { view: 'first', loggedIn: false, kept: WISH, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'failed' }); } },
+  'signin-only': { view: 'signin', loggedIn: false },
+  // What Hatch may do, and what home may ask.
+  may: { view: 'may', noDots: true, denied: true, loggedIn: false },
+  'may-large': { view: 'may', noDots: true, font: 2 },
+  'home-wish-waiting': { cards: true, offline: true, kept: WISH, engine: DOWN },
+  'home-wish-signin': { cards: true, loggedIn: false, kept: WISH },
+  'home-ask-notifications': { cards: true, denied: true, rules: 'none', tile: true, do: async (p) => { await working(p); await wait(700); } },
+  'home-ask-home': { cards: true, notHome: true, rules: 'none', kept: MADE },
+  'home-ask-rescue': { cards: true, rules: 'none', kept: MADE },
+  'home-ask-battery': { cards: true, tile: true },
+  'home-ask-updates': { cards: true, update: { state: 'needs-permission', installed: 1, available: 2 } },
+  'home-ask-large': { cards: true, notHome: true, rules: 'none', kept: MADE, font: 2 },
   // Setting up by hand, when this phone cannot run Hatch by itself.
   ...Object.fromEntries(Object.entries({ get: {}, swap: { installed: true, playBuild: true }, allow: { installed: true }, paste: { installed: true, permission: true }, working: { installed: true, permission: true, setupStatus: '{"step":2,"state":"running","elapsed":9}' }, stuck: { installed: true, permission: true, setupStatus: '{"step":2,"state":"failed","elapsed":9}' } }).map(([k, termux]) => [`setup-${k}`, { view: 'setup', offline: true, engine: { engine: 'termux' }, termux }])),
   'setup-failed': { view: 'setup', offline: true, engine: { phase: 'failed', reason: 'storage' } },
@@ -96,6 +122,27 @@ const SCENES = {
   'icon-menu': { do: async (p) => { await p.mouse.move(46, 420); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
   'settings': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); await press(p, 'Home settings'); await wait(400); } },
   'settings-mid': { do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 760 }); await wait(400); } },
+  // Backup, in home settings and from the first screen of first run.
+  ...Object.fromEntries(Object.entries({
+    off: {}, place: { then: ['Turn on backup'] }, code: { then: ['Turn on backup', 'A folder'] },
+    on: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10) } },
+    failed: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'NO_PLACE' } },
+    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime() } },
+  }).flatMap(([n, { then = [], ...o }]) => [1, 1.3].map((font) => [`backup-${n}${font > 1 ? '-large' : ''}`, { font, ...o, do: async (p) => {
+    await SCENES.settings.do(p);
+    const show = () => p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() === 'Backup').pop()?.scrollIntoView({ block: 'start' }));
+    await show();
+    for (const l of then) { await press(p, l); await show(); await wait(400); }
+    await wait(300);
+  } }]))),
+  ...Object.fromEntries(Object.entries({
+    pick: { then: [] }, code: { then: ['A folder'] }, wrong: { then: ['A folder', 'type', 'Next'], back: { error: 'TYPO' } }, sure: { then: ['A folder', 'type', 'Next'] },
+    replace: { then: ['A folder', 'type', 'Next'], back: { here: 3 } }, working: { then: ['A folder', 'type', 'Next', 'Restore'] },
+    phones: { then: ['A folder'], back: { sets: [{ set: 'a', phone: 'Pixel 8', at: Date.now() }, { set: 'b', phone: 'Galaxy Tab', at: new Date(2026, 9, 2, 3, 10).getTime() }] } },
+  }).flatMap(([n, { then, ...o }]) => [1, 1.3].map((font) => [`restore-${n}${font > 1 ? '-large' : ''}`, { view: 'first', loggedIn: false, font, ...o, do: async (p) => {
+    await press(p, 'Restore'); await wait(700);
+    for (const l of then) { if (l === 'type') { await p.focus('input, textarea'); await p.keyboard.type('K7QM-2XRT-9FHD-4WVB-P3NE'); } else await press(p, l); await wait(400); }
+  } }]))),
   'settings-end': { engine: { engine: 'termux', fellBack: true, fallback: 'proot: Permission denied' }, hiddenApps: true, do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 4000 }); await wait(400); } },
   'settings-large': { font: 1.3, do: (p) => SCENES.settings.do(p) },
   'changes': { do: async (p) => { await p.evaluate(() => window.__bus('bar:sheet', { appId: null, mode: 'recent' })); await wait(700); } },

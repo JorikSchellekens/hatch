@@ -494,27 +494,17 @@ fitting symbol name as the fallback and a confident `color`. hatchd writes the
 checked glyph to `.hatch/glyph.json` (absolute M, L, C, Z; the phone draws it
 only while its sha1 matches `icon.svg`) and a preview to `.hatch/icon.png`.
 
-## 9. Onboarding look
+## 9. The first minute's look
 
-- Full-screen `surface`, wallpaper colours in the scheme from the first frame.
-- Hero wave (160 dp tall) in the upper third on every screen. It is the thread:
-  it carries over between screens without restarting.
-- One `display` line, at most two `body` lines, one filled button at the
-  bottom (full width minus `lg` each side, 56 dp tall). Optional text button
-  ("Skip") above it.
-- Progress: 8 dots, 6 dp, centred above the button.
-- Screen change: content slides 24 dp and cross-fades over `long`,
-  `emphasized`; the wave stays put.
-- **Progress in the wave** (engine download and setup): layers are drawn up to
-  `x = progress * W`; the rest of the line is flat at 30 % alpha. No percentage
-  numbers.
-- **Success moment** ("You're in ✓"): the Done pulse at hero size plus the
-  `done` haptic.
-- **Finale:** tapping a chip fills it `primary` for 150 ms, then the hero wave
-  shrinks into the bar (height and amplitude to the pill's on `spatial`, centre
-  line to the pill's lower edge). The words become the heard line, then the
-  first status. With no home grid yet, the first app grows out of the bar (clip
-  reveal from the pill's bounds, 500 ms) on its first good version.
+- Full-screen `surface` in Hatch's own fixed look, from the first frame.
+- Hero wave (160 dp tall) above the words. It makes room when the keyboard is up
+  and at text sizes over 130 %.
+- One headline, at most two `body` lines, then what to tap at the bottom,
+  within reach of a thumb. A text button for the way round it.
+- What the person asked for stays in sight on a card, on every screen after it.
+- Waiting is a line of words with the real megabytes, never a made-up bar.
+- Questions on home: one card above the bar, a title, one line of why, Not now
+  and one filled button.
 
 ## 9a. Version wash and afterglow (what changed)
 

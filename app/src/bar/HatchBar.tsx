@@ -687,9 +687,9 @@ export default function HatchBar({
     openTyping();
   };
 
-  // Open the sign-in page in a Custom Tab as soon as hatchd has the URL.
+  // Open the sign-in page in a Custom Tab as soon as hatchd has the URL. Every window hears it: the one in front opens it.
   React.useEffect(() => {
-    if (st.login.stage === 'url' && st.login.url) {
+    if (st.login.stage === 'url' && st.login.url && AppState.currentState === 'active') {
       WebBrowser.openBrowserAsync(st.login.url, { showTitle: false, enableBarCollapsing: true }).catch(() => {});
     }
   }, [st.login.stage, st.login.url]);

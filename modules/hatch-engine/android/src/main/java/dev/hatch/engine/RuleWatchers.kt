@@ -149,11 +149,8 @@ object RuleWatchers {
     val am = ctx.getSystemService(AlarmManager::class.java) ?: return
     val pi = alarmIntent(ctx)
     val now = System.currentTimeMillis()
-    val next = list.filter { Rules.typeOf(it) in Rules.TIMED }
-      .mapNotNull { r ->
-        val last = Rules.lastRun(ctx, Rules.keyOf(r)).takeIf { it > 0 } ?: (r.optLong("onAt", 0L).takeIf { it > 0 } ?: (now - 60_000L))
-        Rules.nextFire(ctx, r, last)
-      }
+    val state = Rules.state(ctx)
+    val next = list.mapNotNull { r -> Rules.nextScheduled(ctx, r, state, now) }
       .minOrNull()
     // Calendar events change without telling Hatch: look again within 6 hours.
     val recheck = if (list.any { Rules.typeOf(it) == "calendar" }) now + 6 * 3_600_000L else null
@@ -163,12 +160,13 @@ object RuleWatchers {
       Rules.updateState(ctx) { it.remove("alarm") }
       return
     }
-    val at = maxOf(at0, now + 1000)
-    val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+    val at = maxOf(at0, now)
+    var exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
     try {
       if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
       else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     } catch (_: SecurityException) {
+      exact = false
       am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
     Rules.updateState(ctx) { it.put("alarm", JSONObject().put("at", at).put("exact", exact)) }
@@ -1124,8 +1122,13 @@ class RuleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 class RuleReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
-      RuleWatchers.ACTION_ALARM -> Rules.enqueueDue(context)
-      RuleWatchers.ACTION_CHANGED -> Thread({ Rules.sync(context) }, "hatch-rules-sync").start()
+      RuleWatchers.ACTION_ALARM -> RuleAlarmService.start(context)
+      RuleWatchers.ACTION_CHANGED -> {
+        val pending = goAsync()
+        Thread({
+          try { Rules.sync(context) } finally { pending.finish() }
+        }, "hatch-rules-sync").start()
+      }
       RuleWatchers.ACTION_BUTTON -> Rules.enqueue(
         context,
         workDataOf("mode" to "button", "key" to intent.getStringExtra("key"), "step" to intent.getIntExtra("step", 0), "button" to intent.getIntExtra("button", 0)),
@@ -1178,9 +1181,9 @@ class RuleBluetoothReceiver : BroadcastReceiver() {
 /** Boot, app update, clock and time-zone changes, exact-alarm permission: re-arm, and run what was due. */
 class RuleSystemReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    val pending = goAsync()
     Thread({
-      Rules.sync(context)
-      Rules.enqueueDue(context)
+      try { Rules.sync(context) } finally { pending.finish() }
     }, "hatch-rules-sync").start()
   }
 }

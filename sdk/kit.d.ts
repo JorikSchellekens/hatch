@@ -328,6 +328,10 @@ declare module '@hatch/kit' {
   export function useAppId(): string;
   /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
   export function DevicesSection(): React.JSX.Element;
+  /** Home settings: backup and restore (Hatch's own screens only). */
+  export function BackupSection(): React.JSX.Element | null;
+  /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. */
+  export function RestoreButton(props: { title?: string }): React.JSX.Element | null;
   export function toBase64(u: Uint8Array): string;
   export function fromBase64(s: string): Uint8Array;
 

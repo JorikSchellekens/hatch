@@ -1,0 +1,144 @@
+diff --git a/android/src/main/cpp/EXGLJniApi.cpp b/android/src/main/cpp/EXGLJniApi.cpp
+index 7d99d7b99236d0831a438ed26b4707a579859e6e..605518bff355d4878969361c677e9d89a95354f8 100644
+--- a/android/src/main/cpp/EXGLJniApi.cpp
++++ b/android/src/main/cpp/EXGLJniApi.cpp
+@@ -1,11 +1,65 @@
++#include <cstring>
+ #include <jni.h>
+ #include <thread>
+ 
+ #include "EXGLNativeApi.h"
++#include "EXGLImageUtils.h"
+ #include "EXPlatformUtils.h"
+ 
++namespace {
++// Hatch patch: each React instance has a JavaScript thread of its own, so the thread says which
++// app asks. The UI thread is everyone's: a worklet's image from a file is refused.
++thread_local JNIEnv *hatchEnv = nullptr;
++thread_local jweak hatchContext = nullptr;
++jclass hatchClass = nullptr;
++jmethodID hatchMethod = nullptr;
++} // namespace
++
++namespace expo {
++namespace gl_cpp {
++bool hatchRefuses(const char *path) {
++  if (hatchEnv == nullptr || hatchClass == nullptr) {
++    return true;
++  }
++  jobject context = hatchEnv->NewLocalRef(hatchContext);
++  if (context == nullptr) {
++    return true;
++  }
++  // As bytes: JNI strings do not carry every file name.
++  jsize size = (jsize) strlen(path);
++  jbyteArray bytes = hatchEnv->NewByteArray(size);
++  bool refused = true;
++  if (bytes != nullptr) {
++    hatchEnv->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte *>(path));
++    refused = hatchEnv->CallStaticBooleanMethod(hatchClass, hatchMethod, context, bytes);
++    hatchEnv->DeleteLocalRef(bytes);
++  }
++  if (hatchEnv->ExceptionCheck()) {
++    hatchEnv->ExceptionClear();
++    refused = true;
++  }
++  hatchEnv->DeleteLocalRef(context);
++  return refused;
++}
++} // namespace gl_cpp
++} // namespace expo
++
+ extern "C" {
+ 
++JNIEXPORT void JNICALL
++Java_expo_modules_gl_cpp_EXGL_hatchOwner
++(JNIEnv *env, jclass clazz, jobject context) {
++  if (hatchClass == nullptr) {
++    hatchMethod = env->GetStaticMethodID(clazz, "hatchRefuses", "(Landroid/content/Context;[B)Z");
++    hatchClass = (jclass) env->NewGlobalRef(clazz);
++  }
++  hatchEnv = env;
++  if (hatchContext != nullptr) {
++    env->DeleteWeakGlobalRef(hatchContext);
++  }
++  hatchContext = context == nullptr ? nullptr : env->NewWeakGlobalRef(context);
++}
++
+ // JNIEnv is valid only inside the same thread that it was passed from
+ // to support worklet we need register it from UI thread
+ thread_local JNIEnv *threadLocalEnv;
+diff --git a/android/src/main/java/expo/modules/gl/GLContext.java b/android/src/main/java/expo/modules/gl/GLContext.java
+index 082c40f7ecb32c186a76935c9b58384903f79db3..f830b8e067f7d602df3ffc084f21b218b913944a 100644
+--- a/android/src/main/java/expo/modules/gl/GLContext.java
++++ b/android/src/main/java/expo/modules/gl/GLContext.java
+@@ -92,6 +92,7 @@ public class GLContext {
+         long jsContextRef = jsContextProvider.getJavaScriptContextRef();
+         synchronized (uiManager) {
+           if (jsContextRef != 0) {
++            hatchOwner(mManager.getAppContext().getReactContext()); // Hatch patch
+             EXGLContextPrepare(jsContextRef, mEXGLCtxId, glContext);
+           }
+         }
+diff --git a/android/src/main/java/expo/modules/gl/cpp/EXGL.java b/android/src/main/java/expo/modules/gl/cpp/EXGL.java
+index 0dd5c857c3ce5204a57242c6210a5c7c6bade643..7bd0319586fafe9cce967ad5a0c05140d353acaf 100644
+--- a/android/src/main/java/expo/modules/gl/cpp/EXGL.java
++++ b/android/src/main/java/expo/modules/gl/cpp/EXGL.java
+@@ -1,12 +1,28 @@
+ package expo.modules.gl.cpp;
+ 
++import android.content.Context;
++
++import androidx.annotation.Nullable;
++
+ import com.facebook.soloader.SoLoader;
+ 
++import java.nio.charset.StandardCharsets;
++
++import expo.modules.kotlin.services.AppGuard;
++
+ // Java bindings for EXGLNativeApi.h interface
+ public class EXGL {
+   static {
+     SoLoader.loadLibrary("expo-gl");
+   }
++
++  // Hatch patch: whose files the calling (JavaScript) thread may read.
++  public static native void hatchOwner(@Nullable Context context);
++
++  private static boolean hatchRefuses(Context context, byte[] path) {
++    return AppGuard.refuses(context, new String(path, StandardCharsets.UTF_8));
++  }
++
+   public static native int EXGLContextCreate();
+   public static native void EXGLInstallWebGLBindings(long jsCtxPtr);
+   public static native void EXGLContextPrepare(long jsCtxPtr, int exglCtxId, Object glContext);
+diff --git a/common/EXGLImageUtils.cpp b/common/EXGLImageUtils.cpp
+index c59b300f6e4300fb9840e926e2c208abd3d76ace..f67b629366749630211f65df0c4b784c540cf1a9 100644
+--- a/common/EXGLImageUtils.cpp
++++ b/common/EXGLImageUtils.cpp
+@@ -131,6 +131,10 @@ std::shared_ptr<uint8_t> loadImage(
+     }
+     char localPath[localUri.size()];
+     decodeURI(localPath, localUri.c_str() + 7);
++    // Hatch patch: only files this app may read. Asked about the very text that is opened.
++    if (hatchRefuses(localPath)) {
++      return std::shared_ptr<uint8_t>(nullptr);
++    }
+ 
+     return std::shared_ptr<uint8_t>(
+       stbi_load(localPath, fileWidth, fileHeight, fileComp, STBI_rgb_alpha),
+diff --git a/common/EXGLImageUtils.h b/common/EXGLImageUtils.h
+index 8975f4192298d697f5b482c0be60e5eae9114fcf..0a14cb005b9404f64e5c710b126a224a8d99a38e 100644
+--- a/common/EXGLImageUtils.h
++++ b/common/EXGLImageUtils.h
+@@ -9,6 +9,9 @@ GLuint bytesPerPixel(GLenum type, GLenum format);
+ 
+ void flipPixels(GLubyte *pixels, size_t bytesPerRow, size_t rows);
+ 
++/** Hatch patch: may the app this thread belongs to not read this file? See EXGLJniApi.cpp. */
++bool hatchRefuses(const char *path);
++
+ std::shared_ptr<uint8_t> loadImage(
+   facebook::jsi::Runtime &runtime,
+   const facebook::jsi::Object &jsPixels,

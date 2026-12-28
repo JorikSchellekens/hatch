@@ -17,7 +17,8 @@ export function bareBin() {
   return null;
 }
 
-export function spawnProcess(runtime, args) {
+/** `onAsk(m, bytes)`: answers what the backup job asks of Hatch; a Buffer goes back as bytes. */
+export function spawnProcess(runtime, args, onAsk = null) {
   const bin = runtime === 'bare' ? bareBin() : process.execPath;
   const child = spawn(bin, [MAIN, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
   let next = 1;
@@ -27,8 +28,17 @@ export function spawnProcess(runtime, args) {
   const bytes = [];
   let stderr = '';
   const listeners = new Set();
+  const asked = async (m, b) => {
+    try {
+      const r = await onAsk(m, b);
+      child.stdin.write(Buffer.isBuffer(r) ? encodeBin({ rs: m.rq }, r) : encodeJson({ rs: m.rq, r: r ?? null }));
+    } catch (e) {
+      child.stdin.write(encodeJson({ rs: m.rq, e: { code: e.code, message: e.message } }));
+    }
+  };
   const dec = new Decoder(
     (m) => {
+      if (m.rq) return void asked(m);
       if (m.id && waiting.has(m.id)) {
         const w = waiting.get(m.id);
         waiting.delete(m.id);
@@ -38,7 +48,7 @@ export function spawnProcess(runtime, args) {
       else if ('msg' in m) messages.push(m.msg);
       for (const f of listeners) f(m);
     },
-    (meta, b) => bytes.push({ meta: meta.meta, bytes: b })
+    (meta, b) => (meta.rq ? void asked(meta, b) : bytes.push({ meta: meta.meta, bytes: b }))
   );
   child.stdout.on('data', (c) => dec.push(c));
   child.stderr.on('data', (c) => (stderr += c));

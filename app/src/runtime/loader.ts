@@ -6,7 +6,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
 import { createHatch } from './hatch';
 import { deniedModule } from './denied';
-import { detachApp, ownersOf } from './resources';
+import { createResourceScope, detachApp, onRelease, ownersOf, type OnRelease } from './resources';
 export { BLOCKED_FOR_RECEIVED, GATED_MODULES, gatedRequires } from './gates';
 import { makeGuards } from './guard';
 import { keptLibrary } from './keptLibrary';
@@ -14,6 +14,7 @@ import { keepViewsOf, makeJsxDevRuntime, type Track } from './jsxDev';
 import { Keeper, keptReact, type Version } from '../../../packages/kit/src/keep';
 import type { Code } from './versions';
 import { gateClipboard } from './clipboard';
+import { ownDatabases, ownSecrets } from './ownStores';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 
 export type LoadedApp = {
@@ -95,17 +96,29 @@ export class AppCode {
  * touching the version on screen (its sockets stay open): the Hatch bar's
  * actions (SPEC 6.8). Same module scope rules as an app load.
  */
-export function evaluateHeadless(appId: string, code: string): { exports: any; seq: number | null } {
-  return run(appId, code, makeSession(appId));
+export function evaluateHeadless(appId: string, code: string, fresh: boolean) {
+  const scope = createResourceScope();
+  const unregister = fresh ? undefined : onRelease(appId, scope.release);
+  const release = () => {
+    unregister?.();
+    scope.release();
+  };
+  try {
+    const { exports } = run(appId, code, makeSession(appId, undefined, undefined, scope.onRelease));
+    return { exports, get released() { return scope.released; }, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 /** What an app's code runs with: its own `hatch`, console, timers and module map. */
 type Session = { denied?: Set<string>; args(keep: object | null): [names: string[], values: unknown[]] };
 
-function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOptions): Session {
+function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOptions, release?: OnRelease): Session {
   const { console: appConsole, write } = makeAppConsole(appId);
-  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun });
-  const guards = makeGuards(appId, write);
+  const hatch = createHatch(appId, write, { dryRun: opts?.dryRun, release });
+  const guards = makeGuards(appId, write, release);
   const cache = new Map<string, unknown>();
   const cached = (key: string, get: () => unknown) => {
     if (!cache.has(key)) cache.set(key, get());
@@ -120,6 +133,9 @@ function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOption
     return cached(name, () => {
       // Reading what was copied asks the owner once per app (clipboard.ts); copying stays open.
       if (name === 'expo-clipboard') return gateClipboard(get() as Record<string, unknown>, () => HatchGrants.checkFor(appId, 'clipboard'), opts?.dryRun);
+      // Its own secrets and databases (ownStores.ts). For apps from other people the native side holds that wall.
+      if (name === 'expo-secure-store') return ownSecrets(appId, get());
+      if (name === 'expo-sqlite') return ownDatabases(appId, get());
       // This app's own React and jsx-runtime tag its event handlers (guard.ts); its hooks keep the person's place (keep.tsx).
       if (name === 'react') return keptReact(guards.wrapReact(get()));
       if (name === 'react/jsx-runtime') return guards.wrapJsxRuntime(get());

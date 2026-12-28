@@ -31,6 +31,7 @@ class ShareLinkActivity : Activity() {
       finish()
       return
     }
+    if (Share.folderFirst(this, link)) return
     scope.launch {
       val peek = try {
         JSONObject(GroupsEngine.call(this@ShareLinkActivity, "sharePeek", JSONArray().put(link), null))

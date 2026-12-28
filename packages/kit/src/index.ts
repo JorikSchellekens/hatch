@@ -62,6 +62,8 @@ export type { ScopeOpts } from './dataHooks';
 export { data, groups, qrPath, groupStatus, newId } from './records';
 // Hatch's own screens: the owner's devices (home settings).
 export { DevicesSection } from './devices';
+// Hatch's own screens: backup (home settings) and putting one back (home settings, first run).
+export { BackupSection, RestoreButton } from './backup';
 // Record and group types come from 'hatch' (sdk/hatch.d.ts).
 export type { ListState } from './records';
 export { useTrigger, useRules } from './rules';

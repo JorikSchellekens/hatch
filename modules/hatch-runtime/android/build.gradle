@@ -24,6 +24,9 @@ dependencies {
   implementation 'com.google.android.gms:play-services-nearby:19.3.0'
   // Groups catch-up job (SPEC 6.10); same version as hatch-engine.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
+  // Web logins of each app from someone else apart (AppStores); same version as react-native-webview.
+  implementation 'androidx.webkit:webkit:1.14.0'
   // JVM unit tests (src/test): ./gradlew :hatch-runtime:testDebugUnitTest
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20180813'
 }

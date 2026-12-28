@@ -78,13 +78,13 @@ export function read(limit = 200) {
 /**
  * Where a turn's time goes. One phase runs at a time and every moment belongs to one, so
  * the phases add up to the total. queue: behind another turn. prepare: Hatch's own work
- * before and after Claude. start: the claude program starting. claude: Claude working.
+ * before and after Claude. files: finding out which files changed. start: the claude program starting. claude: Claude working.
  * asking: waiting for the person's answer. checks: build, types, smoke check, test run.
  * reload: the phone showing the new build. fix: a fix round, its checks included. review:
  * the look-over, its checks included. commit: writing it into history. calm: the new
  * build is ready and the person is in the middle of something: nobody's work.
  */
-export const PHASES = ['queue', 'prepare', 'start', 'claude', 'asking', 'checks', 'reload', 'fix', 'review', 'commit', 'calm'];
+export const PHASES = ['queue', 'prepare', 'files', 'start', 'claude', 'asking', 'checks', 'reload', 'fix', 'review', 'commit', 'calm'];
 
 export class Phases {
   constructor(first = 'queue', now = () => performance.now()) {
@@ -131,6 +131,11 @@ export class Phases {
     const n = Math.min(ms, this.spent[from]);
     this.spent[from] -= n;
     this.spent[phase] = (this.spent[phase] ?? 0) + n;
+  }
+
+  /** Milliseconds since it began. */
+  get elapsed() {
+    return Math.round(this.now() - this.began);
   }
 
   /** {phases: {name: ms}, ms}: whole milliseconds, and `ms` is their sum. */

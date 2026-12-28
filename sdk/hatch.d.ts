@@ -700,8 +700,8 @@ declare module 'hatch' {
       profiles(): { user: number; work: boolean; paused: boolean }[];
       setProfilePaused(user: number, paused: boolean): boolean;
       restartHome(): void;
-      /** Opens Hatch's own tour again (talking, changing, rules, the rescue). False if it could not open. */
-      showTour(): boolean;
+      /** Opens Hatch's own list of what it may do (notifications, battery, updates, the rescue button) and Claude sign-in. False if it could not open. */
+      showSetup(): boolean;
     };
     iconPacks: {
       list(): Promise<{ package: string; label: string }[]>;
@@ -1034,7 +1034,7 @@ declare module 'hatch' {
   };
 
   export type HatchWorker = {
-    /** Starts this app's worker (worker.js), or attaches to the running one. Apps from someone else ask for network access first. */
+    /** Starts this app's worker (worker.js), or attaches to the running one. Apps from someone else have none until they are unlocked. */
     start(): Promise<void>;
     /** Sends a JSON-able message to the worker (hatch.on('message') there). */
     send(message: unknown): void;

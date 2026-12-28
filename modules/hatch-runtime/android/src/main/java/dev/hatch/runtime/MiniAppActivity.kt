@@ -34,6 +34,9 @@ class MiniAppActivity : ReactActivity() {
   /** Apps from other people run in their own React instance (SPEC 6.4, 13). Decided once per activity. */
   private val received: Boolean by lazy { HatchPaths.isValidId(appId) && ReceivedApps.isReceived(this, appId) }
 
+  /** Whose things this screen may use, when it is an app from someone else (AppStores). */
+  internal val receivedId: String? get() = if (received) appId else null
+
   override fun createReactActivityDelegate(): ReactActivityDelegate =
     object : DefaultReactActivityDelegate(this, mainComponentName) {
       override fun getLaunchOptions(): Bundle = Bundle().apply {

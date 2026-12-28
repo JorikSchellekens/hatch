@@ -59,6 +59,7 @@ export class Versions<A extends Evaluated> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private waiting: { c: Code; since: number; stop(): void } | null = null;
   private turn = 0;
+  private offered: string | null = null;
   /** Put away (rest): what the person had, in case the same code breaks on the way back. */
   private resting: { picture: Inst } | null = null;
   private epoch = 0;
@@ -72,6 +73,9 @@ export class Versions<A extends Evaluated> {
 
   /** A build to show. `clean`: from the beginning, at once (the first one, Try again, or the app asked). */
   async offer(c: Code, clean = false): Promise<void> {
+    // Told twice about one build that waits, is on its way or broke: the second time changes nothing.
+    if (!clean && c.code === this.offered && c.code !== this.shown?.c.code) return;
+    this.offered = c.code;
     this.wake(); // a new version goes under the screen, so there has to be one
     const since = this.waiting?.since; // a newer one takes its place in the wait
     this.unwait();
@@ -148,6 +152,7 @@ export class Versions<A extends Evaluated> {
   /** The window closes. */
   end() {
     this.turn++;
+    this.offered = null;
     this.unwait();
     this.stopTimer();
     this.trial = null;

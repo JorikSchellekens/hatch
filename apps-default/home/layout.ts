@@ -41,6 +41,11 @@ export type Layout = {
   hidden: string[];
   /** Every app and mini-app seen so far, so only new ones get added. */
   known: string[];
+  /**
+   * After a restore (SPEC 13): Android apps that may still be on their way from
+   * the Play Store. Their places are kept, empty, until they arrive or `until` (ms).
+   */
+  waiting?: { keys: string[]; until: number };
 };
 
 export const DEFAULT_GRID: Layout['grid'] = {
@@ -160,6 +165,7 @@ export function sanitize(raw: unknown): Layout | null {
     addNewApps: r.addNewApps !== false,
     hidden: Array.isArray(r.hidden) ? r.hidden.filter((h) => typeof h === 'string') : [],
     known: Array.isArray(r.known) ? r.known.filter((h) => typeof h === 'string') : [],
+    ...(Array.isArray(r.waiting?.keys) && Number.isFinite(r.waiting.until) ? { waiting: { keys: r.waiting.keys.filter((k) => typeof k === 'string'), until: r.waiting.until } } : {}),
   };
 }
 
@@ -226,12 +232,21 @@ export function allRefs(layout: Layout): IconRef[] {
  * gone, adds new installs and new mini-apps (when addNewApps is on), and drops
  * empty trailing pages. Returns the same object when nothing changed.
  */
-export function reconcile(layout: Layout, apps: InstalledApp[], minis: MiniApp[]): Layout {
+export function reconcile(layout: Layout, apps: InstalledApp[], minis: MiniApp[], now = Date.now()): Layout {
   const appKeys = new Set(apps.map((a) => a.key));
   const miniIds = new Set(minis.map((m) => m.id));
   // A shortcut of an original stays while its copy stands in for it (the original is still installed).
-  const alive = (r: IconRef) => (r.type === 'app' ? appKeys.has(r.key) : r.type === 'mini' ? miniIds.has(r.id) : appKeys.size === 0 || apps.some((a) => a.package === r.package || a.copyOf === r.package));
+  const here = (r: IconRef) => (r.type === 'app' ? appKeys.has(r.key) : r.type === 'mini' ? miniIds.has(r.id) : appKeys.size === 0 || apps.some((a) => a.package === r.package || a.copyOf === r.package));
+  // Apps a restore is waiting for. One that has arrived is an app like any other from then on.
+  const packages = new Set(apps.map((a) => a.package));
+  const waits = layout.waiting && now < layout.waiting.until ? layout.waiting.keys.filter((k) => !appKeys.has(k) && !packages.has(k)) : [];
+  const waiting = new Set(waits);
+  const alive = (r: IconRef) => here(r) || (r.type !== 'mini' && waiting.has(r.type === 'app' ? r.key : r.package));
   let changed = false;
+  if (layout.waiting && waits.length !== layout.waiting.keys.length) {
+    const { waiting: old, ...rest } = layout;
+    layout = waits.length ? { ...rest, waiting: { ...old, keys: waits } } : rest;
+  }
   const dock = layout.dock.map((d) => {
     if (d && !alive(d)) {
       changed = true;

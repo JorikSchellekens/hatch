@@ -286,7 +286,7 @@ export function testLauncher<L extends Record<string, any>>(real: L, log: Log): 
       profiles: read(r.system?.profiles, []),
       setProfilePaused: s('system.setProfilePaused', false),
       restartHome: s('system.restartHome', undefined),
-      showTour: s('system.showTour', false),
+      showSetup: s('system.showSetup', false),
     },
     iconPacks: {
       list: read(r.iconPacks?.list, Promise.resolve([])),

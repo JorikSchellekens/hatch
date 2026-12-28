@@ -39,11 +39,13 @@ import { releaseApp } from '../runtime/resources';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
 import HatchEngine from '../../../modules/hatch-engine';
+import { readBuilt } from './firstBundle';
+import { maybeNewBuild } from './newBuild';
 import SafeHome, { SafeMenu, type SafeReason } from './SafeHome';
 import * as rescue from '../rescue/actions';
 import { useUpdateFix } from '../engine/useEngine';
 import GettingFixed, { showsFixing } from '../fixing/GettingFixed';
-import WhatsNew from '../onboarding/WhatsNew';
+import HomeCards from '../onboarding/HomeCards';
 import { watchMiniApps } from '../runtime/launcher';
 import { installNotifyTaps } from '../runtime/notifyTaps';
 import LiveTheme from './LiveTheme';
@@ -193,7 +195,13 @@ export default function HomeHost() {
       setAccess(true);
       const t0 = Date.now();
       try {
-        const code = await HatchRuntime.readBundle(HOME);
+        const code = await readBuilt(
+          () => HatchRuntime.readBundle(HOME),
+          async () => {
+            await HatchRuntime.installDefaults();
+            HatchRuntime.watchBundle(HOME); // there was no folder to watch until now
+          }
+        );
         if (current.current.kind === 'safe' && reason !== 'open' && current.current.reason === 'crashes') {
           // Crash-loop safe mode: a new build (Undo, Fix it, Reset) gets a fresh chance.
           HatchLauncher?.clearHomeCrashes();
@@ -249,7 +257,19 @@ export default function HomeHost() {
       HatchRuntime.addListener('onBundleChanged', (e) => e.appId === HOME && load('new build')),
       HatchRuntime.addListener('onReloadRequest', (e) => e.appId === HOME && load('start again')),
     ];
-    const offs = [on('app:reload', (id: string) => id === HOME && load('start again')), registerSurface(HOME, onHomeError)];
+    // Home could not be read last time (no room for it, say): each look at it tries again.
+    const shown = HatchLauncher?.addListener('onHomeShown', () => {
+      if (current.current.kind === 'safe' && current.current.reason === 'load') load('start again');
+    });
+    const offs = [
+      on('app:reload', (id: string) => id === HOME && load('start again')),
+      registerSurface(HOME, onHomeError),
+      // A build the file watcher missed comes in too, also the first one ever, over the fallback home.
+      engine.onMessage((m) => {
+        const cur = current.current;
+        if (maybeNewBuild(m, HOME, cur.kind === 'safe' ? cur.reason : null)) load('new build');
+      }),
+    ];
     // Back to the front after granting files access in Settings.
     const appState = AppState.addEventListener('change', (s) => {
       if (s === 'active' && current.current.kind === 'safe' && current.current.reason === 'noAccess' && HatchRuntime.hasAllFilesAccess()) {
@@ -261,6 +281,7 @@ export default function HomeHost() {
       subs.forEach((s) => s.remove());
       offs.forEach((off) => off());
       appState.remove();
+      shown?.remove();
       versions.end();
       releaseApp(HOME);
     };
@@ -320,10 +341,10 @@ export default function HomeHost() {
               <HatchBarProvider hidden={false}>{body}</HatchBarProvider>
             </HatchAppProvider>
           </View>
-          {/* Once, for people who had Hatch before the tour: "See what's new" (onboarding/WhatsNew.tsx).
+          {/* What was asked for in the first run, and Hatch's own questions (onboarding/HomeCards.tsx).
               A full-screen, touch-through overlay of its own, never in home's layout (build 222);
               before the bar, so the bar and its sheet draw above it. */}
-          {state.kind === 'ready' ? <WhatsNew /> : null}
+          {state.kind === 'ready' ? <HomeCards /> : null}
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
             // A silent 3 s hold on the bar opens the rescue (owner decision 4, SPEC 3.3);

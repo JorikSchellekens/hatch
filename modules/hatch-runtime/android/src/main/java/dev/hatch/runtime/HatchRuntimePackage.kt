@@ -5,11 +5,9 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.Environment
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
-import expo.modules.kotlin.services.FilePermissionService
 import java.lang.ref.WeakReference
 
 /**
@@ -24,15 +22,14 @@ class HatchRuntimePackage : Package {
   override fun createApplicationLifecycleListeners(context: Context?): List<ApplicationLifecycleListener> =
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
-        // Before any JavaScript runs: Hatch's own files are nobody's (patches/expo-modules-core asks here).
-        val private = PrivateFiles(application.dataDir, application.filesDir, application.cacheDir, Environment.getExternalStorageDirectory())
-        FilePermissionService.guard = FilePermissionService.Guard { _, path, permission ->
-          private.refuses(path, permission == FilePermissionService.Permission.WRITE)
-        }
+        // Before any JavaScript runs: what each app may reach (patches/expo-modules-core asks here).
+        AppStores.init(application)
         // Only Hatch's own process has a UI. The engine (":engine") and the app copier
         // (":apkcopy") need their memory: no share seeding and no spare React instance there.
         if (Application.getProcessName() != application.packageName) return
+        Backup.finishRestore(application) // before anything opens a file it moves
         Foreground.init(application)
+        AppStores.moveInBackground()
         SharedApps.startSeeding(application)
         Instances.watchSpare(application)
         MemoryCare.watch(application)
