@@ -62,9 +62,9 @@ declare module 'hatch' {
     notify(n: { title: string; body?: string; id?: string; open?: { group?: string; collection: string; id: string } }): Promise<boolean>;
     keepAwake(on: boolean): Promise<void>;
     /**
-     * Opens a URL. A Hatch link (an app someone shared, https://hatch.mempoolsurfer.com/a/...,
-     * or a group invite, /j/...) opens Hatch's own "Sam shared Chores. Add it?" (or the
-     * join question): the person decides, the app starts locked, nothing is added silently.
+     * Opens a URL. A Hatch link (https://hatch.mempoolsurfer.com/a/...: an app, or a place in a
+     * group) opens Hatch's own "Sam shared Chores" (or the join question): the person decides,
+     * the app starts locked, nothing is added silently.
      */
     openUrl(url: string): Promise<void>;
     share(text: string): Promise<unknown>;
@@ -770,7 +770,7 @@ declare module 'hatch' {
      * share your apps as links. Allow?"); "No" rejects with ERR_HATCH_NOT_ALLOWED.
      * Packs the app each call: keep the link, do not call it on every render.
      * hatch.device.openUrl(link) on another phone shows Hatch's own "Sam shared
-     * Chores. Add it?".
+     * Chores", to try and keep.
      */
     link(appId: string): Promise<string>;
     /** Shares one of your apps as a .hatch file through the share sheet. */
@@ -782,6 +782,10 @@ declare module 'hatch' {
      * nobody new can add the app; people who have it keep their copy without updates.
      */
     manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
+    /** Is this app, from someone else, getting its maker's changes? */
+    follows(appId: string): boolean;
+    /** Stops its maker's changes: the app stays as it is now. What a group keeps goes on arriving. */
+    stopUpdates(appId: string): Promise<void>;
   };
 
   // ---- personal data (health, calendar, contacts, photos, notifications) ----
@@ -976,7 +980,10 @@ declare module 'hatch' {
   // have many groups (a chat per circle of friends). Read and write a group's
   // records with hatch.data(groupId).
 
-  export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean };
+  /** What a person can do with what is in a group: change it, or only look. Who made the group ("maker") can always do everything. */
+  export type GroupRole = 'use' | 'look';
+
+  export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null };
 
   export type GroupInfo = {
     id: string;
@@ -986,6 +993,10 @@ declare module 'hatch' {
     /** This phone's member id. */
     me: string;
     creator: string | null;
+    /** What you can do here. */
+    role: GroupRole | 'maker';
+    /** False when your writes would not count: you can only look, or you are not in it any more. */
+    canChange: boolean;
     members: GroupMember[];
     /** Members online now, you included. */
     online: number;
@@ -995,10 +1006,18 @@ declare module 'hatch' {
     writable: boolean;
     /** You were removed or left: what you had stays, nothing new arrives. */
     removed: boolean;
+    /**
+     * How far your changes are; null when you are the only one here. waiting: your last change is only on this phone. sent: it
+     * is on its way. `waiting`: member ids whose phones do not have it yet. `useGroup().status` says it in words.
+     */
+    sync?: { state: 'offline' | 'receiving' | 'waiting' | 'sent' | 'current' | 'unknown'; waiting: string[] } | null;
   };
 
+  /** A link to a group that still works. */
+  export type OpenInvite = { id: string; role: GroupRole; expires: number; mine: boolean };
+
   export type Invite = {
-    /** https://hatch.mempoolsurfer.com/j/... Send it any way you like. */
+    /** https://hatch.mempoolsurfer.com/a/... Send it any way you like. */
     link: string;
     /** The link as a QR code: an SVG path in a size x size box (draw with <InviteQr />). */
     qr: { path: string; size: number };
@@ -1012,8 +1031,14 @@ declare module 'hatch' {
     create(opts: { name: string }): Promise<GroupInfo>;
     info(groupId: string): Promise<GroupInfo>;
     members(groupId: string): Promise<GroupMember[]>;
-    /** A link (and QR code) that lets people join for 7 days, or `days`. Anyone in the group who is online lets them in. */
-    invite(groupId: string, opts?: { days?: number }): Promise<Invite>;
+    /** A link (and QR code) that lets people join for 7 days, or `days`, as someone who can use it (default) or only look. Anyone online who can use it lets them in. */
+    invite(groupId: string, opts?: { days?: number; role?: GroupRole }): Promise<Invite>;
+    /** Links to this group that still work. */
+    invites(groupId: string): Promise<OpenInvite[]>;
+    /** Stops a link: one you made, or any if you made the group. */
+    uninvite(groupId: string, inviteId: string): Promise<void>;
+    /** What someone can do from now on (only who made the group). What they added stays; "look" also stops every open link. */
+    setRole(groupId: string, memberId: string, role: GroupRole): Promise<void>;
     /** Joins from a link someone sent (Hatch also opens invite links itself: app.json "handles": {"invite": true}). */
     join(link: string): Promise<GroupInfo>;
     rename(groupId: string, name: string): Promise<void>;

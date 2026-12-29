@@ -8,6 +8,63 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Reaching friends: a server that hands things on (branch feat/connect)
+
+Kotlin here is type-checked, not built: GroupsEngine, GroupsCatchUp, SharedApps, ShareLinkActivity, GroupUpdateNotice, Copy.
+Two phones, A (yours) and B, both on **mobile data** with Wi-Fi off, on different networks if you can. Steps 1 to 3 need no
+server. From 4 on, one is running (packages/mailbox/README.md) and Hatch is built with its address (`SERVER` in GroupsEngine.kt).
+Without one, Reaching friends has no choice of server: one line, links still waiting, and the report.
+
+1. [ ] No server, both apps open: does a tick in the shopping list arrive? Write down the seconds, or "never", and the connection
+       report of both phones (Home settings, Copy connection report). Read it first: no names, nothing you wrote.
+2. [ ] The same with A on Wi-Fi. Then switch A to mobile data while both are open: how long until the next tick arrives?
+3. [ ] Aeroplane mode on A, tick something: "No connection. Your changes are safe on this phone and go out later." Off again: it arrives.
+4. [ ] Server on, step 1 again. The report says how many phones are connected directly and how many through the server.
+5. [ ] A ticks something with B's Hatch closed for 5 minutes: "Sent, not yet received by B". Close A, turn A off, open B: it is
+       there. How many seconds?
+6. [ ] A sends a new link and closes Hatch. B opens it: "Nobody from the group answered yet", and that you need not wait. Leave
+       both phones alone. B gets a notification when it is in; write down how long it took. Tap it: the app opens.
+7. [ ] Step 6, but A stops the link before B opens it: B never gets in.
+8. [ ] A shares an app and turns the phone off. B opens the link: it installs.
+9. [ ] A removes B from a group: B gets nothing new, with the server too.
+10. [ ] Stop the server: everything from step 1 works as it did. Start it: "Connected" comes back by itself.
+11. [ ] Reaching friends, None: the words change, and groups still work when both are open.
+12. [ ] A day of normal use with the server on: what does Android's battery page say for Hatch, against a day before this build?
+13. [ ] A phone on the build before this one, in a group with both: everything arrives there while somebody is online.
+14. [ ] Reaching friends in light, dark and the largest font.
+
+## Sharing: who can do what, and one link (branch feat/sharing)
+
+Two phones, A (yours) and B. Start with a group that already existed before this build, on both.
+
+1. [ ] Update A only. The old group works both ways, nobody is missing, what B adds arrives. Update B: still so.
+2. [ ] A, in Shopping List: Add someone. It reads well, in light, dark and the largest font. Pick "Can only look", Show the code,
+       scan it with B's camera. How far away does it still scan? B's question says it can only look.
+3. [ ] B sees the list and "You can look, not change anything here." Ticking something on B: a small message, and it does not
+       change on A.
+4. [ ] A taps B's name, "Can use it": B can add things within a few seconds. Back to "Can only look": B's earlier things stay.
+5. [ ] A removes B. The words are right, B gets nothing new, B's old link does not bring it back.
+6. [ ] A: long-press Chores, Share. The sentence, then "Send a link". B taps it: "A shared Chores" (or "Someone shared" when you
+       are in no group together), Try it, percent, the app opens.
+7. [ ] On B, "Trying Chores" with Keep it: in a row under the app: nothing of the app is behind it and its lowest
+       button works; light, dark and the largest font. Type in the app: the row goes and comes back, no jump left. Go home: it is not on
+       the home screen. Tap the link again: the same app opens, still with Keep it. Keep it: it is on the home screen.
+8. [ ] Change Chores on A: B gets it, with Undo. B: long-press, Stop updates. Change it again: nothing on B, "No longer updated".
+9. [ ] Try an app and do not keep it. A day later, after opening Hatch, it is gone, and so is what it kept
+       (`adb shell run-as dev.hatch ls files/stores cache/apps`, on a debug build). Sign in to something or take a photo in another
+       one while trying it, then Keep it: all of it is still there, also after closing Hatch.
+10. [ ] Try an app while it asks for something (camera): the question is as for any app from someone else.
+11. [ ] A phone without Hatch: the link's page shows the icon and name. Get Hatch, install, back to the page, Open Chores. Only
+       the folder is asked, with "Opens next" and the name in view; then Chores opens over home. Swipe Hatch away at the
+       folder step and open it: the same step. (The new page is not live until the site is published.)
+12. [ ] Home settings, Share your home screen. B in a group with A: Try it, then Go back in Changes. B in no group with A: the words
+       say only the look comes, and B's home still works as its own.
+13. [ ] An invite sent from the old build (/j/), opened on B: Hatch asks to join. Do it before the site is published and after,
+       also from inside a browser (its button), and once on a phone that still has the old build.
+14. [ ] A taps B's name: "Invited by you." B invites C: A sees "Invited by B."
+
+---
+
 ## Every app its own things (branch feat/app-stores)
 
 Make a backup of anything you would miss first: this moves saved secrets and databases, once.
@@ -53,7 +110,29 @@ Use a spare phone for the restore if there is one. Needs a new native build.
        can be read, and Home settings lists the group with Start again. The old phone switched on again breaks nothing.
 10. [ ] Restore on a phone with apps: it says how many it replaces. Afterwards Go back to before brings them all back.
 11. [ ] Force stop Hatch while it says "Getting your apps back": everything is as it was. Try again: works.
-12. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+12. [ ] Restore a backup made with another code, then Back up now: the picked folder has a second folder beside the
+        first, and the first is unchanged. Go back to before: Show the code shows the old code, and Back up now works.
+13. [ ] Restore twice in a row, then Go back to before: the phone is as it was before the first restore.
+14. [ ] Go back to before with many apps: how long until home shows? (On the Mac it only renames.) A minute later
+        /sdcard/Hatch has no .restore. .before-restore stays for 7 days.
+15. [ ] Turn off "All files" access for Hatch, Back up now: it says it couldn't read its files, "Last backup" stays.
+16. [ ] An app with a worker that shares files (a torrent app): the Backup screen names it when its store isn't in it.
+17. [ ] **Never locked out.** Restore, then turn off All files access, open Hatch, Go back to before: Hatch opens as it
+        was and Home settings says it needs access. Don't do it: the message goes. Again, with access given and Try
+        again: it goes back.
+18. [ ] The halfway screen (it needs a stop at the right moment, so by adb on a debug build: put "moving": true and
+        "step": "out" in files/hatch/restore.json after a restore and turn All files access off): Home shows "Hatch isn't
+        done putting your apps in place", also after pressing home and after a restart of the phone. Allow files: Hatch
+        opens by itself. Choose another home app opens Android's list. Look at it in dark and with large text.
+19. [ ] Google Drive, two files: Home settings shows "Read back in full" under the place. Unplug during a backup by
+        night: it says it was stopped, and the next one works.
+20. [ ] After a restore an app from a friend with a sign-in asks to sign in again.
+21. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+22. [ ] After a restore, delete /sdcard/Hatch/.before-restore with a file manager, then Go back to before: everything stays as
+        it is, and Home settings names the apps that were deleted from there.
+        Backup shows what the copies take. Delete the copies names apps that are only there; after it the space is free.
+23. [ ] After step 18: dots on icons work without a restart of the phone, and so does double tap to sleep.
+24. [ ] During step 18, with an update waiting and the screen off: Hatch still updates itself.
 
 ---
 
@@ -82,7 +161,7 @@ hatchd changed. No Kotlin. Keep the journal of before: `adb pull /sdcard/Hatch/l
 
 ## The first minute: say what you want (branch feat/first-minute)
 
-Kotlin here is not compiled yet: EngineV2, HatchRuntimeModule, Share, JoinActivity, ShareLinkActivity, DefaultApps.
+Kotlin here is not compiled yet: EngineV2, HatchRuntimeModule, ShareLinkActivity, DefaultApps.
 A clean install is needed: uninstall Hatch, move /sdcard/Hatch aside, install, open. Put it back afterwards.
 
 1. [ ] **Home before the engine is ready:** clean install, open, "Look around first", allow the folder. Home is there at
@@ -500,7 +579,7 @@ Not built with Gradle here; rendered on the Mac only (research/premium/swapshop/
 - [ ] 2. Open a shop ("The flat"), Add a friend, the second phone scans the QR and joins.
 - [ ] 3. Put your apps up: tap Chores and one app you made. Hatch asks "Swapshop wants to share your apps
   as links" once. Each app drops onto your plank. Take one down: it leaves.
-- [ ] 4. Second phone: your plank shows those apps with Get. Tap one: Hatch's "Add it?" opens. Add it,
+- [ ] 4. Second phone: your plank shows those apps with Get. Tap one: Hatch's question opens. Try it, Keep it,
   come back: the Get tag turns into a check within a few seconds. Tap it: the app opens.
 - [ ] 5. Android Back: from the chooser to the shop, from the shop to the list of shops, then out.
   With Swapshop open in Recents, Back in another app still works normally there.
@@ -604,8 +683,8 @@ Not compiled with Gradle here (no build run); nothing has run on a phone yet.
   your apps as links. Allow?". Always: the link shows; asking again gives the same link.
   No: the app says it could not, nothing is shared.
 - [ ] 2. On a second phone, an app calls `hatch.device.openUrl(link)` with that link: Hatch's
-  "Someone shared Chores. Add it?" opens (not Chrome). Add it: Chores installs locked.
-  Same for a group invite link (/j/): the join question opens.
+  "Someone shared Chores" opens (not Chrome). Try it, Keep it: Chores is there, locked.
+  Same for a group invite link: the join question opens.
 - [ ] 3. An app of yours reads the clipboard (Paste button): "<App> wants to read what you
   copied. Allow?". No: nothing is read. Copy buttons (setStringAsync) never ask.
 - [ ] 4. An app with a kit FAB and a long list: scroll down, the FAB slides off to the right;
@@ -987,11 +1066,11 @@ once: try B on mobile data).
 - [ ] A: Share opens the Android share sheet with text like "Jorik shared Tip Splitter with you:
       https://hatch.mempoolsurfer.com/a/...". Send it to B in WhatsApp or Signal (or SMS).
 - [ ] B: tap the link. If B is not in a group with A, Hatch (not the browser) asks "Someone
-      shared Tip Splitter. Add it?" with "The link says it's from Jorik. Hatch can't check that."
-      If B is in a group with A: "Jorik shared Tip Splitter. Add it?" If the browser opens
+      shared Tip Splitter" with "The link says it's from Jorik. Hatch can't check that."
+      If B is in a group with A: "Jorik shared Tip Splitter". If the browser opens
       instead, say so (App Link verification for `/a/`), and try the Open in Hatch button on the
       page.
-- [ ] B: Add it. "Getting Tip Splitter…", then a percent. How long from Add to the app opening?
+- [ ] B: Try it. "Getting Tip Splitter…", then a percent. How long from Try it to the app opening?
       (needs measuring: write the seconds here).
 - [ ] B: the app opens, is on the home screen, and is locked: its menu shows "From Jorik" (only
       when A's name was known; else no "From"), and anything like Bluetooth asks first.
@@ -1000,7 +1079,7 @@ once: try B on mobile data).
       back. How long did it take?
 - [ ] B: change B's copy yourself, then A changes it again: B keeps B's own version (no update).
 - [ ] Sender offline: share another app from A, then close Hatch on A and wait 3 minutes (or turn
-      on flight mode). B opens the link and taps Add it: after about 45 s, "Jorik's phone isn't
+      on flight mode). B opens the link and taps Try it: after about 45 s, "Jorik's phone isn't
       reachable right now. Ask them to open Hatch, or to send the app as a file." with Try again.
       Open Hatch on A, tap Try again on B: it arrives.
 - [ ] The link opened on a laptop shows the `/a/` page: "Jorik shared Tip Splitter on Hatch"

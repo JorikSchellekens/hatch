@@ -278,7 +278,7 @@ export function SegmentedButtons<T extends string>({
             style={{ flex: 1, minHeight: tokens.touch.min - pad * 2 + 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, paddingHorizontal: t.space.sm }}
           >
             {o.icon ? <PaperIcon source={o.icon} size={18} color={fg} /> : null}
-            <Text variant="label" numberOfLines={1} style={{ color: fg, fontWeight: on ? '600' : '500' }}>
+            <Text variant="label" numberOfLines={2} style={{ textAlign: 'center', color: fg, fontWeight: on ? '600' : '500' }}>
               {o.label}
             </Text>
           </Pressable>

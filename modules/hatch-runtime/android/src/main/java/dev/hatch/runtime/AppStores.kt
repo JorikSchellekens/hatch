@@ -194,17 +194,25 @@ object AppStores : AppGuard {
   }
 
   /**
-   * A restore from a backup is about to be put in place or taken back. An app from someone else
-   * that has the same id afterwards may be another one: they all sign in again.
+   * After a restore was put in place or taken back: signs out [again] and, when [all], every app
+   * from someone else that is on this phone or was before. Each by itself: the ones that failed.
    */
-  fun beforeRestore(context: Context) {
+  fun signOut(context: Context, again: Set<String>, all: Boolean): Set<String> {
     init(context.applicationContext as Application)
-    val ids = listOf("received.json", "restoring/hatch/received.json", "before-restore/hatch/received.json").flatMap { name ->
-      val o = runCatching { JSONObject(File(app.filesDir, "hatch/$name").readText()) }.getOrNull() ?: return@flatMap emptyList()
-      o.keys().asSequence().filter { o.optJSONObject(it)?.optBoolean("local") != true }.toList()
-    }.toSet()
-    Secrets.change(emptyList(), Secrets.names().filter { name -> ids.any { name.startsWith(StoreMove.secret(it, "")) } })
-    if (ids.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ids.forEach { ProfileStore.getInstance().deleteProfile("app-$it") }
+    val ids = again.toMutableSet()
+    if (all) {
+      // What was there before is in a folder per restore (packages/bare/src/backup/restore.js).
+      for (root in listOf(app.filesDir) + File(app.filesDir, "hatch/before-restore").listFiles().orEmpty()) {
+        val o = runCatching { JSONObject(File(root, "hatch/received.json").readText()) }.getOrNull() ?: continue
+        ids += o.keys().asSequence().filter { o.optJSONObject(it)?.optBoolean("local") != true }
+      }
+    }
+    return ids.filterTo(HashSet()) { id ->
+      val secrets = runCatching { Secrets.change(emptyList(), Secrets.names().filter { it.startsWith(StoreMove.secret(id, "")) }) }
+      val web = runCatching { if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ProfileStore.getInstance().deleteProfile("app-$id") }
+      for (e in listOfNotNull(secrets.exceptionOrNull(), web.exceptionOrNull())) Log.e(TAG, "could not sign out $id", e)
+      secrets.isFailure || web.isFailure
+    }
   }
 
   /** Before a backup reads the stores: not in the middle of the move. */
@@ -213,7 +221,32 @@ object AppStores : AppGuard {
   /** Is there anything on this phone that belongs to an app with this id? A new app must not find it. */
   fun holds(context: Context, id: String): Boolean =
     id in ReceivedApps.known(context) || rule.filesOf(id).exists() || Secrets.names().any { it.startsWith(StoreMove.secret(id, "")) } ||
-      listOf("grants/$id.json", "photos/$id.json", "data/$id.json").any { File(context.filesDir, "hatch/$it").exists() }
+      answers(context, id).any { it.exists() }
+
+  /** What the person let an app use, where Hatch keeps it. */
+  private fun answers(context: Context, id: String) = listOf("grants/$id.json", "photos/$id.json", "data/$id.json").map { File(context.filesDir, "hatch/$it") }
+
+  /**
+   * Everything the closed app from someone else [id] kept on this phone goes, for good: files, databases,
+   * cache, secrets, web logins and what it was allowed. Throws when some of it could not go yet (Android
+   * keeps web logins a page has used until Hatch starts again): asking again takes the rest. Not on the main thread.
+   */
+  fun forget(context: Context, id: String) {
+    require(HatchPaths.isValidId(id) && ReceivedApps.isReceived(context, id)) { "$id is not an app from someone else" }
+    move.forget(id)
+    val gone = rule.forget(id)
+    Grants.revoke(context, id, null)
+    DataStore.revoke(context, id, null)
+    answers(context, id).forEach { it.delete() }
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+      val web = CompletableFuture<Unit>()
+      Handler(Looper.getMainLooper()).post {
+        runCatching { ProfileStore.getInstance().deleteProfile("app-$id") }.fold({ web.complete(Unit) }, { web.completeExceptionally(it) })
+      }
+      web.get(10, TimeUnit.SECONDS)
+    }
+    if (!gone) throw IOException("some files of $id are still there")
+  }
 
   /**
    * The person took [id] as their own: its files go to the folder own apps share, where the name

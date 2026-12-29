@@ -1,6 +1,7 @@
 package dev.hatch.runtime
 
 import java.io.File
+import java.nio.file.Files
 import java.io.IOException
 
 /**
@@ -78,6 +79,15 @@ class PrivateFiles(dataDir: File, private val filesDir: File, private val cacheD
 
   /** The folder the person's own apps keep their files in (Paths.document). Hatch's own are there too, so nobody lists it. */
   fun holdsApps(path: String): Boolean = real(path) == files
+
+  /** All of them go. False when some of it is still there. */
+  fun forget(id: String): Boolean = own(id).map { clear(File(it)) }.all { it }
+
+  /** What a link points to stays. */
+  private fun clear(f: File): Boolean {
+    if (!Files.isSymbolicLink(f.toPath())) f.listFiles()?.forEach(::clear)
+    return f.delete() || !f.exists()
+  }
 
   /** Is this in Hatch's storage, or on the shared one? The path of a web address may only look like it. */
   fun inHatch(path: String): Boolean = real(path).let { it == null || within(it, data) }

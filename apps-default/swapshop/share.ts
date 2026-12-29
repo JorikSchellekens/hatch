@@ -3,15 +3,8 @@
 // Putting up: hatch.share.link(appId) gives the app's share link (Hatch asks
 // the owner once, "Swapshop wants to share your apps as links"), and the link
 // goes in the group's `shelf` record with the name, colour and icon.
-// Getting: hatch.device.openUrl(link) opens Hatch's own "Sam shared Chores.
-// Add it?". The friend decides there; the app arrives locked and follows
-// the owner's changes.
-//
-// The seam for sending inside Hatch (design/SHARE_TO_GROUP.md, not built yet):
-// when hatch.share.toGroup(appId, groupId) exists, call it in putUp after the
-// record is written, so every friend also gets Hatch's "Sam shared Chores. Add
-// it?" notification. The plank stays the place to browse, and getApp keeps
-// using the link (it works for people who join the shop later).
+// Getting: hatch.device.openUrl(link) opens Hatch's own "Sam shared Chores",
+// to try and keep. The app arrives locked and, once kept, follows the owner's changes.
 import hatch from 'hatch';
 import { File } from 'expo-file-system';
 import { COLLECTION, ICON_CAP, recordId, type LocalApp, type Shelved } from './logic';

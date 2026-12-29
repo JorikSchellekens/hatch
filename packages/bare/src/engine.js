@@ -11,28 +11,54 @@
 import Corestore from 'corestore';
 import Hyperswarm from 'hyperswarm';
 import BlindPairing from 'blind-pairing';
+import { CandidateRequest, MemberRequest } from 'blind-pairing-core';
 import Autobase from 'autobase';
 import b4a from 'b4a';
 import crypto from 'hypercore-crypto';
 import sodium from 'sodium-native';
 import fs from 'fs';
 import path from 'path';
-import { Scope, NS_RE, C_RE, ID_RE, KEY_RE, MAX_VALUE, fits, recordSize } from './scope.js';
-import { makeLink, parseLink, parseShareLink, makeDeviceCode, parseDeviceCode } from './link.js';
+import { Scope, NS_RE, C_RE, ID_RE, KEY_RE, ROLES, MAX_VALUE, fits, recordSize, prove, proven, isRejoin, inviteKey } from './scope.js';
+import { makeLink, parseLink, parseAppLink, parseGroupLink, makeDeviceCode, parseDeviceCode } from './link.js';
 import { Shares } from './shares.js';
 import { Net } from './net.js';
-import { exportData, importData, Waiting, REJOIN, rejoinKey } from './carry.js';
+import { Mailbox, spaceKeys, boxOf } from './mailbox.js';
+import { syncOf, report } from './sync.js';
+import { exportData, importData, Waiting } from './carry.js';
 import { legacyGroups, importLegacy, readImported, importLines, MARK_V } from './legacy.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const unhex = (s) => b4a.from(s, 'hex');
 const INVITE_DAYS = 7;
+const MAX_INVITE_DAYS = 30;
 const DEVICE_MINUTES = 10;
 const MAX_FILE = 64 * 1024 * 1024;
 const KEEP_LOGS = 3;
 const BATCH = 200;
 /** Invites one group can have open at once; the newest count. */
 const MAX_INVITES = 50;
+/** A group that moved to new keys stays open on the phone that moved it this long, for members who come late. */
+const MOVED_KEEP = 30 * 86400000;
+/** Someone may still be let in with a link they opened this long ago. */
+const JOIN_KEEP = MAX_INVITE_DAYS * 86400000;
+/** Before the network goes off: at most this long for what was just written to reach the mailbox. */
+const FLUSH_MS = 3000;
+/** How often what has not worked yet is tried again (_look). */
+const LOOK_MS = 10_000;
+
+/** A request to be let in, for which something that cannot be read is no answer. */
+const careful = (request) => {
+  const answered = request.handleResponse.bind(request);
+  request.handleResponse = (data) => {
+    try {
+      return answered(data);
+    } catch {
+      return null;
+    }
+  };
+  request.on('rejected', () => {});
+  return request;
+};
 
 export class EngineError extends Error {
   constructor(code, message) {
@@ -97,22 +123,26 @@ export class Engine {
    * @param {string} [o.legacyRoot]   Hatch's private files/hatch, where apps' data from before the one data layer is (legacy.js); main.js passes it, tests pass a fixture
    * @param {object} [o.swarm]        Hyperswarm options (tests pass a testnet bootstrap)
    * @param {string} [o.linkBase]     invite link origin
-   * @param {{key:string}[]} [o.blindPeers] always-on mirrors (none yet; SPEC 6.10)
+   * @param {string|null} [o.server]  the mailbox (mailbox.js) this Hatch comes with: its public key (hex). The person may choose another or none (setServer)
    * @param {(e:object)=>void} [o.onEvent]
    * @param {boolean} [o.asleep]      started while Hatch is not in front: no network until something needs it (net.js)
    */
-  constructor({ dir, legacyRoot = null, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', blindPeers = [], onEvent = () => {}, followEvery = 60000, asleep = false, lease }) {
+  constructor({ dir, legacyRoot = null, swarm = {}, linkBase = 'https://hatch.mempoolsurfer.com', server = null, onEvent = () => {}, followEvery = 60000, asleep = false, lease }) {
     this.followEvery = followEvery;
     this.dir = dir;
     this.legacyRoot = legacyRoot;
     this.swarmOpts = swarm;
     this.linkBase = linkBase;
-    this.blindPeers = blindPeers;
+    this.hatchServer = fits(KEY_RE, server) ? server : null;
+    this.mailboxes = new Map(); // server key -> Mailbox
+    this.joining = new Map(); // invite -> {rec, seek, done}: groups this phone asked to join
+    this.looks = 0;
+    this.seeking = new Set(); // {mailbox, at, stop, again}: what this phone is asking to be let into right now (_seek)
+    this.lastError = null;
     this.onEvent = onEvent;
     this.scopes = new Map(); // id -> entry {scope, rec, online, version, lastSync}
     this.index = []; // persisted scope records
     this.me = { name: '' };
-    this.members = new Map(); // invite discoveryKey hex -> pairing member
     this.closing = false;
     this.net = new Net({ on: () => this._online(), off: () => this._offline(), front: !asleep, lease });
     this.opening = new Map(); // group key -> promise, until it is open (or could not be opened)
@@ -138,10 +168,12 @@ export class Engine {
     await this.store.ready();
     this.keyPair = await this.store.createKeyPair('hatch-device');
     this.device = hex(this.keyPair.publicKey);
-    this.swarm = new Hyperswarm({ keyPair: this.keyPair, ...this.swarmOpts });
+    this.swarm = new Hyperswarm({ keyPair: this.keyPair, relayThrough: (force) => this._relay(force), ...this.swarmOpts });
+    // The mailbox relays only for phones it knows, and it knows them by this key.
+    this.swarm.dht.defaultKeyPair = this.keyPair;
     this.swarm.on('connection', (conn) => {
       const remote = hex(conn.remotePublicKey);
-      conn.on('error', () => {});
+      conn.on('error', (err) => (this.lastError = { code: String(err?.code ?? 'ERROR').slice(0, 40), at: Date.now() }));
       conn.on('close', () => this._presence(remote));
       this.store.replicate(conn);
       this._presence(remote);
@@ -166,12 +198,13 @@ export class Engine {
         this._save();
       }
     }
-    const here = this.index.filter((r) => !r.left);
+    this._readServer();
+    const here = this.index.filter((r) => !r.left || (r.movedTo && Date.now() - (r.movedAt ?? 0) < MOVED_KEEP));
     for (const rec of here) if (rec.kind === 'personal') await this._open(rec);
     const personal = this._personalEntry();
     if (!personal) await this._newPersonal();
     else if (personal.rec.removed) await this._newPersonal(personal);
-    this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery });
+    this.shares = new Shares({ store: this.store, swarm: this.swarm, dir: this.dir, linkBase: this.linkBase, me: () => this.me.name, sign: (bytes) => this._sign(bytes), onEvent: (ev) => this.onEvent(ev), followEvery: this.followEvery, mail: this._shareMail() });
     this.shares.suspended = !this.net.awake;
     const groups = this._openGroups(here.filter((r) => r.kind !== 'personal'));
     // The import below writes into the groups too.
@@ -186,7 +219,14 @@ export class Engine {
     }
     this.waiting = new Waiting(this);
     void this.opened.then(() => this.waiting.start());
-    groups.then(() => this.closing || this.shares.ready()).catch((err) => this._failed('shares', err)).then(this._allOpen);
+    groups
+      .then(() => this.closing || this.shares.ready())
+      .catch((err) => this._failed('shares', err))
+      .then(this._allOpen)
+      .then(() => this._afterOpen())
+      .catch((err) => this._failed('open', err));
+    this.looking = setInterval(() => this._look().catch((err) => this._failed('look', err)), LOOK_MS);
+    this.looking.unref?.();
     return { device: this.device };
   }
 
@@ -195,7 +235,7 @@ export class Engine {
     const done = new Map();
     for (const rec of recs) this.opening.set(rec.key, new Promise((resolve) => done.set(rec.key, resolve)));
     for (const rec of recs) {
-      if (!this.closing && !rec.left) {
+      if (!this.closing && (!rec.left || rec.movedTo)) {
         try {
           const e = await this._open(rec);
           await this._recomputeOnline(e); // someone may have connected before it was open
@@ -206,6 +246,16 @@ export class Engine {
       this.opening.delete(rec.key);
       done.get(rec.key)();
     }
+  }
+
+  /** Members who were away when a group moved, and links this phone opened that nobody has answered yet. */
+  async _afterOpen() {
+    for (const e of [...this.scopes.values()]) if (e.rec.left && e.rec.movedTo) await this._serveRekeys(e);
+    let recs = [];
+    try {
+      recs = JSON.parse(fs.readFileSync(path.join(this.dir, 'joins.json'), 'utf-8'));
+    } catch {}
+    for (const rec of recs) if (!this.closing && Date.now() - rec.at < JOIN_KEEP) await this._ask(rec).catch((err) => this._failed('join', err));
   }
 
   /** Waits until this group is open; without an id, until everything is. */
@@ -267,9 +317,20 @@ export class Engine {
       await scope.append({ t: 'upgrade', scope: scope.id, at: Date.now() });
       await scope.update();
     }
+    if (rec.kind === 'group' && !rec.removed && scope.writable) {
+      const meta = await scope.get('meta');
+      // Made before roles: from here on they count. Everyone in it can use it, as they could.
+      if (meta?.creator === this.device && meta.rules !== 1) {
+        await scope.append({ t: 'rules', at: Date.now() });
+        await scope.update();
+      }
+    }
     this.scopes.set(scope.id, e);
     scope.base.on('update', () => this._changed(e).catch((err) => this._failed('update', err)));
     this.swarm.join(scope.discoveryKey);
+    // Another phone says it has this phone's changes.
+    if (rec.kind === 'group') scope.base.local.on('remote-contiguous-length', () => this._statusSoon(e));
+    this._mail(e);
     await this._watchInvites(e);
     this._maybeMoved(e).catch((err) => this._failed('moved', err));
     return e;
@@ -286,7 +347,7 @@ export class Engine {
     rec.key = e.scope.id;
     this.index.push(rec);
     this._save();
-    await e.scope.append({ t: 'meta', kind, name: String(name || appName || (kind === 'personal' ? '' : 'Group')), appId, appName, creator: this.device, memberName: this.me.name, at: Date.now() });
+    await e.scope.append({ t: 'meta', kind, name: String(name || appName || (kind === 'personal' ? '' : 'Group')), appId, appName, creator: this.device, memberName: this.me.name, at: Date.now(), rules: 1 });
     await e.scope.update();
     return e;
   }
@@ -345,8 +406,27 @@ export class Engine {
     }, 250);
   }
 
+  /**
+   * Who may do what counts from the maker's `rules` op on (scope.js). A Hatch from before roles passed
+   * over that op, and the view it built stays as it was when the app is updated. So while a group
+   * shows no rules, take the view its maker signed instead of ours: when something happens in it, at
+   * most every ten seconds. Offline nothing changes.
+   */
+  async _catchRules(e) {
+    const settled = async () => (e.ruled = e.rec.kind !== 'group' || !!e.rec.removed || (await e.scope.get('meta'))?.rules === 1);
+    if ((await settled()) || Date.now() < (e.rulesAfter ?? 0)) return;
+    const meta = await e.scope.get('meta');
+    if (!meta) return; // just let in: its start has yet to arrive
+    e.rulesAfter = Date.now() + 10000;
+    if (meta.creator === this.device) return;
+    await e.scope.takeSigned();
+    await settled();
+  }
+
   async _changed(e) {
+    if (!e.ruled) this._catchRules(e).catch((err) => this._failed('rules', err));
     if (this.closing) return;
+    e.mailbox?.touch(e.space);
     const view = e.scope.view;
     const from = e.version;
     e.version = view.version;
@@ -384,7 +464,7 @@ export class Engine {
     }
     // One step that fails (what a member wrote can be anything) does not stop the rest.
     const step = (where, fn) => fn().catch((err) => this._failed(where, err));
-    if (invites) await step('invites', () => this._watchInvites(e));
+    if (invites || members) await step('invites', () => this._watchInvites(e));
     if (members) {
       await step('members', () => this._recomputeOnline(e));
       await step('moved', () => this._maybeMoved(e));
@@ -429,6 +509,13 @@ export class Engine {
     return e;
   }
 
+  /** As _writable, for changing what is in it: someone who can only look is told so here, and every other phone drops it (scope.js). */
+  async _changeable(id) {
+    const e = this._writable(id);
+    if (e.rec.kind === 'group' && (await e.scope.get('m/' + this.device))?.role === 'look') throw new EngineError('READ_ONLY', 'You can only look at this');
+    return e;
+  }
+
   /** Namespace a call writes and reads in: the app in the personal scope, "_" in a group. */
   _ns(e, ns) {
     if (e.rec.kind === 'group') return '_';
@@ -463,7 +550,7 @@ export class Engine {
   async put({ scope = 'personal', ns, c, id, v, at }) {
     this._check(c, id);
     this._value(v);
-    const e = this._writable(scope);
+    const e = await this._changeable(scope);
     const n = this._ns(e, ns);
     await this._write(e, { t: 'put', ns: n, c, id, v, at: typeof at === 'number' ? at : Date.now() });
     return e.scope.getRecord(n, c, id);
@@ -473,7 +560,7 @@ export class Engine {
   async update({ scope = 'personal', ns, c, id, v, at }) {
     this._check(c, id);
     this._value(v);
-    const e = this._writable(scope);
+    const e = await this._changeable(scope);
     const n = this._ns(e, ns);
     const old = await e.scope.getRecord(n, c, id);
     if (!old) return null;
@@ -484,7 +571,7 @@ export class Engine {
 
   async del({ scope = 'personal', ns, c, id }) {
     this._check(c, id);
-    const e = this._writable(scope);
+    const e = await this._changeable(scope);
     const n = this._ns(e, ns);
     if (!(await e.scope.has(n, c, id))) return false;
     await this._write(e, { t: 'del', ns: n, c, id });
@@ -494,7 +581,7 @@ export class Engine {
   /** Several writes in one append: one round trip. */
   async write({ scope = 'personal', ns, ops }) {
     if (!Array.isArray(ops) || ops.length === 0 || ops.length > 500) throw new EngineError('BAD_ARGS', 'ops is a list of 1 to 500 writes');
-    const e = this._writable(scope);
+    const e = await this._changeable(scope);
     const n = this._ns(e, ns);
     const out = [];
     const after = new Map(); // what each changed record will hold, for its size
@@ -510,6 +597,29 @@ export class Engine {
     await e.scope.append(out);
     await e.scope.update();
     return out.length;
+  }
+
+  /**
+   * An app was tried and not kept: its records here go. False when it has a group, then nothing goes.
+   * On more than one device they stay: an app on another one may keep its records under the same id.
+   */
+  async forget(ns) {
+    if (!fits(NS_RE, ns) || ns === '_') throw new EngineError('BAD_ARGS', 'Not an app');
+    if ((await this.list({ appId: ns })).length) return false;
+    const e = this._writable('personal');
+    if (await this.hasOthers('personal')) return true;
+    let ops = [];
+    const flush = async () => ops.length && (await e.scope.append(ops), (ops = []));
+    const blobs = await e.scope.blobsFor(ns);
+    for await (const { key } of e.scope.each(`r/${ns}/`)) {
+      const [, , c, id] = key.split('/');
+      if (ops.push({ t: 'del', ns, c, id }) >= BATCH) await flush();
+    }
+    await flush();
+    await e.scope.update();
+    if (blobs.core.length) await blobs.core.clear(0, blobs.core.length);
+    fs.rmSync(path.join(this.dir, 'files', e.scope.id.slice(0, 16), ns), { recursive: true, force: true });
+    return true;
   }
 
   async get({ scope = 'personal', ns, c, id }) {
@@ -550,7 +660,7 @@ export class Engine {
 
   /** Adds a file from a path or base64. Returns a reference to keep in a record. */
   async filePut({ scope = 'personal', ns, path: from, base64, name = 'file', type = 'application/octet-stream' }) {
-    const e = this._writable(scope);
+    const e = await this._changeable(scope);
     const n = this._ns(e, ns);
     const bytes = from ? fs.readFileSync(from) : b4a.from(base64 ?? '', 'base64');
     if (bytes.length > MAX_FILE) throw new EngineError('TOO_BIG', 'Files are at most 64 MB');
@@ -608,7 +718,7 @@ export class Engine {
   async list({ appId } = {}) {
     const out = [];
     for (const e of this.scopes.values()) {
-      if (e.rec.kind !== 'group') continue;
+      if (e.rec.kind !== 'group' || e.rec.left) continue;
       const info = await this.info(e.scope.id);
       if (appId && info.appId !== appId) continue;
       out.push(info);
@@ -621,6 +731,7 @@ export class Engine {
     const meta = (await e.scope.get('meta')) ?? {};
     const members = await this._members(e);
     const moved = await e.scope.get('moved');
+    const role = members.find((m) => m.me)?.role ?? 'look';
     return {
       id: e.scope.id,
       appId: e.rec.appId ?? shown(meta.appId, 64),
@@ -628,19 +739,24 @@ export class Engine {
       appName: shown(meta.appName),
       me: this.device,
       creator: meta.creator ?? null,
+      role,
+      canChange: role !== 'look' && e.scope.writable && !e.rec.removed,
       members,
       online: members.filter((m) => m.online).length,
       lastSync: e.lastSync || null,
       writable: e.scope.writable,
       removed: !!e.rec.removed,
+      /** An app on this phone was tied to it (bind). */
+      bound: !!e.rec.appId,
       moving: !!moved && !e.rec.removed,
+      sync: await syncOf(this, e, members),
     };
   }
 
   async _members(e) {
     return (await e.scope.members())
       .filter((m) => !m.removed)
-      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator }));
+      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator, role: m.creator ? 'maker' : (m.role ?? 'use'), invitedBy: m.invitedBy ?? null }));
   }
 
   /** Ties a group to the app on this phone that uses it (a received app may get a new id). */
@@ -667,7 +783,7 @@ export class Engine {
     const meta = await e.scope.get('meta');
     if (meta?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group sends app updates');
     if (e.rec.left) throw new EngineError('MOVED', 'This group moved to new keys');
-    parseShareLink(link);
+    parseAppLink(link);
     const cur = await e.scope.get('app');
     if (cur?.link === link && cur?.version === String(version)) return cur;
     await e.scope.append({ t: 'app', link, version: String(version), name, at: Date.now() });
@@ -704,14 +820,27 @@ export class Engine {
     return this.shares.stop(appId, opts ?? {});
   }
 
-  /** What a share link says, and whether its sender's name is someone in a group on this phone. */
-  async sharePeek(link) {
-    const names = new Set();
-    for (const e of this.scopes.values()) {
-      if (e.rec.removed || e.rec.kind !== 'group') continue;
-      for (const m of await e.scope.members().catch(() => [])) if (!m.removed && m.device !== this.device && m.name) names.add(m.name);
-    }
-    return this.shares.peek(link, names);
+  /** This phone signs a link it makes (link.js). */
+  _sign(bytes) {
+    return { by: this.keyPair.publicKey, sig: crypto.sign(bytes, this.keyPair.secretKey) };
+  }
+
+  /**
+   * What a link says, before anything is fetched or joined: {kind, id, name, icon, color, group, role,
+   * from, known, here}. `here`: the group, when this phone is in it already. `known`: the phone that signed it is someone in a group here, and `from` is the
+   * name they have there. Otherwise `from` is only what the link says.
+   */
+  async linkPeek(link) {
+    const { kind, id, name, icon, color, group = null, role = null, from, by } = parseLink(link);
+    let who = null;
+    if (by)
+      for (const e of this.scopes.values()) {
+        if (e.rec.removed || e.rec.kind !== 'group') continue;
+        const m = await e.scope.get('m/' + by).catch(() => null);
+        if (m && !m.removed && m.name) who = m.name;
+      }
+    const here = kind === 'group' ? this._scopeOfInvite(parseGroupLink(link).invite) : null;
+    return { kind, id, name, icon, color, group, role, from: who ?? from, known: !!who, mine: by === this.device, here: here && { group: here.scope.id, appId: here.rec.appId } };
   }
 
   /** Fetches a shared app from the sender's phone; resolves the zip's path for Hatch's import checks. */
@@ -742,107 +871,193 @@ export class Engine {
 
   // ---- invites (blind pairing): groups and the owner's own devices ----
 
-  async _invite(e, ms) {
-    const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key);
-    const iid = hex(publicKey).slice(0, 16); // its own: a new link leaves the ones sent before as they are
+  async _invite(e, ms, role) {
+    const { id, invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key);
+    const iid = hex(id).slice(0, 16);
     const expires = Date.now() + ms;
-    await e.scope.append({ t: 'invite', id: iid, publicKey: hex(publicKey), discoveryKey: hex(discoveryKey), expires, at: Date.now() });
+    await e.scope.append({ t: 'invite', id: iid, publicKey: hex(publicKey), discoveryKey: hex(discoveryKey), expires, at: Date.now(), ...(role ? { role } : {}) });
     await e.scope.update();
+    e.newAt = Date.now();
     await this._watchInvites(e);
+    e.mailbox?.touch(e.space);
     return { iid, invite: hex(invite), expires };
   }
 
-  /** A link anyone in the group can admit with while online. */
-  async invite(id, { days = INVITE_DAYS } = {}) {
-    const e = this._writable(this._group(id).scope.id);
+  /** A link to join the group with, as someone who can use it or only look. Anyone who can use it and is online lets people in. */
+  async invite(id, { days = INVITE_DAYS, role = 'use', icon = null, color = null } = {}) {
+    if (!ROLES.includes(role)) throw new EngineError('BAD_ARGS', 'role is use or look');
+    const e = await this._changeable(this._group(id).scope.id);
     const meta = (await e.scope.get('meta')) ?? {};
-    const { iid, invite, expires } = await this._invite(e, days * 86400000);
-    const link = makeLink(this.linkBase, { id: iid, invite, group: meta.name, from: this.me.name, app: meta.appName });
-    return { link, id: iid, expires };
+    if (role !== 'use' && meta.rules !== 1) throw new EngineError('OLD_GROUP', 'Whoever made this group needs the newest Hatch first');
+    const ms = Math.min(Math.max(Number(days) || INVITE_DAYS, 0), MAX_INVITE_DAYS) * 86400000;
+    const { iid, invite, expires } = await this._invite(e, ms, role);
+    const about = { id: iid, invite: unhex(invite), server: this._serverOf(e.rec), group: meta.name, role, name: meta.appName ?? (await e.scope.get('app'))?.name };
+    // `code`: no more than a QR code needs, so a phone reads it easily. Whoever shows it is standing there.
+    return { link: makeLink(this.linkBase, { ...about, from: this.me.name, color, icon, sign: (bytes) => this._sign(bytes) }), code: makeLink(this.linkBase, about), id: iid, expires, role };
   }
 
-  /** The invites that are still good, the newest MAX_INVITES. The one for members with a new phone is always among them. */
+  /** Links to this group that still work. */
+  async invites(id) {
+    return (await this._openInvites(this._group(id))).filter(({ value }) => !isRejoin(value)).map(({ key, value: v }) => ({ id: key, role: v.role ?? 'use', expires: v.expires, at: v.at, by: v.by, mine: v.by === this.device }));
+  }
+
+  /** A link stops working: its maker's, or anyone's for whoever made the group. */
+  async uninvite(id, invite) {
+    const e = await this._changeable(this._group(id).scope.id);
+    if (!fits(ID_RE, invite)) throw new EngineError('BAD_ARGS', 'Not an invite');
+    await e.scope.append({ t: 'uninvite', id: invite });
+    await e.scope.update();
+    return !(await e.scope.get('i/' + invite));
+  }
+
+  /** What someone can do from now on (whoever made the group only). "look" also stops every open link. */
+  async setRole(id, device, role) {
+    const e = this._writable(this._group(id).scope.id);
+    if (!ROLES.includes(role) || !fits(KEY_RE, device)) throw new EngineError('BAD_ARGS', 'role is use or look');
+    if ((await e.scope.get('meta'))?.creator !== this.device) throw new EngineError('NOT_CREATOR', 'Only the person who made the group can change what people do');
+    await e.scope.append({ t: 'role', device, role, at: Date.now() });
+    await e.scope.update();
+    return this.info(id);
+  }
+
+  /** The invites that still work, newest expiry first: those for sending, then those for members' next phones. What another phone wrote can be anything. */
   async _openInvites(e) {
     const now = Date.now();
-    return (await e.scope.list('i/').catch(() => []))
-      .map(({ key, value: v }) => ({ key, expires: v?.expires, discoveryKey: v?.discoveryKey, publicKey: key === REJOIN ? rejoinKey(v?.publicKey) : v?.publicKey }))
-      .filter((v) => fits(KEY_RE, v.discoveryKey) && fits(KEY_RE, v.publicKey) && typeof v.expires === 'number' && v.expires >= now)
-      .sort((a, b) => (b.key === REJOIN) - (a.key === REJOIN) || b.expires - a.expires)
-      .slice(0, MAX_INVITES);
+    const open = (await e.scope.list('i/'))
+      .filter(({ value: v }) => fits(KEY_RE, inviteKey(v)) && typeof v.expires === 'number' && v.expires >= now)
+      .sort((a, b) => b.value.expires - a.value.expires);
+    return [false, true].flatMap((next) => open.filter(({ value }) => isRejoin(value) === next).slice(0, MAX_INVITES));
   }
 
-  /** Every invite of a scope answers on one topic, the scope's own: one listener for all of them, which finds the invite someone comes with. */
+  /** Lets in whoever comes with one of this scope's links, while it has any. */
   async _watchInvites(e) {
-    const dk = hex(e.scope.discoveryKey);
-    if (e.rec.removed || e.rec.left || this.members.has(dk) || !(await this._openInvites(e)).length || this.members.has(dk)) return;
-    const m = this.pairing.addMember({
+    if (e.rec.removed || e.rec.left || e.admitting) return;
+    if (!(await this._openInvites(e).catch(() => [])).length || e.admitting) return;
+    e.admitting = this.pairing.addMember({
       discoveryKey: e.scope.discoveryKey,
-      onadd: async (candidate) => {
-        try {
-          if (!e.scope.writable || e.rec.removed || e.rec.left) return;
-          const inv = (await this._openInvites(e)).find((v) => {
-            try {
-              return candidate.open(unhex(v.publicKey));
-            } catch {
-              return false;
-            }
-          });
-          if (!inv) return;
-          const u = JSON.parse(b4a.toString(candidate.userData));
-          if (!fits(KEY_RE, u?.d) || !fits(KEY_RE, u.w)) return;
-          const old = await e.scope.get('m/' + u.d);
-          if (old?.removed) return;
-          await e.scope.append({ t: 'member', device: u.d, writer: u.w, name: shown(u.n, 40) ?? '', at: Date.now() });
-          if (e.rec.kind === 'personal') await e.scope.append({ t: 'uninvite', id: inv.key }); // a device code works once
-          candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
-          if (e.rec.kind === 'personal') this.onEvent({ type: 'devicePaired', scope: 'personal', name: shown(u.n, 40) ?? '' });
-          else this._emit(e, { type: 'joined', name: shown(u.n, 40) ?? '' });
-        } catch (err) {
-          this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) });
-        }
-      },
+      onadd: (candidate) => this._admit(e, candidate).catch((err) => this.onEvent({ type: 'error', where: 'pairing', message: String(err?.message ?? err) })),
     });
-    this.members.set(dk, m);
   }
 
-  /** Reads an invite link without joining: what the "invited you" sheet shows. */
-  peek(link) {
-    const p = parseLink(link);
-    return { id: p.id, group: p.group ?? null, from: p.from ?? null, app: p.app ?? null };
+  async _admit(e, candidate) {
+    if (!e.scope.writable || e.rec.removed || e.rec.left) return;
+    if ((await e.scope.get('m/' + this.device))?.role === 'look') return;
+    const opens = (key) => {
+      try {
+        return candidate.open(unhex(key));
+      } catch {
+        return false; // another link's
+      }
+    };
+    const invite = (await this._openInvites(e)).find(({ value: v }) => opens(inviteKey(v)));
+    if (!invite && !(e.used && opens(e.used.key))) return;
+    const group = e.rec.kind === 'group';
+    const u = JSON.parse(b4a.toString(candidate.userData));
+    if (!fits(KEY_RE, u?.d) || !fits(KEY_RE, u.w)) return;
+    const answer = () => candidate.confirm({ key: e.scope.key, encryptionKey: e.scope.encryptionKey });
+    // A device code works once, for one device. That one may ask again: the answer can get lost.
+    if (!invite) {
+      const m = u.d === e.used.d && u.w === e.used.w && (await e.scope.get('m/' + u.d));
+      if (m && !m.removed) answer();
+      return;
+    }
+    if (group && !proven(u.d, u.w, u.p)) return; // says it is a phone it is not
+    const old = await e.scope.get('m/' + u.d);
+    if (old?.removed) return;
+    const name = shown(u.n, 40) ?? '';
+    if (!old || !group) await e.scope.append({ t: 'member', device: u.d, writer: u.w, name, at: Date.now(), invite: invite.key, proof: u.p });
+    await e.scope.update();
+    // The rules said no (we may not let people in, or the link was just stopped): no keys either.
+    if (!(await e.scope.get('m/' + u.d))) return;
+    if (!group) {
+      e.used = { key: inviteKey(invite.value), d: u.d, w: u.w };
+      await e.scope.append({ t: 'uninvite', id: invite.key });
+    }
+    answer();
+    if (!group) this.onEvent({ type: 'devicePaired', scope: 'personal', name });
+    else if (!old) this._emit(e, { type: 'joined', name });
   }
 
-  /** Blind pairing as a candidate: resolves the scope's keys and the namespace prepared for it. */
-  async _pair(invite, timeout, ns = hex(crypto.randomBytes(8))) {
-    const nsStore = this.store.namespace('s-' + ns);
-    const local = Autobase.getLocalCore(nsStore);
+  /** The group an invite is to, when this phone is in it (an invite names its group's discovery key). */
+  _scopeOfInvite(invite) {
+    let dk;
+    try {
+      dk = BlindPairing.decodeInvite(unhex(invite)).discoveryKey;
+    } catch {
+      throw new EngineError('BAD_LINK', 'That link is damaged');
+    }
+    let e = [...this.scopes.values()].find((x) => b4a.equals(x.scope.discoveryKey, dk));
+    while (e?.rec.movedTo && this.scopes.has(e.rec.movedTo)) e = this.scopes.get(e.rec.movedTo);
+    return e && !e.rec.removed ? e : null;
+  }
+
+  /** What this phone says with an invite: who it is, and the log it will write to. */
+  async _request(invite, ns = hex(crypto.hash(unhex(invite))).slice(0, 16)) {
+    // The same link again (it timed out half way) is the same writer again: we may be in already.
+    const local = Autobase.getLocalCore(this.store.namespace('s-' + ns));
     await local.ready();
     const writer = hex(local.key);
     await local.close();
     if (this.closing) throw new EngineError('CLOSED', 'Hatch is stopping');
-    const userData = b4a.from(JSON.stringify({ d: this.device, w: writer, n: this.me.name }));
-    const result = await new Promise((resolve, reject) => {
+    return { ns, userData: b4a.from(JSON.stringify({ d: this.device, w: writer, n: this.me.name, p: prove(writer, this.keyPair.secretKey) })) };
+  }
+
+  /**
+   * Asks to be let in, until `stop()`: of any phone of the scope that is online, and with a server at the
+   * mailbox. That passes the same sealed request on, and any member's phone answers it by the same rules (_admit).
+   */
+  _seek(invite, userData, server, onkeys) {
+    const ask = careful(new CandidateRequest(unhex(invite), userData));
+    const box = boxOf(ask.keyPair.publicKey);
+    const seek = { mailbox: server ? this._mailbox(server) : null, cand: null, at: 0, stop: null, again: null };
+    const keys = (r) => {
+      if (!this.seeking.has(seek) || this.closing) return;
+      seek.stop();
+      onkeys({ key: hex(r.key), encryptionKey: hex(r.encryptionKey) });
+    };
+    const start = () => {
+      seek.at = Date.now();
+      seek.cand = this.pairing.addCandidate({ invite: unhex(invite), userData, onadd: keys });
+      careful(seek.cand.request);
+    };
+    seek.stop = () => {
+      if (!this.seeking.delete(seek)) return;
+      seek.cand.close().catch(() => {});
+      seek.mailbox?.unknock(box);
+    };
+    // One attempt can end in nothing on a bad network: an announcement or a request that got lost, a
+    // phone that was given up on. So the next one starts from nothing: found again, asked again.
+    seek.again = () => {
+      seek.cand.close().catch(() => {});
+      start();
+    };
+    this.seeking.add(seek);
+    start();
+    seek.mailbox?.knock(box, hex(ask.encode()), (data) => {
+      const r = /^([0-9a-f]{2})+$/.test(data) && ask.handleResponse(unhex(data));
+      if (r) keys(r);
+    });
+    return seek;
+  }
+
+  /** Asks for at most `timeout`: resolves the scope's keys and the namespace prepared for it. */
+  async _pair(invite, timeout, { ns: own, server = null } = {}) {
+    const { ns, userData } = await this._request(invite, own);
+    return new Promise((resolve, reject) => {
+      const seek = this._seek(invite, userData, server, (keys) => (clearTimeout(timer), resolve({ ns, ...keys })));
       const timer = setTimeout(() => {
-        cand.destroy?.();
+        seek.stop();
         reject(new EngineError('NOBODY_ONLINE', 'Nobody from the group is online right now'));
       }, timeout);
-      const cand = this.pairing.addCandidate({
-        invite: unhex(invite),
-        userData,
-        onadd: (r) => {
-          clearTimeout(timer);
-          resolve(r);
-        },
-      });
     });
-    return { ns, key: hex(result.key), encryptionKey: hex(result.encryptionKey) };
   }
 
   async _openJoined(rec, timeout) {
     this.index.push(rec);
     this._save();
     const e = await this._open(rec);
-    const t0 = Date.now();
-    while ((!e.scope.writable || !(await e.scope.get('meta'))) && Date.now() - t0 < timeout) {
+    const t0 = (e.newAt = Date.now());
+    while (!this.closing && (!e.scope.writable || !(await e.scope.get('meta'))) && Date.now() - t0 < timeout) {
       await e.scope.update();
       if (!e.scope.writable) await sleep(100);
     }
@@ -850,20 +1065,80 @@ export class Engine {
   }
 
   /**
-   * Joins a group from a link. Resolves when a member who is online has let this
-   * phone in (or rejects after `timeout`; the caller may try again later).
+   * Joins a group from a link. Resolves when a member's phone has let this one in. Rejects after
+   * `timeout` with NOBODY_ONLINE, and goes on asking whenever it is on the network, also after a
+   * restart, until the link is too old: a `joinDone` event says when it worked.
    */
   async join(link, { appId, timeout = 120000 } = {}) {
-    const p = parseLink(link);
-    const r = await this._pair(p.invite, timeout);
-    if (this.scopes.has(r.key)) return this.info(r.key);
-    const e = await this._openJoined({ ns: r.ns, key: r.key, encryptionKey: r.encryptionKey, kind: 'group', appId: appId ?? null, at: Date.now(), joined: true }, timeout);
-    const meta = await e.scope.get('meta');
-    if (meta && meta.kind !== 'group') {
-      await this._drop(e);
-      throw new EngineError('BAD_LINK', 'That is not a group invite');
+    const p = parseGroupLink(link);
+    const here = this._scopeOfInvite(p.invite);
+    if (here) return this.info(here.scope.id);
+    const j = this.joining.get(p.invite) ?? (await this._ask({ link, appId: appId ?? null, at: Date.now() }));
+    let timer;
+    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new EngineError('NOBODY_ONLINE', 'Nobody from the group is online right now')), timeout)));
+    try {
+      return await Promise.race([j.done, late]);
+    } finally {
+      clearTimeout(timer);
     }
-    return this.info(r.key);
+  }
+
+  /** Starts asking for a link. */
+  async _ask(rec) {
+    const p = parseGroupLink(rec.link);
+    const j = { rec, seek: null };
+    j.done = new Promise((resolve, reject) => Object.assign(j, { resolve, reject }));
+    j.done.catch(() => {});
+    this.joining.set(p.invite, j);
+    this._saveJoins();
+    const { ns, userData } = await this._request(p.invite);
+    j.seek = this._seek(p.invite, userData, this._serverOf(p), (keys) => this._let(j, ns, keys, p).then(j.resolve, j.reject));
+    return j;
+  }
+
+  /** A member let this phone in. */
+  async _let(j, ns, keys, p) {
+    const rec = { ns, ...keys, kind: 'group', appId: j.rec.appId, at: Date.now(), joined: true };
+    if (this._serverOf(p)) rec.server = this._serverOf(p);
+    try {
+      const e = await this._openJoined(rec, 60000);
+      const meta = await e.scope.get('meta');
+      if (meta && meta.kind !== 'group') {
+        await this._drop(e);
+        throw new EngineError('BAD_LINK', 'That is not a group invite');
+      }
+      const info = await this.info(keys.key);
+      this.onEvent({ type: 'joinDone', group: info.id, link: j.rec.link, name: info.name });
+      return info;
+    } finally {
+      this.joining.delete(p.invite);
+      this._saveJoins();
+    }
+  }
+
+  _saveJoins() {
+    const f = path.join(this.dir, 'joins.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify([...this.joining.values()].map((j) => j.rec)));
+    fs.renameSync(f + '.tmp', f);
+  }
+
+  /** Links this phone opened and is still waiting to be let in with. */
+  joins() {
+    return [...this.joining.values()].map(({ rec }) => {
+      const { id, name, group } = parseGroupLink(rec.link);
+      return { id, name, group, link: rec.link, at: rec.at };
+    });
+  }
+
+  forgetJoin(link) {
+    const { invite } = parseGroupLink(link);
+    const j = this.joining.get(invite);
+    if (!j) return false;
+    j.seek?.stop();
+    this.joining.delete(invite);
+    this._saveJoins();
+    j.reject(new EngineError('NOBODY_ONLINE', 'Stopped waiting'));
+    return true;
   }
 
   // ---- the owner's own devices: one personal scope (SPEC 6.6) ----
@@ -919,6 +1194,7 @@ export class Engine {
   }
 
   async _drop(e) {
+    e.mailbox?.drop(e.space);
     this.swarm.leave(e.scope.discoveryKey);
     e.rec.left = true;
     this._save();
@@ -940,7 +1216,7 @@ export class Engine {
       await to.scope.append(ops);
       ops = [];
     };
-    for await (const { key, value } of from.scope.view.createReadStream({ gt: 'r/', lt: 'r/\xff' })) {
+    for await (const { key, value } of from.scope.each('r/')) {
       const [, ns, c, id] = key.split('/');
       const tns = to.rec.kind === 'group' ? '_' : ns;
       let v = value.v;
@@ -985,7 +1261,10 @@ export class Engine {
 
   async leave(id) {
     const e = this._group(id);
-    if (e.scope.writable && !e.rec.removed) await e.scope.append({ t: 'leave', at: Date.now() }).catch(() => {});
+    if (e.scope.writable && !e.rec.removed) {
+      await e.scope.append({ t: 'leave', at: Date.now() }).catch(() => {});
+      await this._flush(e);
+    }
     await this._drop(e);
     return true;
   }
@@ -1010,7 +1289,7 @@ export class Engine {
     const rec = { ns: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), kind, appId: old.rec.appId, at: Date.now() };
     const e = await this._open(rec);
     rec.key = e.scope.id;
-    await e.scope.append({ t: 'meta', kind, name: meta.name, appId: meta.appId, appName: meta.appName, creator: this.device, memberName: this.me.name, at: Date.now() });
+    await e.scope.append({ t: 'meta', kind, name: meta.name, appId: meta.appId, appName: meta.appName, creator: this.device, memberName: this.me.name, at: Date.now(), rules: 1 });
     // Copy the current state: records (files stay where they are: every
     // remaining member can still open the old scope's files).
     await this._copyRecords(old, e);
@@ -1033,10 +1312,12 @@ export class Engine {
     await old.scope.append({ t: 'moved', key: hex(crypto.hash(e.scope.key)), sealed, at: Date.now() });
     old.rec.left = true;
     old.rec.movedTo = e.scope.id;
+    old.rec.movedAt = Date.now();
     this.index.push(rec);
     this._save();
     old.successor = e;
     e.predecessor = old;
+    old.mailbox?.touch(old.space); // it is over there too, once the others had time to hear so
     await this._serveRekeys(old);
     this._emit(old, { type: 'moved', to: e.scope.id });
     if (kind === 'personal') this.onEvent({ type: 'change', scope: 'personal', ns: null, collection: null });
@@ -1065,7 +1346,8 @@ export class Engine {
     const next = await this._open(rec);
     e.rec.movedTo = key; // only now: the personal scope is never missing in between
     this._save();
-    await e.scope.append({ t: 'rekey', device: this.device, writer: hex(next.scope.writerKey), base: key }).catch(() => {});
+    const writer = hex(next.scope.writerKey);
+    await e.scope.append({ t: 'rekey', device: this.device, writer, base: key, proof: prove(writer, this.keyPair.secretKey) }).catch(() => {});
     this._emit(e, { type: 'moved', to: key });
   }
 
@@ -1078,7 +1360,7 @@ export class Engine {
       if (!m || m.removed) continue;
       if (await next.scope.get('m/' + device)) continue;
       if (!fits(KEY_RE, value.writer)) continue;
-      await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now() });
+      await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now(), role: m.role ?? 'use', invitedBy: m.invitedBy, proof: value.proof });
     }
   }
 
@@ -1102,12 +1384,19 @@ export class Engine {
   }
 
   /** Hatch left the front a while ago: no network but for what needs it (net.js). */
-  suspend() {
+  async suspend() {
+    if (this.net.awake) await this._flush();
     return this.net.setFront(false);
   }
 
   resume() {
     return this.net.setFront(true);
+  }
+
+  /** The phone moved to another network (Wi-Fi to mobile data): connections made on the old one are dead. */
+  async network() {
+    await this.net.again();
+    return true;
   }
 
   /** Whether anyone else is in this scope (a friend, or another of the owner's devices). */
@@ -1116,17 +1405,29 @@ export class Engine {
     return members.some((m) => !m.removed && m.device !== this.device);
   }
 
-  /** The catch-up job: online for `ms`, if there is anyone to hear from. Resolves whether it was. */
+  /**
+   * The catch-up job: online until this phone and the mailbox have the same, at most `ms`; the whole
+   * time when someone can only be met directly. Not at all when there is nobody to hear from.
+   * Resolves whether it was.
+   */
   async catchUp(ms) {
     await this.opened;
-    let any = this.shares.list().length + this.shares.followList().length + this.waiting.list.length > 0;
-    for (const e of this.scopes.values()) any ||= !e.rec.removed && (e.scope.id === this._personalEntry()?.scope.id || e.rec.kind === 'group') && (await this.hasOthers(e.scope.id).catch(() => true));
-    if (any) await this.net.hold(() => sleep(Math.min(Number(ms) || 0, 120_000)), 0);
+    let any = this.shares.list().length + this.shares.followList().length + this.joining.size + this.waiting.list.length > 0;
+    for (const e of this.scopes.values()) any ||= !e.rec.removed && (e.scope.id === this._personalEntry()?.scope.id || e.rec.kind === 'group') && (await this._anyone(e).catch(() => true));
+    const until = Date.now() + Math.min(Number(ms) || 0, 120_000);
+    if (any)
+      await this.net.hold(async () => {
+        while (Date.now() < until && !(await this._caughtUp().catch(() => false))) await sleep(200);
+      }, 0);
     return any;
   }
 
   async _offline() {
     if (this.shares) this.shares.suspended = true;
+    // Written, or a link opened, and the mailbox does not know: Hatch tries again when there is a network.
+    const open = this.mailboxes.size > 0 && ([...this.scopes.values()].some((e) => e.mailbox && !this._held(e)) || [...this.shares.open.values()].some((core) => core.mail && !core.mail.settled(core.mailId)) || [...this.seeking].some((x) => x.mailbox && !x.mailbox.lastOpen));
+    if (open && !this.closing) this.onEvent({ type: 'unsent' });
+    for (const m of this.mailboxes.values()) m.off();
     this.pairing.suspend?.();
     await this.swarm.suspend();
     for (const e of this.scopes.values()) {
@@ -1139,6 +1440,241 @@ export class Engine {
     if (this.shares) this.shares.suspended = false;
     await this.swarm.resume();
     this.pairing.resume?.();
+    for (const m of this.mailboxes.values()) m.on();
+  }
+
+  /**
+   * What did not work the first time is tried again, much sooner than the swarm does by itself (about
+   * ten minutes): a join nobody answered, and a group with a new link or that this phone was just let
+   * into, every time; a group where nobody is here every third time.
+   */
+  async _look() {
+    const all = ++this.looks % 3 === 0;
+    if (this.net.awake) for (const x of [...this.seeking]) if (Date.now() - x.at >= LOOK_MS - 1000) x.again();
+    if (!this.net.front) return;
+    for (const e of [...this.scopes.values()]) {
+      if (this.closing || e.rec.removed) continue;
+      const state = e.mailbox?.state(e.space);
+      if (state?.knocks.length) {
+        e.answered?.clear(); // the answer may not have arrived
+        await this._heard(e, state);
+      }
+      if (e.online.size) continue;
+      const fresh = Date.now() - (e.newAt ?? 0) < 600_000 || !(await e.scope.get('meta'));
+      if (!fresh && !all) continue;
+      if (!fresh && !e.admitting && (e.mailbox?.open || !(await this.hasOthers(e.scope.id)))) continue;
+      await this.swarm.status(e.scope.discoveryKey)?.refresh();
+    }
+  }
+
+  // ---- the mailbox (mailbox.js): groups and shared apps, never the owner's own records ----
+
+  _readServer() {
+    let own = {};
+    try {
+      own = JSON.parse(fs.readFileSync(path.join(this.dir, 'server.json'), 'utf-8'));
+    } catch {}
+    this.serverUse = own.use === 'off' || (own.use === 'own' && fits(KEY_RE, own.key)) ? own.use : 'hatch';
+    this.server = this.serverUse === 'off' ? null : this.serverUse === 'own' ? own.key : this.hatchServer;
+    this.noServer = this.serverUse === 'off';
+  }
+
+  /** {use: 'hatch' | 'own' | 'off', key, hatch: whether this Hatch comes with one, connected}. */
+  getServer() {
+    return { use: this.serverUse, key: this.serverUse === 'own' ? this.server : null, hatch: !!this.hatchServer, connected: [...this.mailboxes.values()].some((m) => m.open) };
+  }
+
+  /**
+   * The person chose: Hatch's server, their own, or none. New groups and links use it from now on.
+   * What is on a server already stays there, so the others in a group are not left behind; with
+   * none, everything this phone brought is taken off.
+   */
+  async setServer({ use, key = null } = {}) {
+    if (!['hatch', 'own', 'off'].includes(use) || (use === 'own' && !fits(KEY_RE, key))) throw new EngineError('BAD_ARGS', 'That is not a server address');
+    const f = path.join(this.dir, 'server.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify(use === 'own' ? { use, key } : { use }));
+    fs.renameSync(f + '.tmp', f);
+    this._readServer();
+    if (this.noServer) {
+      for (const m of this.mailboxes.values()) for (const id of [...m.spaces.keys()]) m.drop(id);
+      await sleep(this.net.awake ? 300 : 0); // said before the line closes
+      for (const m of this.mailboxes.values()) await m.close();
+      this.mailboxes.clear();
+      for (const e of this.scopes.values()) e.mailbox = null;
+      for (const core of this.shares.open.values()) core.mail = core.mailId = null;
+    }
+    for (const e of this.scopes.values()) if (!e.mailbox) this._mail(e);
+    await this.shares.mailAll();
+    this._mailChanged();
+    return this.getServer();
+  }
+
+  /** Which mailbox a group or link uses: the one its link named or it started with, or this phone's. */
+  _serverOf(x) {
+    return this.noServer ? null : (x.server ?? this.server);
+  }
+
+  _mailbox(key) {
+    let m = this.mailboxes.get(key);
+    if (!m) {
+      m = new Mailbox({ dht: () => this.swarm.dht, key: unhex(key), keyPair: this.keyPair, store: this.store, onChange: () => this._mailChanged(m) });
+      this.mailboxes.set(key, m);
+      if (this.net.awake) m.on();
+    }
+    return m;
+  }
+
+  /** Two phones that cannot reach each other meet at the mailbox: only when a direct try failed, or cannot work from here. */
+  _relay(force) {
+    if (!force && !this.swarm.dht.randomized) return null;
+    for (const m of this.mailboxes.values()) if (m.open) return m.key;
+    return null;
+  }
+
+  _mailChanged() {
+    for (const e of this.scopes.values()) if (e.mailbox) this._statusSoon(e);
+  }
+
+  _mail(e) {
+    const server = this._serverOf(e.rec);
+    if (!server || e.rec.kind !== 'group' || e.rec.removed) return;
+    if (!e.rec.server) {
+      e.rec.server = server;
+      if (this.index.includes(e.rec)) this._save();
+    }
+    const keyPair = spaceKeys(e.scope.encryptionKey);
+    e.space = hex(keyPair.publicKey);
+    e.mailbox = this._mailbox(server);
+    e.mailbox.add({ id: e.space, keyPair, list: () => this._keeps(e), hear: (state) => void this._heard(e, state).catch((err) => this._failed('mailbox', err)) });
+  }
+
+  /** What this phone has of a group, for the mailbox: logs and its own files. */
+  async _keeps(e) {
+    const me = hex(e.scope.writerKey);
+    const cores = [{ key: me, length: e.scope.base.local.length }];
+    for (const { key } of await e.scope.list('w/')) if (key !== me && fits(KEY_RE, key)) cores.push({ key, length: await e.scope.read(key) });
+    const files = await e.scope.blobsFor('_');
+    if (files.core.length) cores.push({ key: hex(files.core.key), length: files.core.length });
+    const look = (await e.scope.get('m/' + this.device))?.role === 'look';
+    const boxes = look || e.rec.left ? [] : (await this._openInvites(e)).map(({ value: v }) => ({ id: boxOf(unhex(inviteKey(v))), expires: v.expires }));
+    return { me, cores: cores.filter((x) => x.length > 0 || x.key === me), boxes, ...(e.rec.left ? { ended: true } : {}) };
+  }
+
+  /** The mailbox says what it has: news from the others, how far each has read this phone, and who asks to be let in. */
+  async _heard(e, state) {
+    const news = [];
+    for (const [key, length] of Object.entries(state.cores)) {
+      if (!fits(KEY_RE, key) || !Number.isSafeInteger(length)) continue;
+      if ((await e.scope.get('w/' + key)) && length > (await e.scope.read(key))) news.push({ key: unhex(key), length });
+    }
+    if (news.length) e.scope.base.hintWakeup(news);
+    e.rec.got = { ...e.rec.got };
+    e.rec.mailed = { ...e.rec.mailed }; // the members whose phones use this mailbox too
+    for (const [device, n] of Object.entries(state.got)) {
+      if (Number.isSafeInteger(n)) e.rec.got[device] = Math.max(e.rec.got[device] ?? 0, n);
+      e.rec.mailed[device] = true;
+    }
+    e.answered ??= new Set();
+    for (const k of state.knocks) {
+      const id = `${k.box}/${k.id}/${hex(crypto.hash(b4a.from(String(k.data))))}`;
+      if (e.answered.has(id) || !/^([0-9a-f]{2})+$/.test(k.data)) continue;
+      let candidate;
+      try {
+        candidate = MemberRequest.from(unhex(k.data));
+        await this._admit(e, candidate);
+      } catch (err) {
+        this._failed('knock', err); // one that cannot be read or answered does not hold up the others
+        continue;
+      }
+      if (!candidate.response) continue; // not ours to answer, or not yet
+      e.answered.add(id);
+      e.rec.mailed[k.id] = true;
+      e.mailbox.answer(e.space, k.box, k.id, hex(candidate.response));
+    }
+    e.heard = state;
+    this._statusSoon(e);
+  }
+
+  /** At most a few times a second, however much is said. */
+  _statusSoon(e) {
+    e.statusTimer ??= setTimeout(() => {
+      e.statusTimer = null;
+      if (this.closing) return;
+      if (e.scope.said) e.rec.said = e.scope.said;
+      this._save();
+      this._emit(e, { type: 'status' });
+    }, 250);
+  }
+
+  /** A shared app at the mailbox: only this phone can put versions there; whoever has the link can fetch them. */
+  _shareMail() {
+    return {
+      keep: async (core, rec) => {
+        const server = rec() && this._serverOf(rec());
+        if (!server) return;
+        rec().server = server;
+        const keyPair = await this.store.createKeyPair('hatch-mailbox/' + hex(core.key));
+        const id = hex(keyPair.publicKey);
+        const m = this._mailbox(server);
+        if (m.has(id)) return m.touch(id);
+        const list = async () => ({ cores: core.length ? [{ key: hex(core.key), length: core.length, from: rec()?.start ?? 0 }] : [], ...(rec()?.stopped ? { ended: true } : {}) });
+        m.add({ id, keyPair, list });
+        Object.assign(core, { mail: m, mailId: id });
+      },
+      stop: (core) => core.mail?.drop(core.mailId),
+      read: (key, server) => {
+        const s = this._serverOf({ server });
+        if (s) this._mailbox(s).want(key);
+      },
+    };
+  }
+
+  /** All of a group this phone wrote is at the mailbox. */
+  _held(e) {
+    const own = e.mailbox?.spaces.get(e.space)?.mine.find((x) => x.key === hex(e.scope.writerKey));
+    return !!own && own.length >= e.scope.base.local.length && e.mailbox.settled(e.space);
+  }
+
+  /** Waits a moment for what was just written to be at the mailbox: one group's, or everything. */
+  async _flush(only = null) {
+    const end = Date.now() + FLUSH_MS;
+    const rest = () => (only ? [only] : [...this.scopes.values()]).some((e) => e.mailbox?.conn && !this._held(e)) || (!only && [...this.shares.open.values()].some((core) => core.mail?.conn && !core.mail.settled(core.mailId)));
+    while (rest() && Date.now() < end) await sleep(50);
+  }
+
+  /** After a write in the background: resolves when nothing is left to stay online for. */
+  async delivered(scope) {
+    const e = this.scopes.get(scope);
+    while (!this.closing && !(e && this._held(e))) await sleep(200);
+  }
+
+  /** Whether there is anyone to hear from: members, or someone with a link that the mailbox passes on. */
+  async _anyone(e) {
+    return (await this.hasOthers(e.scope.id)) || (!!e.mailbox && (await this._openInvites(e)).length > 0);
+  }
+
+  /** This phone and the mailbox have the same, and nobody is left who can only be met directly. */
+  async _caughtUp() {
+    const personal = this._personalEntry()?.scope.id;
+    for (const e of this.scopes.values()) {
+      if (e.rec.removed || (e.rec.kind === 'personal' && e.scope.id !== personal)) continue;
+      if (!(await this._anyone(e))) continue;
+      const state = e.mailbox?.state(e.space);
+      if (!state || e.heard !== state || !this._held(e)) return false;
+      for (const m of await e.scope.members()) if (!m.removed && m.device !== this.device && !e.rec.mailed?.[m.device]) return false;
+      for (const [key, length] of Object.entries(state.cores)) if ((await e.scope.get('w/' + key)) && (await e.scope.read(key)) < length) return false;
+    }
+    for (const core of this.shares.open.values()) if (!core.mail?.settled(core.mailId)) return false;
+    if (!this.shares.settled([...this.mailboxes.values()].filter((m) => m.open).map((m) => hex(m.key)))) return false;
+    // One that is not asking yet, or was let in and is fetching the start of its group.
+    if (this.joining.size + this.waiting.list.length > this.seeking.size) return false;
+    for (const x of this.seeking) if (!x.mailbox?.open || Date.now() - x.mailbox.lastOpen < 3000) return false;
+    return true;
+  }
+
+  /** How this phone is connected, for a bug report: no names, keys or addresses. */
+  report() {
+    return report(this);
   }
 
   /** Closes once; later calls wait for the same close (tests and the app may call it twice). */
@@ -1149,8 +1685,11 @@ export class Engine {
 
   async _close() {
     this.closing = true;
+    clearInterval(this.looking);
+    for (const x of [...this.seeking]) x.stop();
     if (this.shares) await this.opened; // a group that is half open cannot be closed
     await this.net.close();
+    for (const m of this.mailboxes.values()) await m.close();
     await this.pairing.close().catch(() => {});
     await this.swarm.destroy();
     await this.shares?.close();

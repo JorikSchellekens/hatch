@@ -24,8 +24,6 @@
 - Your own records follow your apps: renamed, recoloured or new icon updates the record; an app
   you deleted comes down.
 - Android Back: chooser -> shop -> list of shops (kit `useBack`).
-- Sending inside Hatch (design/SHARE_TO_GROUP.md): when `hatch.share.toGroup` lands, call it in
-  `share.ts` putUp after the record is written. The plank stays the place to browse.
 
 ## Data
 - `shelf` (group): id `${owner}_${app}`, {app, name, color, icon, link, owner, stamp}.

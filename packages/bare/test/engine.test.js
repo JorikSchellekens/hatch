@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { setup, until, groupOf } from './helpers.js';
-import { parseLink, parseShareLink, makeShareLink } from '../src/link.js';
+import { parseLink } from '../src/link.js';
 
 const recs = async (e, id, c) => (await e.t.query(id, c)).sort((x, y) => x.id.localeCompare(y.id));
 
@@ -12,10 +12,10 @@ test('invite, join, and records sync both ways', async (t) => {
   t.after(teardown);
   const g = await a.create({ appId: 'trip-splitter', appName: 'Trip Splitter', name: 'Trip to Lisbon' });
   const { link } = await a.invite(g.id);
-  const peek = b.peek(link);
+  const peek = await b.linkPeek(link);
   assert.equal(peek.group, 'Trip to Lisbon');
   assert.equal(peek.from, 'Jorik');
-  assert.ok(link.startsWith('https://hatch.mempoolsurfer.com/j/'));
+  assert.ok(link.startsWith('https://hatch.mempoolsurfer.com/a/'));
   assert.ok(!link.split('#')[0].includes(parseLink(link).invite), 'the secret is only in the fragment');
   const t0 = Date.now();
   const info = await b.join(link, { timeout: 30000 });
@@ -85,10 +85,8 @@ test('the app travels in the group as its share link; members follow it', async 
   // A group's share is its own: the direct link of the same app is a different one.
   const direct = await a.shareApp('trip-splitter', { base64: v1.toString('base64'), version: 'v1', name: 'Trip Splitter' });
   assert.notEqual(direct.link, link);
-  // The link's sender is in a group with b: known. A made-up name is not.
-  assert.equal((await b.sharePeek(link)).known, true);
-  const p = parseShareLink(link);
-  assert.equal((await b.sharePeek(makeShareLink('https://hatch.mempoolsurfer.com', { id: p.id, key: p.key, secret: p.secret, from: 'Your bank' }))).known, false);
+  // The phone that signed the link is in a group with b.
+  assert.equal((await b.linkPeek(link)).known, true);
   await assert.rejects(a.setApp(id, { link: 'https://example.com/a/x', version: 'v2' }), (e) => e.code === 'BAD_LINK');
   const app = await until(() => b.appInfo(id), 15000, 'app record');
   assert.equal(app.link, link);

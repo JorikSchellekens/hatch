@@ -5,7 +5,7 @@ import React from 'react';
 import { AppState, Modal, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import hatch, { type InstalledApp } from 'hatch';
-import { Button, Chip, BackupSection, DevicesSection, IconButton, List, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
+import { Button, Chip, BackupSection, ConnectionSection, DevicesSection, IconButton, List, ListItem, Section, SegmentedButtons, Switch, Text, useTheme } from '@hatch/kit';
 import type { Layout } from './layout';
 
 const L = hatch.launcher;
@@ -250,6 +250,8 @@ export function HomeSettings({ open, onClose, layout, setLayout, apps }: { open:
           ) : null}
 
           <DevicesSection />
+
+          <ConnectionSection />
 
           <BackupSection />
 

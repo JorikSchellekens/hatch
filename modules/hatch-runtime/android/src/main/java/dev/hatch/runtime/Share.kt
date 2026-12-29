@@ -41,13 +41,12 @@ object Share {
 
   // ---- Hatch links opened from inside Hatch ----
 
-  /** Hatch's link host (AndroidManifest: the verified App Link for /a/ and /j/). */
+  /** Hatch's link host (AndroidManifest: the verified App Link for /a/). */
   const val LINK_HOST = "hatch.mempoolsurfer.com"
 
   /**
-   * The activity that receives a Hatch link: ShareLinkActivity for an app
-   * (/a/), JoinActivity for a group invite (/j/), else null. Used when a
-   * mini-app opens a link, so the receive flow opens even where Android
+   * The activity that receives a Hatch link (an app, or a place in a group), or
+   * null for any other address. Used when a mini-app opens a link, so the receive flow opens even where Android
    * would hand the URL to the browser.
    */
   fun linkActivity(link: String): Class<out Activity>? {
@@ -57,24 +56,7 @@ object Share {
       return null
     }
     if (uri.scheme != "https" || uri.host != LINK_HOST) return null
-    val path = uri.path ?: return null
-    return when {
-      path.startsWith("/a/") -> ShareLinkActivity::class.java
-      path.startsWith("/j/") -> JoinActivity::class.java
-      else -> null
-    }
-  }
-
-  /**
-   * A link opened before Hatch has its folder (a new phone): Hatch's own window asks for that one
-   * thing, then opens the link again (app/src/onboarding/FirstRun.tsx). True when it took over.
-   */
-  fun folderFirst(activity: Activity, link: String): Boolean {
-    if (android.os.Environment.isExternalStorageManager()) return false
-    val main = activity.packageManager.getLaunchIntentForPackage(activity.packageName) ?: return false
-    activity.startActivity(main.setAction(android.content.Intent.ACTION_VIEW).setData(android.net.Uri.parse(link)))
-    activity.finish()
-    return true
+    return if (Regex("^/[aj]/").containsMatchIn(uri.path ?: "")) ShareLinkActivity::class.java else null
   }
 
   // ---- share as file ----
@@ -114,8 +96,11 @@ object Share {
    * drops it. On yes: the package moves to .incoming/home, home's saved
    * permission answers are cleared (they were given to the old code), and
    * hatchd swaps the code in as one change with Go back.
+   *
+   * [lookOnly]: a link nobody known signed. A home screen's code can do what the owner's own
+   * can, so then only its look and layout are taken (sharedHome.mjs), never its code.
    */
-  private fun offerHome(activity: Activity, pkg: ReceivedApps.Package, from: String?, done: (String?) -> Unit) {
+  fun offerHome(activity: Activity, pkg: ReceivedApps.Package, from: String?, lookOnly: Boolean = false, done: (String?) -> Unit) {
     var answered = false
     fun accept(keepLayout: Boolean) {
       answered = true
@@ -128,7 +113,7 @@ object Share {
           pkg.dir.deleteRecursively()
         }
         File(dest, "offer.json").writeText(
-          JSONObject().put("from", from ?: "").put("keepLayout", keepLayout).put("at", System.currentTimeMillis()).toString()
+          JSONObject().put("from", from ?: "").put("keepLayout", keepLayout).put("lookOnly", lookOnly).put("at", System.currentTimeMillis()).toString()
         )
         Grants.revoke(activity, "home", null)
         Dialogs.toast(activity, Copy.RECEIVE_HOME_TRYING)
@@ -144,7 +129,7 @@ object Share {
     }
     Dialogs.builder(activity)
       .setTitle(if (from != null) Copy.receiveHomeTitle(from) else Copy.RECEIVE_HOME_FILE_TITLE)
-      .setMessage(Copy.RECEIVE_HOME_BODY)
+      .setMessage(if (lookOnly) Copy.RECEIVE_HOME_LOOK_BODY else Copy.RECEIVE_HOME_BODY)
       .setPositiveButton(Copy.RECEIVE_HOME_TRY) { _, _ -> accept(true) }
       .setNeutralButton(Copy.RECEIVE_HOME_THEIR_LAYOUT) { _, _ -> accept(false) }
       .setNegativeButton(Copy.RECEIVE_HOME_NO) { _, _ -> }
@@ -159,7 +144,7 @@ object Share {
 
   /** Asks the receive question for an unpacked app and installs it on "Add it". */
   fun offer(activity: Activity, pkg: ReceivedApps.Package, from: String?, done: (String?) -> Unit = {}) {
-    if (pkg.id == "home") return offerHome(activity, pkg, from, done)
+    if (pkg.id == "home") return offerHome(activity, pkg, from, done = done)
     // Apps from links never get here (ShareLinkActivity asks before fetching): this is a .hatch file.
     val title = Copy.receiveFileTitle(pkg.name)
     val body = Copy.RECEIVE_FILE_BODY

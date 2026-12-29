@@ -66,25 +66,8 @@
       </intent-filter>
     </activity>
 
-    <!-- Group invite links (SPEC 6.10): an Android App Link, verified through
-         https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
-    <activity
-      android:name="dev.hatch.runtime.JoinActivity"
-      android:exported="true"
-      android:excludeFromRecents="true"
-      android:noHistory="false"
-      android:theme="@android:style/Theme.Translucent.NoTitleBar">
-      <intent-filter android:autoVerify="true">
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="https" />
-        <data android:host="hatch.mempoolsurfer.com" />
-        <data android:pathPrefix="/j/" />
-      </intent-filter>
-    </activity>
-
-    <!-- Share links for one app (SPEC 6.5): /a/<id>#<secret>, the same verified App Link host. -->
+    <!-- Hatch links (design/SHARING.md): an app, or a place in a group. /a/<id>#<payload>, an Android App
+         Link verified through https://hatch.mempoolsurfer.com/.well-known/assetlinks.json (site/). -->
     <activity
       android:name="dev.hatch.runtime.ShareLinkActivity"
       android:exported="true"
@@ -98,8 +81,20 @@
         <data android:scheme="https" />
         <data android:host="hatch.mempoolsurfer.com" />
         <data android:pathPrefix="/a/" />
+        <!-- Invites from a Hatch before December 2026. -->
+        <data android:pathPrefix="/j/" />
       </intent-filter>
     </activity>
+
+    <!-- A restore that is halfway and can go neither on nor back (SPEC 13): plain views, a process of its own. -->
+    <activity
+      android:name="dev.hatch.runtime.RestoreActivity"
+      android:process=":restore"
+      android:exported="false"
+      android:launchMode="singleTask"
+      android:taskAffinity="dev.hatch.restore"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight" />
 
     <!-- Undo on "{sender} changed {app}" (SPEC 6.10, and apps added from a link). -->
     <receiver android:name="dev.hatch.runtime.GroupUndoReceiver" android:exported="false" />
