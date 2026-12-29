@@ -29,7 +29,7 @@ test(`groups process (${runtime}): create, invite, join, sync`, async (t) => {
   await b.call('setMe', { name: 'Sam' });
   const g = await a.call('create', { appId: 'trip', appName: 'Trip Splitter', name: 'Trip to Lisbon' });
   const { link } = await a.call('invite', g.id);
-  assert.equal((await b.call('peek', link)).group, 'Trip to Lisbon');
+  assert.equal((await b.call('linkPeek', link)).group, 'Trip to Lisbon');
   await b.call('join', link, { appId: 'trip', timeout: 30000 });
   await b.call('put', { scope: g.id, c: 'trip.expenses', id: 'e1', v: { what: 'Dinner', amount: 60 } });
   await a.waitEvent((e) => e.type === 'change' && e.collection === 'trip.expenses');

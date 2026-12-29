@@ -5,7 +5,6 @@
 // (owner, 2026-12-06: "why are there two?"). The A1 grid below is only a
 // fallback for builds without showHome or when the hand-over fails.
 import React from 'react';
-import * as Application from 'expo-application';
 import { Alert, AppState, FlatList, Image, PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -155,8 +154,6 @@ export default function Grid() {
     });
     return () => sub.remove();
   }, []);
-  // A link that opened Hatch before it was set up: it opens over home.
-  const link = React.useRef<string | null>(null);
   const goHome = React.useCallback(() => {
     setOpen(null);
     setFirst(false);
@@ -200,8 +197,8 @@ export default function Grid() {
     let live = true;
     (HatchLauncher?.showHome?.() ?? Promise.resolve(false)).then(
       (ok) => {
-        if (link.current) HatchRuntime.startIntent({ action: 'android.intent.action.VIEW', data: link.current, package: Application.applicationId ?? 'dev.hatch' });
-        link.current = null;
+        // A link tapped before Hatch had its folder opens over home.
+        HatchShare.openWaitingLink();
         if (live && !ok) setHandOver('failed');
       },
       () => live && setHandOver('failed')
@@ -216,8 +213,7 @@ export default function Grid() {
   if (first)
     return (
       <FirstRun
-        onFinish={(to) => {
-          link.current = to;
+        onFinish={() => {
           goHome();
           refresh();
         }}

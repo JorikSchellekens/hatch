@@ -119,7 +119,7 @@ export function useGroups(): Groups & { groups: GroupInfo[]; ready: boolean; err
     setTick((t) => t + 1);
     return r;
   };
-  return { ...api, create: wrap(api.create), join: wrap(api.join), leave: wrap(api.leave), rename: wrap(api.rename), remove: wrap(api.remove), ...state };
+  return { ...api, create: wrap(api.create), join: wrap(api.join), leave: wrap(api.leave), rename: wrap(api.rename), remove: wrap(api.remove), setRole: wrap(api.setRole), ...state };
 }
 
 /** One group, live: members, who is online, and a status line ("3 of 5 here now"). */

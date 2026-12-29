@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>An app for you, on Hatch</title>
+<title>Something for you, on Hatch</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -11,45 +11,113 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
+<!-- Nothing here talks to anybody: what the link says is drawn on this phone, and the icon only as a picture. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
-  :root { --surface: #f5fbf7; --ink: #171d1b; --muted: #3f4946; --primary: #056b5b; --on-primary: #fff; --container: #e9efec;
-    --sans: "Avenir Next", Avenir, Seravek, "Gill Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; }
-  @media (prefers-color-scheme: dark) { :root { --surface: #0e1513; --ink: #dee4e0; --muted: #bec9c5; --primary: #84d6c3; --on-primary: #00382f; --container: #1b211f; } }
-  body { margin: 0; background: var(--surface); color: var(--ink); font: 18px/1.5 var(--sans); }
-  main { max-width: 30rem; margin: 0 auto; padding: 3rem 1.5rem; }
-  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
-  p { color: var(--muted); }
-  .card { background: var(--container); border-radius: 1rem; padding: 1.25rem; margin: 1.5rem 0; }
-  a.button { display: inline-block; background: var(--primary); color: var(--on-primary); padding: .75rem 1.25rem; border-radius: 999px; text-decoration: none; font-weight: 600; }
+  @font-face { font-family: Hatch; src: url(/assets/fonts/bricolage.woff2) format('woff2'); font-weight: 200 800; font-display: swap; }
+  :root { --paper: #f7f8f7; --ink: #101715; --soft: #56615d; --button: #101715; --on-button: #fff; --line: rgba(16, 23, 21, .12); }
+  @media (prefers-color-scheme: dark) { :root { --paper: #0c1110; --ink: #eef3f1; --soft: #a5b2ad; --button: #eef3f1; --on-button: #101715; --line: rgba(238, 243, 241, .16); } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.5 Hatch, system-ui, sans-serif; }
+  main { max-width: 27rem; margin: 0 auto; padding: 3.5rem 1.5rem 3rem; }
+  .icon { width: 8rem; height: 8rem; border-radius: 2rem; overflow: hidden; display: grid; place-items: center; background: #056b5b; color: #fff; font-size: 3.6rem; font-weight: 700; box-shadow: 0 0 0 1px var(--line); }
+  .icon img { width: 100%; height: 100%; display: block; }
+  h1 { font-size: 2.2rem; line-height: 1.1; letter-spacing: -.025em; font-weight: 740; margin: 1.6rem 0 .5rem; overflow-wrap: anywhere; }
+  p { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+  #gives { color: var(--ink); margin-top: .9rem; }
+  .do { display: grid; gap: .7rem; margin: 2rem 0; }
+  .do a { display: block; text-align: center; padding: .95rem 1.25rem; border-radius: 999px; text-decoration: none; font-weight: 650; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  .do a.main { background: var(--button); color: var(--on-button); box-shadow: none; }
+  h2 { font-size: 1.0625rem; font-weight: 700; margin: 0 0 .25rem; }
+  section { border-top: 1px solid var(--line); padding: 1.25rem 0; }
+  a:focus-visible { outline: 3px solid #1fb08f; outline-offset: 3px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="title">Someone shared an app on Hatch</h1>
-  <p id="body">Open this link on an Android phone with Hatch, and Hatch asks if you want to add it.</p>
-  <div class="card">
-    <p style="margin-top:0">If this page opened instead of Hatch:</p>
-    <p>Hatch is early and invite only. Ask the person who sent you this link to get you in, then open the link again.</p>
-    <a class="button" id="open" href="#">Open in Hatch</a>
+  <div class="icon" id="icon" aria-hidden="true">H</div>
+  <h1 id="title">Something for you</h1>
+  <p id="from">Someone sent you this on Hatch.</p>
+  <p id="gives" hidden></p>
+  <div class="do" id="do">
+    <a class="main" id="get" href="/download/" target="_blank" rel="noopener">Get Hatch</a>
+    <a id="open" href="#">I have Hatch, open it</a>
   </div>
-  <p style="font-size:.9rem">The part of the link after # stays on your phone: this website never sees it.</p>
+  <p id="after" hidden style="margin-bottom:2rem">When Hatch is installed, come back to this page and open it here.</p>
+  <section>
+    <h2>What is Hatch?</h2>
+    <p>A home screen for Android where you make and change apps by asking, and share them with people you know. It's free.</p>
+  </section>
+  <section id="safe">
+    <h2>Is this safe to open?</h2>
+    <p>It asks before it uses anything on your phone, and you can delete it any time. It comes straight from the sender's phone, so theirs needs to be on.</p>
+  </section>
+  <section id="private">
+    <p>What's in this link stays on your phone. This website doesn't get it.</p>
+  </section>
 </main>
 <script>
-  // The part after # (the key that opens the app, its name, who shared it) is read
-  // here, on the phone, only to show the name. It is never sent anywhere.
-  // Format: base64url JSON {v, k, s, n, f} (packages/bare/src/link.js makeShareLink).
-  // The app itself comes from the sender's phone over P2P, never from this site.
+  // Everything after # is read here, on the phone, and never sent (packages/bare/src/link.js has the format:
+  // base64url JSON {n: name, f: from, g: group, r: role, i: invite, c: colour, p: icon as SVG, ...}).
+  // All of it is what the link says: shown as text, or as a picture that cannot run or load anything.
   (function () {
-    var h = location.hash.slice(1);
+    var $ = function (id) { return document.getElementById(id); };
+    var text = function (x, n) { return typeof x === 'string' && x.trim() ? x.trim().slice(0, n) : null; };
+    var d = null;
     try {
-      var bin = atob(h.replace(/-/g, '+').replace(/_/g, '/'));
-      var d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); })));
-      var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
-      if (d.n) document.getElementById('title').innerHTML = (d.f ? esc(d.f) + ' shared ' : 'Someone shared ') + esc(d.n) + ' on Hatch';
+      var bin = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
+      d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, function (c) { return c.charCodeAt(0); })));
     } catch (e) {}
-    // An intent link opens Hatch even where App Links are not verified (some browsers).
-    var path = location.pathname + location.hash;
-    document.getElementById('open').href = 'intent://' + location.host + path + '#Intent;scheme=https;package=dev.hatch;end';
+    if (!d || typeof d !== 'object') {
+      $('title').textContent = 'This link is incomplete';
+      $('from').textContent = 'Part of it got lost on the way. Ask for it again.';
+      $('open').hidden = true;
+      $('private').hidden = true;
+      return;
+    }
+    var name = text(d.n || d.a, 80), from = text(d.f, 40), group = text(d.g, 80);
+    var home = name === 'a home screen';
+    if (home) name = 'A home screen';
+    $('safe').hidden = home; // a home screen has its own question in Hatch
+    $('title').textContent = d.i ? group || name || 'A group' : name || 'An app';
+    $('from').textContent = from ? "The link says it's from " + from + '.' : 'Someone sent you this on Hatch.';
+    document.title = $('title').textContent + ', on Hatch';
+    $('gives').hidden = false;
+    $('gives').textContent = d.i
+      ? (d.r === 'look' ? "You're invited to look at what's in it" : "You're invited to use it together: everyone sees and changes the same things") + (name && group ? ', in ' + name + '.' : '.')
+      : home ? "You can try it. Yours is kept, and you can go back to it any time." : 'You can try it before you keep it. It\'s your own copy, with nothing in it yet.';
+    if (typeof d.c === 'string' && /^#[0-9a-f]{6}$/i.test(d.c)) {
+      $('icon').style.background = d.c;
+      var v = parseInt(d.c.slice(1), 16);
+      if (((v >> 16) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114) / 1000 > 150) $('icon').style.color = '#101715';
+    }
+    $('icon').textContent = Array.from($('title').textContent)[0].toUpperCase();
+    if (typeof d.p === 'string' && d.p.length < 2000) {
+      var img = new Image();
+      img.alt = '';
+      img.onload = function () { $('icon').textContent = ''; $('icon').appendChild(img); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d.p);
+    }
+    // An intent link opens Hatch even where the browser keeps the page (not a verified App Link there).
+    var what = d.i ? 'Join ' + (group || name || 'the group') : 'Open ' + (home ? 'it' : name || 'it');
+    // An invite from an older Hatch keeps its own address (/j/ sends it here as ?j): every Hatch opens that.
+    $('open').href = 'intent://' + location.host + (location.search === '?j' ? '/j/' : '/a/') + location.pathname.split('/')[2] + location.hash + '#Intent;scheme=https;package=dev.hatch;end';
+    if (!/Android/i.test(navigator.userAgent)) {
+      $('do').hidden = true;
+      $('after').hidden = false;
+      $('after').textContent = 'Hatch is for Android. Open this link on an Android phone.';
+      return;
+    }
+    // Hatch was just fetched: from now on this page's button is the way in.
+    $('get').addEventListener('click', function () {
+      $('open').className = 'main';
+      $('open').textContent = what;
+      $('get').className = '';
+      $('get').textContent = 'Get Hatch again';
+      $('do').insertBefore($('open'), $('get'));
+      $('after').hidden = false;
+    });
   })();
 </script>
 </body>

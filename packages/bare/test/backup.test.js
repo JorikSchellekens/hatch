@@ -62,7 +62,7 @@ function phone({ apps = 4 } = {}) {
   write(path.join(p.hatch, '.shipped/home/app.json'), {});
   write(path.join(p.hatch, 'engine/big'), 'no');
   const h = path.join(p.priv, 'hatch');
-  write(path.join(h, 'received.json'), { 'from-sam': { name: 'From Sam', from: 'Sam', at: 5 } });
+  write(path.join(h, 'received.json'), { 'from-sam': { name: 'From Sam', from: 'Sam', at: 5 }, tried: { name: 'Tried', from: 'Sam', at: 6, share: 'ab'.repeat(8), trial: { link: 'https://x/a/1#y', version: 'v1', at: 6 } } });
   write(path.join(h, 'own-apps.json'), { v: 1, ids: ['home', ...Array.from({ length: apps }, (_, i) => `app-${i}`)] });
   write(path.join(h, 'rules/runtime/app-0.json'), { rules: [{ id: 'morning' }] });
   write(path.join(h, 'rules/state.json'), { morning: { on: true } });
@@ -221,6 +221,7 @@ test('a whole phone comes back on a new one, and nothing secret was in the backu
   git(path.join(to.hatch, 'apps'), 'fsck', '--strict');
   assert.deepEqual(readJson(path.join(to.hatch, 'engine.json')), { model: 'opus' });
   assert.deepEqual(readJson(path.join(to.priv, 'hatch/received.json'))['from-sam'], { name: 'From Sam', from: 'Sam', at: 5 });
+  assert.deepEqual(readJson(path.join(to.priv, 'hatch/received.json')).tried, readJson(path.join(p.priv, 'hatch/received.json')).tried);
   assert.ok(!readJson(path.join(to.priv, 'hatch/own-apps.json')).ids.includes('from-sam'));
   assert.deepEqual(readJson(path.join(to.priv, 'hatch/groups/made.json')), { note: 'milk' });
   sweep(to);

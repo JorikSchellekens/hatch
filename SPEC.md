@@ -59,7 +59,7 @@ Its job is everything that makes Hatch feel beautiful, simple and fun, so engine
 >    - the Hatch bar's placeholder and status lines ("Making your buttons bigger…"), and Done and Undo;
 >    - errors and usage-limit messages (calm, never blaming);
 >    - empty states;
->    - the share prompt ("Sam sent you Tip Splitter. Add it?");
+>    - the share prompt ("Sam shared Tip Splitter", Try it);
 >    - the safe-mode message (§3);
 >    - settings labels.
 > 4. **The one-line pitch and a short description**, for the README, the GitHub release page and the website (§14). Also a 30-second "what is this" intro for the first onboarding screen.
@@ -707,23 +707,30 @@ groups process) and `SharedApps.kt` (native).
 - **Share (the default, a link):**
   1. Hatch packs the app and the groups engine serves it from this phone. One direct link per
      app, kept until Stop sharing: `https://hatch.mempoolsurfer.com/a/<id>#<payload>`. `<id>` is the first 16 hex of the share's
-     discovery key; the payload (the share's Hypercore key, a 32-byte secret, the app's name and
-     the sender's name) is only in the fragment, never sent to the website.
+     discovery key; the payload (the share's Hypercore key, a 32-byte secret, the app's name, colour and
+     icon.svg up to 700 characters, the sender's name, device key and signature) is only in the
+     fragment, never sent to the website. A group invite (6.10) is the same kind of link.
   2. The Android share sheet opens with plain text: "Jorik shared Tip Splitter with you: <link>",
      so it works in WhatsApp, Signal, SMS, anything.
-  3. On a phone with Hatch the link is an App Link (same verified host as `/j/`) and opens
-     ShareLinkActivity: "Jorik shared Tip Splitter. Add it?", Add it / Not now. The sender's
-     name is only text in the link: Hatch shows it like that only when it is the name of someone
-     in a group on this phone. Otherwise: "Someone shared Tip Splitter. Add it?" with "The link
-     says it's from Jorik. Hatch can't check that." Such an app is installed with no "From" name. Add fetches the
-     app from the sender's phone with a progress line, checks it and installs it locked. If the
-     sender's phone cannot be reached within 45 s: "Jorik's phone isn't reachable right now. Ask
-     them to open Hatch, or to send the app as a file.", with Try again. Without Hatch, the `/a/`
-     page explains.
+  3. On a phone with Hatch the link is an App Link and opens ShareLinkActivity: "Jorik shared Tip
+     Splitter", Try it / Not now. The sender is named only when the device that signed the link is
+     in a group on this phone, with the name it has there. Otherwise: "Someone shared Tip
+     Splitter" with "The link says it's from Jorik. Hatch can't check that.", and the app has no
+     "From" name. Try it fetches the app from the sender's phone with a progress line, checks it,
+     installs it locked and opens it with **Keep it** in a row under the app (MiniAppActivity;
+     the app is laid out above it, and has the whole window while the keyboard is up). Until then it is not on the home screen and does not follow the link (`trial` in
+     received.json, written only natively); after a day it goes with all it kept
+     (`AppStores.forget`). The same link again opens the app
+     it brought. If the sender's phone cannot be reached within 45 s: "Jorik's phone isn't
+     reachable right now. Ask them to open Hatch, or to send the app as a file.", with Try again.
+     Without Hatch, the `/a/` page draws name, icon and sender from the fragment. A link tapped
+     before Hatch has its folder waits (WaitingLink): first run asks for the folder only, then
+     Grid.tsx opens it over home.
   4. **Updates follow the link.** The receiver follows the share while its engine runs. After
      each change on the sender's phone the same link serves the new version, and the receiver's
      copy is replaced: "Jorik changed Tip Splitter" with Undo (keeps the old code, skips that
-     version). A receiver who changes their copy has a fork and stops following. app.json keeps
+     version). A receiver who changes their copy has a fork and stops following; so does one who
+     picks **Stop updates** in the app's menu. app.json keeps
      `"share": {id, version, code, skip, forked, stopped}`.
   5. **Lifetime: until Stop sharing** (owner 2026-12-08: "something smart and reasonable"). A
      link is like a sent file: it stays valid. The app's long-press menu has **Shared links**
@@ -757,7 +764,7 @@ groups process) and `SharedApps.kt` (native).
   you with no internet. (Send to nearby phone, Hatch's own Nearby sheet, was removed 2026-12-08:
   Quick Share does the same with no Hatch code.)
 - **Sharing the home screen (malleability rule, 2026-12-06):** home (with its `ui.json`, so the bar and sheets look come along) is sent the same two ways (a link or a file), from Home settings. A home from a link is not followed: each new home is the owner's choice. It includes `layout.json`, which lists the sender's apps. The receiver is never switched silently:
-  1. Hatch asks "Sam sent you their home screen. Try it?" with **Try it** (keeps your layout), **Use their layout too**, or **Not now**, and says plainly that a home screen can open your apps like your own.
+  1. A link from someone in none of the receiver's groups brings only `ui.json` and, if chosen, `layout.json`: never code (`lookOnly`). Otherwise Hatch asks "Sam sent you their home screen. Try it?" with **Try it** (keeps your layout), **Use their layout too**, or **Not now**, and says plainly that a home screen can open your apps like your own.
   2. On yes, the package is checked like any received app (safe paths, size, app.json, a built bundle), staged in `/sdcard/Hatch/.incoming/home/`, and home's saved permission answers are cleared, because they were given to the old code.
   3. hatchd replaces home's code with theirs (their `layout.json` only if chosen; `.hatch/` and the owner's data never), and commits "Use Sam's home screen": one card in home's Changes, and Go back puts the old home back. If the new home fails, safe mode (§3.3) offers Undo.
   The received home runs as home (trusted), not locked: choosing it is the same decision as unlocking an app, and the words say so.
@@ -831,7 +838,7 @@ everything, including devices and share links. Native (`HatchBareModule.engineCa
 
 **Intents: Hatch opens an app for something.** app.json `"handles"`:
 `{"invite": true, "open": ["messages"], "share": ["text/plain", "image/*"]}`.
-- `invite`: JoinActivity opens the app on the group it joined.
+- `invite`: ShareLinkActivity opens the app on the group it joined.
 - `open`: a tap on the app's notification (`hatch.device.notify({..., open: {group?, collection,
   id}})`) opens it on that record (home's instance listens for taps).
 - `share`: Android "share to" (ShareToActivity) lists the apps that take the type; files are
@@ -1206,13 +1213,21 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   call, and the engine checks it. Received apps keep the received-app locks (§13); groups
   need no grant (data stays in Hatch and goes only to members). Join, app packages and sync
   control are Hatch's own calls.
-- **Invites.** `https://hatch.mempoolsurfer.com/j/<id>#<invite>`: the secret is only in the
-  fragment (never sent to the website), plus a QR code. Blind pairing: any member who is online
-  can admit (the invite is a record in the group). Valid 7 days. Android App Link
-  (`site/.well-known/assetlinks.json`, autoVerify) opens JoinActivity: "Jorik invited you to
-  Trip to Lisbon", Join / Not now, asks the person's name once. Nobody online: "Nobody from the
-  group is online", Try again. Without Hatch, the `/j/` page explains; a web version is not
-  built (owner: friends must have Hatch; do not design it out).
+- **Roles** (design/SHARING.md). The maker (who started it), "use" (the default) and "look". The
+  rules are in `scope.js` apply, which every phone runs over the same log: a "look" phone's
+  writes, invites and admissions count nowhere, whatever its Hatch does; only the maker changes
+  roles, removes people and sets the app. Demoting to "look" also ends every open invite. Groups
+  from before get a `rules` op from the maker's phone; until it, the log is read as it was then.
+  A phone whose view was built by an older Hatch takes the maker's signed view (`_catchRules`).
+- **Invites.** `https://hatch.mempoolsurfer.com/a/<id>#<payload>`, plus a QR code: the secret is
+  only in the fragment (never sent to the website). Blind pairing: anyone who can use it and is
+  online can admit (the invite is a record in the group, with the role it gives). The joining
+  phone signs its writer with its device key. Valid 7 days (30 at most); its maker or the
+  group's can stop it. ShareLinkActivity: "Jorik invited you to Trip to Lisbon", what they can
+  do there, Join / Not now, asks the person's name once. Nobody online: the question is
+  kept (`joins.json`, 30 days), asked again every ten seconds while Hatch is open and in every background job, and left at the server when there is one; Hatch installs the app and
+  notifies when a member's phone let them in. Groups from a backup ask the same way (§13). A web version is not built (owner: friends must have Hatch; do not design
+  it out).
 - **The app travels in the group as its share link (6.5).** Each group has its own share of the
   app (own core and secret), separate from the app's direct link. The creator's Hatch serves it
   and puts its link in the group (`app` record: link, version, name; inside the group, so
@@ -1223,7 +1238,7 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   removed phone keeps its copy, sees "No longer updated", and gets no new versions. Direct
   links the creator sent elsewhere are not touched. A group that moved never gets the app again
   (`MOVED`).
-- **Who can change a shared app (open decision, PROGRESS.md).** Default now: the creator's
+- **Who can change a shared app.** The creator's
   changes reach every member automatically ("Jorik changed Trip Split", with Undo, which keeps
   the old code and skips that version). A member who changes their copy has a local fork:
   updates stop for them.
@@ -1232,11 +1247,24 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
 - **When it syncs.** While any Hatch screen is in front and for 2 minutes after; then the swarm
   is suspended. In the background reads and the owner's own records never wake it; a write in a
   group others are in does for 30 s, joining and fetching for as long as they take
-  (`packages/bare/src/net.js`). A WorkManager job (about every 30 minutes, with a network) brings it online for
-  a minute. Android may stretch that. Copy says so plainly ("Up to date 20 min ago").
-- **Always-on mirror: later.** No server now. Designed for blind peers (Holepunch
-  `blind-peering`): a box that stores the encrypted cores without keys, so a group syncs when
-  no member is online. The engine takes a `blindPeers` list; not wired.
+  (`packages/bare/src/net.js`), and announces and flushes before it is suspended. A WorkManager job (about every 30 minutes,
+  with a network; at once after a write that did not get out) brings it online until this phone and the server have the
+  same; a minute when there is no server to ask, or when this phone shares its personal data with another device. Android may
+  stretch that. A change of network makes it connect again at once (`network`).
+- **What it says** (`sync.js`, `groupStatus`): "Up to date", "Waiting for Anna's phone", "Sent, not yet received by Anna",
+  "Catching up…", "No connection". Home settings, Reaching friends: the server, links waiting for an answer, and a
+  connection report without names, keys, addresses or content.
+- **The server** (`packages/mailbox`, its README; optional). One small process that keeps the sealed cores of groups and
+  shared apps, and passes a join question on until a member's phone answers it. It connects no phones to each other and is no
+  use to the DHT: it answers handshakes for its own key and nothing else (`door.js`). It holds no key: it sees addresses,
+  device keys, sizes and times. A phone names the cores it wants kept on a channel of its own (`hatch-mailbox/3`), signed with a
+  key derived from the group's (`mailbox.js`); only who shows that key, or an app link's, is given any. Every group and app is stored and replicated by itself (`room.js`): the
+  same core in two of them is there twice, and nothing moves between them. When a group moves on,
+  only the members its maker named may still come. How far each has read is in notes the phones leave for each other, sealed
+  and signed, so the server cannot say it for them. Limits, a total cap, expiry, and deletion when a group ends. It cannot let anyone in: that stays with
+  members' phones, so a removed link or person is refused as before. The address is `SERVER` in `GroupsEngine.kt` (none is set), travels in links, and
+  the person can use their own or none. Without it everything goes from phone to phone, as before. The owner's personal
+  records and devices never go there.
 
 **Workers** (`hatch.worker`; app.json `"worker": "worker.js"`)
 - `worker.js` is CommonJS, bundled by hatchd (esbuild, Node platform); Node builtins map to
@@ -1507,7 +1535,7 @@ Hatch's own backup, without a server of ours. Android's Auto Backup (the first p
 - **The key** is a code of 20 letters and numbers (90 bits and 2 check characters) that Hatch makes. Settings shows it as long as the phone lives. It also sits in a shared preference that Google's backup may bring to a new phone, only when that backup is encrypted with the screen lock; nothing promises it ("What Hatch may do" says the lock is needed). A passphrase was left out: people choose weak ones and forget them. Phone and code both lost: nobody can open the backup, and Hatch says so when it is turned on.
 - **Restore:** first run and Home settings, *Restore from a backup*. Everything is fetched and checked beside what is there; then Hatch ends and a plain screen in a process of its own (`RestoreActivity`, no React, no engine, "Putting your apps in place") puts it in place with renames only, while nothing else of Hatch runs, and opens Hatch. Hatch's own start only looks at one small file: Android ends a start that takes long. When a restore is to be carried out it goes to that screen at once, also when Android started Hatch in the background. Cut short, the next go goes on, the counting of files too; if a rename fails, everything goes back. Before the first move it proves that both folders can be written to and that there is room; if not, Hatch opens as it was and Home settings says what is needed, with *Try again* and *Don't do it*. It also looks whether everything it is about to put in place is still there, by the count and app ids in its plan: other apps can delete from shared storage. If not, nothing moves, and Home settings names what was deleted. If neither the way on nor the way back can be finished halfway, Hatch does not open on that and does not end either: the same screen says what happened, with *Allow files*, *Try again* and *Choose another home app*, and goes on by itself once access or room is back. Meanwhile none of Hatch's own services and receivers run, apart from the self-update (`HatchComponents`). Two processes never move things at once: the one before is ended and waited for. Apps from other people are signed out after a restore, each by itself; one that fails is named in Home settings and tried again. Deleting waits until Hatch has started and runs in the background, and never happens while an app is missing that the restore put there (one the person removed does not count). From Home settings it always says what is replaced and asks, the built-in apps' data included; on the first screen only when something is there already. What was there is kept for 7 days with *Go back to before*; what going back moves away is kept as long, in `.before-restore`. Each copy has 7 days of its own. Home settings shows what they take and *Delete the copies*, which first names the apps that are only there; that also works while an app is missing. A second restore within those days keeps the first one's: before is how the phone was before any of them.
 - **Received stays received.** What this phone knows wins over what the backup says; an app that neither knows is locked like one from someone else; grants never come back. A backup somebody else made, with its code, cannot be told from one's own, so the screen names the phone, date and apps and says to restore only one's own.
-- **Records and groups:** the data engine's store is never copied. The same device alive on two phones would write two versions of one log, which cannot be mended. The backup holds the records; a restored phone is a new device. Data of the person alone gets new keys. A shared group is joined again through a group invite made for this (180 days), when a member's phone is on; until then it can be read. *Start again* makes a new group from what this phone had. The old phone stays in the group's list, rights of the group's creator do not move, links to one's own apps are made anew, and app passwords are asked again.
+- **Records and groups:** the data engine's store is never copied. The same device alive on two phones would write two versions of one log, which cannot be mended. The backup holds the records; a restored phone is a new device. Data of the person alone gets new keys. A shared group is joined again, to use or only to look as before, through a group invite made for this (180 days), when a member's phone is on; until then it can be read. *Start again* makes a new group from what this phone had. The old phone stays in the group's list, rights of the group's creator do not move, links to one's own apps are made anew, and app passwords are asked again.
 - **Home:** Android apps still coming from the Play Store keep their places for 14 days (`waiting` in layout.json). Widgets have to be added again on a new phone: Android gives them out per phone.
 
 ### Keep the engine alive on Samsung

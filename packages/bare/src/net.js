@@ -5,6 +5,8 @@
 /** After a write in a group: long enough for a friend who is online to fetch it. */
 export const LEASE_MS = 30_000;
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export class Net {
   /** `on` and `off` do it; they run one at a time. `front`: Hatch is in front now. */
   constructor({ on, off, front = true, lease = LEASE_MS }) {
@@ -38,9 +40,22 @@ export class Net {
     }
   }
 
-  /** Something was written that others should get. */
-  touch() {
-    return this.front ? undefined : this.hold(() => {});
+  /** Something was written that others should get. `there` resolves early when they need not be waited for. */
+  touch(there = () => sleep(this.lease)) {
+    if (this.front) return undefined;
+    let timer;
+    const enough = new Promise((resolve) => (timer = setTimeout(resolve, this.lease)));
+    return this.hold(() => Promise.race([there(), enough]).finally(() => clearTimeout(timer)), 0);
+  }
+
+  /** The phone is on another network: every connection starts again, on this one. */
+  again() {
+    this.turn = this.turn.then(async () => {
+      if (this.closed || !this.awake) return;
+      await this.go.off();
+      await this.go.on();
+    }).catch(() => {});
+    return this.turn;
   }
 
   close() {

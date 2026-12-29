@@ -36,6 +36,8 @@
     "bare-pipe": "4.4.2",
     "bare-zlib": "1.4.2",
     "blind-pairing": "2.3.1",
+    "blind-pairing-core": "2.10.1",
+    "compact-encoding": "3.7.1",
     "corestore": "7.16.1",
     "events": "3.3.0",
     "hyperbee": "2.27.3",
@@ -43,6 +45,7 @@
     "hypercore-crypto": "3.7.0",
     "hyperdht": "6.37.0",
     "hyperswarm": "4.17.2",
+    "protomux": "3.13.1",
     "sodium-native": "5.2.2",
     "webtorrent": "3.0.21",
     "yjs": "13.6.33"
