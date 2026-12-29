@@ -40,6 +40,7 @@ module.exports = {
       './plugins/withHatch',
       './plugins/withMountOrder',
       './plugins/withReactDoors',
+      './plugins/withRestoreScreen',
       './plugins/withHatchLauncher',
       './plugins/withHatchSplash',
       // v2 engine: bundled runtime in jniLibs, hatchd asset, backup excludes.

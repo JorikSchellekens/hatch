@@ -110,6 +110,14 @@ describe('the native side', () => {
     const calls = [...src.matchAll(/^    (?:Async)?Function\("(\w+)"\)(.*(?:\n      .*)?)/gm)];
     expect(calls.length).toBeGreaterThan(8);
     expect(calls.filter((m) => !/hatchOnly\(\)|plain \{/.test(m[2])).map((m) => m[1])).toEqual([]);
+    // It never ends the process, and nothing of Hatch opens on a restore that is halfway.
+    const backup = read(`${runtime}/Backup.kt`);
+    const start = backup.slice(backup.indexOf('fun finishRestore('), backup.indexOf('fun lookOnly('));
+    expect(start).not.toMatch(/exit\(|killProcess|restart\(/);
+    expect(read(`${runtime}/HatchRuntimePackage.kt`)).toContain('if (!Backup.finishRestore(application)) return');
+    const workers = kotlin(path.join(repo, 'modules')).map((f) => fs.readFileSync(f, 'utf8')).join('\n').split(/^class \w+\(context: Context, params: WorkerParameters\) : /m).slice(1);
+    expect(workers.length).toBeGreaterThan(4);
+    expect(workers.filter((w) => w.startsWith('CoroutineWorker') && !w.slice(0, 200).includes('if (!Backup.opened()) return Result.retry()'))).toEqual([]);
     for (const [f, next] of [[`${runtime}/HatchRuntimePackage.kt`, 'Foreground'], ['modules/hatch-engine/android/src/main/java/dev/hatch/engine/HatchEnginePackage.kt', 'Rules.init']]) {
       const s = read(f);
       const at = s.indexOf('Backup.finishRestore(application)');
@@ -189,6 +197,15 @@ describe('the native side', () => {
     for (const f of ['Instances.kt', '../../../../../../../../hatch-launcher/android/src/main/java/dev/hatch/launcher/HomeHost.kt']) expect(read(`${runtime}/${f}`)).toContain('ReactDoors.on(packages(app))');
     expect(doors).toContain('"cookieHandler"');
     expect(read('app/app.config.js')).toContain("'./plugins/withReactDoors'");
+  });
+
+  test("the screen for a restore that is halfway starts nothing else in its process, or the build stops", () => {
+    const { startNothing } = require('../../../plugins/withRestoreScreen');
+    const out = startNothing('  override fun onCreate() {\n    super.onCreate()\n    loadReactNative(this)\n');
+    expect(out.indexOf('RestoreActivity.here()) return')).toBeLessThan(out.indexOf('loadReactNative'));
+    expect(startNothing(out)).toBe(out);
+    expect(() => startNothing('something else')).toThrow('withRestoreScreen');
+    expect(read('modules/hatch-runtime/android/src/main/AndroidManifest.xml')).toMatch(/RestoreActivity"\s+android:process=":restore"/);
   });
 
   test("the app's own React instance gets the wrapped package, or the build stops", () => {

@@ -30,6 +30,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.hatch.runtime.Backup
 import dev.hatch.runtime.Engine
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -65,7 +66,7 @@ import java.util.concurrent.TimeUnit
  *   Hatch. Otherwise Android answers STATUS_PENDING_USER_ACTION and a
  *   notification "Hatch update ready" opens its confirm screen.
  * - When: never while a change runs (hatchd's status.busy; no answer counts as
- *   busy), and only with the screen off, or at once for Update now.
+ *   busy, except while a restore is halfway: Backup.stuck), and only with the screen off, or at once for Update now.
  *
  * Testing on a phone: `adb logcat -s HatchUpdate`.
  */
@@ -460,7 +461,8 @@ object SelfUpdate {
     } catch (_: Exception) {
       false
     }
-    if (!open) return null
+    // While a restore is halfway no engine is started, so no change can run: a new Hatch may be the way out.
+    if (!open) return if (Backup.stuck) false else null
     val latch = CountDownLatch(1)
     var result: Boolean? = null
     val client = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()

@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, List, ListItem, Text, TextField } from './components';
 import { Dialog, IconButton, Section } from './extra';
 import { onEngineEvent, waitingGroups } from './records';
-import { failure, when, WORDS } from './backupWords';
+import { amount, day, failure, when, WORDS, without } from './backupWords';
 import { useTheme } from './theme';
 
 type Kind = 'folder' | 'file';
@@ -22,13 +22,30 @@ type Status = {
   place: string | null;
   lastAt: number | null;
   failed: string | null;
+  /** What the last backup is without: files that couldn't be read, files in it as they were before, apps with a store that can't be copied. */
+  missing: number;
+  older: number;
+  apart: string[];
+  /** Since when all of the last backup was read back at least once. */
+  checkedAt: number | null;
+  /** What a restore that could not be done yet waits for, and apps from other people that could not be signed out after one. */
+  needs: string | null;
+  signOut: string[];
   running: boolean;
   hasCode: boolean;
   /** The last restore: "done" while it can still be taken back, "failed" when nothing was changed. */
   restored: string | null;
   restoredFrom: number | null;
+  /** What something else deleted that a restore, or taking one back, needed. */
+  lost: string[];
+  /** Bytes of what restores moved aside, and until when the oldest copy stays. */
+  copies: number | null;
+  copiesUntil: number | null;
+  /** Until when the last restore can be taken back. */
+  undoUntil: number | null;
   progress?: number;
 };
+type Copies = { size: number; only: { id: string; name: string }[] };
 type SetInfo = { set: string; phone: string; at: number };
 type Look = { set: string; name: string; at: number; phone: string; apps: { id: string; name: string; received?: boolean }[]; older: boolean; here: { apps: number } };
 type Native = {
@@ -43,7 +60,11 @@ type Native = {
   restore(set: string, name: string, code: string): Promise<void>;
   restoreCancel(): Promise<void>;
   undoRestore(): Promise<void>;
+  retryRestore(): Promise<void>;
   forgetRestore(): Promise<void>;
+  /** JSON: {size, only: [{id, name}]}. */
+  copies(): Promise<string>;
+  deleteCopies(known: string[]): Promise<void>;
   addListener(event: 'onChange', fn: (s: Partial<Status>) => void): { remove(): void };
 };
 type Runtime = { hasAllFilesAccess(): boolean; requestAllFilesAccess(): void };
@@ -114,6 +135,7 @@ function Backup({ n, s }: { n: Native; s: Status }) {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<'off' | 'undo' | null>(null);
+  const [copies, setCopies] = React.useState<Copies | null>(null); // looked at just before they are deleted
 
   const pick = async (kind: Kind) => {
     setBusy(true);
@@ -136,12 +158,13 @@ function Backup({ n, s }: { n: Native; s: Status }) {
     <Section title={T.title}>
       {s.on ? (
         <List>
-          <ListItem title={s.running ? T.running : s.lastAt ? T.last(when(s.lastAt)) : T.none} lines={4} supporting={T.where(s.place)} icon={s.failed && !s.running ? 'alert-circle-outline' : 'cloud-check-outline'} />
+          <ListItem title={s.running ? T.running : s.lastAt ? T.last(when(s.lastAt)) : T.none} lines={4} supporting={s.checkedAt ? `${T.where(s.place)}\n${T.checked(when(s.checkedAt))}` : T.where(s.place)} icon={s.failed && !s.running ? 'alert-circle-outline' : 'cloud-check-outline'} />
         </List>
       ) : (
         <Text color="onSurfaceVariant">{T.body}</Text>
       )}
-      {s.on && s.failed && !s.running ? <Text color="error">{failure(s.failed)}</Text> : null}
+      {s.on && s.failed && !s.running ? <Text color="error">{[failure(s.failed, 'backup', s.kind), ...(s.failed === 'NO_ROOM' && s.copies ? [T.copiesRoom(amount(s.copies))] : [])].join(' ')}</Text> : null}
+      {s.on && s.lastAt && !s.running ? without(s).map((w) => <Text key={w} color="onSurfaceVariant">{w}</Text>) : null}
       {note ? <Text color="error">{note}</Text> : null}
 
       {open === 'place' ? (
@@ -190,23 +213,55 @@ function Backup({ n, s }: { n: Native; s: Status }) {
         </View>
       ) : null}
 
-      {s.restored === 'failed' ? (
+      {s.restored === 'in' || s.restored === 'out' ? (
         <>
-          <Text color="error">{T.restoreFailed}</Text>
+          <Text color="error">{s.restored === 'in' ? T.waitsIn : T.waitsOut}</Text>
+          {s.needs === 'NO_ACCESS' || s.needs === 'NO_ROOM' ? <Text color="onSurfaceVariant">{s.needs === 'NO_ROOM' ? [T.waitsRoom, ...(s.copies ? [T.copiesRoomWaits(amount(s.copies))] : [])].join(' ') : T.waitsAccess}</Text> : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+            <Button title={T.waitsRetry} variant="tonal" onPress={() => void n.retryRestore().catch(() => {})} />
+            <Button title={T.waitsCancel} variant="text" onPress={() => void n.forgetRestore().catch(() => {})} />
+          </View>
+        </>
+      ) : null}
+      {s.signOut.length ? <Text color="error">{T.signOut(s.signOut)}</Text> : null}
+      {s.restored === 'failed' || s.restored === 'stays' || s.lost.length ? (
+        <>
+          {s.restored === 'failed' || s.restored === 'stays' ? <Text color="error">{s.restored === 'stays' ? T.stays : T.restoreFailed}</Text> : null}
+          {s.lost.length ? <Text color="error">{T.lost(s.lost)}</Text> : null}
           <Button title={T.ok} variant="text" onPress={() => void n.forgetRestore().catch(() => {})} style={{ alignSelf: 'flex-start' }} />
         </>
       ) : null}
       {s.restored === 'done' ? (
         <>
-          <Text color="onSurfaceVariant">{T.restored(s.restoredFrom ? when(s.restoredFrom) : '')}</Text>
+          <Text color="onSurfaceVariant">{T.restored(s.restoredFrom ? when(s.restoredFrom) : '', day(s.undoUntil ?? Date.now()))}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             <Button title={T.undo} variant="text" onPress={() => setAsking('undo')} />
-            <Button title={T.keep} variant="text" onPress={() => void n.forgetRestore().catch(() => {})} />
           </View>
+        </>
+      ) : null}
+      {s.copies && s.restored !== 'in' && s.restored !== 'out' ? (
+        <>
+          <Text color="onSurfaceVariant">{T.copies(amount(s.copies), s.copiesUntil ? day(s.copiesUntil) : '')}</Text>
+          <Button title={T.copiesDelete} variant="text" onPress={() => void n.copies().then((c) => setCopies(JSON.parse(c) as Copies)).catch((e) => setNote(failure(codeOf(e))))} style={{ alignSelf: 'flex-start' }} />
         </>
       ) : null}
       <WaitingGroups />
 
+      <Dialog
+        visible={copies !== null}
+        title={T.copiesTitle(amount(copies?.size ?? 0))}
+        body={[...(copies?.only.length ? [T.copiesOnly(copies.only.map((a) => a.name))] : []), T.copiesBody].join('\n\n')}
+        cancel={{ label: T.cancel, onPress: () => setCopies(null) }}
+        confirm={{
+          label: T.copiesConfirm,
+          onPress: () => {
+            const known = copies?.only.map((a) => a.id) ?? [];
+            setCopies(null);
+            n.deleteCopies(known).then(() => setNote(null), (e) => setNote(failure(codeOf(e))));
+          },
+        }}
+        onDismiss={() => setCopies(null)}
+      />
       <Dialog
         visible={asking !== null}
         title={asking === 'undo' ? T.undoTitle : T.offTitle}
@@ -260,12 +315,12 @@ export function RestoreButton({ title = T.restore }: { title?: string }) {
   return (
     <>
       <Button title={title} variant="text" onPress={() => setOpen(true)} />
-      {open ? <Restore n={b[0]} progress={b[1].progress} onClose={() => setOpen(false)} /> : null}
+      {open ? <Restore n={b[0]} copies={b[1].copies} progress={b[1].progress} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function Restore({ n, progress, onClose }: { n: Native; progress?: number; onClose: () => void }) {
+function Restore({ n, copies, progress, onClose }: { n: Native; copies: number | null; progress?: number; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const files = () => runtime()?.hasAllFilesAccess() ?? true;
@@ -284,13 +339,14 @@ function Restore({ n, progress, onClose }: { n: Native; progress?: number; onClo
     return () => sub.remove();
   }, [step.at]);
 
+  const why = (e: unknown) => [failure(codeOf(e), 'restore'), ...(codeOf(e) === 'NO_ROOM' && copies ? [T.copiesRoom(amount(copies))] : [])].join(' ');
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setNote(null);
     try {
       await fn();
     } catch (e) {
-      setNote(failure(codeOf(e), 'restore'));
+      setNote(why(e));
     } finally {
       setBusy(false);
     }
@@ -312,7 +368,7 @@ function Restore({ n, progress, onClose }: { n: Native; progress?: number; onClo
     setStep({ at: 'working' });
     // Hatch starts again when it worked.
     n.restore(l.set, l.name, code).catch((e) => {
-      setNote(failure(codeOf(e), 'restore'));
+      setNote(why(e));
       setStep({ at: 'sure', look: l });
     });
   };

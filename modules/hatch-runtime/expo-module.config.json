@@ -9,7 +9,8 @@
       "dev.hatch.runtime.HatchNearbyModule",
       "dev.hatch.runtime.HatchShareModule",
       "dev.hatch.runtime.HatchDataModule",
-      "dev.hatch.runtime.HatchBareModule"
+      "dev.hatch.runtime.HatchBareModule",
+      "dev.hatch.runtime.HatchBackupModule"
     ]
   }
 }

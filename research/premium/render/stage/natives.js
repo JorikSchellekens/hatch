@@ -61,11 +61,11 @@ globalThis.__NATIVE = {
   HatchRules: { list: async () => ruleList(), runs: async () => JSON.stringify(RUNS), needs: () => scene.needs ?? [], places: () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))), placesFull: async () => JSON.stringify((scene.places ?? []).map((name) => ({ name }))) },
   // Backup (SPEC 13): scene.backup is what status() says; scene.back what a picked place holds.
   HatchBackup: {
-    status: () => ({ available: true, on: false, kind: null, place: null, lastAt: null, failed: null, running: false, hasCode: false, restored: null, restoredFrom: null, ...scene.backup }),
+    status: () => ({ available: true, on: false, kind: null, place: null, lastAt: null, failed: null, missing: 0, older: 0, apart: [], checkedAt: null, needs: null, signOut: [], lost: [], copies: null, copiesUntil: null, undoUntil: null, running: false, hasCode: false, restored: null, restoredFrom: null, ...scene.backup }),
     code: () => (scene.backup?.on ? 'K7QM-2XRT-9FHD-4WVB-P3NE' : null), choose: async () => 'K7QM-2XRT-9FHD-4WVB-P3NE', turnOn: () => {}, turnOff: () => {}, now: () => {},
     restorePick: async () => JSON.stringify(scene.back?.sets ?? [{ set: 'a', phone: 'Pixel 8', at: new Date(2026, 11, 12, 3, 10).getTime() }]),
     restoreLook: async () => { if (scene.back?.error) throw Object.assign(new Error('x'), { code: `ERR_BACKUP_${scene.back.error}` }); return JSON.stringify({ set: 'a', name: 's', at: new Date(2026, 11, 12, 3, 10).getTime(), phone: 'Pixel 8', apps: Array.from({ length: 14 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, received: i < 3 })), older: false, here: { apps: scene.back?.here ?? 0 } }); },
-    restore: () => new Promise(() => {}), restoreCancel: async () => {}, undoRestore: async () => {}, forgetRestore: async () => {},
+    restore: () => new Promise(() => {}), restoreCancel: async () => {}, undoRestore: async () => {}, retryRestore: async () => {}, forgetRestore: async () => {}, deleteCopies: async () => {}, copies: async () => JSON.stringify({ size: 25.3e6, only: [{ id: 'a', name: 'Shopping List' }, { id: 'b', name: 'Trip split' }] }),
   },
   HatchUpdate: { status: () => scene.update ?? null },
 };

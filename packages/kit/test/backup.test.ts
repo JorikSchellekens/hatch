@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { failure, when, WORDS } from '../src/backupWords';
+import { amount, failure, when, without, WORDS } from '../src/backupWords';
 import { reconcile, sanitize, type Layout } from '../../../apps-default/home/layout';
 
 const at = (y: number, m: number, d: number, h: number, min: number) => new Date(y, m, d, h, min).getTime();
@@ -15,6 +15,27 @@ describe('what backup says', () => {
   test('a restore that failed always says nothing was changed', () => {
     for (const c of ['NO_ROOM', 'DAMAGED', 'MISSING', 'ERROR', 'STOPPED']) expect(failure(c, 'restore')).toContain('Nothing was changed');
     expect(failure('ERROR')).not.toContain('Nothing was changed');
+  });
+  test('what the last backup is without is said, and nothing when it has everything', () => {
+    expect(without({ missing: 0, older: 0, apart: [] })).toEqual([]);
+    expect(without({ missing: 1, older: 2, apart: ['Films'] })).toEqual([
+      "1 file couldn't be read. It isn't in the backup.",
+      '2 files were in use. The backup has older versions of them.',
+      "Films: some of what it keeps can't be copied to another phone. It isn't in the backup.",
+    ]);
+  });
+  test('no new backup: the ones there are are still there', () => {
+    for (const c of ['UNREADABLE', 'EMPTY']) expect(failure(c)).toContain('still there');
+  });
+  test('two files start over when stopped, and a folder is offered', () => {
+    expect(failure('UNFINISHED', 'backup', 'file')).toContain('starts over');
+    expect(failure('UNFINISHED', 'backup', 'file')).toContain('choose a folder');
+    expect(failure('UNFINISHED', 'backup', 'folder')).not.toContain('starts over');
+  });
+  test('what something else deleted is told by name', () => {
+    expect(WORDS.lost(['Shopping', 'Notes'])).toContain('Shopping, Notes');
+    expect(WORDS.copiesOnly(['Shopping', 'Notes'])).toContain('Shopping, Notes');
+    expect([amount(300), amount(25.3e6), amount(1.44e9)]).toEqual(['1 KB', '25 MB', '1.4 GB']);
   });
   test('counts read well', () => {
     expect(WORDS.apps(1, 0)).toBe('1 app');

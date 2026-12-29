@@ -6,7 +6,22 @@
 //              writes the plan (files/hatch/restore.json). Nothing of the phone has changed.
 //   finish()   run at Hatch's next start, before anything else opens a file: moves what
 //              is there aside and the new in. Only renames. Cut short, the next start goes on.
+//              It first proves that it can, and that everything it is about to put in place
+//              is still there and whole; when not, nothing has changed. When a move
+//              fails halfway it goes back to where it came from. Only when neither way can be
+//              finished does the plan stay `moving`, and Backup.kt shows a screen about it.
 //   undo()     the same moves back, while what was there is still kept.
+//   sweep()    deletes a restore's workings, later and in the background: finish()
+//              only renames, so Hatch's start never waits for a folder to be deleted.
+//   forget()   deletes what restores moved aside: each copy after KEPT, or all when the person says so.
+//
+// Whatever a restore moves out of the way, taking one back included, goes to a folder of its
+// own and stays there for KEPT. Nothing is deleted while an app is missing that should be there.
+// A second restore while the first can still be taken back keeps the first one's: "before" is
+// how the phone was before any of them.
+//
+// Both places are ones other apps can delete from (a cleaner, a file manager), so the plan
+// says what each thing holds, and what is gone is told by name (`lost`).
 //
 // What a backup says is checked like anything from outside: only files a backup
 // would hold (sources.js), answers to "may this app" never come back, and an app that
@@ -14,9 +29,9 @@
 import fs from 'fs';
 import path from 'path';
 import b4a from 'b4a';
-import { BackupError, open, chunkId } from './seal.js';
+import { BackupError, open, chunkId, randomId } from './seal.js';
 import { FORMAT, snapTime, readJson, writeJson } from './backup.js';
-import { belongs, CLEARED, HATCH_NAMES, HATCH_TOP, PRIV_TOP, NOT_APPS, HISTORY } from './sources.js';
+import { belongs, CLEARED, HATCH_NAMES, HATCH_TOP, PRIV_TOP, NOT_APPS, HISTORY, ownStores, inOwnStore } from './sources.js';
 
 export const PLAN = 'hatch/restore.json';
 const STAGE = { hatch: '.restore', priv: 'hatch/restoring' };
@@ -103,7 +118,8 @@ function room(dir, need) {
  */
 export async function prepare({ store, set, name, keys, places, importData, tell = () => {}, free = room }) {
   const plan = path.join(places.priv, PLAN);
-  if (['in', 'out'].includes(readJson(plan)?.step)) throw new BackupError('BUSY');
+  const earlier = readJson(plan);
+  if (['in', 'out'].includes(earlier?.step)) throw new BackupError('BUSY');
   const stage = { hatch: at(places, 'hatch', STAGE.hatch), priv: at(places, 'priv', STAGE.priv) };
   stage.data = path.join(stage.priv, '.data');
   const clear = () => {
@@ -120,6 +136,9 @@ export async function prepare({ store, set, name, keys, places, importData, tell
       seen.add(k);
       return true;
     });
+    // Never a log's keys from another phone (sources.js ownStores), also when the backup has them.
+    const stores = ownStores(files);
+    if (stores.size) files.splice(0, files.length, ...files.filter((f) => !inOwnStore(stores, f)));
     const need = (which) => files.reduce((n, f) => n + (which(f.place) ? f.size + 4096 : 0), 0);
     fs.mkdirSync(stage.hatch, { recursive: true });
     fs.mkdirSync(stage.data, { recursive: true });
@@ -131,8 +150,8 @@ export async function prepare({ store, set, name, keys, places, importData, tell
     const report = settle(places, stage);
     report.data = await importData(path.join(stage.priv, 'hatch/groups'), stage.data);
     fs.rmSync(stage.data, { recursive: true, force: true });
-    for (const p of ['hatch', 'priv']) fs.rmSync(at(places, p, ASIDE[p]), { recursive: true, force: true });
-    writeJson(plan, { v: 1, step: 'in', from: { phone: snap.phone, at: snap.at }, moves: moves(places, stage) });
+    // `before`: the restore before this one, while it can still be taken back.
+    writeJson(plan, { v: 1, step: 'in', id: randomId(4), from: { phone: snap.phone, at: snap.at }, moves: moves(places), live: holds(places, 'hatch', 'apps')?.ids ?? [], copies: earlier?.copies, ...(earlier?.step === 'done' ? { before: earlier } : {}) });
     return { at: snap.at, files: files.length, ...report };
   } catch (err) {
     clear();
@@ -278,18 +297,57 @@ function whole(git) {
   }
 }
 
-/** Every name that changes places: `has` when the backup brings one, `had` when the phone has one now. */
-function moves(places, stage) {
-  const names = (dir) => {
-    try {
-      return fs.readdirSync(dir);
-    } catch {
-      return [];
-    }
-  };
-  const apps = new Set([...names(stage.priv), ...names(places.priv)].filter((n) => !HATCH_NAMES.includes(n) && !NOT_APPS.includes(n)));
+/** What is there, or null. Anything but "not there" is thrown: a folder that cannot be read is not an empty one. */
+function entry(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
+function count(dir) {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) n += 1 + (e.isDirectory() ? count(path.join(dir, e.name)) : 0);
+  return n;
+}
+
+/** What one name in a place holds: how many files and folders, and for the apps how many each and which are apps. Null when it is not there. */
+function holds(places, place, rel, dir = '') {
+  const p = at(places, place, dir, rel);
+  const is = entry(p);
+  if (!is) return null;
+  if (!is.isDirectory()) return { n: 1, size: is.size, time: Math.floor(is.mtimeMs) }; // one file: another may have its name by now
+  if (place !== 'hatch') return { n: count(p) };
+  const names = fs.readdirSync(p, { withFileTypes: true }).map((e) => [e.name, e.isDirectory() ? count(path.join(p, e.name)) : 0]);
+  return { n: names.reduce((n, [, m]) => n + 1 + m, 0), in: Object.fromEntries(names), ids: names.map(([id]) => id).filter((id) => ID.test(id) && entry(path.join(p, id, 'app.json'))) };
+}
+
+/** What is not in `now` of what it held, by name: `apps/<id>` for an app. */
+function gone(rel, was, now) {
+  if (!was) return [];
+  const names = Object.entries(was.in ?? {}).filter(([name, n]) => !(now?.in?.[name] >= n)).map(([name]) => `${rel}/${name}`);
+  return names.length ? names : now && now.n >= was.n && now.size === was.size && now.time === was.time ? [] : [rel];
+}
+
+/** Every name that changes places: what the backup brings (`has`) and what the phone has now (`had`), as holds(). */
+function moves(places) {
+  const apps = new Set([...names(at(places, 'priv', STAGE.priv)), ...names(places.priv)].filter((n) => !HATCH_NAMES.includes(n) && !NOT_APPS.includes(n)));
   const list = [...HATCH_TOP.map((rel) => ['hatch', rel]), ...PRIV_TOP.map((n) => ['priv', `hatch/${n}`]), ['priv', 'hatch/groups'], ...CLEARED.map((rel) => ['priv', rel]), ...[...apps].sort().map((rel) => ['priv', rel])];
-  return list.map(([place, rel]) => ({ place, rel, has: fs.existsSync(path.join(stage[place], rel)), had: fs.existsSync(path.join(places[place], rel)) })).filter((m) => m.has || m.had);
+  return list.map(([place, rel]) => ({ place, rel, has: holds(places, place, rel, STAGE[place]), had: holds(places, place, rel) })).filter((m) => m.has || m.had);
+}
+
+const same = (a) => (b) => a.place === b.place && a.rel === b.rel;
+
+/** The plan with what is on the phone now: Hatch was open since it was made. */
+function fresh(places, plan) {
+  if (plan.step === 'out') {
+    const list = plan.moves.map(({ place, rel, had }) => ({ place, rel, has: had, had: holds(places, place, rel) })).filter((m) => m.has || m.had);
+    return { ...plan, now: { id: `now-${randomId(4)}`, moves: list } };
+  }
+  const list = moves(places).map((m) => ({ ...m, has: plan.moves.find(same(m))?.has ?? null })).filter((m) => m.has || m.had);
+  return { ...plan, moves: [...list, ...plan.moves.filter((m) => m.has && !list.some(same(m))).map((m) => ({ ...m, had: null }))] };
 }
 
 const move = (from, to) => {
@@ -297,58 +355,224 @@ const move = (from, to) => {
   fs.renameSync(from, to);
 };
 
-function goIn(places, m) {
-  const cur = path.join(places[m.place], m.rel);
-  const next = at(places, m.place, STAGE[m.place], m.rel);
-  const old = at(places, m.place, ASIDE[m.place], m.rel);
-  if (m.has && !fs.existsSync(next)) return; // done before Hatch was stopped
-  if (fs.existsSync(cur)) {
-    if (!fs.existsSync(old)) move(cur, old);
-    else if (m.has) fs.rmSync(cur, { recursive: true, force: true }); // an empty one made since
+/** Out of the way at once, next to the copy that is being made. */
+function away(places, all, m, from) {
+  for (let n = 0; ; n++) {
+    const to = at(places, m.place, `${all.to(m.place)}-${n}`, m.rel);
+    if (!entry(to)) return move(from, to);
   }
-  if (m.has) move(next, cur);
 }
 
-function goOut(places, m) {
-  const cur = path.join(places[m.place], m.rel);
-  const old = at(places, m.place, ASIDE[m.place], m.rel);
-  if (fs.existsSync(old)) {
-    fs.rmSync(cur, { recursive: true, force: true });
+/** The folders a plan's moves go between: what comes in is in `from`, what is there now goes to `to`. */
+function between(plan) {
+  const before = (p) => path.join(ASIDE[p], plan.id);
+  return plan.step === 'in' ? { moves: plan.moves, from: (p) => STAGE[p], to: before } : { moves: plan.now.moves, from: before, to: (p) => path.join(ASIDE[p], plan.now.id) };
+}
+
+/** Where one thing of a plan is: in place, still to come, and moved aside. */
+const spots = (places, m, { from, to }) => ({ cur: path.join(places[m.place], m.rel), next: at(places, m.place, from(m.place), m.rel), old: at(places, m.place, to(m.place), m.rel) });
+
+/**
+ * Is it in place, with nothing waiting and nothing aside, although there were two? Then one of
+ * the two was deleted by something else and what is in place may be either.
+ */
+function unsure(places, m, all) {
+  const { cur, next, old } = spots(places, m, all);
+  return Boolean(m.has && m.had && entry(cur) && !entry(next) && !entry(old));
+}
+
+/** All the way in. What was done already is seen from where things are. */
+function there(places, all) {
+  for (const m of all.moves) {
+    const { cur, next, old } = spots(places, m, all);
+    if (unsure(places, m, all)) throw new Gone(gone(m.rel, m.has, null));
+    if (m.had && !entry(old) && entry(cur)) move(cur, old);
+    if (!m.has || !entry(next)) continue;
+    if (entry(cur)) away(places, all, m, cur); // made since
+    move(next, cur);
+  }
+}
+
+/** The same moves back, from wherever they stopped. `late`: things may have been made in what was put in place already. */
+function back(places, all, late) {
+  for (const m of [...all.moves].reverse()) {
+    const { cur, next, old } = spots(places, m, all);
+    // Without an old one aside, what is in place is the old one, or all there is.
+    if (m.has && !entry(next) && entry(cur) && (!m.had || entry(old))) {
+      if (!late) move(cur, next);
+      else {
+        // What came in is the backup's and is deleted after this. Not when somebody has put something in it.
+        away(places, all, m, cur);
+        fs.mkdirSync(next, { recursive: true }); // says that what is in place next is the old one
+      }
+    }
+    if (!m.had || !entry(old)) continue;
+    if (entry(cur)) away(places, all, m, cur);
     move(old, cur);
-  } else if (!m.had) fs.rmSync(cur, { recursive: true, force: true });
+  }
+}
+
+/** Something that has to be there is not: `lost` says what, by name. */
+class Gone extends BackupError {
+  constructor(lost) {
+    super('GONE', lost.join(', '));
+    this.lost = lost;
+  }
+}
+
+/** Why something could not be moved, as the person can do something about it. */
+function why(err) {
+  if (['NO_ACCESS', 'NO_ROOM', 'STUCK'].includes(err?.code)) return err;
+  const code = ['EACCES', 'EPERM', 'EROFS'].includes(err?.code) ? 'NO_ACCESS' : ['ENOSPC', 'EDQUOT'].includes(err?.code) ? 'NO_ROOM' : 'STUCK';
+  return new BackupError(code, String(err?.message ?? err));
+}
+
+const ROOM = 'hatch/restore.room';
+const TRY = '.hatch-try';
+
+/** Every folder things move out of or into takes a folder by renaming, and there is room to write down how it went. Throws while nothing has moved. */
+function prove(places, { moves, from, to }, free) {
+  // Early after the phone starts its shared storage may not be there: that is not a folder without files.
+  if (!entry(places.hatch)) throw new BackupError('NO_ACCESS', 'the Hatch folder is not there');
+  for (const place of ['hatch', 'priv']) {
+    const mine = moves.filter((m) => m.place === place);
+    free(places[place], 1024 * 1024);
+    const dirs = new Set(mine.flatMap((m) => [m.rel, path.join(from(place), m.rel), path.join(to(place), m.rel)]).map((rel) => path.dirname(path.join(places[place], rel))));
+    dirs.add(path.join(places[place], ASIDE[place]));
+    const other = path.join(places[place], ASIDE[place], TRY);
+    if (dirs.size) fs.mkdirSync(path.dirname(other), { recursive: true });
+    if (fs.existsSync(other)) fs.rmdirSync(other);
+    for (const d of dirs) {
+      fs.mkdirSync(d, { recursive: true });
+      const here = path.join(d, TRY);
+      if (!fs.existsSync(here)) fs.mkdirSync(here);
+      if (here === other) {
+        fs.rmdirSync(here);
+        continue;
+      }
+      fs.renameSync(here, other);
+      fs.renameSync(other, here);
+      fs.rmdirSync(here);
+    }
+  }
+  // Kept until the end, so that the last word can be written on a disk that filled up meanwhile.
+  fs.writeFileSync(path.join(places.priv, ROOM), b4a.alloc(256 * 1024, 'room'));
 }
 
 /**
- * Hatch is starting and a plan is there: carry it out. Safe to run again after
- * being cut short anywhere. Resolves the plan as it is now, or null without one.
+ * Hatch is starting and a plan is there: carry it out. Only renames. Safe to run again
+ * after being cut short anywhere. Resolves the plan as it is now, or null without one.
+ * Throws NO_ACCESS, NO_ROOM or STUCK: without `moving` in the plan nothing has changed and
+ * Hatch can open; with it things are in between, and only another run changes that.
  */
-export function finish(places) {
+export function finish(places, { free = room } = {}) {
+  const file = path.join(places.priv, PLAN);
+  let plan = readJson(file);
+  if (!plan || !['in', 'out'].includes(plan.step)) return plan;
+  const again = plan.moving === true && (plan.step === 'in' || Boolean(plan.now));
+  try {
+    let all;
+    if (!again) {
+      plan = fresh(places, plan);
+      all = between(plan);
+      prove(places, all, free);
+      const lost = all.moves.flatMap((m) => gone(m.rel, m.has, holds(places, m.place, m.rel, all.from(m.place))));
+      if (lost.length) {
+        writeJson(file, after(plan, new Gone(lost), lost));
+        return readJson(file);
+      }
+      plan = { ...plan, moving: true };
+      writeJson(file, plan);
+    } else if (!entry(places.hatch)) {
+      // Deleted by the person, or the storage is not there: only the first lets it be made.
+      try {
+        fs.mkdirSync(places.hatch);
+      } catch {
+        throw new BackupError('NO_ACCESS', 'the Hatch folder is not there');
+      }
+    }
+    all = between(plan);
+    // Straight through, a rename moved all of it or threw. Cut short, time has passed: look inside as well.
+    const missing = (m, what, p, dir) => (again ? gone(m.rel, m[what], holds(places, m.place, m.rel, dir)) : m[what] && !entry(p) ? gone(m.rel, m[what], null) : []);
+    let failed = null;
+    const lost = [];
+    try {
+      there(places, all);
+      const out = all.moves.flatMap((m) => missing(m, 'has', spots(places, m, all).cur, ''));
+      if (out.length) throw new Gone(out);
+      lost.push(...all.moves.flatMap((m) => missing(m, 'had', spots(places, m, all).old, all.to(m.place))));
+    } catch (err) {
+      failed = err; // nothing half new and half old: back to how it was, and say so
+      try {
+        // Neither waiting nor aside: what is in place now is not the old one, or nobody can tell.
+        lost.push(...all.moves.filter((m) => m.has && m.had && !entry(spots(places, m, all).next) && !entry(spots(places, m, all).old)).flatMap((m) => gone(m.rel, m.had, null)));
+        back(places, all, again && plan.step === 'in');
+        lost.push(...all.moves.flatMap((m) => missing(m, 'had', spots(places, m, all).cur, '')));
+      } catch {
+        throw failed;
+      }
+      lost.push(...(plan.step === 'out' ? failed.lost ?? [] : [])); // what the person had before the restore
+    }
+    try {
+      fs.unlinkSync(path.join(places.priv, ROOM));
+    } catch {}
+    writeJson(file, after(plan, failed, [...new Set(lost)]));
+  } catch (err) {
+    // The last word may be written although writing it failed at the very end.
+    if (['in', 'out'].includes(readJson(file)?.step)) throw why(err);
+  }
+  return readJson(file);
+}
+
+/** The plan once everything is on one side. `live`: the apps that belong there now. */
+function after({ moving, before, now, ...rest }, err, lost) {
+  const made = { id: rest.step === 'out' ? now.id : rest.id, at: Date.now() };
+  const all = [...(rest.copies ?? []), ...(moving ? [made] : [])]; // before that nothing was moved aside
+  const apps = (rest.step === 'out' ? now.moves : rest.moves).find(same({ place: 'hatch', rel: 'apps' }));
+  const live = (err ? apps?.had : apps?.has)?.ids ?? [];
+  const said = { live, copies: all, ...(lost.length ? { lost } : {}), ...(err ? { failed: String(err.message ?? err) } : {}) };
+  if (rest.step === 'out') return err ? { ...rest, ...said, step: 'done', swept: false, stays: true } : { ...rest, ...said, step: 'undone', at: Date.now(), swept: false, moves: [] };
+  // A second restore that did not work leaves the first one as it was, still to be taken back.
+  if (err) return before ? { ...before, ...said, swept: false } : { ...rest, ...said, step: 'failed', at: Date.now(), moves: [] };
+  const done = { ...rest, ...said, step: 'done', at: Date.now() };
+  if (!before) return done;
+  // Taking it back goes to before the first one. What only this one moved was not there then.
+  return { ...done, id: before.id, moves: [...before.moves, ...rest.moves.filter((m) => !before.moves.some(same(m))).map((m) => ({ ...m, had: null }))] };
+}
+
+/** The person does not want to wait for a restore, or for taking one back, that cannot be done now. Only while nothing has moved. */
+export function cancel(places) {
   const file = path.join(places.priv, PLAN);
   const plan = readJson(file);
-  if (!plan || !['in', 'out'].includes(plan.step)) return plan;
-  const stop = () => {
-    for (const p of ['hatch', 'priv']) fs.rmSync(at(places, p, STAGE[p]), { recursive: true, force: true });
-  };
-  if (plan.step === 'in') {
-    try {
-      for (const m of plan.moves) goIn(places, m);
-    } catch (err) {
-      // Nothing half new and half old: back to how it was, and say so.
-      plan.step = 'out';
-      plan.failed = String(err?.message ?? err);
-      writeJson(file, plan);
-    }
-  }
-  if (plan.step === 'out') {
-    for (const m of [...plan.moves].reverse()) goOut(places, m);
-    writeJson(file, { ...plan, step: plan.failed ? 'failed' : 'undone', moves: [] });
-    stop();
-    for (const p of ['hatch', 'priv']) fs.rmSync(at(places, p, ASIDE[p]), { recursive: true, force: true });
-    return readJson(file);
-  }
-  writeJson(file, { ...plan, step: 'done', at: Date.now() });
-  stop();
-  return readJson(file);
+  if (!['in', 'out'].includes(plan?.step) || plan.moving) return false;
+  const { before, ...rest } = plan;
+  writeJson(file, plan.step === 'out' ? { ...rest, step: 'done', swept: false } : before ? { ...before, swept: false } : { step: 'kept', at: Date.now(), live: plan.live, copies: plan.copies });
+  return sweep(places);
+}
+
+/** Is every app there that belongs there, or removed by the person? Until then nothing is deleted. */
+function allThere(places, plan) {
+  const ids = holds(places, 'hatch', 'apps')?.ids ?? [];
+  return ids.length > 0 && (plan?.live ?? []).every((id) => ids.includes(id) || entry(path.join(places.hatch, 'removed', id)));
+}
+
+/** Deletes a restore's workings, and what was there before once that is let go. Never while a restore is prepared or carried out, or an app is missing. */
+export function sweep(places) {
+  const file = path.join(places.priv, PLAN);
+  const plan = readJson(file);
+  if (['in', 'out'].includes(plan?.step)) return false;
+  const all = plan?.sure === true || allThere(places, plan);
+  if (all) for (const p of ['hatch', 'priv']) for (const dir of plan?.step === 'over' ? [STAGE, ASIDE] : [STAGE]) fs.rmSync(at(places, p, dir[p]), { recursive: true, force: true });
+  fs.rmSync(path.join(places.priv, ROOM), { force: true });
+  if (plan) writeJson(file, { ...plan, size: copies(places).size, swept: true }); // Backup.kt asks again until it says so
+  return all;
+}
+
+/** The person has read how it went. One that was put in place can still be taken back; what was moved aside stays for KEPT. */
+export function told(places) {
+  const file = path.join(places.priv, PLAN);
+  const { failed, stays, lost, ...rest } = readJson(file) ?? {};
+  if (rest.step) writeJson(file, { ...rest, step: rest.step === 'failed' ? 'kept' : rest.step });
 }
 
 /** Back to how the phone was before the restore, at Hatch's next start. */
@@ -356,18 +580,64 @@ export function undo(places) {
   const file = path.join(places.priv, PLAN);
   const plan = readJson(file);
   if (plan?.step !== 'done') throw new BackupError('NOTHING');
-  writeJson(file, { ...plan, step: 'out' });
+  const { failed, stays, lost, ...rest } = plan;
+  writeJson(file, { ...rest, step: 'out' });
 }
 
 /** What was there before a restore is kept this long. */
 export const KEPT = 7 * 86400000;
 
-/** Lets go of what was there before, `now` or once KEPT is over. */
-export function forget(places, { all = false, now = Date.now() } = {}) {
+const names = (dir) => (entry(dir) ? fs.readdirSync(dir) : []);
+
+/** The folders of one copy: what was moved aside, and what was in the way then (away). */
+const ofCopy = (places, place, id) => names(at(places, place, ASIDE[place])).filter((n) => n === id || n.startsWith(`${id}-`)).map((n) => at(places, place, ASIDE[place], n));
+
+function bytes(p) {
+  const is = entry(p);
+  if (!is) return 0;
+  return is.isDirectory() ? names(p).reduce((n, name) => n + bytes(path.join(p, name)), 0) : is.size;
+}
+
+/** How much the kept copies hold, and the apps that are only in them: [{id, name}]. */
+export function copies(places) {
+  const live = holds(places, 'hatch', 'apps')?.ids ?? [];
+  const only = new Map();
+  for (const n of names(at(places, 'hatch', ASIDE.hatch))) {
+    const dir = at(places, 'hatch', ASIDE.hatch, path.join(n, 'apps'));
+    for (const id of names(dir)) {
+      if (!ID.test(id) || live.includes(id) || entry(path.join(places.hatch, 'removed', id)) || !entry(path.join(dir, id, 'app.json'))) continue;
+      only.set(id, String(readJson(path.join(dir, id, 'app.json'), {})?.name ?? id));
+    }
+  }
+  return { size: ['hatch', 'priv'].reduce((n, p) => n + bytes(at(places, p, ASIDE[p])), 0), only: [...only].map(([id, name]) => ({ id, name })) };
+}
+
+/**
+ * Lets go of what restores moved aside. By itself: each copy once it is KEPT old, and none while an
+ * app is missing. `all`: the person said so, after reading the names of the apps that are only in
+ * the copies (`known`, their ids). Throws FEWER when there are others by now.
+ */
+export function forget(places, { all = false, known = [], now = Date.now() } = {}) {
   const file = path.join(places.priv, PLAN);
   const plan = readJson(file);
-  if (!plan || ['in', 'out'].includes(plan.step) || (!all && plan.step === 'done' && now - plan.at < KEPT)) return false;
-  for (const p of ['hatch', 'priv']) fs.rmSync(at(places, p, ASIDE[p]), { recursive: true, force: true });
+  if (!plan || ['in', 'out'].includes(plan.step)) return false;
+  if (all) {
+    if (copies(places).only.some((a) => !known.includes(a.id))) throw new BackupError('FEWER');
+  } else if (plan.step !== 'over') {
+    const all = plan.copies ?? [];
+    const old = all.filter((c) => now - c.at >= KEPT).map((c) => c.id);
+    if (!(all.length ? old.length : now - plan.at >= KEPT) || !allThere(places, plan)) return false;
+    if (old.length < all.length) {
+      // At 0 it goes on at the next start when it is stopped halfway; nothing can be taken back to it any more.
+      const next = { ...plan, step: plan.step === 'done' && old.includes(plan.id) ? 'kept' : plan.step, copies: all.map((c) => (old.includes(c.id) ? { ...c, at: 0 } : c)) };
+      writeJson(file, next);
+      for (const id of old) for (const p of ['hatch', 'priv']) for (const dir of ofCopy(places, p, id)) fs.rmSync(dir, { recursive: true, force: true });
+      writeJson(file, { ...next, copies: next.copies.filter((c) => c.at), size: copies(places).size });
+      return true;
+    }
+  }
+  writeJson(file, { step: 'over', live: plan.live, sure: all || plan.sure, copies: plan.copies?.map((c) => ({ ...c, at: 0 })) }); // stopped halfway, the next start goes on
+  if (!sweep(places)) return false;
   fs.rmSync(file, { force: true });
   return true;
 }

@@ -53,7 +53,29 @@ Use a spare phone for the restore if there is one. Needs a new native build.
        can be read, and Home settings lists the group with Start again. The old phone switched on again breaks nothing.
 10. [ ] Restore on a phone with apps: it says how many it replaces. Afterwards Go back to before brings them all back.
 11. [ ] Force stop Hatch while it says "Getting your apps back": everything is as it was. Try again: works.
-12. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+12. [ ] Restore a backup made with another code, then Back up now: the picked folder has a second folder beside the
+        first, and the first is unchanged. Go back to before: Show the code shows the old code, and Back up now works.
+13. [ ] Restore twice in a row, then Go back to before: the phone is as it was before the first restore.
+14. [ ] Go back to before with many apps: how long until home shows? (On the Mac it only renames.) A minute later
+        /sdcard/Hatch has no .restore. .before-restore stays for 7 days.
+15. [ ] Turn off "All files" access for Hatch, Back up now: it says it couldn't read its files, "Last backup" stays.
+16. [ ] An app with a worker that shares files (a torrent app): the Backup screen names it when its store isn't in it.
+17. [ ] **Never locked out.** Restore, then turn off All files access, open Hatch, Go back to before: Hatch opens as it
+        was and Home settings says it needs access. Don't do it: the message goes. Again, with access given and Try
+        again: it goes back.
+18. [ ] The halfway screen (it needs a stop at the right moment, so by adb on a debug build: put "moving": true and
+        "step": "out" in files/hatch/restore.json after a restore and turn All files access off): Home shows "Hatch isn't
+        done putting your apps in place", also after pressing home and after a restart of the phone. Allow files: Hatch
+        opens by itself. Choose another home app opens Android's list. Look at it in dark and with large text.
+19. [ ] Google Drive, two files: Home settings shows "Read back in full" under the place. Unplug during a backup by
+        night: it says it was stopped, and the next one works.
+20. [ ] After a restore an app from a friend with a sign-in asks to sign in again.
+21. [ ] Reset phone with a screen lock and Google's backup on: is the code already filled in?
+22. [ ] After a restore, delete /sdcard/Hatch/.before-restore with a file manager, then Go back to before: everything stays as
+        it is, and Home settings names the apps that were deleted from there.
+        Backup shows what the copies take. Delete the copies names apps that are only there; after it the space is free.
+23. [ ] After step 18: dots on icons work without a restart of the phone, and so does double tap to sleep.
+24. [ ] During step 18, with an update waiting and the screen off: Hatch still updates itself.
 
 ---
 

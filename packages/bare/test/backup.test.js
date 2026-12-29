@@ -9,8 +9,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { newCode, readCode, keysOf, seal, open, cut } from '../src/backup/seal.js';
-import { backupToFolder, backupToFile, keep, readJson } from '../src/backup/backup.js';
-import { sets, look, prepare, finish, undo, forget, here } from '../src/backup/restore.js';
+import { backupToFolder, backupToFile, keep, readJson, writeJson, snapTime } from '../src/backup/backup.js';
+import Corestore from 'corestore';
+import { sets, look, prepare, finish, undo, forget, told, cancel, sweep, copies, here } from '../src/backup/restore.js';
 import { Folder, readFile } from '../src/backup/stores.js';
 import { belongs } from '../src/backup/sources.js';
 
@@ -187,7 +188,7 @@ test("each app's databases come back whole, and what this phone's apps had is se
   assert.deepEqual(fs.readFileSync(path.join(to.priv, 'stores/app-0/SQLite/app.db')), fs.readFileSync(path.join(p.priv, 'stores/app-0/SQLite/app.db')));
   assert.equal(fs.existsSync(path.join(to.priv, 'stores/app-0/SQLite/other.db')), false);
   assert.deepEqual(readJson(path.join(to.priv, 'stores/.moved.json')), { done: true });
-  assert.equal(fs.readFileSync(path.join(to.priv, 'hatch/before-restore/stores/app-0/SQLite/other.db'), 'utf8'), 'this phone');
+  assert.equal(fs.readFileSync(path.join(to.priv, 'hatch/before-restore', readJson(path.join(to.priv, 'hatch/restore.json')).id, 'stores/app-0/SQLite/other.db'), 'utf8'), 'this phone');
 });
 
 test('sealing: another name, another code or one changed byte opens nothing', () => {
@@ -203,7 +204,7 @@ test('a whole phone comes back on a new one, and nothing secret was in the backu
   const p = phone();
   const store = new Folder(temp('folder'));
   const r = await back(p, store);
-  assert.deepEqual(r.left, []);
+  assert.deepEqual([r.missing, r.older, r.apart], [[], [], []]);
   const [s] = await sets(store);
   assert.equal(s.phone, 'Pixel 9');
   const l = await look({ store, set: s.set, keys });
@@ -222,6 +223,7 @@ test('a whole phone comes back on a new one, and nothing secret was in the backu
   assert.deepEqual(readJson(path.join(to.priv, 'hatch/received.json'))['from-sam'], { name: 'From Sam', from: 'Sam', at: 5 });
   assert.ok(!readJson(path.join(to.priv, 'hatch/own-apps.json')).ids.includes('from-sam'));
   assert.deepEqual(readJson(path.join(to.priv, 'hatch/groups/made.json')), { note: 'milk' });
+  sweep(to);
   assert.ok(!fs.existsSync(path.join(to.hatch, '.restore')) && !fs.existsSync(path.join(to.priv, 'hatch/restoring')));
 });
 
@@ -373,10 +375,11 @@ test('no room: on the other side and on this phone', async () => {
 
 test('older ones: the last three and one a week, and no pack is left that nothing needs', async () => {
   const day = 86400000;
-  const name = (t) => `s-${new Date(t).toISOString().replace(/[-:]/g, '').slice(0, 15)}-aaaaaa`;
+  const name = (t) => `s-${String(Math.floor(t / day)).padStart(8, '0')}-${new Date(t).toISOString().replace(/[-:]/g, '').slice(0, 15)}-aaaaaa`;
   const now = Date.UTC(2026, 5, 30);
-  const kept = [...keep(Array.from({ length: 60 }, (_, i) => name(now - i * day)), now)].sort().reverse();
-  assert.deepEqual(kept, [0, 1, 2, 7, 14, 21].map((d) => name(now - d * day)));
+  const kept = [...keep(Array.from({ length: 60 }, (_, i) => name(now - i * day)))].sort().reverse();
+  // A Tuesday: today, two more, and the Sundays before.
+  assert.deepEqual(kept, [0, 1, 2, 9, 16, 23].map((d) => name(now - d * day)));
 
   const p = phone({ apps: 1 });
   const dir = temp('folder');
@@ -387,7 +390,7 @@ test('older ones: the last three and one a week, and no pack is left that nothin
     await back(p, store);
   }
   const names = fs.readdirSync(path.join(dir, SET));
-  assert.equal(names.filter((n) => n.startsWith('s-')).length, 3);
+  assert.ok(names.filter((n) => n.startsWith('s-')).length <= 4);
   const size = all(dir).reduce((n, f) => n + fs.statSync(f).size, 0);
   assert.ok(size < 5e6, `${size} bytes for three versions`);
   const to = empty();
@@ -502,11 +505,672 @@ test('a file is read as it was when it cannot be read whole, and a busy database
   };
   fs.appendFileSync(db, 'x');
   const r = await back(p, store).finally(() => (fs.closeSync = real));
-  assert.deepEqual(r.left, ['priv/SQLite/app.db']);
+  assert.deepEqual(r.older, ['priv/SQLite/app.db', 'priv/SQLite/app.db-wal']);
+  assert.deepEqual(r.missing, []);
   const to = empty();
   await restore(store, to);
   assert.equal(tree(to)['priv/SQLite/app.db'], good['priv/SQLite/app.db']);
   assert.equal(tree(to)['priv/SQLite/app.db-wal'], good['priv/SQLite/app.db-wal']);
+});
+
+const DAY = 86400000;
+const opens = (store, set, k) => look({ store, set, keys: k }).then((l) => l.name, (e) => e.code);
+
+test('another code never touches the folder of the one before', async () => {
+  const p = phone({ apps: 1 });
+  const dir = temp('folder');
+  const store = new Folder(dir);
+  await back(p, store);
+  const mine = fs.readdirSync(path.join(dir, SET)).sort();
+  const other = keysOf(newCode());
+  for (let i = 0; i < 6; i++) {
+    write(path.join(p.hatch, 'theme.json'), { seed: `#00000${i}` });
+    await back(p, store, { keys: other });
+  }
+  assert.deepEqual(fs.readdirSync(path.join(dir, SET)).sort(), mine);
+  assert.match(await opens(store, SET, keys), /^s-/);
+  const all = await sets(store);
+  assert.equal(all.length, 2);
+  assert.match(await opens(store, all.find((s) => s.set !== SET).set, other), /^s-/);
+  // Back to the first code (a restore taken back): its own folder goes on.
+  await back(p, store);
+  assert.equal((await sets(store)).length, 2);
+  assert.ok(fs.readdirSync(path.join(dir, SET)).length > mine.length);
+});
+
+test('a snapshot that does not open is not deleted for it, nor any pack while it is there', async () => {
+  const p = phone({ apps: 1 });
+  const dir = temp('folder');
+  const store = new Folder(dir);
+  const T = Date.UTC(2026, 5, 1);
+  const at = (d) => ({ now: () => T + d * DAY });
+  const names = (x) => fs.readdirSync(path.join(dir, SET)).filter((n) => n.startsWith(x)).sort();
+  const change = (i) => write(path.join(p.priv, 'photos-of-app/a.jpg'), crypto.randomBytes(500000 + i));
+  await back(p, store, at(0));
+  const [first] = names('s-');
+  const packs = names('p-');
+  fs.writeFileSync(path.join(dir, SET, first), 'broken');
+  for (let i = 1; i < 3; i++) {
+    change(i);
+    await back(p, store, at(i));
+  }
+  assert.ok(names('s-').includes(first));
+  for (const n of packs) assert.ok(names('p-').includes(n));
+  for (let i = 3; i < 60; i += 4) {
+    change(i);
+    await back(p, store, at(i));
+  }
+  assert.ok(!names('s-').includes(first), 'it went when it was old');
+  assert.ok(names('p-').length < 15, `${names('p-').length} packs`);
+  // about.json lost or damaged: the same folder, for something in it opens.
+  fs.writeFileSync(path.join(dir, SET, 'about.json'), '');
+  await back(p, store, at(61));
+  assert.equal(fs.readdirSync(dir).length, 1);
+  assert.match(await opens(store, SET, keys), /^s-/);
+});
+
+test('a folder that cannot be read fails, and an empty phone never pushes out a full one', async () => {
+  const p = phone({ apps: 1 });
+  const store = new Folder(temp('folder'));
+  const files = twoFiles();
+  await back(p, store);
+  const f = { ...p, dir: path.join(temp('state'), 'x') };
+  await toFile(f, files);
+  write(path.join(p.hatch, 'theme.json'), { seed: '#111111' });
+  await toFile(f, files);
+  const good = [0, 1].map((i) => fs.readFileSync(files.path(i)));
+  for (const d of [p.hatch, path.join(p.hatch, 'apps'), path.join(p.hatch, 'apps/app-0'), path.join(p.priv, 'SQLite')]) {
+    fs.chmodSync(d, 0);
+    await assert.rejects(back(p, store), { code: 'UNREADABLE' }, d);
+    await assert.rejects(toFile(f, files), { code: 'UNREADABLE' }, d);
+    fs.chmodSync(d, 0o755);
+  }
+  const apps = path.join(p.hatch, 'apps');
+  fs.renameSync(apps, `${apps}-away`);
+  await assert.rejects(back(p, store), { code: 'UNREADABLE' });
+  fs.mkdirSync(apps);
+  await assert.rejects(back(p, store), { code: 'EMPTY' });
+  await assert.rejects(toFile(f, files), { code: 'EMPTY' });
+  assert.deepEqual([0, 1].map((i) => fs.readFileSync(files.path(i))), good);
+  assert.ok((await look({ store, set: SET, keys })).apps.length > 1);
+});
+
+test('day after day: a version of each of the last weeks stays', async () => {
+  const p = phone({ apps: 1 });
+  const dir = temp('folder');
+  const store = new Folder(dir);
+  const T = Date.UTC(2026, 2, 4, 3, 10);
+  for (let i = 0; i < 45; i++) {
+    write(path.join(p.hatch, 'theme.json'), { seed: `#0000${10 + i}` });
+    await back(p, store, { now: () => T + i * DAY });
+    const ages = fs.readdirSync(path.join(dir, SET)).filter((n) => n.startsWith('s-')).map((n) => Math.round((T + i * DAY - snapTime(n)) / DAY)).sort((a, b) => a - b);
+    assert.ok(ages.length <= 8, `${ages}`);
+    if (i > 35) {
+      assert.deepEqual(ages.slice(0, 3), [0, 1, 2]);
+      for (let w = 1; w < 5; w++) assert.ok(ages.some((a) => a >= w * 7 - 6 && a <= w * 7 + 6), `day ${i}: ${ages}`);
+      assert.ok(ages.at(-1) >= 21 && ages.at(-1) < 42, `day ${i}: ${ages}`);
+    }
+  }
+});
+
+test('a private file that is written to while it is read is never kept torn', async () => {
+  const p = phone({ apps: 1 });
+  const N = 8 << 20;
+  const db = path.join(p.priv, 'SQLite/lone.db');
+  const version = (v) => {
+    const b = crypto.randomBytes(N);
+    b[0] = b[N - 1] = v;
+    return b;
+  };
+  write(db, version(1));
+  const plain = new Folder(temp('folder'));
+  // Written to in place while its first pieces are being saved: once, or every time.
+  const busy = (times) => Object.assign(Object.create(plain), {
+    async put(set, name, bytes) {
+      if (name.startsWith('p-') && times-- > 0) fs.writeFileSync(db, version(times + 10), { flag: 'r+' });
+      return plain.put(set, name, bytes);
+    },
+  });
+  const whole = async () => {
+    const to = empty();
+    await restore(plain, to);
+    const f = path.join(to.priv, 'SQLite/lone.db');
+    if (!fs.existsSync(f)) return null;
+    const b = fs.readFileSync(f);
+    assert.equal(b[0], b[N - 1]);
+    return b[0];
+  };
+  let r = await back(p, busy(Infinity));
+  assert.deepEqual(r.missing, ['priv/SQLite/lone.db']);
+  assert.equal(await whole(), null);
+  r = await back(p, busy(1));
+  assert.deepEqual([r.missing, r.older], [[], []]);
+  assert.equal(await whole(), 10);
+  fs.writeFileSync(db, version(3));
+  r = await back(p, busy(Infinity));
+  assert.deepEqual([r.missing, r.older], [[], ['priv/SQLite/lone.db']]);
+  assert.equal(await whole(), 10);
+});
+
+test('a log that appears next to a database while it is read is taken along', async () => {
+  const p = phone({ apps: 1 });
+  const db = path.join(p.priv, 'SQLite/new.db');
+  write(db, 'one');
+  const store = new Folder(temp('folder'));
+  const real = fs.openSync;
+  fs.openSync = (f, ...a) => {
+    if (f === db && !fs.existsSync(`${db}-wal`)) fs.writeFileSync(`${db}-wal`, 'log');
+    return real(f, ...a);
+  };
+  await back(p, store).finally(() => (fs.openSync = real));
+  const to = empty();
+  await restore(store, to);
+  assert.equal(fs.readFileSync(path.join(to.priv, 'SQLite/new.db-wal'), 'utf8'), 'log');
+});
+
+test('another place starts from nothing, and what does not open is not called a backup', async () => {
+  const p = phone({ apps: 1 });
+  // An app that keeps files does not always say how large one is.
+  const silent = () => Object.assign(twoFiles(), { size: async () => null });
+  const one = silent();
+  const two = silent();
+  for (const f of [two]) for (const i of [0, 1]) fs.writeFileSync(f.path(i), '');
+  await toFile(p, one);
+  assert.equal((await toFile(p, one)).unchanged, true);
+  assert.equal((await toFile(p, two)).unchanged, undefined);
+  const to = empty();
+  await restore(await fromFile(two, 0), to);
+  same(tree(p), tree(to));
+  // The last one is damaged where it is kept: it is made again, and the good one stays until then.
+  write(path.join(p.hatch, 'theme.json'), { seed: '#222222' });
+  await toFile(p, two);
+  const good = fs.readFileSync(two.path(0));
+  fs.writeFileSync(two.path(1), 'gone');
+  assert.equal((await toFile(p, two)).unchanged, undefined);
+  assert.deepEqual(fs.readFileSync(two.path(0)), good);
+  await fromFile(two, 1);
+  // The same in a folder: another place, or a list that changed there.
+  const a = new Folder(temp('folder'));
+  const dir = temp('folder');
+  const b = new Folder(dir);
+  await back(p, a, { place: 'a' });
+  assert.equal((await back(p, a, { place: 'a' })).unchanged, true);
+  assert.equal((await back(p, b, { place: 'b' })).unchanged, undefined);
+  const [snap] = fs.readdirSync(path.join(dir, SET)).filter((n) => n.startsWith('s-'));
+  const f = path.join(dir, SET, snap);
+  const bytes = fs.readFileSync(f);
+  bytes[40] ^= 1;
+  fs.writeFileSync(f, bytes);
+  assert.equal((await back(p, b, { place: 'b' })).unchanged, undefined);
+  assert.match(await opens(b, SET, keys), /^s-/);
+  // A folder that does not say how large its files are.
+  const quiet = Object.assign(Object.create(b), { list: async (s) => (await b.list(s)).map((o) => (s === undefined ? o : { ...o, size: -1 })) });
+  assert.equal((await back(p, quiet, { place: 'b' })).unchanged, true);
+  // A place that says yes and keeps something else.
+  const liar = Object.assign(Object.create(b), { put: (s, n, x) => b.put(s, n, n.startsWith('s-') ? Buffer.concat([x, x]) : x) });
+  write(path.join(p.hatch, 'theme.json'), { seed: '#333333' });
+  await assert.rejects(back(p, liar, { place: 'b' }), { code: 'NOT_WRITTEN' });
+});
+
+test('a second restore keeps how the phone was before the first', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 2 }), store);
+  const to = phone({ apps: 5 });
+  const before = tree(to);
+  await restore(store, to);
+  assert.ok(!readJson(path.join(to.priv, 'hatch/restore.json')).swept);
+  sweep(to);
+  assert.ok(readJson(path.join(to.priv, 'hatch/restore.json')).swept);
+  const between = tree(to);
+  write(path.join(to.priv, 'made-since/x.txt'), 'new');
+  // One that cannot be done leaves the first as it was, and it can still be taken back.
+  const real = fs.renameSync;
+  fs.renameSync = (a, b) => {
+    if (b.endsWith('/hatch/rules') && a.includes('restoring')) throw Object.assign(new Error('no'), { code: 'EACCES' });
+    return real(a, b);
+  };
+  const bad = await restore(store, to).finally(() => (fs.renameSync = real));
+  assert.equal(bad.step, 'done');
+  assert.ok(bad.failed);
+  told(to);
+  sweep(to);
+  assert.equal(readJson(path.join(to.priv, 'hatch/restore.json')).failed, undefined);
+  assert.deepEqual(tree(to), { ...between, 'priv/made-since/x.txt': tree(to)['priv/made-since/x.txt'] });
+  await restore(store, to);
+  sweep(to);
+  assert.ok(!fs.existsSync(path.join(to.priv, 'made-since')));
+  undo(to);
+  assert.equal(finish(to).step, 'undone');
+  assert.deepEqual(tree(to), before);
+  sweep(to);
+  // What was made since is not in place any more, but not deleted either before a week is over.
+  assert.ok(fs.readdirSync(path.join(to.priv, 'hatch/before-restore')).some((n) => fs.existsSync(path.join(to.priv, 'hatch/before-restore', n, 'made-since/x.txt'))));
+  assert.equal(forget(to), false);
+  assert.equal(forget(to, { now: Date.now() + 8 * 86400000 }), true);
+  assert.ok(!fs.existsSync(path.join(to.hatch, '.before-restore')) && !fs.existsSync(path.join(to.priv, 'hatch/before-restore')));
+});
+
+test('a restore that fails while it is prepared leaves the one before to be taken back', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 3 });
+  const before = tree(to);
+  await restore(store, to);
+  await assert.rejects(restore(store, to, { importData: async () => { throw new Error('no'); } }));
+  undo(to);
+  finish(to);
+  assert.deepEqual(tree(to), before);
+});
+
+/** Runs `fn` while `broken(op, path)` names the error that file operation gives. */
+function faulty(broken, fn) {
+  const real = {};
+  const ops = { renameSync: 2, mkdirSync: 1, rmdirSync: 1, openSync: 1, writeFileSync: 1 };
+  for (const [op, paths] of Object.entries(ops)) {
+    real[op] = fs[op];
+    fs[op] = (...a) => {
+      const code = broken(op, a.slice(0, paths).filter((x) => typeof x === 'string'), a);
+      if (code) throw Object.assign(new Error(`${code} ${op}`), { code });
+      return real[op](...a);
+    };
+  }
+  try {
+    return { r: fn() };
+  } catch (err) {
+    return { err };
+  } finally {
+    Object.assign(fs, real);
+  }
+}
+
+test('no access or a full disk, from any moment on: whole on one side, or it says so and goes on later', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const plan = (p) => readJson(path.join(p.priv, 'hatch/restore.json'));
+  const kinds = {
+    access: (to) => (op, paths) => paths.some((x) => x.startsWith(to.hatch)) && 'EACCES',
+    // Full: nothing new can be made. What only changes its name still can.
+    full: () => (op, paths, a) => ((op === 'mkdirSync' && !fs.existsSync(paths[0])) || op === 'writeFileSync' || (op === 'openSync' && a[1] === 'w')) && 'ENOSPC',
+    // The process is ended there.
+    dead: () => () => 'DEAD',
+  };
+  const copy = (from) => {
+    const root = temp('copy');
+    fs.cpSync(path.dirname(from.priv), root, { recursive: true, preserveTimestamps: true });
+    const at = (x) => path.join(root, path.relative(path.dirname(from.priv), x));
+    return { hatch: at(from.hatch), priv: at(from.priv) };
+  };
+  const ready = { in: phone({ apps: 1 }) };
+  const mine = tree(ready.in);
+  const l = await look({ store, set: SET, keys });
+  await prepare({ store, set: SET, keys, name: l.name, places: ready.in, importData });
+  ready.out = copy(ready.in);
+  finish(ready.out);
+  sweep(ready.out);
+  undo(ready.out);
+  const restored = tree(ready.out);
+  const seen = new Set();
+  for (const [kind, make] of Object.entries(kinds)) {
+    for (const way of ['in', 'out']) {
+      // Before anything moves one in six will do, after that every single one.
+      let step = 6;
+      for (let stop = 0, clean = false; !clean; stop += step) {
+        const to = copy(ready[way]);
+        const start = way === 'in' ? mine : restored;
+        let n = 0;
+        let hit = false;
+        const fault = make(to);
+        const { r, err } = faulty((...x) => {
+          const code = n++ >= stop && fault(...x);
+          hit ||= !!code;
+          return code;
+        }, () => finish(to));
+        clean = !hit;
+        const at = `${kind} ${way} ${stop}`;
+        const now = plan(to);
+        if (err) {
+          assert.equal(err.code, { access: 'NO_ACCESS', full: 'NO_ROOM', dead: 'STUCK' }[kind], at);
+          if (now.moving && step > 1) {
+            stop = Math.max(-1, stop - step);
+            step = 1;
+            continue;
+          }
+          if (!now.moving) assert.deepEqual(tree(to), start, at);
+          seen.add(`${kind} ${way} ${now.moving ? 'halfway' : 'untouched'}`);
+          assert.equal(finish(to).step, way === 'in' ? 'done' : 'undone', at);
+        } else seen.add(`${kind} ${way} ${r.step}`);
+        const end = plan(to);
+        if (end.step === 'done' && way === 'in') {
+          undo(to);
+          finish(to);
+        }
+        if (end.failed && way === 'out') {
+          assert.deepEqual(tree(to), start, at);
+          undo(to);
+          finish(to);
+        }
+        assert.deepEqual(tree(to), mine, at);
+        assert.ok(!fs.existsSync(path.join(to.priv, 'hatch/restore.room')), at);
+      }
+    }
+  }
+  for (const s of ['access in untouched', 'access in halfway', 'access out untouched', 'access out halfway', 'full in untouched', 'full out untouched', 'dead out halfway']) assert.ok(seen.has(s), `${s}: ${[...seen]}`);
+});
+
+test('one thing that cannot be put back: taking a restore back leaves the restore as it was, and says so', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 2 });
+  await restore(store, to);
+  const restored = tree(to);
+  undo(to);
+  const { r } = faulty((op, paths) => op === 'renameSync' && paths[1]?.endsWith('/sdcard/Hatch/apps') && paths[0].includes('.before-restore') && !paths[0].includes('/now-') && 'EIO', () => finish(to));
+  assert.equal(r.step, 'done');
+  assert.ok(r.failed && r.stays);
+  assert.deepEqual(tree(to), restored);
+  told(to);
+  assert.equal(readJson(path.join(to.priv, 'hatch/restore.json')).stays, undefined);
+  undo(to);
+  assert.equal(finish(to).step, 'undone');
+});
+
+test('a restore, or taking one back, that cannot be done now can be let go', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 2 });
+  const mine = tree(to);
+  const full = { free: () => { throw Object.assign(new Error('full'), { code: 'NO_ROOM' }); } };
+  const l = await look({ store, set: SET, keys });
+  const pre = () => prepare({ store, set: SET, keys, name: l.name, places: to, importData });
+  const file = path.join(to.priv, 'hatch/restore.json');
+  await pre();
+  assert.throws(() => finish(to, full), { code: 'NO_ROOM' });
+  assert.equal(cancel(to), true);
+  assert.equal(readJson(file).step, 'kept');
+  assert.ok(!fs.existsSync(path.join(to.hatch, '.restore')));
+  assert.deepEqual(tree(to), mine);
+  await pre();
+  finish(to);
+  undo(to);
+  assert.throws(() => finish(to, full), { code: 'NO_ROOM' });
+  assert.equal(cancel(to), true);
+  assert.equal(readJson(file).step, 'done');
+  await pre();
+  assert.equal(cancel(to), true);
+  assert.equal(readJson(file).step, 'done');
+  undo(to);
+  finish(to);
+  assert.deepEqual(tree(to), mine);
+  writeJson(file, { step: 'in', moving: true, moves: [], id: 'x' });
+  assert.equal(cancel(to), false);
+});
+
+test('what was kept or fetched is deleted by something else: nothing moves, and it is told by name', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const l = await look({ store, set: SET, keys });
+  const gone = (to, f) => fs.rmSync(path.join(to.hatch, f), { recursive: true });
+  const kept = (to) => `.before-restore/${readJson(path.join(to.priv, 'hatch/restore.json')).id}`;
+  for (const [what, names] of [[(to) => '.before-restore', ['apps/app-1', 'theme.json']], [(to) => `${kept(to)}/apps/app-1`, ['apps/app-1']], [(to) => `${kept(to)}/apps/app-1/index.tsx`, ['apps/app-1']], [(to) => `${kept(to)}/theme.json`, ['theme.json']]]) {
+    const to = phone({ apps: 2 });
+    await restore(store, to);
+    const restored = tree(to);
+    gone(to, what(to));
+    undo(to);
+    const r = finish(to);
+    assert.ok(r.step === 'done' && r.failed && r.stays && !r.moving);
+    for (const n of names) assert.ok(r.lost.includes(n), `${n} in ${r.lost}`);
+    assert.deepEqual(tree(to), restored);
+    told(to);
+    assert.equal(readJson(path.join(to.priv, 'hatch/restore.json')).lost, undefined);
+  }
+  for (const f of ['.restore', '.restore/apps/app-0', '.restore/apps/app-0/index.tsx']) {
+    const to = phone({ apps: 2 });
+    const mine = tree(to);
+    await prepare({ store, set: SET, keys, name: l.name, places: to, importData });
+    gone(to, f);
+    const r = finish(to);
+    assert.equal(r.step, 'failed');
+    assert.ok(r.lost.includes('apps/app-0'));
+    assert.deepEqual(tree(to), mine);
+  }
+});
+
+test('nothing is deleted while an app is missing that should be there; one the person removed does not count', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 2 }), store);
+  const to = phone({ apps: 4 });
+  await restore(store, to);
+  const kept = path.join(to.hatch, '.before-restore', readJson(path.join(to.priv, 'hatch/restore.json')).id, 'apps/app-3/app.json');
+  const later = { now: Date.now() + 8 * 86400000 };
+  fs.renameSync(path.join(to.hatch, 'apps'), path.join(to.hatch, 'elsewhere'));
+  assert.equal(sweep(to), false);
+  assert.equal(forget(to, later), false);
+  assert.throws(() => forget(to, { all: true }), { code: 'FEWER' });
+  assert.ok(copies(to).only.some((a) => a.id === 'app-3' && a.name === 'App 3'));
+  assert.ok(fs.existsSync(kept));
+  fs.renameSync(path.join(to.hatch, 'elsewhere'), path.join(to.hatch, 'apps'));
+  fs.renameSync(path.join(to.hatch, 'apps/app-1'), path.join(to.hatch, 'app-1'));
+  assert.equal(forget(to, later), false);
+  assert.ok(fs.existsSync(kept));
+  fs.renameSync(path.join(to.hatch, 'app-1'), path.join(to.hatch, 'removed/app-1'));
+  assert.equal(forget(to, later), true);
+  assert.ok(!fs.existsSync(kept));
+});
+
+test('each copy has a week of its own; the person can delete all of them, also while an app is missing', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 2 });
+  const file = path.join(to.priv, 'hatch/restore.json');
+  const DAY = 86400000;
+  await restore(store, to);
+  undo(to);
+  finish(to);
+  await restore(store, to);
+  sweep(to);
+  const p = readJson(file);
+  assert.equal(p.copies.length, 3);
+  assert.equal(p.size, copies(to).size);
+  assert.ok(p.size > 0);
+  writeJson(file, { ...p, copies: p.copies.map((c, i) => ({ ...c, at: Date.now() - [9, 8, 1][i] * DAY })) });
+  assert.equal(forget(to), true);
+  const q = readJson(file);
+  assert.deepEqual([q.step, q.copies.map((c) => c.id)], ['done', [p.id]]);
+  assert.ok(q.size < p.size);
+  assert.equal(forget(to), false);
+  fs.rmSync(path.join(to.hatch, 'apps'), { recursive: true });
+  assert.equal(forget(to, { now: Date.now() + 8 * DAY }), false);
+  const { only } = copies(to);
+  assert.ok(only.length > 0);
+  assert.throws(() => forget(to, { all: true, known: only.slice(1).map((a) => a.id) }), { code: 'FEWER' });
+  assert.equal(forget(to, { all: true, known: only.map((a) => a.id) }), true);
+  assert.ok(!fs.existsSync(path.join(to.hatch, '.before-restore')) && !fs.existsSync(file));
+});
+
+test('what is made while a restore waits is kept with the rest, and comes back', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 2 });
+  fs.rmSync(path.join(to.priv, 'photos-of-app'), { recursive: true });
+  const l = await look({ store, set: SET, keys });
+  await prepare({ store, set: SET, keys, name: l.name, places: to, importData });
+  write(path.join(to.priv, 'photos-of-app/a.jpg'), 'mine'); // a name the backup has
+  write(path.join(to.priv, 'since/x.txt'), 'mine too'); // and one it has not
+  const mine = tree(to);
+  finish(to);
+  sweep(to);
+  undo(to);
+  assert.equal(finish(to).step, 'undone');
+  assert.deepEqual(tree(to), mine);
+});
+
+test('a plan is on the disk before it has its name', () => {
+  const real = { fsyncSync: fs.fsyncSync, renameSync: fs.renameSync };
+  const did = [];
+  fs.fsyncSync = (fd) => (did.push(fs.fstatSync(fd).isDirectory() ? 'sync folder' : 'sync file'), real.fsyncSync(fd));
+  fs.renameSync = (...a) => (did.push('rename'), real.renameSync(...a));
+  const f = path.join(temp('plan'), 'restore.json');
+  try {
+    writeJson(f, { a: 1 });
+  } finally {
+    Object.assign(fs, real);
+  }
+  assert.deepEqual(did, ['sync file', 'rename', 'sync folder']);
+  assert.deepEqual(readJson(f), { a: 1 });
+});
+
+test('a clock that was a year ahead: the backup made last is still the newest', async () => {
+  const T = Date.UTC(2026, 5, 1);
+  const p = phone({ apps: 1 });
+  const store = new Folder(temp('folder'));
+  const files = twoFiles();
+  const f = { ...p, dir: path.join(temp('state'), 'x') };
+  for (const d of [365, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    write(path.join(p.hatch, 'theme.json'), { seed: `#0000${10 + d}` });
+    await back(p, store, { now: () => T + d * DAY });
+    if (d === 365 || d < 3) await backupToFile({ files, keys, places: f, dir: f.dir, exportData: f.exportData, phone: 'x', now: () => T + d * DAY });
+  }
+  const l = await look({ store, set: SET, keys });
+  assert.equal(l.at, T + 12 * DAY);
+  assert.equal(l.older, false);
+  assert.equal((await sets(store))[0].at, T + 12 * DAY);
+  const to = empty();
+  await restore(store, to);
+  same(tree(p), tree(to));
+  // What this phone remembers is lost: of the two files the older one is written over, not the one with the earlier date.
+  fs.rmSync(f.dir, { recursive: true });
+  const newest = fs.readFileSync(files.path(0));
+  await backupToFile({ files, keys, places: f, dir: f.dir, exportData: f.exportData, phone: 'x', now: () => T + 3 * DAY });
+  assert.deepEqual(fs.readFileSync(files.path(0)), newest);
+});
+
+test('two files: read in full once a week, and what was written before a stop only has to be read', async () => {
+  const p = phone({ apps: 1 });
+  write(path.join(p.priv, 'photos-of-app/b.jpg'), crypto.randomBytes(3e6));
+  const files = twoFiles();
+  const plain = files.read;
+  let bytes = 0;
+  files.read = async function* (i) {
+    for await (const b of plain(i)) {
+      bytes += b.length;
+      yield b;
+    }
+  };
+  let t = Date.now();
+  const night = async (days = 1) => {
+    t += days * DAY;
+    bytes = 0;
+    return backupToFile({ files, keys, places: p, dir: p.dir, exportData: p.exportData, phone: 'x', now: () => t });
+  };
+  const first = await night();
+  assert.equal(first.checked, t);
+  const size = await files.size(0);
+  const since = t;
+  for (let i = 0; i < 6; i++) {
+    const r = await night();
+    assert.deepEqual([r.unchanged, r.checked, bytes], [true, since, 0]);
+  }
+  let r = await night();
+  assert.deepEqual([r.unchanged, r.checked, bytes], [true, t, size]);
+  // Changed: only what was written is read back.
+  write(path.join(p.hatch, 'theme.json'), { seed: '#010203' });
+  await night();
+  assert.equal(bytes, await files.size(1));
+  // Of the wrong size: read in full, and found out.
+  fs.appendFileSync(files.path(1), 'x');
+  fs.truncateSync(files.path(1), 5000);
+  r = await night();
+  assert.equal(r.unchanged, undefined);
+  // Stopped while it is read back: the next run reads it and writes nothing.
+  write(path.join(p.hatch, 'theme.json'), { seed: '#040506' });
+  const good = files.read;
+  files.read = async function* () {
+    throw Object.assign(new Error('stopped'), { code: 'NO_PLACE' });
+  };
+  await assert.rejects(night());
+  files.read = good;
+  files.begin = async () => assert.fail('writes again');
+  r = await night();
+  assert.deepEqual([r.unchanged, r.checked], [true, t]);
+});
+
+test('while the shared storage is not there yet, nothing is carried out', async () => {
+  const store = new Folder(temp('folder'));
+  await back(phone({ apps: 1 }), store);
+  const to = phone({ apps: 2 });
+  const file = path.join(to.priv, 'hatch/restore.json');
+  const l = await look({ store, set: SET, keys });
+  await prepare({ store, set: SET, keys, name: l.name, places: to, importData });
+  const plan = readJson(file);
+  fs.renameSync(to.hatch, `${to.hatch}-later`);
+  assert.throws(() => finish(to), { code: 'NO_ACCESS' });
+  assert.deepEqual(readJson(file), plan);
+  fs.renameSync(`${to.hatch}-later`, to.hatch);
+  assert.equal(finish(to).step, 'done');
+});
+
+test('taking a restore back only renames, and goes on after being stopped anywhere', async () => {
+  const p = phone({ apps: 1 });
+  const store = new Folder(temp('folder'));
+  await back(p, store);
+  const real = { rename: fs.renameSync, rm: fs.rmSync };
+  for (let stop = 1, finished = false; !finished; stop++) {
+    const to = phone({ apps: 2 });
+    const before = tree(to);
+    await restore(store, to);
+    undo(to);
+    let n = 0;
+    fs.rmSync = () => {
+      throw new Error('deletes at the start');
+    };
+    fs.renameSync = (...a) => {
+      if (n >= stop) throw Object.assign(new Error('dead'), { code: 'DEAD' });
+      n++;
+      return real.rename(...a);
+    };
+    try {
+      finish(to);
+      finished = true;
+    } catch (err) {
+      assert.equal(err.code, 'STUCK');
+    }
+    fs.renameSync = real.rename;
+    if (!finished) {
+      const plan = readJson(path.join(to.priv, 'hatch/restore.json'));
+      assert.equal(plan.step, 'out');
+      assert.equal(sweep(to), false);
+      assert.equal(finish(to).step, 'undone', `stopped after ${stop}`);
+    }
+    fs.rmSync = real.rm;
+    assert.deepEqual(tree(to), before);
+  }
+});
+
+test("a worker's own store never travels, in or out", async () => {
+  const p = phone({ apps: 2 });
+  const at = path.join(p.priv, 'hatch/workers/app-0');
+  const cores = new Corestore(path.join(at, 'deep/cores'));
+  await cores.ready();
+  await cores.get({ name: 'log' }).append('x');
+  write(path.join(at, 'key.json'), { secret: 'SECRET' });
+  write(path.join(p.priv, 'hatch/workers/app-1/film.mp4'), 'film');
+  const store = new Folder(temp('folder'));
+  const r = await back(p, store);
+  await cores.close();
+  assert.deepEqual(r.apart, ['App 0']);
+  const { name } = await look({ store, set: SET, keys });
+  const file = path.join(store.dir, SET, name);
+  const snap = JSON.parse(open(keys, name, fs.readFileSync(file)));
+  const workers = () => snap.files.filter((f) => f.rel.startsWith('hatch/workers/')).map((f) => f.rel);
+  assert.deepEqual(workers(), ['hatch/workers/app-1/film.mp4', 'hatch/workers/app-1/state.bin']);
+  // Put in by hand, it still does not come back.
+  const any = snap.files[0];
+  for (const rel of ['hatch/workers/app-0/cores/CORESTORE', 'hatch/workers/app-0/key.json']) snap.files.push({ ...any, place: 'priv', rel });
+  fs.writeFileSync(file, seal(keys, name, Buffer.from(JSON.stringify(snap))));
+  const to = empty();
+  await restore(store, to);
+  assert.deepEqual(fs.readdirSync(path.join(to.priv, 'hatch/workers')), ['app-1']);
 });
 
 /** Two files, as Drive gives them. */

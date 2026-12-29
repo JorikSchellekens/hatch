@@ -17,8 +17,8 @@ class HatchEnginePackage : Package {
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         if (Application.getProcessName() != application.packageName) return
-        Backup.finishRestore(application) // before anything opens a file it moves; whichever package starts first
-        Rules.init(application)
+        // Before anything opens a file it moves; whichever package starts first.
+        if (Backup.finishRestore(application)) Rules.init(application)
         // Self-update (SPEC 10): note a new version, schedule the check, watch for screen off.
         SelfUpdate.init(application)
       }
