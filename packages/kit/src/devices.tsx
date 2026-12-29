@@ -13,7 +13,7 @@ import { devices, onEngineEvent, type Device } from './records';
 
 const T = {
   title: 'Your devices', // PLACEHOLDER
-  body: 'Your apps keep their data on all of them, and nowhere else.', // PLACEHOLDER
+  body: 'Your apps keep the same data on all of them.', // PLACEHOLDER
   thisOne: 'This phone', // PLACEHOLDER
   online: 'Here now', // PLACEHOLDER
   add: 'Add a device', // PLACEHOLDER

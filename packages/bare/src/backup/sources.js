@@ -9,9 +9,11 @@
 //
 // Never in a backup: Claude's sign-in and sessions, the engine and its token, saved
 // passwords and keys (SecureStore), the answers to "may this app", notifications,
-// and the data engine's own store (two phones with one identity would break groups).
+// and the data engine's own store (two phones with one identity would break groups),
+// nor what an app's worker keeps when it has such a store of its own (ownStores).
 import fs from 'fs';
 import path from 'path';
+import { BackupError } from './seal.js';
 
 /**
  * Hatch's own names in the private files folder (PrivateFiles.kt IN_FILES; gates.test.ts compares them). Every other
@@ -20,7 +22,7 @@ import path from 'path';
  */
 export const HATCH_NAMES = ['hatch', 'hatchd-token', 'hatchd-token.tmp', 'nightly.json', 'engine', 'home', 'update'];
 /** Also not worth taking: caches and leftovers libraries put there. */
-export const NOT_APPS = ['profileInstalled', 'ProfileInstaller', '.expo-internal', 'ReactNativeDevBundle.js', 'BridgeReactNativeDevBundle.js'];
+export const NOT_APPS = ['profileInstalled', 'ProfileInstaller', '.expo-internal', 'ReactNativeDevBundle.js', 'BridgeReactNativeDevBundle.js', '.hatch-try'];
 
 /** /sdcard/Hatch, by first name. Shared storage does not tell upper from lower case: neither does this. */
 export const HATCH_TOP = ['apps', 'removed', 'theme.json', '.theme-history.json', 'engine.json', 'improve.json'];
@@ -72,7 +74,9 @@ export const HISTORY = 'apps/.git';
 
 /**
  * Every file of one place (or of one folder in it), in name order.
- * Links are left out: what they point to is not the phone's to give.
+ * Links are left out: what they point to is not the phone's to give. A folder that
+ * cannot be read is an error, never an empty folder: a backup without it would push
+ * out the good ones. Only something deleted since its folder was read may be missing.
  */
 export function walk(place, root, from = '') {
   const out = [];
@@ -80,8 +84,9 @@ export function walk(place, root, from = '') {
     let names;
     try {
       names = fs.readdirSync(dir).sort();
-    } catch {
-      return;
+    } catch (err) {
+      if (err?.code === 'ENOENT' && rel) return;
+      throw new BackupError('UNREADABLE', `${place}/${rel}: ${err?.message}`);
     }
     for (const n of names) {
       const r = rel ? `${rel}/${n}` : n;
@@ -89,8 +94,9 @@ export function walk(place, root, from = '') {
       let st;
       try {
         st = fs.lstatSync(p);
-      } catch {
-        continue; // gone since the folder was read
+      } catch (err) {
+        if (err?.code === 'ENOENT') continue; // gone since the folder was read
+        throw new BackupError('UNREADABLE', `${place}/${r}: ${err?.message}`);
       }
       if (st.isDirectory()) {
         if (enter(place, r)) into(p, r);
@@ -101,12 +107,31 @@ export function walk(place, root, from = '') {
   return out;
 }
 
+/**
+ * Apps whose worker has a store of its own (a Corestore: append-only logs under keys
+ * of this phone). Copied while it runs it is torn, and the same keys alive on two phones
+ * would write two versions of one log. Nothing in that worker's folder travels: a file
+ * beside the store may hold its keys. The app starts a new one on the other phone.
+ */
+export function ownStores(files) {
+  const out = new Set();
+  for (const f of files) {
+    const m = f.place === 'priv' && /^hatch\/workers\/([^/]+)\/(?:.*\/)?(?:CORESTORE|primary-key|oplog|MANIFEST-\d+)$/.exec(f.rel);
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+export const inOwnStore = (stores, f) => f.place === 'priv' && f.rel.startsWith('hatch/workers/') && stores.has(f.rel.split('/')[2]);
+
+/** The files next to a database that hold part of it. */
+export const SIDECARS = ['-wal', '-journal'];
+export const groupOf = (f) => `${f.place}/${f.place === 'priv' ? f.rel.replace(/-(wal|journal)$/, '') : f.rel}`;
+
 /** A database is only whole together with its log: which files must be read as one. */
 export function groups(files) {
   const out = new Map();
   for (const f of files) {
-    const base = f.place === 'priv' ? f.rel.replace(/-(wal|journal)$/, '') : f.rel;
-    const k = `${f.place}/${base}`;
+    const k = groupOf(f);
     if (!out.has(k)) out.set(k, []);
     out.get(k).push(f);
   }

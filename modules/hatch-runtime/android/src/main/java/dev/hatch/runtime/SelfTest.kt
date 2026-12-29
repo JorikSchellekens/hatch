@@ -19,6 +19,7 @@ import android.util.TypedValue
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
+import com.facebook.react.ReactActivity
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.common.LifecycleState
@@ -47,7 +48,7 @@ import java.io.FileOutputStream
  * Not verified on a device yet (2026-12-06): that the shared host renders into
  * a Presentation while no activity is resumed, and that JS timers run then.
  * If the host is not resumed this resumes it for the test (onHostResume(null))
- * and pauses it again afterwards when no mini-app is on screen.
+ * and pauses it again afterwards when no screen it draws is in front.
  *
  * Theme: the Presentation gets the mini-app window's theme (Theme.Hatch.MiniApp,
  * an AppCompat theme), the same as MiniAppActivity. Fabric creates every view of
@@ -324,7 +325,9 @@ object SelfTest {
     }
     try { r.reader?.close() } catch (_: Throwable) {}
     r.thread?.quitSafely()
-    if (r.resumedByUs && MiniAppActivity.running.values.none { it.get() != null }) {
+    // Pause again, unless the person came back to a screen of this same React part meanwhile: that
+    // would freeze what they look at. Home and received apps have a part of their own.
+    if (r.resumedByUs && (Foreground.current() as? ReactActivity)?.reactActivityDelegate?.reactHost !== r.host) {
       try { r.host?.onHostPause() } catch (_: Throwable) {}
     }
     running = null

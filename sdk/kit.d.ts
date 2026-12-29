@@ -163,6 +163,7 @@ declare module '@hatch/kit' {
 
   /** `value` 0..1 for a bar; omit it for a spinner. */
   export function Progress(props: { value?: number } & Layout): React.JSX.Element;
+  /** Works inside react-native's Modal too, in front of it, and so does Toast. */
   export function Dialog(props: {
     visible: boolean;
     title: string;
@@ -330,8 +331,8 @@ declare module '@hatch/kit' {
   export function DevicesSection(): React.JSX.Element;
   /** Home settings: backup and restore (Hatch's own screens only). */
   export function BackupSection(): React.JSX.Element | null;
-  /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. */
-  export function RestoreButton(props: { title?: string }): React.JSX.Element | null;
+  /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. `first`: the first screen. */
+  export function RestoreButton(props: { title?: string; first?: boolean }): React.JSX.Element | null;
   export function toBase64(u: Uint8Array): string;
   export function fromBase64(s: string): Uint8Array;
 

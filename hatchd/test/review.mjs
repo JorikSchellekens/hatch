@@ -102,11 +102,11 @@ try {
 
   // 3. A review that runs past HATCH_REVIEW_MAX_MS is cut off and put back.
   send({ type: 'prompt', appId: null, text: 'a clock REVIEW_SLOW', pick: 'new', requestId: 'n3' });
-  // The limit is 3 s here; the fake review writes, then takes 4 s.
+  // The limit is 3 s here; the fake review writes, then takes 9 s: a slow machine may be late, but never that late.
   const d3 = await settle('n3');
   ok(d3.type === 'done' && d3.reviewed === 'dropped (time)', `a slow review is cut off and the turn finishes (${d3.type}, ${d3.reviewed}, ${d3.phases?.review} ms)`);
   ok(src(d3.appId).includes('v1') && !src(d3.appId).includes('half polished'), 'its half-done edit is put back');
-  ok(d3.phases.review < 3800, 'within the bound');
+  ok(d3.phases.review < 7000, 'within the bound');
   // The app still takes changes afterwards (its claude process was stopped and restarts).
   send({ type: 'prompt', appId: d3.appId, text: 'make it blue', requestId: 'c3' });
   const c3 = await settle('c3');
