@@ -20,5 +20,5 @@ jobs:
         run: |
           for k in old new; do
             g=$(echo "$L" | base64 -d | jq -r ".$k.group"); a=$(echo "$L" | base64 -d | jq -r ".$k.app")
-            timeout 420 bun me/net.mjs $k $k "$g" "$a" 5 || true
+            timeout 420 node me/net.mjs $k $k "$g" "$a" 5 || true
           done
