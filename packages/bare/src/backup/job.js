@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { BackupError, newCode, readCode, keysOf } from './seal.js';
 import { backupToFolder, backupToFile } from './backup.js';
-import { sets, look, prepare, finish, undo, forget, here } from './restore.js';
+import { sets, look, prepare, finish, undo, forget, told, cancel, sweep, copies, here } from './restore.js';
 import { Folder, Picked, readFile } from './stores.js';
 
 /** @param {(op:string, fields?:object, bytes?:Uint8Array)=>Promise<any>} ask */
@@ -34,14 +34,19 @@ export function job({ places: { hatch, priv }, ask, tell = () => {}, importData 
     newCode,
     readCode,
     here: () => here(places),
-    finish: () => finish(places),
+    finish: () => finish(places, { tell, log: (line) => console.error(`restore, ${line}`) }),
     undo: () => undo(places),
-    forget: (all) => forget(places, { all }),
+    copies: () => copies(places),
+    /** With the ids of the apps the person was told about: all of it. Without: what is old enough. */
+    forget: (known) => (known ? forget(places, { all: true, known }) : forget(places)),
+    told: () => told(places),
+    cancel: () => cancel(places),
+    sweep: () => sweep(places),
 
-    async backup({ kind, set, code, phone, version }) {
+    async backup({ kind, set, place, code, phone, version }) {
       forget(places);
-      const o = { keys: keysOf(code), places, dir, phone, version, tell, exportData: (have) => ask('export', { dir: places.data, have }) };
-      return kind === 'file' ? backupToFile({ ...o, files }) : backupToFolder({ ...o, set, store: picked });
+      const o = { keys: keysOf(code), set, place, places, dir, phone, version, tell, exportData: (have) => ask('export', { dir: places.data, have }) };
+      return kind === 'file' ? backupToFile({ ...o, files }) : backupToFolder({ ...o, store: picked });
     },
 
     /** The picked file, checked from end to end and kept on the phone until it is put back or let go. */

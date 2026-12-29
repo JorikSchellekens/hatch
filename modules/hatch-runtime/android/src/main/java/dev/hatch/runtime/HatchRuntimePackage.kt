@@ -26,8 +26,8 @@ class HatchRuntimePackage : Package {
         AppStores.init(application)
         // Only Hatch's own process has a UI. The engine (":engine") and the app copier
         // (":apkcopy") need their memory: no share seeding and no spare React instance there.
-        if (Application.getProcessName() != application.packageName) return
-        Backup.finishRestore(application) // before anything opens a file it moves
+        if (Application.getProcessName() != application.packageName) return Backup.lookOnly(application)
+        if (!Backup.mayOpen(application)) return // before anything opens a file a restore moves
         Foreground.init(application)
         AppStores.moveInBackground()
         SharedApps.startSeeding(application)

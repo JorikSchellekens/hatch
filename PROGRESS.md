@@ -27,7 +27,22 @@
   carry): 6122 files, 61.7 MB under Node: first backup 2.6 s, one changed line 109 ms and 289 KB, restore 2.1 s. The
   process under Bare: 265 MB at most, and it ends with the job. The Bare bundle grew by 77 KB. The Kotlin was only
   type-checked, nothing ran on a phone: TESTING.md "Backup and restore". `<RestoreButton />` from the kit is all a first
-  run screen needs. Google's settings backup now only runs when it is encrypted with the screen lock.
+  run screen needs. After a review: a folder per code, weekly versions that last, no torn private files, no success
+  without opening the backup again, nothing deleted at the start, the first "before" is kept, workers' own stores stay out,
+  and the screen says what a backup is without. After a second one: a restore never ends Hatch at the start or locks
+  anyone out (RestoreStart, RestoreActivity), order by count and not by clock, two files are read in full once a week. Google's settings backup now only runs when it is encrypted with the screen lock.
+  2026-12-29: a restore, and going back, first checks that what it puts in place is still there and whole, and names what
+  is not; nothing moved aside is deleted before 7 days or while an app is missing. Each copy has its own 7 days;
+  Home settings shows what the copies take and can delete them. A property test plays random sequences
+  of all of it (packages/bare/test/restore.random.test.js, seed printed; RESTORE_RUNS for more).
+  The emulator (coordinator) brought back a wiped phone in full, and showed that finishing a restore does not belong in
+  the start of Hatch's process: after a stop halfway Android ended that start. Now the start only looks at one small
+  file and RestoreActivity does the work in its own process, shows it, goes on where it was stopped (counting included)
+  and opens Hatch. On the Mac, packed Bare process (load 20 to 30): 7 apps, start 160 to 195 ms, counting 3 to 4 ms, trying the
+  folders 5 ms, moving 13 to 27 ms; 20,000 files, start 170 to 270 ms, counting 100 to 130 ms, moving 12 to 23 ms. So for a small
+  phone the time was starting Bare. A dialog or toast inside a Modal is now drawn in the Modal's window for Hatch's
+  screens and all apps (kit modal.tsx, runtime/modals.ts). Home settings always says what a restore replaces. This
+  part of the Kotlin has not run on a phone yet.
 - 2026-12-28: The first minute (branch feat/first-minute; SPEC 5). The tour is gone: say what you want, allow the folder,
   sign in, and it is being made on your own home. 12 screens, 489 words and at least 12 taps on Hatch's buttons before
   (6 with Skip) are 3 screens, 131 words and 3 taps with an idea (words counted in the stage, taps from the code; Android's
