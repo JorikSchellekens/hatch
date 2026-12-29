@@ -11,13 +11,14 @@ import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import Animated, { useAnimatedProps, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Press, Screen, Text, ThemeProvider, useData, useHaptics, useList, useTheme, useTotals } from '@hatch/kit';
 import hatch, { type Actions, type DataRecord } from 'hatch';
+import knobs from './knobs.json';
 
 type Glass = { ml: number };
 
 /** The app's own colour: the same hex as app.json `color`, the only hex in the app. */
 const COLOR = '#2B8CB5';
-/** A sensible goal before anyone sets one: 8 glasses of 250 ml. */
-const GOAL = 8;
+/** Glasses of 250 ml a day; "set the goal to 10" changes it (knobs.json). */
+const GOAL = knobs.goal.value;
 const DAY = 86400000;
 
 const line = (n: number) => `${n} ${n === 1 ? 'glass' : 'glasses'} today`;
@@ -77,7 +78,7 @@ function Today() {
           </Text>
         </View>
         <Text color="onSurfaceVariant">
-          {!today.ready ? ' ' : n === 0 ? 'Tap the glass after each one.' : left > 0 ? `${left} to go, ${left * 250} ml.` : n === GOAL ? 'All eight. Nicely done.' : `${n - GOAL} past your goal.`}
+          {!today.ready ? ' ' : n === 0 ? 'Tap the glass after each one.' : left > 0 ? `${left} to go, ${left * 250} ml.` : n === GOAL ? 'That is your goal. Nicely done.' : `${n - GOAL} past your goal.`}
         </Text>
       </View>
 

@@ -12,6 +12,7 @@ const HATCH = new Set([
   'put', 'update', 'del', 'write', 'get', 'records', 'totals', 'catalog', 'filePut', 'fileGet',
   'info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
   'devices', 'deviceInvite', 'joinDevice', 'removeDevice',
+  'exportData', 'waitingGroups', 'startGroupAgain',
   'setMe', 'suspend', 'resume', 'catchUp', 'importReport',
   'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
 ]);
@@ -34,6 +35,7 @@ function opened(engine, m, a) {
 const QUIET = new Set([
   'get', 'records', 'totals', 'catalog', 'info', 'list', 'peek', 'appInfo', 'devices', 'setMe', 'bind', 'importReport', 'suspend', 'resume', 'catchUp',
   'shareList', 'sharePeek', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'exportData', 'waitingGroups', 'startGroupAgain',
 ]);
 /** Writes: the network wakes for a while after one, when someone else is in the scope. */
 const WRITES = new Set(['put', 'update', 'del', 'write', 'filePut', 'rename', 'setApp']);

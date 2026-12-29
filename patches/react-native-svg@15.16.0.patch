@@ -1,0 +1,37 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 4fe912c16e63d90433616ad424551c27d3a687ea..86262f42519c4a87a17840278e8362208d297a0d 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -137,6 +137,7 @@ repositories {
+ 
+ dependencies {
+     implementation 'com.facebook.react:react-native:+'
++    implementation project(':expo-modules-core') // Hatch patch: AppGuard
+     implementation("com.facebook.fresco:fresco:${FRESCO_VERSION}") {
+         exclude group: 'com.facebook.soloader'
+     }
+diff --git a/android/src/main/java/com/horcrux/svg/ImageView.java b/android/src/main/java/com/horcrux/svg/ImageView.java
+index d3abd8574d88d752d897c82e034792de9ec2219e..89e3f7dc3248b787dc2318b7982bf518880bdeae 100644
+--- a/android/src/main/java/com/horcrux/svg/ImageView.java
++++ b/android/src/main/java/com/horcrux/svg/ImageView.java
+@@ -92,6 +92,11 @@ class ImageView extends RenderableView {
+         mImageWidth = 0;
+         mImageHeight = 0;
+       }
++      // Hatch patch: only files this app may read.
++      if (expo.modules.kotlin.services.AppGuard.refuses(mContext, uriString)) {
++        uriString = null;
++        return;
++      }
+       Uri mUri = Uri.parse(uriString);
+       if (mUri.getScheme() == null) {
+         ResourceDrawableIdHelper.getInstance().getResourceDrawableUri(mContext, uriString);
+@@ -111,7 +116,7 @@ class ImageView extends RenderableView {
+ 
+   @Override
+   void draw(final Canvas canvas, final Paint paint, final float opacity) {
+-    if (!mLoading.get()) {
++    if (uriString != null && !mLoading.get()) {
+       ImagePipeline imagePipeline = Fresco.getImagePipeline();
+       ImageSource imageSource = new ImageSource(mContext, uriString);
+       ImageRequest request = ImageRequest.fromUri(imageSource.getUri());

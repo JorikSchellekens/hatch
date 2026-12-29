@@ -33,6 +33,10 @@ export const S = {
   expiredBody: 'Its time was up. Bring it back from Recently removed.', // notify.expired.body
   removed: (names) => `Removed ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}`, // bar.done.removed
   couldntRemove: (name) => `Couldn't remove ${name}`, // bar.done.couldntRemove
+  /** A knob the person turned (knobs.mjs): what, and how it is now. */
+  knob: (label, { type, options }, value, word) =>
+    `${label}: ${type === 'switch' ? (value ? 'on' : 'off') : type === 'text' ? value : type === 'choice' ? (options[value]?.[0] ?? value) : (word ?? value)}`, // bar.done.knob
+  keptFirst: (name) => `Keep ${name} as it was arranged`, // changes.keptFirst
   untested: 'Done, but Hatch could not test this change first.', // bar.done.untested
   untestedToo: (line) => `${line}. Hatch could not test this change first.`, // bar.done.untestedToo
   stepLooked: 'Looked at your app', // sheet.step.looked

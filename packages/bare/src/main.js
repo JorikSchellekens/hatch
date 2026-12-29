@@ -2,6 +2,8 @@
 // WorkerHost on the phone):
 //   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url] [--asleep 1]
 //     (the data engine: personal data, groups, devices, and share links: route.js)
+//   main.js backup --hatch </sdcard/Hatch> --priv <files dir>
+//     (making a backup and putting one back: backup/job.js)
 //   main.js worker --app <appId> --entry <worker.js> --dir <app's worker dir>
 // stdout carries frames (frames.js) only; console output goes to stderr, which
 // Hatch writes to the app's log.
@@ -25,8 +27,9 @@ onFatal((err) => {
 
 if (args._[0] === 'groups') await groups();
 else if (args._[0] === 'worker') await worker();
+else if (args._[0] === 'backup') await backup();
 else {
-  console.error('usage: main.js groups --dir D | worker --app ID --entry FILE --dir D');
+  console.error('usage: main.js groups --dir D | backup --hatch D --priv D | worker --app ID --entry FILE --dir D');
   exit(2);
 }
 
@@ -63,6 +66,43 @@ async function groups() {
   });
   await ready;
   send({ ev: { type: 'ready', device: engine.device } });
+}
+
+async function backup() {
+  const { job, importInto } = await import('./backup/job.js');
+  const asked = new Map();
+  let n = 0;
+  const ask = (op, fields = {}, bytes = null) =>
+    new Promise((resolve, reject) => {
+      const rq = ++n;
+      asked.set(rq, { resolve, reject });
+      write(bytes ? encodeBin({ rq, op, ...fields }, bytes) : encodeJson({ rq, op, ...fields }));
+    });
+  const answer = (rs, r, e) => {
+    const w = asked.get(rs);
+    asked.delete(rs);
+    if (e) w?.reject(new BackupError(e.code ?? 'ERROR', e.message));
+    else w?.resolve(r);
+  };
+  const { BackupError } = await import('./backup/seal.js');
+  const calls = job({ places: { hatch: args.hatch, priv: args.priv }, ask, tell: (ev) => send({ ev }), importData: importInto });
+  const decoder = new Decoder(
+    async (msg) => {
+      if (msg.rs) return answer(msg.rs, msg.r, msg.e);
+      try {
+        if (!Object.hasOwn(calls, msg.m)) throw new BackupError('BAD_CALL', `Unknown call ${msg.m}`);
+        send({ id: msg.id, r: (await calls[msg.m](...(msg.a ?? []))) ?? null });
+      } catch (err) {
+        console.error(`backup ${msg.m}: ${err?.stack ?? err}`);
+        send({ id: msg.id, e: { code: err?.code ?? 'ERROR', message: String(err?.message ?? err) } });
+      }
+    },
+    (meta, bytes) => answer(meta.rs, bytes),
+    (why) => console.error(`skipped: ${why}`)
+  );
+  input.on('data', (c) => decoder.push(c));
+  input.on('end', () => exit(0));
+  send({ ev: { type: 'ready' } });
 }
 
 async function worker() {

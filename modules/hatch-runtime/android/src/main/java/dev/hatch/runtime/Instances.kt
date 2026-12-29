@@ -57,6 +57,8 @@ object Instances {
   private var spareSeq = 0
   /** Every host this object made, with its instance id ("received:<appId>" or "spare:<n>"). */
   private val ids = HashMap<ReactHost, String>()
+  /** host -> what its libraries take for the application: the app's own folders (AppStores.Box). */
+  private val boxes = HashMap<ReactHost, AppStores.Box>()
   /** host -> the capabilities whose libraries it was built with. */
   private val built = HashMap<ReactHost, Set<String>>()
   /** Every ReactContext one of those hosts ever made. Weak, so dead contexts go away. */
@@ -97,6 +99,7 @@ object Instances {
     val allowed = GatedModules.CAPABILITIES.filterTo(HashSet()) { Grants.isGranted(RECEIVED_PREFIX + appId, it) }
     val host = (if (allowed.isEmpty()) spare?.also { spare = null } else null) ?: create(app, allowed)
     ids[host] = RECEIVED_PREFIX + appId
+    boxes[host]?.id = appId
     byApp[appId] = host
     Log.i(TAG, "received app $appId runs in its own instance")
     // Let the arriving app paint before preparing the next spare.
@@ -174,6 +177,7 @@ object Instances {
             synchronized(this) {
               ids.remove(host)
               built.remove(host)
+              boxes.remove(host)
             }
             host.invalidate()
           } else Log.w(TAG, "destroy did not finish: $reason")
@@ -224,8 +228,10 @@ object Instances {
     val componentFactory = ComponentFactory()
     DefaultComponentsRegistry.register(componentFactory)
     hostHandlers.forEach { it.onWillCreateReactInstance(false) }
-    val impl = ReactHostImpl(context, Delegate(context, GatedModules.filter(packages(app), expoPackages(), allowed)), componentFactory, false, false)
+    val box = AppStores.Box(app)
+    val impl = ReactHostImpl(box.shell, Delegate(context, GatedModules.filter(ReactDoors.on(packages(app)), expoPackages(), allowed)), componentFactory, false, false)
     built[impl] = allowed
+    boxes[impl] = box
     hostHandlers.forEach { it.onDidCreateReactHost(context, impl) }
     impl.addReactInstanceEventListener(object : ReactInstanceEventListener {
       override fun onReactContextInitialized(context: ReactContext) {

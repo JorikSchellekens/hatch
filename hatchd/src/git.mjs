@@ -17,6 +17,7 @@ const SET_ASIDE = '.git-set-aside';
 const IGNORE = '.hatch/\ndist/\nnode_modules/\n';
 // What history leaves out, and all of it: a .gitignore inside an app counts for nothing
 // (it could hide the app's files from Changes and Undo, or put .hatch/ in a commit).
+const NEVER_KEPT = new Set(IGNORE.split('\n').filter(Boolean).map((l) => l.slice(0, -1))); // no history, so no need to look inside
 const HATCH_IGNORED = [...IGNORE.split('\n').filter(Boolean), `${SET_ASIDE}*`];
 
 /** Files git does not have yet under `paths`, by Hatch's ignore rules alone. */
@@ -25,10 +26,10 @@ async function untracked(paths = []) {
   return r.ok ? r.stdout.split('\0').filter(Boolean) : [];
 }
 
-/** Stages every change under one path: changed and deleted files, and new ones. */
-async function stage(p) {
+/** Stages every change under one path: changed and deleted files, and new ones (`files`: untracked's answer). */
+async function stage(p, files = null) {
   await git(['add', '-u', '--', p], { allowFail: true });
-  const files = await untracked([p]);
+  files ??= await untracked([p]);
   for (let i = 0; i < files.length; i += 200) await git(['--literal-pathspecs', 'add', '-f', '--', ...files.slice(i, i + 200)], { allowFail: true });
 }
 
@@ -105,7 +106,7 @@ export function setAsideNestedGit(dir = config.apps, top = true) {
       try {
         fs.renameSync(p, to);
       } catch {}
-    } else if (e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith(SET_ASIDE)) setAsideNestedGit(p, false);
+    } else if (e.isDirectory() && !NEVER_KEPT.has(e.name) && !e.name.startsWith(SET_ASIDE)) setAsideNestedGit(p, false);
   }
 }
 
@@ -150,17 +151,33 @@ export function commitPaths(paths, message, opts = {}) {
 
 async function commitPathsNow(paths, message, { leaveOut = [] } = {}) {
   setAsideNestedGit();
+  // Each git is a program to start, which is most of the time this takes on a phone: what only looks runs side by side.
+  const [listed, fresh] = await Promise.all([git(['ls-files', '-s', '-z', '--', ...paths], { allowFail: true }), Promise.all(paths.map((p) => untracked([p])))]);
   // A folder recorded as a link to its own repository (before that was set aside) is recorded by its files from now on.
-  const links = (await git(['ls-files', '-s', '-z', '--', ...paths], { allowFail: true })).stdout.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
+  const links = listed.stdout.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
   if (links.length) await git(['rm', '-q', '--cached', '--', ...links], { allowFail: true });
   // One add per path: a path that matches nothing (never existed) must not
   // stop the others; deleted tracked files are staged as deletions.
-  for (const p of paths) await stage(p);
-  if (leaveOut.length) await git(['reset', '-q', '--', ...leaveOut], { allowFail: true });
-  const staged = await git(['diff', '--cached', '--quiet'], { allowFail: true });
-  if (staged.ok) return null;
-  await git(['commit', '-q', '-m', message || '(no message)']);
-  return (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
+  for (const [i, p] of paths.entries()) await stage(p, links.length ? null : fresh[i]);
+  const out = leaveOut.filter((f) => paths.some((p) => f === p || f.startsWith(p)));
+  if (out.length) await git(['reset', '-q', '--', ...out], { allowFail: true });
+  const r = await git(['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', 'commit', '-m', message || '(no message)'], { allowFail: true });
+  if (!r.ok) {
+    if ((await git(['diff', '--cached', '--quiet'], { allowFail: true })).ok) return null;
+    throw new Error(`git commit: ${(r.stderr || r.stdout).trim()}`);
+  }
+  tidy();
+  // "[main 1a2b3c4] the message"
+  return /^\[[^\]\n]* ([0-9a-f]{4,40})\]/.exec(r.stdout)?.[1] ?? (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
+}
+
+/** Git's own housekeeping, which a commit would do before it answers: when nothing has been committed for a while. */
+const TIDY_MS = 60_000;
+let tidying = null;
+function tidy(cwd = config.apps) {
+  clearTimeout(tidying);
+  tidying = setTimeout(() => withRepo(() => git(['maintenance', 'run', '--auto', '--quiet'], { cwd, allowFail: true }), cwd), TIDY_MS);
+  tidying.unref();
 }
 
 /**
@@ -344,11 +361,11 @@ export async function lastChanges(limit = 400) {
  */
 export async function dirtyFiles() {
   setAsideNestedGit();
-  const r = await git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], { allowFail: true });
+  const [r, fresh] = await Promise.all([git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], { allowFail: true }), untracked()]);
   const out = new Map();
   if (!r.ok) return out;
   const changed = r.stdout.split('\0').filter((rec) => rec.length >= 4).map((rec) => rec.slice(3));
-  for (const f of new Set([...changed, ...(await untracked())])) {
+  for (const f of new Set([...changed, ...fresh])) {
     let data = null;
     try {
       data = fs.readFileSync(path.join(config.apps, f));

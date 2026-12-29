@@ -18,6 +18,7 @@ import readline from 'node:readline';
 import { config } from './config.mjs';
 import { cleanPreference, PREFERENCE_MAX } from './preferences.mjs';
 import { partCalled } from './scope.mjs';
+import { readKnobs } from './knobs.mjs';
 import { LOOK_SCHEMA, lookChange } from './theme.mjs';
 
 export const TOOL_PREFIX = 'mcp__hatch__';
@@ -108,6 +109,7 @@ export async function runChecks(dir) {
       })()
     : Promise.resolve();
   const [stat] = await Promise.all([staticChecks(dir, { entry: config.entry }), bundle]);
+  problems.push(...readKnobs(dir).errors.map((e) => `knobs.json: ${e}`));
   if (stat.error) problems.push(`The type check could not run: ${stat.error}`);
   for (const k of ['typecheck', 'worklets']) if (stat[k] && stat[k].ok === false) problems.push(stat[k].text);
   return (problems.length ? problems.join('\n\n') : skipped ? 'The other checks passed.' : 'All checks passed.') + skipped;

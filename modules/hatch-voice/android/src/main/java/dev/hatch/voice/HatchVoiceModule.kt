@@ -72,7 +72,7 @@ import java.lang.reflect.Proxy
  */
 class HatchVoiceModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private val main = Handler(Looper.getMainLooper())
   private var recognizer: SpeechRecognizer? = null

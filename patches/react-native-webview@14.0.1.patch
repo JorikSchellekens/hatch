@@ -1,0 +1,247 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index ae141453b78b3f83243ece4fb5f2f63e43379dfe..fc406ebb3d81338d87b97ea26ccad72276b79eb3 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -109,6 +109,7 @@ repositories {
+ 
+ dependencies {
+     implementation 'com.facebook.react:react-native:+'
++    implementation project(':expo-modules-core') // Hatch patch: AppGuard
+     implementation "org.jetbrains.kotlin:kotlin-stdlib:${safeExtGet('kotlinVersion')}"
+     implementation "androidx.webkit:webkit:${safeExtGet('webkitVersion')}"
+ }
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+index 1b5c4c9f83159f15f710851e52558944b592d113..f966d9ba3619296707922305899d422aa43cf396 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
+@@ -1,5 +1,6 @@
+ package com.reactnativecommunity.webview;
+ 
++import expo.modules.kotlin.services.AppGuard;
+ import android.Manifest;
+ import android.app.Activity;
+ import android.content.pm.PackageManager;
+@@ -166,7 +167,8 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+                   androidPermission = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID;
+                 }            }
+             // TODO: RESOURCE_MIDI_SYSEX, RESOURCE_PROTECTED_MEDIA_ID.
+-            if (androidPermission != null) {
++            // Hatch patch: the phone allowed Hatch, which does not mean this app may.
++            if (androidPermission != null && !hatchRefusesUse(androidPermission)) {
+                 if (ContextCompat.checkSelfPermission(this.mWebView.getThemedReactContext(), androidPermission) == PackageManager.PERMISSION_GRANTED) {
+                     grantedPermissions.add(requestedResource);
+                 } else {
+@@ -190,8 +192,17 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+     }
+ 
+ 
++    private boolean hatchRefusesUse(String permission) {
++        AppGuard guard = AppGuard.Companion.getCurrent();
++        return guard == null || guard.refusesUse(this.mWebView.getContext(), permission);
++    }
++
+     @Override
+     public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
++        if (hatchRefusesUse(Manifest.permission.ACCESS_FINE_LOCATION)) {
++            callback.invoke(origin, false, false);
++            return;
++        }
+ 
+         if (ContextCompat.checkSelfPermission(this.mWebView.getThemedReactContext(), Manifest.permission.ACCESS_FINE_LOCATION)
+                 != PackageManager.PERMISSION_GRANTED) {
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+index 80c68034b193a47bedb56ca527352de9548e8ac6..1ecf3faddaadd35709a569dd312abc78f4d88dbd 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+@@ -1,5 +1,6 @@
+ package com.reactnativecommunity.webview;
+ 
++import expo.modules.kotlin.services.AppGuard;
+ import android.annotation.SuppressLint;
+ import android.graphics.Rect;
+ import android.net.Uri;
+@@ -91,6 +92,28 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+         progressChangedFilter = new ProgressChangedFilter();
+     }
+ 
++    /** Hatch patch: this app keeps its own cookies and storage, and this phone cannot: it shows no pages. */
++    protected boolean hatchClosed = false;
++    protected android.webkit.CookieManager hatchCookies = android.webkit.CookieManager.getInstance();
++
++    /** Before anything else is done with the view, as a profile needs. */
++    protected void hatchProfile() {
++        AppGuard guard = AppGuard.Companion.getCurrent();
++        String profile = guard == null ? "" : guard.webProfile(getContext());
++        if (profile == null) return;
++        if (!profile.isEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
++            WebViewCompat.setProfile(this, profile);
++            hatchCookies = WebViewCompat.getProfile(this).getCookieManager();
++        } else {
++            hatchClosed = true;
++            hatchCookies = null;
++        }
++    }
++
++    protected boolean hatchRefuses(@Nullable String url) {
++        return hatchClosed || AppGuard.refuses(getContext(), url);
++    }
++
+     public void setBasicAuthCredential(RNCBasicAuthCredential credential) {
+         mRNCWebViewClient.setBasicAuthCredential(credential);
+     }
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+index 209b85525f0ceadae168b7575de00eafe4dba1d0..325f9ccaf865ba60f3190a956efe6fea7d0cc51c 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+@@ -49,9 +49,9 @@ public class RNCWebViewClient extends WebViewClient {
+     @Override
+     public void onPageFinished(WebView webView, String url) {
+         super.onPageFinished(webView, url);
+-        String cookies = CookieManager.getInstance().getCookie(url);
+-        if (cookies != null) {
+-            CookieManager.getInstance().flush();
++        CookieManager cookies = ((RNCWebView) webView).hatchCookies;
++        if (cookies != null && cookies.getCookie(url) != null) {
++            cookies.flush();
+         }
+ 
+         if (!mLastLoadFailed) {
+@@ -138,6 +138,17 @@ public class RNCWebViewClient extends WebViewClient {
+         return this.shouldOverrideUrlLoading(view, url);
+     }
+ 
++    /** Hatch patch: every file a page asks for, by itself too, follows the same rule as the app's own file calls. */
++    @Override
++    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
++        String scheme = request.getUrl().getScheme();
++        boolean local = "file".equalsIgnoreCase(scheme) || "content".equalsIgnoreCase(scheme);
++        if (local && ((RNCWebView) view).hatchRefuses(request.getUrl().toString())) {
++            return new WebResourceResponse("text/plain", "UTF-8", 403, "Not allowed", null, new java.io.ByteArrayInputStream(new byte[0]));
++        }
++        return super.shouldInterceptRequest(view, request);
++    }
++
+     @Override
+     public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+         if (basicAuthCredential != null) {
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+index f83033b3597a425da159555233bacce250ccfce0..76408ac104d2bf9d76840f17f60101122694ad57 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+@@ -11,12 +11,12 @@ import android.util.Log
+ import android.view.View
+ import android.view.ViewGroup
+ import android.view.WindowManager
+-import android.webkit.CookieManager
+ import android.webkit.DownloadListener
+ import android.webkit.WebSettings
+ import android.webkit.WebView
+ import androidx.webkit.WebSettingsCompat
+ import androidx.webkit.WebViewFeature
++import expo.modules.kotlin.services.AppGuard
+ import com.facebook.react.bridge.ReadableArray
+ import com.facebook.react.bridge.ReadableMap
+ import com.facebook.react.common.MapBuilder
+@@ -60,7 +60,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         "Cannot download files as permission was denied. Please provide permission to write to storage, in order to download files."
+ 
+     fun createRNCWebViewInstance(context: ThemedReactContext): RNCWebView {
+-        return RNCWebView(context)
++        return RNCWebView(context).also { it.hatchProfile() }
+     }
+ 
+     fun createViewInstance(context: ThemedReactContext): RNCWebViewWrapper {
+@@ -111,7 +111,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+             try {
+                 urlObj = URL(url)
+                 val baseUrl = urlObj.protocol + "://" + urlObj.host
+-                val cookie = CookieManager.getInstance().getCookie(baseUrl)
++                val cookie = webView.hatchCookies?.getCookie(baseUrl)
+                 request.addRequestHeader("Cookie", cookie)
+             } catch (e: MalformedURLException) {
+                 Log.w(TAG, "Error getting cookie for DownloadManager", e)
+@@ -342,7 +342,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         "loadUrl" -> {
+           val url = args?.getString(0) ?: throw RuntimeException("Arguments for loading an url are null!")
+           webView.progressChangedFilter.setWaitingForCommandLoadUrl(false)
+-          webView.loadUrl(url)
++          if (webView.hatchRefuses(url)) showRefused(webView) else webView.loadUrl(url)
+         }
+         "requestFocus" -> webView.requestFocus()
+         "clearFormData" -> webView.clearFormData()
+@@ -366,7 +366,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+     }
+ 
+     fun setAllowUniversalAccessFromFileURLs(viewWrapper: RNCWebViewWrapper, allow: Boolean) {
+-        viewWrapper.webView.settings.allowUniversalAccessFromFileURLs = allow
++        viewWrapper.webView.settings.allowUniversalAccessFromFileURLs = allow && ownApp(viewWrapper.webView)
+     }
+ 
+     private fun getDownloadingMessageOrDefault(): String? {
+@@ -382,8 +382,18 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         mPendingSource = source
+     }
+ 
++    /** Hatch patch: an address this app may not use, or no pages at all for it on this phone. */
++    private fun showRefused(view: RNCWebView) {
++        val text = if (view.hatchClosed) "This app can show web pages once Android System WebView is updated." else "This app may not show this file."
++        view.loadData("<meta name=color-scheme content='light dark'><p style='font:16px sans-serif;padding:16px'>$text</p>", "text/html", "UTF-8")
++    }
++
+     private fun loadSource(viewWrapper: RNCWebViewWrapper, source: ReadableMap?) {
+         val view = viewWrapper.webView
++        if (source != null && listOf("uri", "baseUrl").any { source.hasKey(it) && view.hatchRefuses(source.getString(it)) } || view.hatchClosed) {
++            showRefused(view)
++            return
++        }
+         if (source != null) {
+             if (source.hasKey("html")) {
+                 val html = source.getString("html")
+@@ -474,7 +484,7 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         }
+ 
+         // Remove all previous cookies
+-        CookieManager.getInstance().removeAllCookies(null);
++        view.hatchCookies?.removeAllCookies(null)
+ 
+         // Disable caching
+         view.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+@@ -544,17 +554,20 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+ 
+     fun setJavaScriptEnabled(viewWrapper: RNCWebViewWrapper, enabled: Boolean) {
+         val view = viewWrapper.webView
+-        view.settings.javaScriptEnabled = enabled
++        view.settings.javaScriptEnabled = enabled && !view.hatchClosed
+     }
+ 
++    private fun ownApp(view: RNCWebView) = AppGuard.current?.let { it.webProfile(view.context) == null } ?: false
++
+     fun setAllowFileAccess(viewWrapper: RNCWebViewWrapper, allowFileAccess: Boolean) {
+         val view = viewWrapper.webView
+-        view.settings.allowFileAccess = allowFileAccess;
++        // Hatch patch: pages of an app from someone else read no files. What the others may read: RNCWebViewClient.
++        view.settings.allowFileAccess = allowFileAccess && ownApp(view)
+     }
+ 
+     fun setAllowFileAccessFromFileURLs(viewWrapper: RNCWebViewWrapper, value: Boolean) {
+         val view = viewWrapper.webView
+-        view.settings.allowFileAccessFromFileURLs = value;
++        view.settings.allowFileAccessFromFileURLs = value && ownApp(view)
+     }
+ 
+     fun setAllowsFullscreenVideo(viewWrapper: RNCWebViewWrapper, value: Boolean) {
+@@ -708,11 +721,12 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+ 
+     fun setThirdPartyCookiesEnabled(viewWrapper: RNCWebViewWrapper, enabled: Boolean) {
+         val view = viewWrapper.webView
+-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, enabled)
++        view.hatchCookies?.setAcceptThirdPartyCookies(view, enabled)
+     }
+ 
+     fun setWebviewDebuggingEnabled(viewWrapper: RNCWebViewWrapper, enabled: Boolean) {
+-        RNCWebView.setWebContentsDebuggingEnabled(enabled)
++        // Hatch patch: it is one switch for every web page in Hatch.
++        if (ownApp(viewWrapper.webView)) RNCWebView.setWebContentsDebuggingEnabled(enabled)
+     }
+ 
+     fun setPaymentRequestEnabled(viewWrapper: RNCWebViewWrapper, enabled: Boolean) {

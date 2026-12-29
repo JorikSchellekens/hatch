@@ -54,6 +54,23 @@ export function withChange(look, { set, reset }) {
   return validTheme({ ...out, ...set });
 }
 
+/**
+ * The same keys as knobs (knobs.mjs), for words that say they mean every app. fontFamily is
+ * Claude's: which fonts the phone has takes a look.
+ */
+export function lookKnobs(look = readTheme()) {
+  const all = ['everything', 'all apps', 'all my apps', 'every app'];
+  const choice = (id, label, say, words) => ({ id, label, say, type: 'choice', options: words, value: look[id] ?? ENUMS[id][id === 'mode' ? 0 : 1] });
+  const range = (id, label, step, k) => ({ id, label, type: 'number', min: RANGES[id][0], max: RANGES[id][1], step, more: [], less: [], value: look[id] ?? 1, ...k });
+  return [
+    choice('mode', 'Every app', [...all, 'mode'], { dark: ['dark'], light: ['light'], auto: [] }),
+    choice('density', 'Every app', all, { compact: ['compact'], default: [], roomy: ['roomy'] }),
+    range('roundness', 'Every app', 0.4, { say: all, more: ['rounder'], less: ['squarer', 'less round'] }),
+    range('textScale', 'Text everywhere', 0.1, { say: ['all text', 'text everywhere', 'text in all apps', 'text in every app', 'text in all my apps'] }),
+    { id: 'seed', label: 'Every app', say: all, type: 'color', value: look.seed ?? null },
+  ].map((k) => ({ ...k, look: true }));
+}
+
 /** Keeps only the overrides DESIGN.md 10 allows, clamped. */
 export function validTheme(input) {
   const out = {};

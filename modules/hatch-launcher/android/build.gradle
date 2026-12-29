@@ -66,6 +66,8 @@ def fetchApkEditor = tasks.register('fetchApkEditor') {
 dependencies {
   // HomeActivity extends ReactActivity and builds its own ReactHost; the version is pinned by the app's RN Gradle plugin.
   implementation 'com.facebook.react:react-android'
+  // The rule for files in home's own React instance (ReactDoors).
+  implementation project(':hatch-runtime')
   implementation files(apkEditorJar).builtBy(fetchApkEditor)
   implementation 'com.android.tools.build:apksig:8.13.2'
   // JVM tests for the pure app-copy logic (ManifestDiff, CopyGuard, CopyCatalog, Journal), and BubbleRules.

@@ -52,9 +52,12 @@ export async function runCheckAppsCli() {
  */
 const GROWTH = 1.5;
 export class Checker {
-  constructor({ entry = config.entry, timeoutMs = TIMEOUT_MS } = {}) {
+  /** `idleMs`: the child ends when nothing was asked of it for this long; the next check starts another. */
+  constructor({ entry = config.entry, timeoutMs = TIMEOUT_MS, idleMs = 0 } = {}) {
     this.entry = entry;
     this.timeoutMs = timeoutMs;
+    this.idleMs = idleMs;
+    this.idle = null;
     this.child = null;
     this.last = Promise.resolve();
     this.closed = false;
@@ -93,6 +96,7 @@ export class Checker {
     let timer;
     let late = false;
     let r = null;
+    clearTimeout(this.idle);
     try {
       c = this.child ??= this.#start();
       r = await new Promise((resolve) => {
@@ -110,10 +114,12 @@ export class Checker {
     const { rss, ...rest } = r;
     c.first ||= rss;
     if (rss > c.first * GROWTH) this.#end();
+    else if (this.idleMs && !this.closed) (this.idle = setTimeout(() => this.#end(), this.idleMs)).unref();
     return { ...rest, wallMs: Date.now() - t0 };
   }
 
   #end() {
+    clearTimeout(this.idle);
     this.child?.p.kill('SIGKILL');
     this.child = null;
   }

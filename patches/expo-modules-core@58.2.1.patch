@@ -1,28 +1,30 @@
 diff --git a/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt b/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
-index 69149e9..da0df34 100644
+index 69149e9bedaf24ae7d2058ad576bb3ae1f429e8a..161c41c12d4beca33f11f093a2c6bbd718c0513f 100644
 --- a/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
 +++ b/android/src/main/java/expo/modules/kotlin/services/FilePermissionService.kt
-@@ -12,8 +12,25 @@ open class FilePermissionService : Service {
+@@ -4,6 +4,13 @@ import android.content.Context
+ import java.io.File
+ import java.io.IOException
+ import java.util.EnumSet
++import com.facebook.react.bridge.Dynamic
++import com.facebook.react.bridge.ReadableArray
++import com.facebook.react.bridge.ReadableMap
++import com.facebook.react.bridge.ReadableType
++import com.facebook.react.modules.network.ForwardingCookieHandler
++import expo.modules.kotlin.exception.CodedException
++import expo.modules.kotlin.types.ConverterContext
+ 
+ // The class needs to be 'open', because it's inherited in expoview
+ open class FilePermissionService : Service {
+@@ -12,8 +19,13 @@ open class FilePermissionService : Service {
      WRITE
    }
  
 -  open fun getPathPermissions(context: Context, path: String): EnumSet<Permission> =
 -    getInternalPathPermissions(path, context) ?: getExternalPathPermissions(path)
-+  /**
-+   * Hatch patch: what no app may reach, in any React instance (Hatch's own private folders).
-+   * Set by Hatch when its process starts; until then nothing is allowed.
-+   */
-+  fun interface Guard {
-+    fun refuses(context: Context, path: String, permission: Permission): Boolean
-+  }
-+
-+  companion object {
-+    @Volatile
-+    var guard: Guard? = null
-+  }
-+
++  /** Hatch patch: Hatch is asked too, and nothing is allowed before it has started (AppGuard). */
 +  open fun getPathPermissions(context: Context, path: String): EnumSet<Permission> {
-+    val guard = guard ?: return EnumSet.noneOf(Permission::class.java)
++    val guard = AppGuard.current ?: return EnumSet.noneOf(Permission::class.java)
 +    val allowed = getInternalPathPermissions(path, context) ?: getExternalPathPermissions(path)
 +    allowed.removeAll { guard.refuses(context, path, it) }
 +    return allowed
@@ -30,3 +32,107 @@ index 69149e9..da0df34 100644
  
    private fun getInternalPathPermissions(path: String, context: Context): EnumSet<Permission>? {
      return try {
+@@ -45,3 +57,82 @@ open class FilePermissionService : Service {
+       context.cacheDir.canonicalPath
+     )
+ }
++
++/**
++ * Hatch patch: what an app may reach through a native library, and where its own things are kept.
++ * Hatch sets [current] when its process starts; until then everything is refused.
++ * [context] says which React instance asks: any context of it, or of one of its views.
++ */
++interface AppGuard {
++  fun refuses(context: Context, path: String, permission: FilePermissionService.Permission): Boolean
++
++  /** The same for an address in any form: a path, or a file: or content: URI. [named]: see [check]. */
++  fun refusesAddress(context: Context, address: String, named: Boolean = false): Boolean
++
++  /** What goes before a name in the secure store. [app] is what the caller says, [names] what it asks for. */
++  fun secretPrefix(context: Context, app: String?, names: List<String>): String
++
++  /** The database file to use for [path]. Throws an IOException when the app may not. */
++  fun database(context: Context, path: String): String
++
++  /** Cookies and storage of web pages: a name of the app's own, or null for the shared ones. */
++  fun webProfile(context: Context): String?
++
++  /** Readies [page], before anything is loaded, to show what an app made: its own cookies, and no address on the phone. */
++  fun closePage(page: android.webkit.WebView)
++
++  /** Makes [handler] keep the cookies of an app from someone else apart. */
++  fun ownCookies(context: Context, handler: ForwardingCookieHandler)
++
++  /** May a web page the app shows not use what [permission] (an Android one) protects? */
++  fun refusesUse(context: Context, permission: String): Boolean
++
++  companion object {
++    @Volatile
++    var current: AppGuard? = null
++
++    fun get(): AppGuard = current ?: throw CodedException("ERR_HATCH_NOT_ALLOWED", "Hatch is still starting", null)
++
++    /** For libraries without Expo: may this app not use [address]? */
++    @JvmStatic
++    fun refuses(context: Context, address: String?): Boolean =
++      address != null && (current?.refusesAddress(context, address) ?: true)
++
++    /** Every address among the arguments of an Expo call or view. The folder of the person's own apps may be named: what is done in it is asked about by itself. */
++    fun check(value: Any?, converterContext: ConverterContext) {
++      if (value == null || value is Number || value is Boolean) return
++      val context = converterContext.runtime?.reactContext ?: converterContext.applicationContext
++      look(value, context)
++    }
++
++    private fun look(value: Any?, context: Context) {
++      when (value) {
++        is CharSequence, is java.net.URL, is java.net.URI, is android.net.Uri, is java.io.File -> ask(value.toString(), context)
++        is Dynamic -> when (value.type) {
++          ReadableType.String -> value.asString()?.let { ask(it, context) }
++          ReadableType.Map -> look(value.asMap(), context)
++          ReadableType.Array -> look(value.asArray(), context)
++          else -> {}
++        }
++        is ReadableMap -> value.entryIterator.forEach { look(it.value, context) }
++        is ReadableArray -> for (i in 0 until value.size()) {
++          when (value.getType(i)) {
++            ReadableType.String -> value.getString(i)?.let { ask(it, context) }
++            ReadableType.Map -> look(value.getMap(i), context)
++            ReadableType.Array -> look(value.getArray(i), context)
++            else -> {}
++          }
++        }
++        is Map<*, *> -> value.values.forEach { look(it, context) }
++        is Iterable<*> -> value.forEach { look(it, context) }
++        is Array<*> -> value.forEach { look(it, context) }
++      }
++    }
++
++    private fun ask(address: String, context: Context) {
++      if (current?.refusesAddress(context, address, named = true) ?: true) throw NotAllowed(address)
++    }
++  }
++
++  class NotAllowed(address: String) : CodedException("ERR_HATCH_NOT_ALLOWED", "This app may not use ${address.take(200)}", null)
++}
+diff --git a/android/src/main/java/expo/modules/kotlin/types/AnyType.kt b/android/src/main/java/expo/modules/kotlin/types/AnyType.kt
+index 5476e28e9a129fabadf777362414cb279fabd32a..502a92e30b560fcd3002b7e43ae4c1d7c1ce232e 100644
+--- a/android/src/main/java/expo/modules/kotlin/types/AnyType.kt
++++ b/android/src/main/java/expo/modules/kotlin/types/AnyType.kt
+@@ -2,6 +2,7 @@ package expo.modules.kotlin.types
+ 
+ import com.facebook.react.bridge.Dynamic
+ import expo.modules.kotlin.jni.ExpectedType
++import expo.modules.kotlin.services.AppGuard
+ import expo.modules.kotlin.types.descriptors.TypeDescriptor
+ import expo.modules.kotlin.types.descriptors.typeDescriptorOf
+ 
+@@ -28,6 +29,8 @@ class AnyType(
+   }
+ 
+   fun convert(value: Any?, converterContext: ConverterContext, forceConversion: Boolean = false): Any? {
++    // Hatch patch: every argument and every view property comes through here.
++    AppGuard.check(value, converterContext)
+     // We can skip conversion if we already did it on the C++ side.
+     if (!forceConversion && converter.isTrivial() && value !is Dynamic) {
+       return value

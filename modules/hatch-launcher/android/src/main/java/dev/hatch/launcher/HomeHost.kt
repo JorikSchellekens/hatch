@@ -20,6 +20,7 @@ import com.facebook.react.runtime.JSRuntimeFactory
 import com.facebook.react.runtime.ReactHostDelegate
 import com.facebook.react.runtime.ReactHostImpl
 import com.facebook.react.runtime.hermes.HermesInstance
+import dev.hatch.runtime.ReactDoors
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactNativeHostHandler
 
@@ -92,7 +93,7 @@ object HomeHost {
   private fun create(app: Application): ReactHost {
     val context: Context = app.applicationContext
     val hostHandlers = expoHostHandlers(context)
-    val delegate = Delegate(context, packages(app))
+    val delegate = Delegate(context, ReactDoors.on(packages(app)))
     val componentFactory = ComponentFactory()
     DefaultComponentsRegistry.register(componentFactory)
     hostHandlers.forEach { it.onWillCreateReactInstance(false) }
