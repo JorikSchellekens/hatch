@@ -101,6 +101,16 @@
       </intent-filter>
     </activity>
 
+    <!-- A restore that is halfway and can go neither on nor back (SPEC 13): plain views, a process of its own. -->
+    <activity
+      android:name="dev.hatch.runtime.RestoreActivity"
+      android:process=":restore"
+      android:exported="false"
+      android:launchMode="singleTask"
+      android:taskAffinity="dev.hatch.restore"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+
     <!-- Undo on "{sender} changed {app}" (SPEC 6.10, and apps added from a link). -->
     <receiver android:name="dev.hatch.runtime.GroupUndoReceiver" android:exported="false" />
   </application>

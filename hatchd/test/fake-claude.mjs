@@ -405,7 +405,7 @@ rl.on('line', async (line) => {
     fs.writeFileSync('.hatch/last-review-prompt.txt', text);
     if (mode === 'REVIEW_SLOW') {
       write('index.tsx', good('half polished'));
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, 9000));
     } else if (mode === 'REVIEW_BREAK') write('index.tsx', bundleBreak);
     else if (mode !== 'REVIEW_NOTHING') write('index.tsx', good('polished'));
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Tightened the spacing.' }] } });

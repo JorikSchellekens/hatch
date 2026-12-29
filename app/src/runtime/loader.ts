@@ -4,6 +4,7 @@
 import type React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { hostModules } from './hostModules';
+import { withModal } from './modals';
 import { createHatch } from './hatch';
 import { deniedModule } from './denied';
 import { createResourceScope, detachApp, onRelease, ownersOf, type OnRelease } from './resources';
@@ -141,6 +142,7 @@ function makeSession(appId: string, firstDenied?: Set<string>, opts?: EvalOption
       if (name === 'react/jsx-runtime') return guards.wrapJsxRuntime(get());
       // Bundles built with jsxDev (point-at sources): the same guarded runtime, plus hatchSource.
       if (name === 'react/jsx-dev-runtime') return makeJsxDevRuntime(req('react/jsx-runtime') as any, opts?.dryRun ? undefined : opts?.track);
+      if (name === 'react-native') return withModal(get() as object);
       const real = get();
       keepViewsOf(name, real);
       return keptLibrary(appId, name, real);

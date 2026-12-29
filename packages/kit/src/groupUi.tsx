@@ -7,6 +7,7 @@ import { Share, View } from 'react-native';
 import { Dialog as PaperDialog, Portal, TextInput } from 'react-native-paper';
 import { AppBar, Button, ListItem, Screen, Text } from './components';
 import { EmptyState, useOverlayWhile } from './extra';
+import { useBackInModal } from './modal';
 import { useTheme } from './theme';
 import { useAppId } from './app';
 import { InviteQr, useGroups, useOpenTarget } from './dataHooks';
@@ -49,6 +50,7 @@ export function InviteButton({ groupId, variant = 'tonal', title = T.add }: { gr
       setError(T.failed);
     }
   };
+  useBackInModal(open, () => setOpen(false));
   return (
     <>
       <Button title={title} icon="account-plus" variant={variant} onPress={start} disabled={!groupId} />

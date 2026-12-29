@@ -194,17 +194,25 @@ object AppStores : AppGuard {
   }
 
   /**
-   * A restore from a backup is about to be put in place or taken back. An app from someone else
-   * that has the same id afterwards may be another one: they all sign in again.
+   * After a restore was put in place or taken back: signs out [again] and, when [all], every app
+   * from someone else that is on this phone or was before. Each by itself: the ones that failed.
    */
-  fun beforeRestore(context: Context) {
+  fun signOut(context: Context, again: Set<String>, all: Boolean): Set<String> {
     init(context.applicationContext as Application)
-    val ids = listOf("received.json", "restoring/hatch/received.json", "before-restore/hatch/received.json").flatMap { name ->
-      val o = runCatching { JSONObject(File(app.filesDir, "hatch/$name").readText()) }.getOrNull() ?: return@flatMap emptyList()
-      o.keys().asSequence().filter { o.optJSONObject(it)?.optBoolean("local") != true }.toList()
-    }.toSet()
-    Secrets.change(emptyList(), Secrets.names().filter { name -> ids.any { name.startsWith(StoreMove.secret(it, "")) } })
-    if (ids.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ids.forEach { ProfileStore.getInstance().deleteProfile("app-$it") }
+    val ids = again.toMutableSet()
+    if (all) {
+      // What was there before is in a folder per restore (packages/bare/src/backup/restore.js).
+      for (root in listOf(app.filesDir) + File(app.filesDir, "hatch/before-restore").listFiles().orEmpty()) {
+        val o = runCatching { JSONObject(File(root, "hatch/received.json").readText()) }.getOrNull() ?: continue
+        ids += o.keys().asSequence().filter { o.optJSONObject(it)?.optBoolean("local") != true }
+      }
+    }
+    return ids.filterTo(HashSet()) { id ->
+      val secrets = runCatching { Secrets.change(emptyList(), Secrets.names().filter { it.startsWith(StoreMove.secret(id, "")) }) }
+      val web = runCatching { if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ProfileStore.getInstance().deleteProfile("app-$id") }
+      for (e in listOfNotNull(secrets.exceptionOrNull(), web.exceptionOrNull())) Log.e(TAG, "could not sign out $id", e)
+      secrets.isFailure || web.isFailure
+    }
   }
 
   /** Before a backup reads the stores: not in the middle of the move. */

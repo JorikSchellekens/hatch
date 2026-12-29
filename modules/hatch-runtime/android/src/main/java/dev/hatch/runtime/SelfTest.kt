@@ -1,5 +1,6 @@
 package dev.hatch.runtime
 
+import android.app.Activity
 import android.app.Application
 import android.app.Presentation
 import android.content.Context
@@ -19,6 +20,7 @@ import android.util.TypedValue
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
+import com.facebook.react.ReactActivity
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.common.LifecycleState
@@ -47,7 +49,7 @@ import java.io.FileOutputStream
  * Not verified on a device yet (2026-12-06): that the shared host renders into
  * a Presentation while no activity is resumed, and that JS timers run then.
  * If the host is not resumed this resumes it for the test (onHostResume(null))
- * and pauses it again afterwards when no mini-app is on screen.
+ * and pauses it again afterwards, or as soon as one of its own screens comes back.
  *
  * Theme: the Presentation gets the mini-app window's theme (Theme.Hatch.MiniApp,
  * an AppCompat theme), the same as MiniAppActivity. Fabric creates every view of
@@ -97,6 +99,21 @@ object SelfTest {
     var finished = false
   }
 
+  private fun hostOf(activity: Activity) = (activity as? ReactActivity)?.reactActivityDelegate?.reactHost
+
+  init {
+    // The person comes back during a test. React Native ignores a resume while it is resumed, so the
+    // screen would stay without its activity (no Modal opens, nothing it asks Android for works).
+    // Paused here, just before the screen's own resume, it gets it; the test goes on with that.
+    Foreground.onResume { activity ->
+      val r = running
+      if (r != null && r.resumedByUs && hostOf(activity) === r.host) {
+        r.resumedByUs = false
+        r.host?.onHostPause()
+      }
+    }
+  }
+
   /** Starts a test; `done` gets the report JSON (also written to dir/report.json). Main thread or not. */
   fun run(context: Context, appId: String, dir: File, taps: Int, timeoutMs: Long, done: (String) -> Unit) {
     main.post { start(context.applicationContext as Application, appId, dir, taps, timeoutMs, done) }
@@ -143,8 +160,9 @@ object SelfTest {
       val host = (app as? ReactApplication)?.reactHost ?: throw IllegalStateException("no shared React host")
       r.host = host
       if (host.lifecycleState != LifecycleState.RESUMED) {
-        host.onHostResume(null)
-        r.resumedByUs = true
+        val screen = Foreground.current()?.takeIf { hostOf(it) === host }
+        host.onHostResume(screen)
+        r.resumedByUs = screen == null
       }
       val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       val bounds = if (android.os.Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds else null
@@ -324,7 +342,7 @@ object SelfTest {
     }
     try { r.reader?.close() } catch (_: Throwable) {}
     r.thread?.quitSafely()
-    if (r.resumedByUs && MiniAppActivity.running.values.none { it.get() != null }) {
+    if (r.resumedByUs) {
       try { r.host?.onHostPause() } catch (_: Throwable) {}
     }
     running = null

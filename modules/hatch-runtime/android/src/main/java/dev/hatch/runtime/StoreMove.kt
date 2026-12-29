@@ -51,7 +51,7 @@ class StoreMove(private val files: File, private val secrets: Secrets, private v
     if (state == null) synchronized(this) { if (state == null) state = finish() }
   }
 
-  /** A restore from a backup that could not be put in place yet (Backup.finishRestore): what is here now is not what it will be. */
+  /** A restore from a backup that could not be put in place yet (RestoreActivity): what is here now is not what it will be. */
   private fun restoring(): Boolean = File(files, "hatch/restore.json").let { it.isFile && JSONObject(it.readText()).optString("step") in setOf("in", "out") }
 
   private fun finish(): JSONObject {

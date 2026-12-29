@@ -126,13 +126,19 @@ const SCENES = {
   ...Object.fromEntries(Object.entries({
     off: {}, place: { then: ['Turn on backup'] }, code: { then: ['Turn on backup', 'A folder'] },
     on: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10) } },
+    without: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), checkedAt: new Date(2026, 11, 24, 3, 10).getTime(), missing: 3, older: 1, apart: ['Film night'] } },
+    waits: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), restored: 'out', needs: 'NO_ROOM', copies: 25.3e6, signOut: ['Trip split'] } },
     failed: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'NO_PLACE' } },
-    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime() } },
+    stays: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'UNFINISHED', restored: 'stays', lost: ['Shopping List', 'Trip split'] } },
+    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), copies: 25.3e6, copiesUntil: new Date(2026, 11, 19, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() } },
+    copies: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), copies: 25.3e6, copiesUntil: new Date(2026, 11, 19, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() }, then: ['Delete the copies'] },
+    undo: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() }, then: ['Go back to before'] },
+    replace: { then: ['Restore from a backup', 'A folder', 'type', 'Next'] },
   }).flatMap(([n, { then = [], ...o }]) => [1, 1.3].map((font) => [`backup-${n}${font > 1 ? '-large' : ''}`, { font, ...o, do: async (p) => {
     await SCENES.settings.do(p);
     const show = () => p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() === 'Backup').pop()?.scrollIntoView({ block: 'start' }));
     await show();
-    for (const l of then) { await press(p, l); await show(); await wait(400); }
+    for (const l of then) { if (l === 'type') { await p.evaluate(() => [...document.querySelectorAll('input, textarea')].pop().focus()); await p.keyboard.type('K7QM-2XRT-9FHD-4WVB-P3NE'); } else { await press(p, l); await show(); } await wait(400); }
     await wait(300);
   } }]))),
   ...Object.fromEntries(Object.entries({

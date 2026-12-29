@@ -27,6 +27,7 @@ import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { EMPTY_ART } from './emptyArt';
 import { holdOverlay, isOverlayOpen, onOverlay } from './overlays';
 import { useAppIdOrNull } from './app';
+import { useBackInModal } from './modal';
 
 type Src = { hatchSource?: HatchSource };
 
@@ -400,6 +401,7 @@ export function Dialog({
 }) {
   const t = useTheme();
   useOverlayWhile(visible);
+  useBackInModal(visible, onDismiss);
   return (
     <Portal>
       <PaperDialog visible={visible} onDismiss={onDismiss} style={{ borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }}>
