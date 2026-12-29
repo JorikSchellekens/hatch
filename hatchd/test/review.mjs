@@ -111,7 +111,7 @@ try {
   send({ type: 'prompt', appId: d3.appId, text: 'make it blue', requestId: 'c3' });
   const c3 = await settle('c3');
   ok(c3.type === 'done', `the next change works (${c3.type})`);
-  const { lines, bad } = journalProblems(root, msgs);
+  const { lines, bad } = await journalProblems(root, msgs);
   ok(lines.length > 0 && !bad.length, `the journal has ${lines.length} lines, every failure with a code and a reason, every total the sum of its phases ${bad.slice(0, 5).join('\n')}`);
 } finally {
   ws.close();

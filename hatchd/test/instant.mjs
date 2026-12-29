@@ -198,8 +198,7 @@ try {
   await ask('make the tiles smaller', 'gift');
   ok(prompts().length === asked + 1 && !prompts().at(-1).given, "an app from someone else: no knobs, and its files are not in Claude's request");
 
-  await sleep(300);
-  const { lines, bad } = journalProblems(root, msgs);
+  const { lines, bad } = await journalProblems(root, msgs);
   ok(lines.length > 0 && !bad.length, `the journal's ${lines.length} lines are whole ${bad.slice(0, 5).join('\n')}`);
 } catch (e) {
   ok(false, String(e?.stack || e));

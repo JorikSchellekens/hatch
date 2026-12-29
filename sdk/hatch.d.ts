@@ -983,7 +983,7 @@ declare module 'hatch' {
   /** What a person can do with what is in a group: change it, or only look. Who made the group ("maker") can always do everything. */
   export type GroupRole = 'use' | 'look';
 
-  export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null };
+  export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null; /** When they came, ms. */ since?: number | null };
 
   export type GroupInfo = {
     id: string;

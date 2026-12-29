@@ -1,14 +1,18 @@
 package dev.hatch.runtime
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.Log
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -17,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -135,6 +140,7 @@ class ShareLinkActivity : Activity() {
         progress.dismiss()
         open(id)
       } catch (e: Exception) {
+        if (!isActive) throw e // this screen is gone
         Log.w(TAG, "fetch failed: ${e.message}")
         Journal.failed("share", null, e, mapOf("what" to "received"))
         progress.dismiss()
@@ -180,11 +186,45 @@ class ShareLinkActivity : Activity() {
       setPadding(pad, 0, pad, 0)
       addView(input)
     })
-    b.show()
+    val join = b.show().getButton(AlertDialog.BUTTON_POSITIVE)
+    if (!needName) return
+    // Without a name nobody in the group could tell who this is.
+    join.isEnabled = input.text.isNotBlank()
+    input.addTextChangedListener(object : TextWatcher {
+      override fun afterTextChanged(s: Editable) {
+        join.isEnabled = s.isNotBlank()
+      }
+      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+    })
+  }
+
+  /** Android can still ask for notifications here: not asked yet, neither by this screen nor, with a no, by home. */
+  private fun canAskNotices() = Build.VERSION.SDK_INT >= 33 &&
+    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+    !GroupNames.askedNotices(this) && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+
+  /** Later, while the group has not answered: the one moment "tells you when you're in" is about. */
+  private fun later() {
+    scope.cancel()
+    if (Build.VERSION.SDK_INT < 33 || !canAskNotices()) return finish()
+    GroupNames.setAskedNotices(this)
+    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    finish()
+  }
+
+  private fun nobodyBody(app: String?) = when {
+    GroupJoinNotice.shows(this) -> Copy.JOIN_NOBODY_BODY
+    canAskNotices() -> Copy.JOIN_NOBODY_ASK
+    else -> Copy.joinNobodyQuiet(app)
   }
 
   private fun join(link: String, peek: Peek) {
-    val progress = progress(Copy.joining(peek.groupName), Copy.JOIN_CONNECTING)
+    val progress = progress(Copy.joining(peek.groupName), Copy.JOIN_CONNECTING) { later() }
     SharedApps.joiningHere.add(link)
     joining = link
     scope.launch {
@@ -205,6 +245,7 @@ class ShareLinkActivity : Activity() {
         Dialogs.toast(this@ShareLinkActivity, Copy.joined(info.optString("name")))
         open(id, groupId)
       } catch (e: Exception) {
+        if (!isActive) throw e // this screen is gone: it goes on without it (onDestroy)
         Log.w(TAG, "join failed: ${e.message}")
         Journal.failed("share", null, e, mapOf("what" to "group"))
         slow.cancel()
@@ -214,24 +255,25 @@ class ShareLinkActivity : Activity() {
         // The engine keeps asking (it wrote the link down) and the background job finishes the rest (SharedApps.finishJoins).
         GroupsCatchUp.schedule(this@ShareLinkActivity)
         val nobody = code == "NOBODY_ONLINE" || code == "NOT_REACHABLE" || e is kotlinx.coroutines.TimeoutCancellationException
-        retry(if (nobody) Copy.JOIN_NOBODY_TITLE else Copy.JOIN_FAILED_TITLE, if (nobody) Copy.JOIN_NOBODY_BODY else Copy.JOIN_FAILED_BODY) { join(link, peek) }
+        if (nobody) retry(Copy.JOIN_NOBODY_TITLE, nobodyBody(peek.name), { later() }) { join(link, peek) }
+        else retry(Copy.JOIN_FAILED_TITLE, Copy.JOIN_FAILED_BODY) { join(link, peek) }
       }
     }
   }
 
-  private fun progress(title: String, message: String): AlertDialog = Dialogs.builder(this)
+  private fun progress(title: String, message: String, later: () -> Unit = { finish() }): AlertDialog = Dialogs.builder(this)
     .setTitle(title)
     .setMessage(message)
     .setCancelable(false)
-    .setNegativeButton(Copy.JOIN_LATER) { _, _ -> finish() }
+    .setNegativeButton(Copy.JOIN_LATER) { _, _ -> later() }
     .show()
 
-  private fun retry(title: String, body: String, again: () -> Unit) {
+  private fun retry(title: String, body: String, later: () -> Unit = { finish() }, again: () -> Unit) {
     Dialogs.builder(this)
       .setTitle(title)
       .setMessage(body)
       .setPositiveButton(Copy.JOIN_RETRY) { _, _ -> again() }
-      .setNegativeButton(Copy.JOIN_LATER) { _, _ -> finish() }
+      .setNegativeButton(Copy.JOIN_LATER) { _, _ -> later() }
       .setOnCancelListener { finish() }
       .show()
   }

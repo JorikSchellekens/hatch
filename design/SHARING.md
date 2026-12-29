@@ -56,7 +56,7 @@ what Hatch can, so its code comes along only from someone in a group with them; 
 A picture of it before trying is not built.
 
 **Who is here.** In every app with a group: each person, what they can do, who is here now. The maker taps a person to
-see who invited them, and to change or remove them.
+see who invited them, and to change or remove them. Joining asks for a name; people without one, or with the same one, are told apart by when they joined.
 
 **Updates.** A change you make to an app reaches everyone who has it, the next time both phones are on; with a server (SPEC 6.10), when theirs is. Their phone says
 "Jorik changed Chores", with Undo. **Stop updates** is in the app's menu.

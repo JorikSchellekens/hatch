@@ -358,7 +358,10 @@ async function fakeRun() {
   ok(came.id === hold.requestId && came.outcome === 'done' && came.waitedMs >= 40, `it came in after ${came.waitedMs} ms`);
 
   // 8c2. The smoke check cannot run: the change goes live with Undo, and Done and the chat say it was not tested.
+  // A build of older files that was tested, and is still loading then, does not count for it.
   const noRun = path.join(path.dirname(entry), 'smokeRun.js');
+  fs.writeFileSync(path.join(root, 'apps', id, 'index.tsx'), `for (const t0 = Date.now(); Date.now() - t0 < 1200; );\n${src(id)}`);
+  await new Promise((r) => setTimeout(r, 700));
   fs.writeFileSync(noRun, 'process.exit(1);\n');
   const un = await ask('make it a bit darker', id);
   fs.rmSync(noRun);
@@ -1824,7 +1827,7 @@ async function realRun() {
 try {
   await connect();
   await (process.env.HATCH_REAL ? realRun() : fakeRun());
-  const { lines, bad } = journalProblems(root, msgs);
+  const { lines, bad } = await journalProblems(root, msgs);
   ok(lines.length > 0 && !bad.length, `the journal has ${lines.length} lines, every failure with a code and a reason, every total the sum of its phases ${bad.slice(0, 5).join('\n')}`);
 } catch (e) {
   failures++;

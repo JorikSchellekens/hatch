@@ -122,7 +122,7 @@ export function useGroups(): Groups & { groups: GroupInfo[]; ready: boolean; err
   return { ...api, create: wrap(api.create), join: wrap(api.join), leave: wrap(api.leave), rename: wrap(api.rename), remove: wrap(api.remove), setRole: wrap(api.setRole), ...state };
 }
 
-/** One group, live: members, who is online, and a status line ("3 of 5 here now"). */
+/** One group, live: members, who is online, and a status line ("3 here now"). */
 export function useGroup(groupId: string | null): { info: GroupInfo | null; status: string } {
   const appId = useAppId();
   const api = React.useMemo(() => groupsOf(appId), [appId]);

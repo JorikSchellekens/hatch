@@ -8,6 +8,21 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Told when you're in, and who is who (branch fix/told-when-in)
+
+Kotlin changed, type-checked but not built: ShareLinkActivity, GroupUpdateNotice, GroupNames, Copy.
+
+1. [ ] A new phone B (Android 13 or later, notifications never asked), A's Hatch closed. B opens A's group link: Join stays grey until
+       there is a name. Wait until "Nobody from the group answered yet": it says Hatch "can tell you when you're in". Later: Android
+       asks about notifications. Allow, then open Hatch on A: B gets "You're in ...", and a tap opens the group.
+2. [ ] The same with "Don't allow": the next time nobody answers, the words promise no notification (they say the app will be on your
+       home screen), and Later does not ask again.
+3. [ ] As 1, but restart B after Later and do not open Hatch there. Open Hatch on A and keep it open: the notification comes with the
+       next catch-up (about 30 minutes; Android decides). Write down how long.
+4. [ ] Tap Later while it still says "Waiting for a phone from the group": nothing else comes up after it, and Hatch goes on.
+5. [ ] A group with 5 people of whom 2 are here: "2 here now". Two people without a name: each says when they joined, in the list and
+       when tapped. After somebody is removed those times are still the same.
+
 ## Sharing screens, the menu that rests, words that show (branch fix/sharing-screens)
 
 Two phones or emulators, A and B, in one Shopping List. No Kotlin changed.

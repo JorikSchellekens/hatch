@@ -906,12 +906,14 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.join.joined` | You're in {group} |
 | `group.join.nobody.title` | Nobody from the group answered yet |
 | `group.join.nobody.body` | Hatch keeps asking and tells you when you're in. It works as soon as someone in the group has Hatch open. |
+| `group.join.nobody.ask` | Hatch keeps asking and can tell you when you're in. It works as soon as someone in the group has Hatch open. (Later then asks Android for notifications, once) |
+| `group.join.nobody.quiet` | Hatch keeps asking. Once you're in, {app} is on your home screen. It works as soon as someone in the group has Hatch open. (notifications are off) |
 | `group.join.later.body` | Tap to open it. |
 | `group.join.failed.title` | That didn't work |
 | `group.join.failed.body` | Nothing changed on your phone. Try again in a moment. |
 | `group.join.retry` | Try again |
 | `group.join.later` | Later |
-| `group.status.online` | {n} of {total} here now |
+| `group.status.online` | {n} here now |
 | `group.status.justYou` | Just you so far |
 | `group.status.onlyYou` | Only you are here now |
 | `group.status.synced` | Up to date {when} |
@@ -949,6 +951,7 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.people.you` | You |
 | `group.people.someone` | Someone |
 | `group.people.here` | here now |
+| `group.people.joined` | joined {29 Dec, 14:05} (only when a name does not say who it is) |
 | `group.people.back` | Back |
 | `group.links` | Links that still work |
 | `group.links.until` | For anyone who has it, until {date} |

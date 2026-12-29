@@ -226,6 +226,8 @@ object Copy {
   fun joined(group: String) = "You're in ${group.ifEmpty { "the group" }} ✓" // group.join.joined
   const val JOIN_NOBODY_TITLE = "Nobody from the group answered yet" // group.join.nobody.title
   const val JOIN_NOBODY_BODY = "Hatch keeps asking and tells you when you're in. It works as soon as someone in the group has Hatch open." // group.join.nobody.body
+  const val JOIN_NOBODY_ASK = "Hatch keeps asking and can tell you when you're in. It works as soon as someone in the group has Hatch open." // group.join.nobody.ask
+  fun joinNobodyQuiet(app: String?) = "Hatch keeps asking. Once you're in, ${app ?: "the app"} is on your home screen. It works as soon as someone in the group has Hatch open." // group.join.nobody.quiet
   const val JOIN_FAILED_TITLE = "That didn't work" // group.join.failed.title
   const val JOIN_FAILED_BODY = "Nothing changed on your phone. Try again in a moment." // group.join.failed.body
   const val JOIN_RETRY = "Try again" // group.join.retry

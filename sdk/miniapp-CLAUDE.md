@@ -517,7 +517,7 @@ between phones (no server). Friends need Hatch.
   with one open, your screen for it (put `<AppBar onBack={back} />` on it).
 - Inside a group: `useData(group.id)`, and `{ group: group.id }` on `useList`,
   `useRecord`, `useTotals`. `useGroup(group.id)` gives live `info` (members,
-  who is online, `me`) and `status` ("3 of 5 here now"): show it at the top.
+  who is online, `me`) and `status` ("3 here now"): show it at the top.
 - **People**: `<InviteButton groupId={group.id} />` ("Add someone": a link or a code
   for 7 days, who is here, what each can do, changing or removing them). Put it on
   the group's screen of every app with a group: joined members have no Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens

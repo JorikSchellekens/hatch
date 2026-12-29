@@ -14,6 +14,10 @@ object GroupNames {
     if (n.isNotEmpty()) prefs(c).edit().putString("name", n).apply()
   }
 
+  /** Asked for notifications when a group did not answer (ShareLinkActivity): once, ever. */
+  fun askedNotices(c: Context) = prefs(c).getBoolean("askedNotices", false)
+  fun setAskedNotices(c: Context) = prefs(c).edit().putBoolean("askedNotices", true).apply()
+
   /** "Jorik's S22 Ultra" -> "Jorik"; otherwise empty, so the person types it. */
   fun guess(c: Context): String {
     val device = Settings.Global.getString(c.contentResolver, Settings.Global.DEVICE_NAME) ?: return ""

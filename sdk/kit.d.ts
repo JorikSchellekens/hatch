@@ -265,7 +265,7 @@ declare module '@hatch/kit' {
   export function useTotals(collection: string, opts?: TotalsOpts & ScopeOpts): Totals & { ready: boolean };
   /** This app's groups, live (last: those with `removed`, to read only), plus create / invite / join / leave / remove / rename / members. */
   export function useGroups(): HatchGroups & { groups: GroupInfo[]; ready: boolean; error: string | null };
-  /** One group, live, with a status line ("3 of 5 here now"). */
+  /** One group, live, with a status line ("3 here now"). */
   export function useGroup(groupId: string | null): { info: GroupInfo | null; status: string };
   /** What Hatch opened this app for (an invite joined, a notification tap, a share), or null. */
   export function useOpenTarget(): OpenTarget | null;
@@ -299,7 +299,7 @@ declare module '@hatch/kit' {
   export function accessLine(kind: AccessKind, what?: string): string;
 
   // ---- groups: drawing invites ----
-  /** The status line for a group ("3 of 5 here now"). */
+  /** The status line for a group ("3 here now"). */
   export function groupStatus(info: GroupInfo | null, now?: number): string;
   /** An invite link as a QR code (from groups.invite()). */
   export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;

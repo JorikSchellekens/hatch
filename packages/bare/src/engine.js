@@ -763,7 +763,7 @@ export class Engine {
   async _members(e) {
     return (await e.scope.members())
       .filter((m) => !m.removed)
-      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator, role: m.creator ? 'maker' : (m.role ?? 'use'), invitedBy: m.invitedBy ?? null }));
+      .map((m) => ({ id: m.device, name: m.name || 'Someone', me: m.device === this.device, online: m.device === this.device || e.online.has(m.device), creator: !!m.creator, role: m.creator ? 'maker' : (m.role ?? 'use'), invitedBy: m.invitedBy ?? null, since: m.at || null }));
   }
 
   /** Ties a group to the app on this phone that uses it (a received app may get a new id). */
@@ -1369,7 +1369,7 @@ export class Engine {
       if (!m || m.removed) continue;
       if (await next.scope.get('m/' + device)) continue;
       if (!fits(KEY_RE, value.writer)) continue;
-      await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: Date.now(), role: m.role ?? 'use', invitedBy: m.invitedBy, proof: value.proof });
+      await next.scope.append({ t: 'member', device, writer: value.writer, name: m.name, at: m.at || Date.now(), role: m.role ?? 'use', invitedBy: m.invitedBy, proof: value.proof });
     }
   }
 

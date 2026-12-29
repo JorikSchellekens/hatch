@@ -72,7 +72,7 @@ export type Db = {
 /** What a person can do with what is in a group: change it, or only look. Who made the group ("maker") can always do everything. */
 export type GroupRole = 'use' | 'look';
 
-export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null };
+export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null; /** When they came, ms. */ since?: number | null };
 
 export type GroupInfo = {
   id: string;
@@ -754,7 +754,7 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
   const one = waiting.length === 1 ? (info.members.find((m) => m.id === waiting[0])?.name ?? null) : null;
   if (state === 'offline') return waiting.length ? "No connection. Your changes are safe on this phone and go out later." : 'No connection';
   if (state === 'receiving') return 'Catching up…';
-  if (info.online > 1) return `${info.online} of ${total} here now`;
+  if (info.online > 1) return `${info.online} here now`;
   if (state === 'waiting') return one ? `Waiting for ${one}'s phone` : `Waiting for ${waiting.length} phones`;
   if (state === 'sent') return `Sent, not yet received by ${one ?? `${waiting.length} people`}`;
   if (state === 'current') return 'Up to date';

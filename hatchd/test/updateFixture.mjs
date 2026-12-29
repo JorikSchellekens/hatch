@@ -15,7 +15,18 @@ const repo = path.resolve(here, '..', '..');
 const { appVersion } = createRequire(import.meta.url)('../../app/plugins/shippedVersions.js');
 export const OWNER_LINE = '// the owner asked for this line';
 
-export async function updatedPhone({ merge = false, oldRef = process.env.OLD || 'HEAD~40' } = {}) {
+/** The newest commit in which none of these built-in apps is as it is now: a number of commits back has no change in it once they rest a while. */
+function beforeLastChange(ids) {
+  const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  const tree = (ref, id) => git(['rev-parse', `${ref}:apps-default/${id}`]);
+  const now = ids.map((id) => tree('HEAD', id));
+  for (const ref of git(['rev-list', '--first-parent', 'HEAD', '--', ...ids.map((id) => `apps-default/${id}`)]).split('\n')) {
+    if (ids.every((id, i) => tree(`${ref}~1`, id) !== now[i])) return `${ref}~1`;
+  }
+  throw new Error('no older version of the built-in apps in this history');
+}
+
+export async function updatedPhone({ merge = false, oldRef = process.env.OLD || beforeLastChange(['home', 'automations']) } = {}) {
   const ids = ['home', 'automations', 'swapshop'];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-start-'));
   const port = 7900 + Math.floor(Math.random() * 90);

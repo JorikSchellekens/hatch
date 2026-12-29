@@ -46,6 +46,12 @@ object GroupUpdateNotice {
 
 /** "You're in {group}": a link opened earlier worked while Hatch was away. A tap opens the group. */
 object GroupJoinNotice {
+  /** Whether Android would show it. */
+  fun shows(context: Context): Boolean {
+    val nm = GroupUpdateNotice.manager(context)
+    return nm.areNotificationsEnabled() && nm.getNotificationChannel(GroupUpdateNotice.CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+  }
+
   fun show(context: Context, appId: String, groupId: String, groupName: String) {
     val nm = GroupUpdateNotice.manager(context)
     val id = 7900 + (groupId.hashCode() and 0xff)

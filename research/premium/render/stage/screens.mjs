@@ -30,6 +30,8 @@ const DOWN = { phase: 'downloading', progress: { bytes: 48.2e6, total: 141541527
 /** Types into the first run's bar with the keyboard up (grey: the stage's own). */
 const keysUp = async (p) => { await wait(400); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;height:300px;bottom:0;background:#9ca0a8;z-index:9'; document.body.append(k); window.__keyboard(300); }); await wait(500); };
 const typeWish = async (p) => { await press(p, 'Hold to talk or tap to type'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
+/** Four people, two of them without a name. */
+const NAMELESS = { members: [['maker', 'Jorik', 'maker', true], ['use', 'Someone', 'use', true], ['look', 'Someone', 'look', false], ['four', 'Sam', 'use', false]].map(([id, name, role, online], i) => ({ id, name, me: i === 0, online, creator: i === 0, role, invitedBy: i ? 'maker' : null, since: new Date(2026, 11, 26 + i, 9 + i, 5).getTime() })) };
 const SCENES = {
   home: {},
   'bar-knob': { do: async (p) => { await ask(p, 'Hide the names under the icons'); await say(p, { type: 'started', appId: 'home', name: 'Home', isNew: false, summary: 'Checking it works…', style: 'dispatch' }); await say(p, { type: 'done', appId: 'home', commit: 'abc1234', line: 'Names under icons: off' }); await wait(400); } },
@@ -130,6 +132,8 @@ const SCENES = {
   'people-code': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Can only look'); await press(p, 'Show the code'); } },
   'people-person': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); } },
   'people-remove': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); await press(p, 'Remove'); } },
+  'people-nameless': { view: 'kit', part: 'People', group: NAMELESS, do: (p) => press(p, 'Add someone') },
+  'people-nameless-person': { view: 'kit', part: 'People', group: NAMELESS, do: async (p) => { await press(p, 'Add someone'); await press(p, 'Someone'); } },
   'people-look': { view: 'kit', part: 'People', me: 'look' },
   'people-look-large': { view: 'kit', part: 'People', me: 'look', font: 2 },
   'people-ended': { view: 'kit', part: 'People', me: 'look', group: { removed: true, canChange: false } },

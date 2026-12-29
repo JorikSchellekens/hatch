@@ -62,7 +62,7 @@ test('records follow the app; names of people read naturally', () => {
 test('a shop card says "just you" once', () => {
   const me = members.find((m) => m.me)!;
   expect(shopLine([me], 'Just you so far')).toBe('Just you so far');
-  expect(shopLine(members, '2 of 3 here now')).toBe('Sam, Alex and you. 2 of 3 here now');
+  expect(shopLine(members, '2 here now')).toBe('Sam, Alex and you. 2 here now');
 });
 
 test('record ids fit the data engine with real member ids (64 hex): put up failed on build 258', () => {

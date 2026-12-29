@@ -84,3 +84,24 @@ test('nobody to hear from: the catch-up does not go online', async (t) => {
   assert.ok(Date.now() - t0 < 5000);
   assert.ok(a.swarm.suspended);
 });
+
+test('a link nobody answered, and Hatch started by a job after a restart: it is let in, and says so', async (t) => {
+  const s = await setup(2);
+  t.after(s.teardown);
+  const [a, b] = s.engines;
+  const g = await a.create({ appId: 'trip', name: 'Lisbon' });
+  const { link } = await a.invite(g.id);
+  await a.suspend();
+  await assert.rejects(b.join(link, { timeout: 1000 }), (e) => e.code === 'NOBODY_ONLINE');
+  await b.close();
+  await a.resume();
+  const said = [];
+  const e = new Engine({ dir: s.dirs[1], swarm: { bootstrap: s.testnet.bootstrap }, asleep: true, lease: 1000, onEvent: (ev) => said.push(ev) });
+  t.after(() => e.close());
+  await e.start();
+  assert.equal(await route(e, { m: 'catchUp', a: [12000] }), true);
+  assert.equal(said.find((ev) => ev.type === 'joinDone')?.group, g.id);
+  const info = await e.info(g.id);
+  assert.equal(info.bound, false); // the app is still to come (SharedApps.finishJoins)
+  assert.ok(info.members.every((m) => m.since > 0));
+});

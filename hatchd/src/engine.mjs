@@ -1933,8 +1933,6 @@ export class Engine {
     const declared = decl.length || errors.length ? { ids: decl.map((a) => a.id), errors } : null;
     const verify = async (code) => {
       const v = await smokeCheck(code, declared);
-      if (v.skipped) this.untested.add(appId);
-      else this.untested.delete(appId);
       if (v.skipped) appLog(appId, 'the smoke check did not run: its interpreter did not start; only the checks on the phone tried this build');
       const r = v.ok && gate ? await gate() : v;
       if (!r.ok) return r;
@@ -1945,6 +1943,8 @@ export class Engine {
         return { ok: false, error: 'a newer build is there' };
       }
       this.lastSeq.set(appId, seq);
+      if (v.skipped) this.untested.add(appId); // about the build that is there, never one that came too late
+      else this.untested.delete(appId);
       return r;
     };
     let late = false;

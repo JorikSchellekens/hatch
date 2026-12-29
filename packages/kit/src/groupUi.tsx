@@ -38,6 +38,7 @@ const T = {
   removeTitle: (n: string) => `Remove ${n}?`, // group.remove.title
   removeBody: 'Nothing new reaches them, and links to this group stop working. What they already have stays on their phone.', // group.remove.body
   invitedBy: (n: string | null) => (n ? `Invited by ${n}.` : 'Invited by you.'), // group.invitedBy, group.invitedBy.you
+  joined: (at: number) => `joined ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`, // group.people.joined
   leave: 'Leave', // group.leave
   leaveTitle: (g: string) => `Leave ${g}?`, // group.leave.title
   leaveBody: 'What is in it goes from this phone. The others keep it.', // group.leave.body
@@ -61,6 +62,12 @@ const T = {
 };
 
 const doing = (m: GroupMember, creator: boolean) => (m.creator ? (creator ? T.maker : T.theMaker) : m.role === 'look' ? T.look : T.use);
+
+/** When they joined, for people whose name does not say who they are: none given, or the same as another's. */
+const told = (m: GroupMember, all: GroupMember[]) => {
+  const name = m.name || T.someone;
+  return !m.me && !m.creator && m.since && (name === T.someone || all.some((x) => x.id !== m.id && x.name === name)) ? T.joined(m.since) : null;
+};
 
 /**
  * "Add someone" and who is here, in one: what a new person will be able to do, a link or a code to
@@ -98,6 +105,7 @@ function People({ info, onClose }: { info: GroupInfo; onClose: () => void }) {
   const mine = info.creator === info.me;
   const maker = info.members.find((m) => m.creator);
   const person = info.members.find((m) => m.id === who) ?? null;
+  const name = person ? person.name || T.someone : '';
   const inviter = info.members.find((m) => m.id === person?.invitedBy);
   React.useEffect(() => {
     let live = true;
@@ -151,7 +159,7 @@ function People({ info, onClose }: { info: GroupInfo; onClose: () => void }) {
           <ListItem
             key={m.id}
             title={m.me ? T.you : m.name || T.someone}
-            supporting={doing(m, mine) + (m.online && !m.me ? ` · ${T.here}` : '')}
+            supporting={[doing(m, mine), m.online && !m.me ? T.here : null, told(m, info.members)].filter(Boolean).join(' · ')}
             onPress={(mine && !m.creator) || (m.me && !mine) ? () => { setWho(m.id); setRemoving(false); } : undefined}
           />
         ))}
@@ -179,12 +187,12 @@ function People({ info, onClose }: { info: GroupInfo; onClose: () => void }) {
       <>
         {roles(person.role === 'look' ? 'look' : 'use', (r) => void run(() => api.setRole(info.id, person.id, r)))}
         <Text color="onSurfaceVariant">{person.role === 'look' ? T.nowLooks : T.uses}</Text>
+        {told(person, info.members) ? <Text variant="label" color="onSurfaceVariant">{`${name}, ${told(person, info.members)}`}</Text> : null}
         {inviter ? <Text variant="label" color="onSurfaceVariant">{T.invitedBy(inviter.me ? null : inviter.name || T.someone)}</Text> : null}
         <Button title={T.remove} variant="text" onPress={() => setRemoving(true)} style={{ alignSelf: 'flex-start' }} />
       </>
     )
   ) : null;
-  const name = person ? person.name || T.someone : '';
 
   return (
     <Portal>

@@ -229,7 +229,7 @@ test('no connection comes before who is here; what is known to be done is said a
   expect(r.groupStatus(statusOf({ state: 'offline', waiting: [] }), now)).toBe('No connection');
   expect(r.groupStatus(statusOf({ state: 'offline', waiting: ['a'] }), now)).toBe("No connection. Your changes are safe on this phone and go out later.");
   expect(r.groupStatus(statusOf({ state: 'receiving', waiting: [] }), now)).toBe('Catching up…');
-  expect(r.groupStatus(statusOf({ state: 'sent', waiting: ['b'] }, { online: 2 }), now)).toBe('2 of 3 here now');
+  expect(r.groupStatus(statusOf({ state: 'sent', waiting: ['b'] }, { online: 2 }), now)).toBe('2 here now');
   expect(r.groupStatus(statusOf({ state: 'current', waiting: [] }), now)).toBe('Up to date');
 });
 
