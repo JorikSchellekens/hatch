@@ -7,7 +7,7 @@
 // They go into a brand new store with new keys: the phone is a new device.
 //
 // <data>/
-//   data.json              {v, name, follows, groups: [{key, name, appId, appName, alone, rejoin, mine}]}
+//   data.json              {v, name, follows, groups: [{key, name, appId, appName, alone, rejoin, mine, server}]}
 //   personal/<ns>.jsonl    one record a line: {c, id, v, at}, in key order
 //   groups/<key>.jsonl     the same for each group
 //   files/<id>             a file some record refers to; the same file always has the same id
@@ -23,16 +23,12 @@ import path from 'path';
 import b4a from 'b4a';
 import crypto from 'hypercore-crypto';
 import BlindPairing from 'blind-pairing';
-import { NS_RE, C_RE, ID_RE, KEY_RE, recordSize } from './scope.js';
+import { NS_RE, C_RE, ID_RE, KEY_RE, recordSize, rejoinKey } from './scope.js';
 
 const hex = (b) => b4a.toString(b, 'hex');
 const DAY = 86400000;
 /** The invite in the backup is good for this long after the last backup of anyone in the group, and made again when less than half is left. */
 const REJOIN_DAYS = 180;
-export const REJOIN = 'rejoin';
-/** Written so that phones on a Hatch from before this leave it alone: they listen for one invite only, and it must stay the one people are sent. */
-const MARK = 'rejoin:';
-export const rejoinKey = (text) => (typeof text === 'string' && text.startsWith(MARK) ? text.slice(MARK.length) : null);
 const BATCH = 200;
 
 const isRef = (x) => !!x && typeof x === 'object' && x.hatchFile === 1 && typeof x.core === 'string' && !!x.blob;
@@ -56,20 +52,36 @@ function writeSame(file, text) {
 }
 
 /**
- * One invite for the whole group, the same whoever makes it: its seed comes from the
- * group's own key. So a group has one of these however many of its members make backups.
+ * The invite a backup holds, so this person's next phone comes back as what they are. Each is made from a
+ * seed, so it is the same at every backup:
+ *   someone who can use the group  their own, from their device's secret
+ *   someone who can only look      one for all of them, from the group's key. They cannot write it:
+ *                                  whoever can use the group does, at their own backup
+ * A group from before the rules has the second one only (scope.js, "rules").
  */
 async function rejoinInvite(engine, e) {
-  const seed = crypto.hash([e.scope.encryptionKey, b4a.from('hatch-rejoin')]);
-  const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key, { seed });
   const now = Date.now();
-  const cur = await e.scope.get('i/' + REJOIN);
-  if (!(cur?.expires > now + (REJOIN_DAYS / 2) * DAY) && e.scope.writable) {
-    await e.scope.append({ t: 'invite', id: REJOIN, publicKey: MARK + hex(publicKey), discoveryKey: hex(discoveryKey), expires: now + REJOIN_DAYS * DAY, at: now });
+  const half = (REJOIN_DAYS / 2) * DAY;
+  const members = (await e.scope.members()).filter((m) => !m.removed);
+  const ruled = (await e.scope.get('meta'))?.rules === 1;
+  const looks = members.find((m) => m.device === engine.device)?.role === 'look';
+  let added = false;
+  const make = async (who, secret, role) => {
+    const { invite, publicKey, discoveryKey } = BlindPairing.createInvite(e.scope.key, { seed: crypto.hash([secret, e.scope.key, b4a.from('hatch-rejoin')]) });
+    const id = `rejoin-${who}-${Math.floor(now / half)}`;
+    if (!looks && e.scope.writable && !(await e.scope.get('i/' + id))) {
+      await e.scope.append({ t: 'invite', id, publicKey: rejoinKey(hex(publicKey)), discoveryKey: hex(discoveryKey), expires: now + 2 * half, at: now, ...(role ? { role } : {}) });
+      added = true;
+    }
+    return hex(invite);
+  };
+  const own = ruled && !looks ? await make(engine.device.slice(0, 16), engine.keyPair.secretKey, 'use') : null;
+  const all = !own || members.some((m) => m.role === 'look') ? await make('all', e.scope.encryptionKey, ruled ? 'look' : null) : null;
+  if (added) {
     await e.scope.update();
     await engine._watchInvites(e);
   }
-  return hex(invite);
+  return own ?? all;
 }
 
 /** Writes everything into `dir`. `have`: files not to write out again. Resolves {files}: every file the records refer to and this phone has. */
@@ -128,6 +140,7 @@ export async function exportData(engine, { dir, have = [] }) {
       alone: !others,
       rejoin: others ? await rejoinInvite(engine, e) : null,
       mine: hex((await e.scope.blobsFor('_')).core.key),
+      server: e.rec.server ?? null,
     });
     await records(e, (_, text) => put(`groups/${e.scope.id}.jsonl`, text));
   }
@@ -314,11 +327,12 @@ export class Waiting {
 
   async _ask(w) {
     const e = this.engine;
+    const server = e._serverOf({ server: KEY_RE.test(w.group.server ?? '') ? w.group.server : null });
     while (!e.closing && this.list.includes(w)) {
       let r;
       try {
         // The same namespace each time: being let in twice is being let in once.
-        r = await e._pair(w.group.rejoin, 10 * 60000, w.ns);
+        r = await e._pair(w.group.rejoin, 10 * 60000, { ns: w.ns, server });
       } catch (err) {
         if (err?.code === 'NOBODY_ONLINE') continue;
         if (!e.closing) e._failed('rejoin', err);
@@ -327,7 +341,7 @@ export class Waiting {
       if (e.closing || !this.list.includes(w)) return;
       try {
         if (!e.scopes.has(r.key)) {
-          const g = await e._openJoined({ ns: r.ns, key: r.key, encryptionKey: r.encryptionKey, kind: 'group', appId: w.group.appId, at: Date.now(), joined: true }, 120000);
+          const g = await e._openJoined({ ns: r.ns, key: r.key, encryptionKey: r.encryptionKey, kind: 'group', appId: w.group.appId, at: Date.now(), joined: true, ...(server ? { server } : {}) }, 120000);
           await this._files(g, w);
           e._emit(g, { type: 'change', ns: null, collection: null });
           e._emit(g, { type: 'members' });

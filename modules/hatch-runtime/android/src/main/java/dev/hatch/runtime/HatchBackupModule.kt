@@ -99,6 +99,8 @@ class HatchBackupModule : Module() {
     AsyncFunction("restore") Coroutine { set: String, name: String, code: String -> plain { Backup.restore(context, set, name, code) } }
     AsyncFunction("restoreCancel") Coroutine { -> plain { Backup.restoreCancel(context) } }
     AsyncFunction("undoRestore") Coroutine { -> plain { Backup.undoRestore(context) } }
+    /** One that waits for access or room: Hatch starts again and tries. */
+    AsyncFunction("retryRestore") Coroutine { -> plain { Backup.restart(context) } }
     AsyncFunction("forgetRestore") Coroutine { -> plain { Backup.forgetRestore(context) } }
   }
 

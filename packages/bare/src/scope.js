@@ -8,9 +8,11 @@
 //
 // Ops (what writers append) and the view keys they write:
 //   meta     {t,kind,name,appId,appName,creator,memberName,at}  meta (first one only)
-//   member   {t,device,writer,name,at}               m/<device>, w/<writer>
-//   invite   {t,id,publicKey,discoveryKey,expires,at} i/<id>
+//   member   {t,device,writer,name,at,invite,proof,role} m/<device> {name,writer,role,..}, w/<writer>
+//   invite   {t,id,publicKey,discoveryKey,expires,at,role} i/<id>
 //   uninvite {t,id}                                  i/<id> deleted
+//   role     {t,device,role}                         m/<device>.role (group creator only)
+//   rules    {t}                                     meta.rules: who may do what (below)
 //   put      {t,ns,c,id,v,at}                        r/<ns>/<c>/<id>, t/<ns>/<c>/<at>/<id>, n/.., f/..
 //   update   {t,ns,c,id,v[,at]}                      fields merged; null deletes a field
 //   del      {t,ns,c,id}                             record and its time key deleted
@@ -19,11 +21,20 @@
 //   remove   {t,device}                              m/<device>.removed (group: creator; personal: any device)
 //   leave    {t}                                     m/<own device>.removed
 //   moved    {t,key,sealed,at}                       moved (whoever may remove)
-//   rekey    {t,device,writer,base}                  k/<device> (after a move)
+//   rekey    {t,device,writer,base,proof}            k/<device> (after a move)
 //   upgrade  {t,scope,at}                            a group made before the one data layer
 //                                                    (legacy.js): its c/<c>/<id> records move to
 //                                                    r/_/.., file references gain hatchFile/scope
 //   patch    the old name of update (phones still on the old Hatch)
+//
+// Who may do what in a group (design/SHARING.md). Every phone applies the same log, so a changed
+// Hatch that writes what it may not writes something nobody reads:
+//   the maker (meta.creator)  everything, and alone: role, remove, app, rename, moved
+//   "use"                     records, invites, letting people in with an invite
+//   "look"                    nothing but leave and rekey
+// A joining phone signs its writer with its device key (proof), so nobody joins as somebody else, and
+// its role is the one written with the invite. A group made before this gets a `rules` op from its
+// maker's phone; what is before that op in the log is read as it was then (the log is replayed).
 //
 // Record keys (the read paths, all bounded ranges or point gets):
 //   r/<ns>/<c>/<id>            {v,at,by}  by id (point get; id order)
@@ -50,7 +61,23 @@ export const MAX_DEPTH = 100;
 /** One page of records stops here and continues with `next`. */
 export const MAX_PAGE = 8 * 1024 * 1024;
 export const KEY_RE = /^[0-9a-f]{64}$/i;
+const PROOF_RE = /^[0-9a-f]{128}$/;
+/**
+ * In front of the public key of an invite that is for a member's next phone (carry.js), not for sending. Phones on
+ * a Hatch from before this leave it alone: they listen for one invite only, and it must stay the one people are sent.
+ */
+const REJOIN = 'rejoin:';
+export const rejoinKey = (key) => REJOIN + key;
+export const isRejoin = (i) => typeof i?.publicKey === 'string' && i.publicKey.startsWith(REJOIN);
+export const inviteKey = (i) => (isRejoin(i) ? i.publicKey.slice(REJOIN.length) : i?.publicKey);
+/** What a person can do with what is in a group. The maker is neither: their role cannot change. */
+export const ROLES = ['use', 'look'];
 const hex = (b) => b4a.toString(b, 'hex');
+
+const proofOf = (writer) => b4a.from('hatch-member-v1:' + String(writer).toLowerCase());
+/** This device says: that writer is mine. */
+export const prove = (writer, secretKey) => hex(crypto.sign(proofOf(writer), secretKey));
+export const proven = (device, writer, proof) => fits(KEY_RE, device) && fits(KEY_RE, writer) && fits(PROOF_RE, proof) && crypto.verify(proofOf(writer), b4a.from(proof, 'hex'), b4a.from(device, 'hex'));
 
 /** Fixed-width time so keys sort by time. */
 export const at15 = (at) => String(Math.max(0, Math.min(999999999999999, Math.floor(at)))).padStart(15, '0');
@@ -156,15 +183,36 @@ export async function apply(nodes, view, host) {
     if (op.t === 'meta') {
       if (meta || typeof op.creator !== 'string') continue;
       const kind = op.kind === 'personal' ? 'personal' : 'group';
-      await view.put('meta', { kind, name: text(op.name ?? '').slice(0, 80), appId: kind === 'group' ? op.appId : null, appName: op.appName ?? null, creator: op.creator, at: op.at });
+      await view.put('meta', { kind, name: text(op.name ?? '').slice(0, 80), appId: kind === 'group' ? op.appId : null, appName: op.appName ?? null, creator: op.creator, at: op.at, ...(kind === 'group' && op.rules === 1 ? { rules: 1 } : {}) });
       await view.put('w/' + writer, op.creator);
       await view.put('m/' + op.creator, { name: text(op.memberName ?? '').slice(0, 40), writer, at: op.at, creator: true });
       continue;
     }
     if (!active) continue; // only current members (devices) change anything
     const admin = personal ? true : isCreator;
+    const ruled = meta.rules === 1;
+    if (ruled && self.role === 'look' && op.t !== 'leave' && op.t !== 'rekey') continue;
     switch (op.t) {
+      case 'rules':
+        if (personal || !isCreator || ruled) break;
+        await view.put('meta', { ...meta, rules: 1 });
+        // Everyone in the group can make the one for next phones from before the rules: it lets in to look.
+        for (const { key, value } of await invitesIn(view, isRejoin)) await view.put(key, { ...value, role: 'look' });
+        break;
+      case 'role': {
+        if (!ruled || !isCreator || !fits(KEY_RE, op.device) || op.device === device || !ROLES.includes(op.role)) break;
+        const m = await get(view, 'm/' + op.device);
+        if (!m || m.removed || (m.role ?? 'use') === op.role) break;
+        await view.put('m/' + op.device, { ...m, role: op.role });
+        // An open link would let them back in as they were, on a phone that says it is new.
+        if (op.role === 'look') await dropInvites(view, () => true);
+        break;
+      }
       case 'member': {
+        if (ruled) {
+          await admit(view, host, op, device, isCreator);
+          break;
+        }
         if (typeof op.device !== 'string' || typeof op.writer !== 'string' || !fits(KEY_RE, op.writer)) break;
         const old = await get(view, 'm/' + op.device);
         if (old && old.removed) break; // removed devices stay out
@@ -174,11 +222,17 @@ export async function apply(nodes, view, host) {
         break;
       }
       case 'invite':
+        if (ruled) {
+          if (!fits(ID_RE, op.id) || !fits(KEY_RE, inviteKey(op)) || !fits(KEY_RE, op.discoveryKey) || !isNum(op.expires) || (await get(view, 'i/' + op.id))) break;
+          await view.put('i/' + op.id, { publicKey: op.publicKey, discoveryKey: op.discoveryKey, expires: op.expires, role: op.role === 'look' ? 'look' : 'use', by: device, at: isNum(op.at) ? op.at : 0 });
+          break;
+        }
         if (typeof op.id === 'string' && ID_RE.test(op.id)) {
           await view.put('i/' + op.id, { publicKey: op.publicKey, discoveryKey: op.discoveryKey, expires: op.expires, by: device, at: op.at });
         }
         break;
       case 'uninvite':
+        if (ruled && !isCreator && (!fits(ID_RE, op.id) || (await get(view, 'i/' + op.id))?.by !== device)) break;
         if (typeof op.id === 'string') await view.del('i/' + op.id);
         break;
       case 'upgrade':
@@ -229,16 +283,40 @@ export async function apply(nodes, view, host) {
         await view.put('m/' + target, { ...m, removed: true, removedAt: op.at ?? 0 });
         const key = b4a.from(m.writer, 'hex');
         if (host.removeable(key)) await host.removeWriter(key);
+        if (ruled) await dropInvites(view, (i) => i.by === target);
         break;
       }
       case 'moved':
         if (admin) await view.put('moved', { key: op.key, sealed: op.sealed, at: op.at, by: device });
         break;
       case 'rekey':
-        if (op.device === device) await view.put('k/' + device, { writer: op.writer, base: op.base });
+        if (op.device === device) await view.put('k/' + device, { writer: op.writer, base: op.base, ...(ruled && fits(PROOF_RE, op.proof) ? { proof: op.proof } : {}) });
         break;
     }
   }
+}
+
+async function invitesIn(view, which) {
+  const out = [];
+  for await (const n of view.createReadStream({ gt: 'i/', lt: 'i/\xff' })) if (which(n.value)) out.push(n);
+  return out;
+}
+
+async function dropInvites(view, which) {
+  for (const { key } of await invitesIn(view, which)) await view.del(key);
+}
+
+/**
+ * A phone joins, let in by `by`. The maker lets in whom they like; anyone else only with an invite
+ * that is in the group, and as what that invite says. A phone that is or was here is left as it is.
+ */
+async function admit(view, host, op, by, isCreator) {
+  if (!fits(KEY_RE, op.device) || !fits(KEY_RE, op.writer) || (await get(view, 'w/' + op.writer)) || (await get(view, 'm/' + op.device))) return;
+  const invite = fits(ID_RE, op.invite) ? await get(view, 'i/' + op.invite) : null;
+  if (!isCreator && (!invite || !(op.at <= invite.expires) || !proven(op.device, op.writer, op.proof))) return;
+  await host.addWriter(b4a.from(op.writer, 'hex'), { indexer: false });
+  await view.put('w/' + op.writer, op.device);
+  await view.put('m/' + op.device, { name: text(op.name ?? '').slice(0, 40), writer: op.writer, at: isNum(op.at) ? op.at : 0, by, invitedBy: invite?.by ?? (isCreator && fits(KEY_RE, op.invitedBy) ? op.invitedBy : by), role: (invite ?? op).role === 'look' ? 'look' : 'use' });
 }
 
 /** A file reference as groups kept it before the one data layer: {core, blob, size, name, type}. */
@@ -342,7 +420,21 @@ export class Scope {
   get writable() { return this.base.writable; }
   get view() { return this.base.view; }
 
-  append(op) { return this.base.append(op); }
+  async append(op) {
+    await this.base.append(op);
+    this.said = this.base.local.length;
+  }
+
+  /** How far this phone has read a writer's log. */
+  async read(writer) {
+    const key = b4a.from(writer, 'hex');
+    // Autobase replaces its own log while it changes who writes; what the open logs say is right meanwhile.
+    const known = await this.base.system?.get(key, { unflushed: true }).catch((err) => {
+      if (err?.code !== 'SESSION_CLOSED') throw err;
+    });
+    return Math.max(known?.length ?? 0, this.base.activeWriters.get(key)?.length ?? 0);
+  }
+
   async update() { await this.base.update(); }
 
   get(key) { return get(this.base.view, key); }

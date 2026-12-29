@@ -9,6 +9,7 @@ export const O = {
   // Your words, while the last things are done.
   yours: 'You asked for', // start.yours
   change: 'Change', // start.yours.change
+  sent: 'Opens next', // start.sent
 
   folderTitle: 'Keep it on this phone', // start.folder.title
   folderBody: 'Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch.', // start.folder.body
@@ -78,7 +79,7 @@ export const O = {
   claudeOff: 'Signed out. Tap to sign in.', // setup.claude.off
   claudeOn: 'Signed in', // setup.claude.on
   backup: "Google's backup", // setup.backup
-  backupWhy: "Saves Hatch's settings. Your apps are saved by Backup, in Home settings.", // setup.backup.why
+  backupWhy: "Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in Home settings.", // setup.backup.why
   perms: {
     home: { name: 'Home screen', why: 'Home always comes back to Hatch' }, // setup.home
     notifications: { name: 'Notifications', why: 'Tells you when something is ready' }, // setup.notifications

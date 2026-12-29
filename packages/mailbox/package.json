@@ -1,0 +1,21 @@
+{
+  "name": "@hatch/mailbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The small always-on server for Hatch groups and shared apps: keeps sealed changes until the other phones fetch them, and relays for phones that cannot reach each other.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test --test-force-exit test/*.test.js"
+  },
+  "dependencies": {
+    "b4a": "1.9.1",
+    "blind-relay": "1.6.1",
+    "compact-encoding": "3.7.1",
+    "corestore": "7.16.1",
+    "hypercore-crypto": "3.7.0",
+    "hyperdht": "6.37.0",
+    "protomux": "3.13.1"
+  }
+}

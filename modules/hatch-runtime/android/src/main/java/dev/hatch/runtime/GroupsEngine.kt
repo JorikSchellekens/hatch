@@ -1,6 +1,8 @@
 package dev.hatch.runtime
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -22,8 +24,9 @@ import java.util.concurrent.atomic.AtomicLong
  * When it is on the network: while any Hatch screen is in front, and for 2 minutes
  * after (so a message sent just before leaving still goes out). Otherwise only for a
  * call that needs other phones, which the engine decides and ends itself
- * (packages/bare/src/net.js), and for a minute about every 30 (GroupsCatchUp), so a
- * phone in a pocket still picks up what friends wrote. If the
+ * (packages/bare/src/net.js), and shortly about every 30 minutes (GroupsCatchUp), so a
+ * phone in a pocket still picks up what friends wrote. When the phone moves to
+ * another network, the engine connects again on that one at once. If the
  * process dies it restarts after 1, 2, 4 ... 60 s while something needs it.
  */
 object GroupsEngine {
@@ -33,6 +36,8 @@ object GroupsEngine {
   private const val IMPORT_TAG = "HatchImport"
   private const val LINGER_MS = 2 * 60 * 1000L
   const val LINK_BASE = "https://hatch.mempoolsurfer.com"
+  /** The mailbox (packages/mailbox) this Hatch uses unless the person chose otherwise: its public key, or empty for none. */
+  private const val SERVER = ""
   /** Calls that wait on other phones: up to 3 minutes. */
   private val LONG_CALLS = setOf("join", "joinDevice", "fileGet", "shareFetch", "shareFollowGet", "catchUp")
   /** Writes every record and new file out for a backup (Backup.kt): as long as the phone needs. */
@@ -49,7 +54,7 @@ object GroupsEngine {
 
   fun available(context: Context) = BareHost.available(context)
 
-  /** Events from the engine: change, members, status, app, joined, moved, devicePaired, error, shareProgress, shareUpdate. */
+  /** Events from the engine: change, members, status, app, joined, joinDone, unsent, moved, devicePaired, error, shareProgress, shareUpdate. */
   fun onEvent(fn: (JSONObject) -> Unit): () -> Unit {
     synchronized(listeners) { listeners.add(fn) }
     return { synchronized(listeners) { listeners.remove(fn) } }
@@ -59,12 +64,12 @@ object GroupsEngine {
   private fun ensure(context: Context): BareHost.Proc {
     proc?.let { if (!it.exited) return it }
     val app = context.applicationContext
-    hookLifecycle()
+    hookLifecycle(app)
     if (!BareHost.available(app)) throw IllegalStateException("Groups are not in this version of Hatch")
     val dir = File(app.filesDir, "hatch/groups").apply { mkdirs() }
     ready = CompletableDeferred()
     val front = Foreground.inForeground
-    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--legacy", File(app.filesDir, "hatch").absolutePath, "--link-base", LINK_BASE, "--asleep", if (front) "0" else "1"), object : BareHost.Listener {
+    val p = BareHost.start(app, "groups", listOf("groups", "--dir", dir.absolutePath, "--legacy", File(app.filesDir, "hatch").absolutePath, "--link-base", LINK_BASE, "--asleep", if (front) "0" else "1") + (if (SERVER.isEmpty()) emptyList() else listOf("--server", SERVER)), object : BareHost.Listener {
       override fun onJson(obj: JSONObject) {
         val id = obj.optLong("id", 0)
         if (id != 0L) {
@@ -87,6 +92,8 @@ object GroupsEngine {
             AppLog.append("groups", line)
           }
         }
+        // Something is only on this phone, and the network is off: send it as soon as Android allows.
+        if (ev.optString("type") == "unsent") GroupsCatchUp.soon(app)
         val copy = synchronized(listeners) { listeners.toList() }
         copy.forEach { runCatching { it(ev) } }
       }
@@ -193,16 +200,34 @@ object GroupsEngine {
 
   private val leaveLater = Runnable { if (!Foreground.inForeground) tellFront(false) }
 
-  private fun hookLifecycle() {
+  private val moved = Runnable {
+    runCatching { proc?.sendJson(JSONObject().put("id", nextId.getAndIncrement()).put("m", "network").put("a", JSONArray())) }
+    Log.i(TAG, "another network")
+  }
+
+  private fun hookLifecycle(app: Context) {
     if (lifecycleHooked) return
     lifecycleHooked = true
+    runCatching {
+      app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        private var last: Network? = null
+
+        override fun onAvailable(network: Network) {
+          val other = last != null && last != network
+          last = network
+          if (!other) return
+          main.removeCallbacks(moved)
+          main.postDelayed(moved, 300)
+        }
+      })
+    }.onFailure { Log.w(TAG, "no network callback: ${it.message}") }
     Foreground.onChange { front ->
       main.removeCallbacks(leaveLater)
       if (front) tellFront(true) else main.postDelayed(leaveLater, LINGER_MS)
     }
   }
 
-  /** Catch-up job: on the network for about `ms`, if there is anyone to hear from. */
+  /** Catch-up job: on the network until there is nothing left to fetch or send, at most `ms`, if there is anyone to hear from. */
   suspend fun catchUp(context: Context, ms: Long) {
     if (available(context)) call(context, "catchUp", JSONArray().put(ms), null)
   }

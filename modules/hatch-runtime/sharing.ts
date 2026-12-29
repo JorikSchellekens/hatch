@@ -51,12 +51,20 @@ declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: 
   shareFile(appId: string): Promise<void>;
   /** The same link as text (made or reused). `callerId` must be allowed "shareLinks" (asked once per app). */
   link(callerId: string, appId: string): Promise<string>;
-  /** Opens a Hatch link (/a/ app, /j/ group) in Hatch's own receive flow; false if it is not one. */
+  /** Opens a Hatch link (an app, or a place in a group) in Hatch's own receive flow; false if it is not one. */
   openLink(link: string): boolean;
   /** This app's active link: [{at}] while it is being shared, else []. */
   links(appId: string): { at: number }[];
   /** Shared links: when it was made, with Stop sharing. */
   manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
+  /** Is this app, from someone else, getting its maker's changes? */
+  follows(appId: string): boolean;
+  /** Stop updates: the app stays as it is now. */
+  stopUpdates(appId: string): Promise<void>;
+  /** First run: what a link tapped before Hatch was set up says, or null. The names are only what the link says. */
+  waitingLink(): { name: string | null; from: string | null; group: string | null } | null;
+  /** First run is done: opens the waiting link in Hatch's receive flow. False when there is none. */
+  openWaitingLink(): boolean;
 }
 
 export const HatchNearby = requireNativeModule<HatchNearbyNative>('HatchNearby');

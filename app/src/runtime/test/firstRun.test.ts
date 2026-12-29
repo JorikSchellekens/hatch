@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SHIPPED_APPS, isFirstRun, linkGoal, megabytes, ownAppCount, readGoal, retriesItself, spaceShort, stepFor, type Goal } from '../../onboarding/flow';
+import { SHIPPED_APPS, isFirstRun, megabytes, ownAppCount, readGoal, retriesItself, spaceShort, stepFor, type Goal } from '../../onboarding/flow';
 import { ALL_ASKS, nextAsk, type AskFacts } from '../../onboarding/asks';
 import { IDEAS, ideasFor } from '../../onboarding/ideas';
 import { WishKeeper } from '../../onboarding/wishKeeper';
@@ -13,7 +13,6 @@ import type { EngineStatus } from '../../engine/types';
 
 const ROOT = path.join(import.meta.dir, '../../../..');
 const wish: Extract<Goal, { kind: 'wish' }> = { kind: 'wish', text: 'a tip splitter', idea: false, id: 'w1' };
-const link = 'https://hatch.mempoolsurfer.com/j/abc#invite';
 
 // Android's private storage, as every window sees it.
 const disk = new Map<string, string>();
@@ -28,27 +27,27 @@ const openStore = () => import(`../../onboarding/store.ts?${++fresh}`) as Promis
 beforeEach(() => disk.clear());
 
 describe('the steps', () => {
-  const none = { files: false, signedIn: null };
+  const none = { files: false, signedIn: null, link: false };
+  const ok = { ...none, files: true };
   test('say it, allow the folder, sign in, done', () => {
     expect(stepFor(null, none)).toBe('wish');
     expect(stepFor(wish, none)).toBe('folder');
-    expect(stepFor(wish, { files: true, signedIn: null })).toBe('signin');
-    expect(stepFor(wish, { files: true, signedIn: false })).toBe('signin');
-    expect(stepFor(wish, { files: true, signedIn: true })).toBe('done');
+    expect(stepFor(wish, ok)).toBe('signin');
+    expect(stepFor(wish, { ...ok, signedIn: false })).toBe('signin');
+    expect(stepFor(wish, { ...ok, signedIn: true })).toBe('done');
   });
-  test('looking around, or a link from a friend, needs only the folder', () => {
-    for (const goal of [{ kind: 'look' }, { kind: 'link', link }] as Goal[]) {
-      expect(stepFor(goal, none)).toBe('folder');
-      expect(stepFor(goal, { files: true, signedIn: null })).toBe('done');
+  test('looking around needs only the folder', () => {
+    expect(stepFor({ kind: 'look' }, none)).toBe('folder');
+    expect(stepFor({ kind: 'look' }, ok)).toBe('done');
+  });
+  test('sent here by a link: no question, no sign-in, only the folder; what they said before is kept for home', () => {
+    for (const goal of [null, { kind: 'look' }, wish] as (Goal | null)[]) {
+      expect(stepFor(goal, { ...none, link: true })).toBe('folder');
+      expect(stepFor(goal, { ...ok, link: true })).toBe('done');
     }
   });
   test('the folder taken away again: back to that step, words and all', () => {
-    expect(stepFor(wish, { files: false, signedIn: true })).toBe('folder');
-  });
-  test('only Hatch links count as one', () => {
-    expect(linkGoal(link)).toEqual({ kind: 'link', link });
-    expect(linkGoal('https://hatch.mempoolsurfer.com/a/abc#k')?.kind).toBe('link');
-    for (const no of [null, undefined, '', 'hatch://x', 'https://hatch.mempoolsurfer.com/']) expect(linkGoal(no)).toBeNull();
+    expect(stepFor(wish, { ...none, signedIn: true })).toBe('folder');
   });
 });
 
@@ -57,7 +56,7 @@ describe('killed and opened again', () => {
     (await openStore()).setGoal(wish);
     const again = (await openStore()).goal();
     expect(again).toEqual(wish);
-    expect(stepFor(again, { files: true, signedIn: null })).toBe('signin');
+    expect(stepFor(again, { files: true, signedIn: null, link: false })).toBe('signin');
   });
   test('damaged storage starts at the question', () => {
     for (const bad of [null, '', '{', '7', '{"kind":"wish"}', '{"kind":"wish","text":" ","id":"x"}', '{"kind":"link"}', '{"kind":"tour"}']) expect(readGoal(bad)).toBeNull();

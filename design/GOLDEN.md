@@ -97,11 +97,12 @@ Losing the author key means nobody can publish that app again.
 
 ## Hosting: a blind node for Hatch apps
 
+`packages/mailbox` (SPEC 6.10) now keeps shared apps while their sender is offline. Look there first: a second server may not be needed.
+
 - **Blind peer:** a node on apps-box (the box that already deploys the website) keeps
   encrypted copies of the Hatch apps' shares and serves them. It cannot read them. Phones
   fetch updates even when no maintainer is online. This uses Holepunch `blind-peering`,
-  which SPEC.md already plans as "always-on mirror: later", and the engine's unwired
-  `blindPeers` option.
+  or the server of SPEC 6.10.
 - **Committer:** a separate process on the same box. It is a follower of the Hatch apps
   share only, so it can read the Hatch apps and nothing else that the blind peer holds.
 
