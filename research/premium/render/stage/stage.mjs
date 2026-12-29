@@ -107,7 +107,7 @@ fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.strin
 fs.copyFileSync(S('kitStates.tsx'), path.join(work, 'kitStates.tsx'));
 await build(here, work, {
   source,
-  alias: { expo: S('expo.js'), 'react-native': S('rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
+  alias: { expo: S('expo.js'), 'react-native': (from) => S(from.includes('/apps-default/') ? 'rn-app.js' : 'rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
 });
 const server = await serve(work);
 const b = await browser();

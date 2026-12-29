@@ -170,6 +170,25 @@ object BareHost {
     return proc
   }
 
+  /**
+   * Ends every process that does [job], also one a Hatch that is gone has left behind, and waits
+   * until it is really gone: one that hangs on the disk only ends when the disk lets go. False
+   * when one is still there after [ms].
+   */
+  fun endAll(job: String, ms: Long = 5000): Boolean {
+    val until = System.currentTimeMillis() + ms
+    while (true) {
+      val left = File("/proc").listFiles().orEmpty().filter { it.name.all(Char::isDigit) }.filter { dir ->
+        val args = runCatching { File(dir, "cmdline").readText().split('\u0000') }.getOrDefault(emptyList())
+        args.getOrNull(1)?.endsWith("/hatch-bare.bundle") == true && args.getOrNull(2) == job
+      }
+      if (left.isEmpty()) return true
+      if (System.currentTimeMillis() > until) return false
+      left.forEach { android.os.Process.killProcess(it.name.toInt()) }
+      Thread.sleep(50)
+    }
+  }
+
   /** Reads until the process ends (true), or until something cannot be read on (false). */
   private fun readFrames(input: InputStream, listener: Listener): Boolean {
     val buf = ByteArray(64 * 1024)

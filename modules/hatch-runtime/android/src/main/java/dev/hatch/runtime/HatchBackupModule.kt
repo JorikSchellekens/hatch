@@ -45,6 +45,8 @@ class HatchBackupModule : Module() {
   }
 
   private fun folder() = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    // The top folder cannot be chosen: start in Documents, which can.
+    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents"))
 
   private fun file(n: Int, near: Uri?) = Intent(Intent.ACTION_CREATE_DOCUMENT)
     .addCategory(Intent.CATEGORY_OPENABLE)
@@ -99,6 +101,10 @@ class HatchBackupModule : Module() {
     AsyncFunction("restore") Coroutine { set: String, name: String, code: String -> plain { Backup.restore(context, set, name, code) } }
     AsyncFunction("restoreCancel") Coroutine { -> plain { Backup.restoreCancel(context) } }
     AsyncFunction("undoRestore") Coroutine { -> plain { Backup.undoRestore(context) } }
+    /** One that waits for access or room: Hatch starts again and tries. */
+    AsyncFunction("retryRestore") Coroutine { -> plain { Backup.retryRestore(context) } }
+    AsyncFunction("copies") Coroutine { -> plain { Backup.copies(context) } }
+    AsyncFunction("deleteCopies") Coroutine { known: List<String> -> plain { Backup.deleteCopies(context, known) } }
     AsyncFunction("forgetRestore") Coroutine { -> plain { Backup.forgetRestore(context) } }
   }
 

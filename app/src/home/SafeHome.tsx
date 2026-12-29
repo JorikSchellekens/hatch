@@ -4,7 +4,7 @@
 // change", tonal "Fix it", text "Reset home" and "Rescue" (the rescue screen,
 // SPEC 3.3). Nothing here reads layout.json.
 import React from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppIcon,
@@ -19,6 +19,7 @@ import {
   useTheme,
   type LauncherItem,
 } from '@hatch/kit';
+import { Modal } from '../../../packages/kit/src/modal';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { S } from '../strings';
 import type { SafeActions } from './HomeHost';

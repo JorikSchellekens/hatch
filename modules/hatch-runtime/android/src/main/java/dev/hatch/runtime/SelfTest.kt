@@ -47,7 +47,7 @@ import java.io.FileOutputStream
  * Not verified on a device yet (2026-12-06): that the shared host renders into
  * a Presentation while no activity is resumed, and that JS timers run then.
  * If the host is not resumed this resumes it for the test (onHostResume(null))
- * and pauses it again afterwards when no mini-app is on screen.
+ * and pauses it again afterwards when nothing of Hatch is on screen.
  *
  * Theme: the Presentation gets the mini-app window's theme (Theme.Hatch.MiniApp,
  * an AppCompat theme), the same as MiniAppActivity. Fabric creates every view of
@@ -324,7 +324,8 @@ object SelfTest {
     }
     try { r.reader?.close() } catch (_: Throwable) {}
     r.thread?.quitSafely()
-    if (r.resumedByUs && MiniAppActivity.running.values.none { it.get() != null }) {
+    // The person may have come back during the test: pausing now would freeze the screen they look at.
+    if (r.resumedByUs && Foreground.current() == null && MiniAppActivity.running.values.none { it.get() != null }) {
       try { r.host?.onHostPause() } catch (_: Throwable) {}
     }
     running = null

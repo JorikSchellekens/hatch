@@ -78,7 +78,7 @@ export const O = {
   claudeOff: 'Signed out. Tap to sign in.', // setup.claude.off
   claudeOn: 'Signed in', // setup.claude.on
   backup: "Google's backup", // setup.backup
-  backupWhy: "Saves Hatch's settings. Your apps are saved by Backup, in Home settings.", // setup.backup.why
+  backupWhy: "Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in Home settings.", // setup.backup.why
   perms: {
     home: { name: 'Home screen', why: 'Home always comes back to Hatch' }, // setup.home
     notifications: { name: 'Notifications', why: 'Tells you when something is ready' }, // setup.notifications

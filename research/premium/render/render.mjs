@@ -111,7 +111,7 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
     setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
         const p = args.path;
-        for (const [end, to] of Object.entries(alias)) if (p === end || (end.startsWith('/') && p.endsWith(end))) return { path: to };
+        for (const [end, to] of Object.entries(alias)) if (p === end || (end.startsWith('/') && p.endsWith(end))) return { path: typeof to === 'function' ? to(args.importer) : to };
         if (ALIAS[p]) return { path: ALIAS[p] };
         if (p.startsWith('react-native/')) return { path: SHIM('any-module.js') };
         if (p.startsWith('@expo/vector-icons') && !p.includes('/build/vendor/')) return { path: SHIM('vector-icons.js') };

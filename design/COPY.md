@@ -105,7 +105,7 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 | `setup.claude.off` | Signed out. Tap to sign in. |
 | `setup.claude.on` | Signed in |
 | `setup.backup` | Google's backup |
-| `setup.backup.why` | Saves Hatch's settings. Your apps are saved by Backup, in Home settings. |
+| `setup.backup.why` | Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in Home settings. |
 | `setup.home.name` | Home screen |
 | `setup.home.why` | Home always comes back to Hatch |
 | `setup.notifications.name` | Notifications |
@@ -1210,7 +1210,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 
 ## Backup and restore
 
-Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones are Android notifications (Backup.kt).
+Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones are Android notifications (Backup.kt), the `restoring` ones the screen for a restore that is halfway (RestoreActivity.kt).
 
 | Key | String |
 |---|---|
@@ -1224,6 +1224,10 @@ Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones
 | `backup.running` | Backing up |
 | `backup.last` | Last backup: {at} |
 | `backup.none` | No backup yet |
+| `backup.checked` | Read back in full: {at} |
+| `backup.missing` | {n} files couldn't be read. They aren't in the backup. |
+| `backup.stale` | {n} files were in use. The backup has older versions of them. |
+| `backup.apart` | {apps}: some of what they keep can't be copied to another phone. It isn't in the backup. |
 | `backup.where` | In {place} |
 | `backup.change` | Choose another place |
 | `backup.place.body` | Pick a place that is not only on this phone, so you still have it if the phone is lost. |
@@ -1256,22 +1260,54 @@ Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones
 | `backup.restore.next` | Next |
 | `backup.restore.apps` | {n} apps, {n} from other people |
 | `backup.restore.older` | The newest backup is damaged. This is the one before it. |
-| `backup.restore.replaces` | This phone already has {n} apps of yours. The backup takes the place of your apps, their data and your home screen. You can go back for 7 days. |
+| `backup.restore.replaces` | This phone already has {n} apps of yours. The backup takes the place of your home screen, your apps and what every app keeps: the ones that came with Hatch too, your shopping list for example. You can go back for 7 days. (Without apps of their own the first sentence is left out.) |
 | `backup.restore.fresh` | Your home screen, apps and what they keep come back. Apps ask again for what they may use, and you sign in to Claude again. |
 | `backup.restore.yours` | Only restore a backup you made yourself. |
 | `backup.restore.replace` | Replace what is here |
 | `backup.restore.go` | Restore |
 | `backup.restore.working` | Getting your apps back, {percent}%. Keep Hatch open. It starts again when it is done. |
 | `backup.restore.failed` | The backup couldn't be put back. Everything is as it was. |
-| `backup.restored` | Your backup from {at} is back. What was here before is kept for 7 days. |
+| `backup.restored` | Your backup from {at} is back. You can go back to what was here before until {date}. |
+| `backup.waits.in` | Your backup is ready, but not in place yet. Everything is as it was. |
+| `backup.waits.out` | Hatch hasn't gone back to before yet. Everything is as the backup had it. |
+| `backup.waits.access` | Hatch needs access to its files for it. Allow it in Settings, What Hatch may do, then try again. |
+| `backup.waits.room` | There isn't enough room on this phone for it. Free some up, then try again. |
+| `backup.waits.retry` | Try again |
+| `backup.waits.cancel` | Don't do it |
+| `backup.stays` | Hatch couldn't go back to before. Everything is as the backup had it. |
+| `backup.lost` | Something else on this phone, a cleaner app for example, deleted files Hatch needed for it: {names}. |
+| `backup.signOut` | Hatch couldn't sign these apps out after the restore: {apps}. It tries again when it next starts. |
+| `restoring.working.title` | Putting your apps in place |
+| `restoring.working` | Hatch opens by itself when it is done. With many files it can take a few minutes. |
+| `restoring.title` | Hatch isn't done putting your apps in place |
+| `restoring.body` | Some of your apps and their data are in place and some are not yet. Nothing is lost. |
+| `restoring.access` | Hatch needs access to its files to go on. Allow it below. |
+| `restoring.room` | This phone is full. Delete something, a video for example. Hatch then goes on by itself. |
+| `restoring.other` | Hatch keeps trying while this is open. If it takes long, restart the phone. |
+| `restoring.allow` | Allow files |
+| `restoring.retry` | Try again |
+| `restoring.home` | Choose another home app |
 | `backup.undo` | Go back to before |
 | `backup.undo.title` | Go back to before the restore? |
 | `backup.undo.body` | What you changed since then goes away. Hatch starts again. |
-| `backup.keep` | Keep it this way |
+| `backup.copies` | Copies of what was here before take {size}. The oldest goes by itself on {date}, the others when they are 7 days old. |
+| `backup.copies.delete` | Delete the copies |
+| `backup.copies.title` | Delete {size} of copies? |
+| `backup.copies.body` | You can't go back to before after this. What is on your phone now stays. |
+| `backup.copies.only` | These apps are only in the copies: {names}. They will be gone, with what they kept. |
+| `backup.copies.confirm` | Delete |
+| `backup.copies.room` | Copies of what was here before take {size}. You can delete them in Home settings, Backup. |
+| `backup.copies.room.waits` | Copies of what was here before take {size}. To delete them, tap Don't do it first. |
 | `backup.waiting` | Hatch joins these groups again as soon as someone in them has Hatch open. If nobody is left, start again with what you had. |
 | `backup.waiting.again` | Start again |
 | `backup.error.place` | Hatch can't reach that place. Check that it is there, or choose it again. |
 | `backup.error.full` | The place you chose is full. Make room there, or choose another. |
+| `backup.error.unreadable` | Hatch couldn't read all of its files on this phone, so there is no new backup. The ones you have are still there. |
+| `backup.error.empty` | Hatch found no apps on this phone, so it made no new backup. The ones you have are still there. |
+| `backup.error.unfinished` | The last backup was stopped before it was done. Tap Back up now and keep Hatch open. |
+| `backup.error.unfinished.file` | The last backup was stopped before it was done, and the next one starts over. Tap Back up now and keep Hatch open, or choose a folder: a backup there goes on where it stopped. |
+| `backup.error.fewer` | Something changed just now, so nothing was deleted. Look at the copies again. |
+| `backup.error.written` | The backup didn't arrive whole at that place. Try again, or choose another. |
 | `backup.error.room` | There isn't enough room on this phone. Free some up and try again. Nothing was changed. |
 | `backup.error.short` | That code is too short. It has 20 letters and numbers. |
 | `backup.error.typo` | That code isn't right. Check each letter and number. |
@@ -1285,6 +1321,10 @@ Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones
 | `notify.backup.channel` | Backup |
 | `notify.backup.place` | Hatch can't reach the place you chose. Choose it again in Home settings. |
 | `notify.backup.full` | The place you chose is full. Make room there, or choose another in Home settings. |
+| `notify.backup.unreadable` | Hatch couldn't read all of its files on this phone. The backups you have are still there. |
+| `notify.backup.empty` | Hatch found no apps on this phone, so it made no new backup. The backups you have are still there. |
+| `notify.backup.unfinished` | The last backups were stopped before they were done. Open Hatch and tap Back up now. |
+| `notify.backup.unfinished.file` | The last backups were stopped, and each one starts over. Open Hatch and tap Back up now, or choose a folder: that goes on where it stopped. |
 | `notify.backup.other` | Hatch tries again the next time the phone charges. |
 | `notify.backup.title` | Hatch couldn't back up |
 | `notify.backup.running` | Backing up |
