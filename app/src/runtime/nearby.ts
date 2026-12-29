@@ -33,6 +33,8 @@ export type ShareNativeLike = {
   openLink(link: string): boolean;
   links(appId: string): { at: number }[];
   manageLinks(appId: string): Promise<'stopped' | 'kept' | 'none'>;
+  follows(appId: string): boolean;
+  stopUpdates(appId: string): Promise<void>;
 };
 
 export function createNearby(native: NearbyNativeLike, appId: string, register: (appId: string, fn: () => void) => () => void = onRelease) {
@@ -95,9 +97,9 @@ export function createNearby(native: NearbyNativeLike, appId: string, register: 
   };
 }
 
-/** A Hatch link (an app /a/ or a group invite /j/), which Hatch opens in its own receive flow. */
+/** A Hatch link (an app, or a place in a group), which Hatch opens in its own receive flow. */
 export function isHatchLink(url: string): boolean {
-  return /^https:\/\/hatch\.mempoolsurfer\.com\/[aj]\//.test(String(url));
+  return /^https:\/\/hatch\.mempoolsurfer\.com\/a\//.test(String(url));
 }
 
 export function createShare(native: ShareNativeLike, callerId: string) {
@@ -112,5 +114,9 @@ export function createShare(native: ShareNativeLike, callerId: string) {
     links: (appId: string) => native.links(appId),
     /** Shared links: when the link was made, with Stop sharing. */
     manageLinks: (appId: string) => native.manageLinks(appId),
+    /** Is this app, from someone else, getting its maker's changes? */
+    follows: (appId: string) => native.follows(appId),
+    /** Stop updates: the app stays as it is now. */
+    stopUpdates: (appId: string) => native.stopUpdates(appId),
   };
 }

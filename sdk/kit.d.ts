@@ -86,7 +86,7 @@ declare module '@hatch/kit' {
 
   /** Root of every screen: background, side padding, scrolling, Hatch bar space. */
   /** `top`: also pad the status bar, for a screen with no AppBar above it. */
-  /** `footer`: actions pinned at the bottom, above the Hatch bar. A `FAB` anywhere inside floats above the bar and the content ends above it. */
+  /** `footer`: actions pinned at the bottom, above the Hatch bar; in a group the person can only look at, a line that says so takes its place. A `FAB` anywhere inside floats above the bar and the content ends above it. */
   export function Screen(props: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean; footer?: React.ReactNode } & Layout): React.JSX.Element;
   /** Top bar. At most 2 actions. */
   export function AppBar(props: { title: string; onBack?: () => void; actions?: { icon: string; onPress: () => void; label: string }[] }): React.JSX.Element;
@@ -170,6 +170,8 @@ declare module '@hatch/kit' {
     body?: string;
     confirm: { label: string; onPress: () => void };
     cancel?: { label: string; onPress: () => void };
+    /** A second, quieter choice beside confirm. */
+    alt?: { label: string; onPress: () => void };
     onDismiss: () => void;
   }): React.JSX.Element;
   /** Show by setting `message`; clear it in onDismiss. */
@@ -261,7 +263,7 @@ declare module '@hatch/kit' {
   export function useRecord<T = Record<string, unknown>>(collection: string, id: string | null, opts?: ScopeOpts): { record: DataRecord<T> | null; ready: boolean };
   /** Count and sums of a collection's number fields: a stored total, or a time window (`since`). */
   export function useTotals(collection: string, opts?: TotalsOpts & ScopeOpts): Totals & { ready: boolean };
-  /** This app's groups, live, plus create / invite / join / leave / remove / rename / members. */
+  /** This app's groups, live (last: those with `removed`, to read only), plus create / invite / join / leave / remove / rename / members. */
   export function useGroups(): HatchGroups & { groups: GroupInfo[]; ready: boolean; error: string | null };
   /** One group, live, with a status line ("3 of 5 here now"). */
   export function useGroup(groupId: string | null): { info: GroupInfo | null; status: string };
@@ -303,7 +305,11 @@ declare module '@hatch/kit' {
   export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;
   /** The link as a QR code path (InviteQr draws it). */
   export function qrPath(text: string): { path: string; size: number };
-  /** "Add someone": makes an invite link for the group and shows it as a QR code, with Send the link. */
+  /**
+   * "Add someone" and who is here: a link or a code with what the new person can do, everyone and
+   * what each can do, and for who made the group changing or removing them. For someone who can
+   * only look it says "Who's here". Every app with a group needs it, on the group's screen.
+   */
   export function InviteButton(props: { groupId: string | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }): React.JSX.Element;
   /** A name field and Start: makes a group of this app. */
   export function GroupStart(props: { title?: string; body?: string; placeholder?: string; onStarted?: (g: GroupInfo) => void }): React.JSX.Element;
@@ -329,6 +335,8 @@ declare module '@hatch/kit' {
   export function useAppId(): string;
   /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
   export function DevicesSection(): React.JSX.Element;
+  /** Hatch's own home settings: the server that helps groups and shared apps, links waiting for an answer, a connection report. */
+  export function ConnectionSection(): React.JSX.Element;
   /** Home settings: backup and restore (Hatch's own screens only). */
   export function BackupSection(): React.JSX.Element | null;
   /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. `first`: the first screen. */

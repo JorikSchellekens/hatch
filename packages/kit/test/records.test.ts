@@ -210,3 +210,30 @@ test('timing: write then read through the kit (fake engine, no latency; kit over
   console.log(`  kit: write visible in the list ${med(visible).toFixed(3)} ms median; confirmed ${med(confirmed).toFixed(3)} ms median (n=300, fake engine, Mac)`);
   expect(w.state().items.length).toBeGreaterThanOrEqual(50);
 });
+
+// ---- a group's line (design/COPY.md group.status.*): only what the phone knows ----
+
+const now = 1_800_000_000_000;
+const person = (id: string, name: string, online = false) => ({ id, name, me: id === 'me', online: online || id === 'me', creator: id === 'me', role: 'use' as const, invitedBy: null });
+const statusOf = (sync: import('../src/records').GroupSync | null, more: Partial<import('../src/records').GroupInfo> = {}) =>
+  ({ id: 'g', name: 'Flat 3', members: [person('me', 'Jo'), person('a', 'Anna'), person('b', 'Ben')], online: 1, lastSync: now - 300_000, removed: false, sync, ...more }) as import('../src/records').GroupInfo;
+
+test('one person, or more, by name or number', () => {
+  expect(r.groupStatus(statusOf({ state: 'waiting', waiting: ['a'] }), now)).toBe("Waiting for Anna's phone");
+  expect(r.groupStatus(statusOf({ state: 'waiting', waiting: ['a', 'b'] }), now)).toBe('Waiting for 2 phones');
+  expect(r.groupStatus(statusOf({ state: 'sent', waiting: ['b'] }), now)).toBe('Sent, not yet received by Ben');
+  expect(r.groupStatus(statusOf({ state: 'sent', waiting: ['a', 'b'] }), now)).toBe('Sent, not yet received by 2 people');
+});
+
+test('no connection comes before who is here; what is known to be done is said as done', () => {
+  expect(r.groupStatus(statusOf({ state: 'offline', waiting: [] }), now)).toBe('No connection');
+  expect(r.groupStatus(statusOf({ state: 'offline', waiting: ['a'] }), now)).toBe("No connection. Your changes are safe on this phone and go out later.");
+  expect(r.groupStatus(statusOf({ state: 'receiving', waiting: [] }), now)).toBe('Catching up…');
+  expect(r.groupStatus(statusOf({ state: 'sent', waiting: ['b'] }, { online: 2 }), now)).toBe('2 of 3 here now');
+  expect(r.groupStatus(statusOf({ state: 'current', waiting: [] }), now)).toBe('Up to date');
+});
+
+test('nobody to ask, or a phone whose engine does not say: when it last heard something', () => {
+  for (const sync of [{ state: 'unknown' as const, waiting: [] }, null]) expect(r.groupStatus(statusOf(sync), now)).toBe('Up to date 5 min ago');
+  expect(r.groupStatus(statusOf(null, { members: [person('me', 'Jo')] }), now)).toBe('Just you so far');
+});

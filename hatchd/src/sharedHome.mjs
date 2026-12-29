@@ -9,6 +9,9 @@
 // and layout.json unless the owner chose their layout too. Owner-added files
 // that are not code stay; the owner's code files that are not in theirs go,
 // so their home builds as they made it.
+//
+// lookOnly: Hatch could not check who sent it. A home's code can do what the owner's own
+// can, so then only ui.json (icons, colours, the bar) and, if chosen, layout.json are taken.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.mjs';
@@ -19,6 +22,7 @@ import * as upstream from './upstream.mjs';
 export const incomingHome = () => path.join(config.root, '.incoming', 'home');
 
 const SKIP_DIRS = new Set(['.hatch', 'node_modules', '.git']);
+const LOOK = new Set(['ui.json', 'layout.json']);
 const CODE_RE = /\.(tsx?|jsx?|mjs|cjs)$/;
 
 function readJson(f) {
@@ -69,6 +73,7 @@ export async function applySharedHome({ log = () => {} } = {}) {
   if (!offer) return { result: 'none' };
   const from = typeof offer.from === 'string' ? offer.from.slice(0, 60) : '';
   const keepLayout = offer.keepLayout !== false;
+  const lookOnly = offer.lookOnly === true;
   const reason = checkPackage(src);
   if (reason) {
     fs.rmSync(src, { recursive: true, force: true });
@@ -84,8 +89,8 @@ export async function applySharedHome({ log = () => {} } = {}) {
   const tracked = await git.git(['ls-tree', '-r', '--name-only', 'HEAD', '--', 'home/'], { allowFail: true });
   if (!tracked.ok || !tracked.stdout.trim()) await git.commitPaths(['home/'], 'Home before the shared home screen');
 
-  const theirs = listFiles(src).filter((f) => f !== 'offer.json' && !f.startsWith('dist/'));
-  const ours = listFiles(home).filter((f) => !f.startsWith('dist/'));
+  const theirs = listFiles(src).filter((f) => (lookOnly ? LOOK.has(f) && readJson(path.join(src, f)) !== null : f !== 'offer.json' && !f.startsWith('dist/')));
+  const ours = lookOnly ? [] : listFiles(home).filter((f) => !f.startsWith('dist/'));
   const take = (f) => f !== 'layout.json' || !keepLayout;
   const written = [];
   const removed = [];
@@ -113,7 +118,7 @@ export async function applySharedHome({ log = () => {} } = {}) {
     written.push(f);
   }
   // Their built bundle, so home runs at once; app.js last so the reload sees a whole bundle.
-  const dist = listFiles(path.join(src, 'dist')).sort((a, b) => (a === 'app.js') - (b === 'app.js'));
+  const dist = lookOnly ? [] : listFiles(path.join(src, 'dist')).sort((a, b) => (a === 'app.js') - (b === 'app.js'));
   for (const f of dist) {
     const dest = path.join(home, 'dist', f);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -121,13 +126,13 @@ export async function applySharedHome({ log = () => {} } = {}) {
     fs.copyFileSync(path.join(src, 'dist', f), tmp);
     fs.renameSync(tmp, dest);
   }
-  const message = say(from);
+  const message = lookOnly ? 'Use the look of a shared home screen' : say(from);
   const commit = await git.commitPaths(
     [...written, ...removed].map((f) => `home/${f}`),
     `${message}\n\nHatch-Summary: ${message}\nHatch-Shared-From: ${from || 'a file'}`
   );
   const now = Object.fromEntries(listFiles(home).filter((f) => !f.startsWith('dist/')).map((f) => [f, blobHash(fs.readFileSync(path.join(home, f)))]));
-  await upstream.replaced('home', now, shippedVersion('home')?.known ?? {});
+  if (!lookOnly) await upstream.replaced('home', now, shippedVersion('home')?.known ?? {});
   fs.rmSync(src, { recursive: true, force: true });
   log(`shared home applied${from ? ` from ${from}` : ''}: ${written.length} files, ${removed.length} removed, ${keepLayout ? 'your layout kept' : 'their layout'}${commit ? `, commit ${commit}` : ''}`);
   return { result: 'applied', commit, from, keepLayout, written, removed };

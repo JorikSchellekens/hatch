@@ -63,7 +63,7 @@ function Feed({ group, back }: { group: GroupInfo; back: () => void }) {
             <Text color="onSurfaceVariant">{g.status}</Text>
             <InviteButton groupId={group.id} variant="text" />
           </View>
-          <TextField label="Caption for your next photo" value={caption} onChangeText={setCaption} />
+          {(g.info ?? group).canChange ? <TextField label="Caption for your next photo" value={caption} onChangeText={setCaption} /> : null}
           {feed(photos.items, likes.items, me).map((p) => (
             <Card key={p.id}>
               <Pic db={db} file={p.file} />

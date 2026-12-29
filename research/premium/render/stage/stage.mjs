@@ -48,6 +48,7 @@ import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
 import Home from ${R('apps-default/home/index.tsx')};
 import HatchBar from ${R('app/src/bar/HatchBar.tsx')};
 import LiveTheme from ${R('app/src/home/LiveTheme.tsx')};
+import KeyboardRoom from ${R('app/src/runtime/KeyboardRoom.tsx')};
 import * as engine from ${R('app/src/engine/client.ts')};
 import { emit } from ${R('app/src/runtime/bus.ts')};
 import { hatchEngine } from ${R('app/src/onboarding/engineStatus.ts')};
@@ -82,6 +83,8 @@ const VIEWS: Record<string, () => React.ReactElement> = {
   safe: () => <LiveTheme><HatchBarProvider hidden={false}><SafeHome reason={scene.reason ?? 'crashes'} error={null} actions={safe} hasAccess={scene.reason !== 'noAccess'} /></HatchBarProvider></LiveTheme>,
   safemenu: () => <LiveTheme><SafeMenu open onClose={nop} actions={safe} /></LiveTheme>,
   bubble: () => <BubbleSheet pkg="com.google.android.apps.maps" name={scene.appName ?? 'Maps'} mode={scene.mode} />,
+  // An app with a field at its bottom, under the real bar, as MiniAppHost puts them.
+  field: () => <LiveTheme><HatchAppProvider appId="field"><HatchBarProvider hidden={false}><KeyboardRoom appId="field"><Kit.FieldAtBottom /></KeyboardRoom></HatchBarProvider></HatchAppProvider><HatchBar appId="field" name="Field" /></LiveTheme>,
   automations: () => <LiveTheme><HatchAppProvider appId="automations"><HatchBarProvider hidden={false}><ScreenStatusBar /><Automations /></HatchBarProvider></HatchAppProvider></LiveTheme>,
   kit: () => <LiveTheme><HatchAppProvider appId="kit"><HatchBarProvider hidden={false}><ScreenStatusBar />{React.createElement((Kit as any)[scene.part])}</HatchBarProvider></HatchAppProvider></LiveTheme>,
 };
@@ -104,7 +107,7 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-stage-'));
 ensureFonts();
 fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.stringify(version)};globalThis.__UI=${fs.readFileSync(path.join(repo, 'apps-default/home/ui.json'), 'utf8')};globalThis.__MINIS=${JSON.stringify(await miniIcons())};require(${JSON.stringify(S('natives.js'))});`);
-fs.copyFileSync(S('kitStates.tsx'), path.join(work, 'kitStates.tsx'));
+fs.writeFileSync(path.join(work, 'kitStates.tsx'), fs.readFileSync(S('kitStates.tsx'), 'utf8').replace("'../../../../packages/", `'${repo}/packages/`));
 await build(here, work, {
   source,
   alias: { expo: S('expo.js'), 'react-native': (from) => S(from.includes('/apps-default/') ? 'rn-app.js' : 'rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },

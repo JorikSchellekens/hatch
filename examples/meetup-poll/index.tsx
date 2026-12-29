@@ -51,7 +51,7 @@ function Poll({ group, back }: { group: GroupInfo; back: () => void }) {
             />
           </Card>
         ))}
-        <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
+        {info.canChange ? <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
           <TextField label="Add an option" value={label} onChangeText={setLabel} placeholder="Friday 19:00" style={{ flex: 1 }} />
           <Button
             title="Add"
@@ -61,7 +61,7 @@ function Poll({ group, back }: { group: GroupInfo; back: () => void }) {
               setLabel('');
             }}
           />
-        </View>
+        </View> : null}
       </View>
     </Screen>
   );

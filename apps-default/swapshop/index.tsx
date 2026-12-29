@@ -92,7 +92,9 @@ function face(id: string, stamp: string | null | undefined): string | null {
 // ---- Single-shop root (no group picker) --------------------------------------
 
 function Root() {
-  const g = useGroups();
+  const all = useGroups();
+  // Taken out of a friend's shop: your own again, not theirs with nothing you can do in it.
+  const g = { ...all, groups: all.groups.filter((x) => !x.removed) };
   const target = useOpenTarget();
   const [created, setCreated] = React.useState<GroupInfo | null>(null);
   const creating = React.useRef(false);

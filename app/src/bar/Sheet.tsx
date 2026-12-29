@@ -17,9 +17,9 @@
 import React from 'react';
 import { BackHandler, Image, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
-import { Button, Chip, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useKeyboardRide, useTheme } from '@hatch/kit';
+import { Appear, Button, Chip, Dialog, Divider, Icon, IconButton, Switch, Text, Wave, tokens, useHaptics, useKeyboardRide, useTheme } from '@hatch/kit';
 import { beforeUri, hasBefore, hasSnap, snapInfo, snapUri } from './snaps';
 import { cardText, currentRow, focusFor, placeCrop, wentBackIn, type Focus } from './historyFocus';
 import HatchRuntime from '../../../modules/hatch-runtime';
@@ -802,12 +802,12 @@ function Turn({
         {failed ? <Text color="onSurfaceVariant">{failed}</Text> : null}
         {running ? (
           steps.map((line, i) => (
-            <Animated.View key={i} entering={stepIn} style={[styles.row, { gap: t.space.sm }]}>
+            <Appear key={i} style={[styles.row, { gap: t.space.sm }]}>
               {i === steps.length - 1 ? <Wave width={16} height={12} amplitude={1.5} /> : <Icon name="check" size={16} color="primary" />}
               <Text variant="label" color="onSurfaceVariant" style={{ flex: 1 }}>
                 {line}
               </Text>
-            </Animated.View>
+            </Appear>
           ))
         ) : summary || detail ? (
           <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" style={[styles.row, { gap: t.space.xs }]}>
@@ -1031,18 +1031,6 @@ function Learns({ appId, name }: { appId: string; name: string }) {
     </View>
   );
 }
-
-/** Live steps rise 8 dp and fade in over `medium`. */
-const stepIn = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ translateY: 8 }] },
-    animations: {
-      opacity: withTiming(1, { duration: tokens.motion.duration.medium }),
-      transform: [{ translateY: withTiming(0, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasizedDecelerate) }) }],
-    },
-  };
-};
 
 const styles = StyleSheet.create({
   recentIcon: { width: 40, height: 40 },

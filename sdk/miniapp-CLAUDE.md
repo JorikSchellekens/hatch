@@ -397,6 +397,7 @@ import {
 - `<FAB icon label? onPress>`: the one floating main action. Put it anywhere inside `Screen`: the Screen floats it bottom right above the Hatch bar and ends the content above it. One main action per screen: a FAB or a `footer` button, not both, and not again in the empty state.
 - `<IconButton icon accessibilityLabel onPress variant="standard|tonal|filled">`
 - `<TextField label value onChangeText placeholder? multiline? keyboardType? error?>`
+- The keyboard: Hatch ends the app above it while one of the app's fields is typed in. No `KeyboardAvoidingView`, no keyboard height of your own.
 - `<NumberField label value onChange step? min? max? decimals?>`: value is `number | null`.
 - `<Switch value onValueChange>`, `<Slider value onValueChange min? max? step?>`
 - `<SegmentedButtons value onValueChange options={[{value, label, icon?}]}>`: 2 to 5 options.
@@ -517,14 +518,26 @@ between phones (no server). Friends need Hatch.
 - Inside a group: `useData(group.id)`, and `{ group: group.id }` on `useList`,
   `useRecord`, `useTotals`. `useGroup(group.id)` gives live `info` (members,
   who is online, `me`) and `status` ("3 of 5 here now"): show it at the top.
-- **Invites**: `<InviteButton groupId={group.id} />` ("Add someone": a link
-  and its QR code, valid 7 days). Put it in the app: members who joined have no
-  Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
+- **People**: `<InviteButton groupId={group.id} />` ("Add someone": a link or a code
+  for 7 days, who is here, what each can do, changing or removing them). Put it on
+  the group's screen of every app with a group: joined members have no Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
   an invite link in this app on the group (GroupSwitch does this; with your own
   screens use `useOpenTarget()`).
-- `useGroups()` lists this app's groups and has `create({name})`,
-  `invite(id)`, `join(link)`, `leave(id)`, `remove(id, memberId)` (only who made
-  it; they keep what they saw and see nothing new), `rename(id, name)`.
+- **Who can do what is already right; do not build it.** People who are added can use
+  what is in it ("can use it"), or only look if whoever adds them says so. Only the
+  person who started the group changes roles and removes people, and only the app's
+  maker changes the app itself for everyone; anyone can change their own copy. The
+  data engine enforces it. `info.canChange` is false for someone who can only look, and
+  for someone who was taken out of the group, who keeps what they had to read. In a
+  GroupSwitch, Screen then shows a line that says so instead of its `footer`, and no
+  FAB: put what adds things there. Hide anything else that adds or changes when
+  `canChange` is false (a write rejects). For a finer rule ("only the cook edits the menu") check `info.me` yourself
+  and say in your reply that it is a convenience, not a lock.
+- `useGroups()` lists this app's groups (`removed`: the person was taken out, it is
+  there to read; `leave(id)` takes it off the phone) and has `create({name})`,
+  `invite(id, {role?: 'use' | 'look'})`, `invites(id)`, `uninvite(id, inviteId)`,
+  `setRole(id, memberId, role)` and `remove(id, memberId)` (only who made it; they
+  keep what they saw and see nothing new), `join(link)`, `leave(id)`, `rename(id, name)`.
 - Store member **ids** (`info.me`, `members[].id`, a record's `by`), never names.
 - The person who made a group sends the app with it: friends get it locked,
   like any app from someone else, and later changes reach them.
@@ -639,13 +652,13 @@ Full types: `../../sdk/hatch.d.ts`. In this version of Hatch:
 - `hatch.device`: `info()`, `notify({title, body?, id?, open?})`, `keepAwake(on)`,
   `openUrl(url)`, `share(text)`, `startIntent({action?, data?, package?, extras?})`,
   `launchApp(packageName)`.
-- `hatch.share.link(appId)`: one of your apps' share link as a string (asks once). Put it in group data; on another phone `hatch.device.openUrl(link)` opens Hatch's own "Add it?". Never read the clipboard to find links.
+- `hatch.share.link(appId)`: one of your apps' share link as a string (asks once). Put it in group data; on another phone `hatch.device.openUrl(link)` opens Hatch's own question, to try and keep it. Never read the clipboard to find links.
 - An app's icon for other phones: `new File(hatch.launcher.miniApps.icon(id, 96)).base64()` (expo-file-system) as a `data:image/png;base64,` string in the record.
 - `expo-clipboard`: reading what was copied asks once per app; read only when the person taps Paste.
 - `hatch.data()`, `hatch.data(groupId)`: records (see "Saving data"): `add`,
   `put`, `update`, `del`, `get`, `page`, `totals`, `files`.
 - `hatch.groups`: this app's groups: `list()`, `create({name})`, `info(id)`,
-  `members(id)`, `invite(id)`, `join(link)`, `rename`, `remove`, `leave`.
+  `members(id)`, `invite(id)`, `invites(id)`, `uninvite`, `setRole`, `join(link)`, `rename`, `remove`, `leave`.
 - `hatch.automations`: rules (see "Rules" above): `set(rules)`, `list()`,
   `setEnabled(key, on)`, `runNow(key)`, `runs()`, `on(trigger, fn)`, `emit(name, data)`,
   `state()`, `places()`, `describe(trigger)`. Every app's rules (`listAll()`) asks once.

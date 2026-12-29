@@ -5,18 +5,32 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
@@ -60,8 +74,76 @@ class MiniAppActivity : ReactActivity() {
     // The Recents name until applyTaskDescription has read app.json (off the main thread).
     title = intent?.getStringExtra(EXTRA_NAME) ?: appId
     applyTaskDescription()
+    if (received) offerKeep()
     // Background mode (SPEC 8): keep this app running with the screen off.
     if (BackgroundService.wantsBackground(appId)) BackgroundService.add(this, appId, title?.toString() ?: appId)
+  }
+
+  /**
+   * An app only being tried (design/SHARING.md): "Trying Chores" and Keep, in a row of Hatch's own
+   * under the app. The app gets the space above it, so nothing of the app is covered and the app
+   * cannot cover it either. While the keyboard is up the row is away and the app has the whole window.
+   */
+  private fun offerKeep() {
+    if (ReceivedApps.trial(this, appId) == null) return
+    val content = findViewById<ViewGroup>(android.R.id.content)
+    val d = resources.displayMetrics.density
+    fun dp(n: Int) = (n * d).toInt()
+    val dark = AppIcon.isDark(this)
+    val paper = if (dark) 0xFF2B2F2D.toInt() else 0xFFE9EFEC.toInt()
+    val ink = if (dark) 0xFFF1F3F2.toInt() else 0xFF171D1B.toInt()
+    val row = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setBackgroundColor(paper)
+    }
+    fun leaveRoom(px: Int) {
+      for (i in 0 until content.childCount) {
+        val v = content.getChildAt(i)
+        val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+        if (v === row || lp.bottomMargin == px) continue
+        lp.bottomMargin = px
+        v.layoutParams = lp
+      }
+    }
+    row.addView(TextView(this).apply {
+      text = Copy.trying(ReceivedApps.displayName(this@MiniAppActivity, appId))
+      setTextColor(ink)
+      textSize = 15f
+      maxLines = 3
+      ellipsize = TextUtils.TruncateAt.END
+    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+    row.addView(Button(this).apply {
+      text = Copy.TRYING_KEEP
+      isAllCaps = false
+      textSize = 15f
+      minHeight = dp(48)
+      setTextColor(paper)
+      background = GradientDrawable().apply {
+        setColor(ink)
+        cornerRadius = dp(24).toFloat()
+      }
+      setPadding(dp(20), 0, dp(20), 0)
+      setOnClickListener {
+        content.removeView(row)
+        leaveRoom(0)
+        Dialogs.toast(this@MiniAppActivity, Copy.receiveAdded(ReceivedApps.displayName(this@MiniAppActivity, appId)))
+        keeper.launch { runCatching { SharedApps.keep(applicationContext, appId) }.onFailure { Log.w(OPEN_TAG, "keep $appId: ${it.message}") } }
+      }
+    })
+    ViewCompat.setOnApplyWindowInsetsListener(row) { _, insets ->
+      row.setPadding(dp(20), dp(6), dp(12), dp(6) + insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
+      val typing = insets.isVisible(WindowInsetsCompat.Type.ime())
+      row.visibility = if (typing) View.GONE else View.VISIBLE
+      if (typing) leaveRoom(0) else leaveRoom(row.height)
+      insets
+    }
+    // Its height follows the text size and the length of the name. Not inside the layout pass itself.
+    row.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+      row.post { if (row.parent != null && row.visibility == View.VISIBLE) leaveRoom(bottom - top) }
+    }
+    content.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    ViewCompat.requestApplyInsets(row)
   }
 
   // ---- open without jank -------------------------------------------------
@@ -237,6 +319,8 @@ class MiniAppActivity : ReactActivity() {
   }
 
   companion object {
+    /** Keep goes on when the app is closed right after the tap. */
+    private val keeper = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Apps whose window is in front now (resumed). A window left in the background is not. */
     val inFront: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private const val OPEN_TAG = "HatchOpen"

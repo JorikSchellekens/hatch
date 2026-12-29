@@ -10,17 +10,17 @@
 //   - only groups that belong to it.
 const HATCH = new Set([
   'put', 'update', 'del', 'write', 'get', 'records', 'totals', 'catalog', 'filePut', 'fileGet',
-  'info', 'list', 'create', 'invite', 'peek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
+  'info', 'list', 'create', 'invite', 'invites', 'uninvite', 'setRole', 'linkPeek', 'join', 'leave', 'remove', 'rename', 'bind', 'setApp', 'appInfo',
   'devices', 'deviceInvite', 'joinDevice', 'removeDevice',
-  'exportData', 'waitingGroups', 'startGroupAgain',
-  'setMe', 'suspend', 'resume', 'catchUp', 'importReport',
-  'shareApp', 'shareList', 'shareStop', 'sharePeek', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'exportData', 'waitingGroups', 'startGroupAgain', 'forget',
+  'setMe', 'suspend', 'resume', 'network', 'catchUp', 'joins', 'forgetJoin', 'getServer', 'setServer', 'report', 'importReport',
+  'shareApp', 'shareList', 'shareStop', 'shareFetch', 'shareFollow', 'shareFollowGet', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
 ]);
 const DATA = new Set(['put', 'update', 'del', 'write', 'get', 'records', 'totals', 'filePut']);
-const GROUP = new Set(['info', 'invite', 'leave', 'remove', 'rename']);
+const GROUP = new Set(['info', 'invite', 'invites', 'uninvite', 'setRole', 'leave', 'remove', 'rename']);
 
 /** Calls that need nothing but this phone's own data, which is open first (engine.js start). */
-const OWN = new Set(['catalog', 'devices', 'deviceInvite', 'setMe', 'peek', 'importReport', 'suspend', 'resume']);
+const OWN = new Set(['catalog', 'devices', 'deviceInvite', 'setMe', 'importReport', 'suspend', 'resume', 'network', 'getServer', 'report', 'joins']);
 
 /** The groups open after the owner's own data: a call waits for the one it is about, or for all. */
 function opened(engine, m, a) {
@@ -33,12 +33,12 @@ function opened(engine, m, a) {
 
 /** Calls that read or change only what is on this phone: they never wake the network. */
 const QUIET = new Set([
-  'get', 'records', 'totals', 'catalog', 'info', 'list', 'peek', 'appInfo', 'devices', 'setMe', 'bind', 'importReport', 'suspend', 'resume', 'catchUp',
-  'shareList', 'sharePeek', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
-  'exportData', 'waitingGroups', 'startGroupAgain',
+  'get', 'records', 'totals', 'catalog', 'info', 'list', 'linkPeek', 'invites', 'appInfo', 'devices', 'setMe', 'bind', 'importReport', 'suspend', 'resume', 'network', 'catchUp', 'joins', 'forgetJoin', 'getServer', 'setServer', 'report',
+  'shareList', 'shareFollowSet', 'shareFollowList', 'shareUnfollow',
+  'exportData', 'waitingGroups', 'startGroupAgain', 'forget',
 ]);
 /** Writes: the network wakes for a while after one, when someone else is in the scope. */
-const WRITES = new Set(['put', 'update', 'del', 'write', 'filePut', 'rename', 'setApp']);
+const WRITES = new Set(['put', 'update', 'del', 'write', 'filePut', 'rename', 'setApp', 'setRole', 'uninvite']);
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 
@@ -49,7 +49,7 @@ export async function route(engine, msg) {
   if (!WRITES.has(msg.m)) return engine.net.hold(() => run(engine, msg, a));
   const r = await run(engine, msg, a);
   const scope = (typeof a[0] === 'string' ? a[0] : a[0]?.scope) ?? 'personal';
-  if (!engine.net.front && (await engine.hasOthers(scope).catch(() => true))) void engine.net.touch();
+  if (!engine.net.front && (await engine.hasOthers(scope).catch(() => true))) void engine.net.touch(() => engine.delivered(scope));
   return r;
 }
 

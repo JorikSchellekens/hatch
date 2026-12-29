@@ -34,3 +34,23 @@ export function onOverlay(fn: Listener): () => void {
     listeners.delete(fn);
   };
 }
+
+// What a screen keeps pinned at its bottom (Screen's `footer`: often a field), so a Toast
+// comes above it and not over it. The tallest counts: a kept screen may still be mounted.
+const footers = new Map<string, Set<{ height: number }>>();
+
+/** Keeps `height` dp at the bottom of `appId`'s screen until the returned function runs. */
+export function holdFooter(appId: string, height: number): () => void {
+  const mine = { height };
+  footers.set(appId, (footers.get(appId) ?? new Set()).add(mine));
+  listeners.forEach((l) => l());
+  return () => {
+    footers.get(appId)?.delete(mine);
+    listeners.forEach((l) => l());
+  };
+}
+
+/** The height in dp of what is pinned at the bottom (its room for the Hatch bar included), 0 for nothing. */
+export function footerHeight(appId: string): number {
+  return Math.max(0, ...[...(footers.get(appId) ?? [])].map((f) => f.height));
+}

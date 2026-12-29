@@ -48,12 +48,13 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
   const [text, setText] = React.useState('');
   const [picking, setPicking] = React.useState<string | null>(null);
   const me = info?.me ?? group.me;
+  const canChange = (info ?? group).canChange;
 
   const newest = messages.items.length ? messages.items[0].at : 0;
   const myRead = reads.items.find((r) => r.id === me)?.upTo ?? 0;
   React.useEffect(() => {
-    if (me && newest > myRead) void db.put('reads', me, { upTo: newest });
-  }, [me, newest, myRead]);
+    if (me && canChange && newest > myRead) void db.put('reads', me, { upTo: newest });
+  }, [me, canChange, newest, myRead]);
 
   const members = info?.members ?? group.members;
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? 'Someone';
@@ -116,7 +117,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
             <Text variant="title" color="primary">
               Quiet in here
             </Text>
-            <Text color="onSurfaceVariant">Send the first message. Only this group can read it.</Text>
+            <Text color="onSurfaceVariant">{canChange ? 'Send the first message. Only this group can read it.' : 'No messages yet.'}</Text>
           </View>
         ) : null}
 
@@ -162,6 +163,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
                 <Press
                   haptic={false}
                   onLongPress={() => {
+                    if (!canChange) return;
                     haptics.tap();
                     setPicking(picking === m.id ? null : m.id);
                   }}
@@ -207,7 +209,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
         })}
       </ScrollView>
 
-      <View
+      {canChange ? <View
         style={{
           flexDirection: 'row',
           alignItems: 'flex-end',
@@ -240,7 +242,7 @@ function Chat({ group, back }: { group: GroupInfo; back: () => void }) {
         >
           <MaterialCommunityIcons name="send" size={20} color={ready ? t.colors.onPrimary : t.colors.onSurfaceVariant} />
         </Press>
-      </View>
+      </View> : null}
     </Screen>
   );
 }

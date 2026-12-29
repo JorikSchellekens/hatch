@@ -80,7 +80,7 @@ function Household({ group, back }: { group: GroupInfo; back: () => void }) {
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
             <Text color="onSurfaceVariant" style={{ flex: 1 }}>
-              {!total ? 'Add something below. Everyone in the house sees it.' : `${got.length} of ${total} in the basket · ${g.status}`}
+              {!total && (g.info ?? group).canChange ? 'Add something below. Everyone in the house sees it.' : `${got.length} of ${total} in the basket · ${g.status}`}
             </Text>
             <InviteButton groupId={group.id} variant="text" />
           </View>

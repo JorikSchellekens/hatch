@@ -98,7 +98,7 @@ describe('hatch.nearby facade', () => {
 
   test('Hatch links are told apart from other links', () => {
     expect(isHatchLink('https://hatch.mempoolsurfer.com/a/abc#secret')).toBe(true);
-    expect(isHatchLink('https://hatch.mempoolsurfer.com/j/abc#x')).toBe(true);
+    expect(isHatchLink('https://hatch.mempoolsurfer.com/j/abc#x')).toBe(false);
     expect(isHatchLink('https://hatch.mempoolsurfer.com/download/')).toBe(false);
     expect(isHatchLink('http://hatch.mempoolsurfer.com/a/abc')).toBe(false);
     expect(isHatchLink('https://hatch.mempoolsurfer.com.evil.example/a/abc')).toBe(false);

@@ -58,7 +58,7 @@ function Games({ group, back }: { group: GroupInfo; back: () => void }) {
               {current.game.letters}
             </Text>
             <Text color="onSurfaceVariant">{current.over ? 'Game over' : current.turn === info.me ? 'Your turn' : `${who(current.turn)}'s turn`}</Text>
-            {current.turn === info.me ? (
+            {current.turn === info.me && info.canChange ? (
               <>
                 <TextField label="Your word" value={word} onChangeText={setWord} />
                 <Button title={ok ? `Play for ${points(word)}` : 'Play'} disabled={!ok} onPress={() => void play()} />
@@ -74,7 +74,7 @@ function Games({ group, back }: { group: GroupInfo; back: () => void }) {
         ) : (
           <Text color="onSurfaceVariant">{info.members.length < 2 ? 'Add someone to play.' : 'No game going.'}</Text>
         )}
-        <Button title="New game" variant="tonal" onPress={start} disabled={info.members.length < 2} />
+        {info.canChange ? <Button title="New game" variant="tonal" onPress={start} disabled={info.members.length < 2} /> : null}
         {states.length > 1 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs }}>
             {states.map((s, i) => (

@@ -557,6 +557,10 @@ export default function HatchBar({
   }, [undoFor, drain]);
   const drainStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: drain.value }] }));
 
+  // The app under it stays as it is for a keyboard that is the bar's (runtime/KeyboardRoom.tsx).
+  const barTyping = !!typing || !!sheet;
+  React.useEffect(() => emit('bar:typing', { appId, on: barTyping }), [appId, barTyping]);
+
   // What the bar shows, by priority.
   type View_ =
     | { kind: 'idle' }
@@ -1415,7 +1419,10 @@ export default function HatchBar({
     content = (
       <View collapsable={false} style={[styles.row, styles.fill, { paddingHorizontal: t.space.lg, gap: t.space.sm }]}>
         {lead}
-        {twoLine ? <StatusRoll line={line.length > 2 * B.statusMaxChars ? line.slice(0, 2 * B.statusMaxChars - 1) + '…' : line} color={ink} lines={2} /> : <StatusRoll line={clip(line)} color={ink} />}
+        {/* In the same place as Working's line, so the last status rolls into it. */}
+        <View style={[styles.fill, { alignSelf: 'stretch' }]}>
+          <StatusRoll line={twoLine ? (line.length > 2 * B.statusMaxChars ? line.slice(0, 2 * B.statusMaxChars - 1) + '…' : line) : clip(line)} color={ink} lines={twoLine ? 2 : 1} />
+        </View>
         {view.allow ? (
           <Chip
             label={S.barAllow}

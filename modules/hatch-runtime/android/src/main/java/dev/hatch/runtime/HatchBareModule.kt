@@ -88,7 +88,12 @@ class HatchBareModule : Module() {
       // The app travels with the group: friends get it from this phone (SPEC 6.10).
       // Served before the first invite of a group this phone made; later changes
       // are published after each change (MiniAppHost).
-      if (method == "invite" && who != null && !locked) runCatching { SharedApps.publish(context, who) }
+      if (method == "invite" && who != null) {
+        if (!locked) runCatching { SharedApps.publish(context, who) }
+        // The link shows the app's icon before anything is fetched.
+        val opts = args.optJSONObject(1) ?: JSONObject().also { args.put(1, it) }
+        SharedApps.look(who).let { l -> l.keys().forEach { opts.put(it, l.get(it)) } }
+      }
       val out = try {
         GroupsEngine.call(context, method, args, who, ns)
       } catch (e: GroupsEngine.GroupsException) {

@@ -55,8 +55,12 @@ function Shelf({ group, back }: { group: GroupInfo; back: () => void }) {
           <Text color="onSurfaceVariant">{g.status}</Text>
           <InviteButton groupId={group.id} variant="text" />
         </View>
-        <TextField label="Note (optional)" value={note} onChangeText={setNote} />
-        <Button title="Add a file" icon="file-upload" onPress={() => void add()} />
+        {(g.info ?? group).canChange ? (
+          <>
+            <TextField label="Note (optional)" value={note} onChangeText={setNote} />
+            <Button title="Add a file" icon="file-upload" onPress={() => void add()} />
+          </>
+        ) : null}
         {problem ? <Text color="error">{problem}</Text> : null}
         <Text color="onSurfaceVariant">{items.length} files, {size(total)}</Text>
         <List>

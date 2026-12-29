@@ -9,34 +9,9 @@ import { Text, tokens, useTheme } from '@hatch/kit';
 
 const M = tokens.motion;
 const EASINGS = M.easing;
-// A worklet: rollIn/rollOut call it on the UI thread. As a plain JS function it
-// crashed the whole app the first time a status line rolled (2026-12-06).
 const ease = (k: keyof typeof M.easing) => {
-  'worklet';
   const [a, b, c, d] = EASINGS[k] as [number, number, number, number];
   return Easing.bezier(a, b, c, d);
-};
-
-/** Status lines roll: the new line rises 10 dp in, the old one rises 10 dp out. */
-const rollIn = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ translateY: 10 }] },
-    animations: {
-      opacity: withTiming(1, { duration: M.duration.medium, easing: ease('emphasizedDecelerate') }),
-      transform: [{ translateY: withTiming(0, { duration: M.duration.medium, easing: ease('emphasizedDecelerate') }) }],
-    },
-  };
-};
-const rollOut = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
-    animations: {
-      opacity: withTiming(0, { duration: M.duration.short, easing: ease('emphasizedAccelerate') }),
-      transform: [{ translateY: withTiming(-10, { duration: M.duration.short, easing: ease('emphasizedAccelerate') }) }],
-    },
-  };
 };
 
 /** Min time a status line stays, so fast steps still read (INTERACTION 3.4). */
@@ -57,17 +32,41 @@ export function useHeldLine(value: string, immediate = false): string {
     }, wait);
     return () => clearTimeout(id);
   }, [value, shown, immediate]);
-  return shown;
+  return immediate ? value : shown;
 }
 
+/**
+ * Status lines roll: the new line rises 10 dp in, the old one rises 10 dp out. The first line is simply there,
+ * and none of it is an `entering` animation: those hide a new view until their last frame arrives, and frames for
+ * a view Android has not mounted yet are dropped, so in a window that was just opened the words could stay hidden.
+ */
 export function StatusRoll({ line, color, align = 'left', lines = 1, style }: { line: string; color: string; align?: 'left' | 'center' | 'right'; lines?: number; style?: TextStyle }) {
+  const [rolled, setRolled] = React.useState({ line, was: '' });
+  if (rolled.line !== line) setRolled({ line, was: rolled.line });
+  const come = useSharedValue(1);
+  const go = useSharedValue(1);
+  React.useLayoutEffect(() => {
+    if (!rolled.was) return;
+    come.value = 0;
+    come.value = withTiming(1, { duration: M.duration.medium, easing: ease('emphasizedDecelerate') });
+    go.value = 0;
+    go.value = withTiming(1, { duration: M.duration.short, easing: ease('emphasizedAccelerate') });
+  }, [rolled, come, go]);
+  const coming = useAnimatedStyle(() => ({ opacity: come.value, transform: [{ translateY: 10 * (1 - come.value) }] }));
+  const going = useAnimatedStyle(() => ({ opacity: 1 - go.value, transform: [{ translateY: -10 * go.value }] }));
+  const text = (words: string) => (
+    <Text numberOfLines={lines} style={[{ color, textAlign: align }, style]}>
+      {words}
+    </Text>
+  );
   return (
     <View style={styles.roll}>
-      <Animated.View key={line} entering={rollIn} exiting={rollOut} style={styles.rollLine}>
-        <Text numberOfLines={lines} style={[{ color, textAlign: align }, style]}>
-          {line}
-        </Text>
-      </Animated.View>
+      {rolled.was ? (
+        <Animated.View aria-hidden importantForAccessibility="no-hide-descendants" style={[styles.rollLine, going]}>
+          {text(rolled.was)}
+        </Animated.View>
+      ) : null}
+      <Animated.View style={[styles.rollLine, coming]}>{text(line)}</Animated.View>
     </View>
   );
 }

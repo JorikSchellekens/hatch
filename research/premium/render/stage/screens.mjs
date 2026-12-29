@@ -28,6 +28,7 @@ const WISH = { 'hatch.goal.v1': JSON.stringify({ kind: 'wish', text: 'A list of 
 const MADE = { 'hatch.asks.v1': '{"made":true,"answered":[]}' };
 const DOWN = { phase: 'downloading', progress: { bytes: 48.2e6, total: 141541527, fraction: 0.34 } };
 /** Types into the first run's bar with the keyboard up (grey: the stage's own). */
+const keysUp = async (p) => { await wait(400); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;height:300px;bottom:0;background:#9ca0a8;z-index:9'; document.body.append(k); window.__keyboard(300); }); await wait(500); };
 const typeWish = async (p) => { await press(p, 'Hold to talk or tap to type'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
 const SCENES = {
   home: {},
@@ -56,11 +57,16 @@ const SCENES = {
   // First run and sign-in.
   'first-wish': { view: 'first', noFiles: true, loggedIn: false },
   'first-wish-large': { view: 'first', noFiles: true, loggedIn: false, font: 2 },
+  'field-signed-out': { view: 'field', loggedIn: false, do: keysUp },
+  'field-signed-in': { view: 'field', do: keysUp },
+  'field-toast': { view: 'field', toast: '3 cleared' },
   'first-typing': { view: 'first', noFiles: true, loggedIn: false, do: typeWish },
   'first-typing-large': { view: 'first', noFiles: true, loggedIn: false, font: 2, do: typeWish },
   'first-folder': { view: 'first', noFiles: true, loggedIn: false, kept: WISH },
   'first-folder-large': { view: 'first', noFiles: true, loggedIn: false, kept: WISH, font: 2 },
   'first-folder-refused': { view: 'first', noFiles: true, refuses: true, loggedIn: false, kept: WISH, do: (p) => press(p, 'Allow the folder') },
+  'first-link': { view: 'first', noFiles: true, loggedIn: false, link: { name: 'Chores', from: 'Sam', group: 'Flat 3' } },
+  'first-link-large': { view: 'first', noFiles: true, loggedIn: false, link: { name: 'Chores', from: 'Sam', group: 'Flat 3' }, font: 2 },
   'first-look-folder': { view: 'first', noFiles: true, loggedIn: false, kept: { 'hatch.goal.v1': '{"kind":"look"}' } },
   'first-signin': { view: 'first', loggedIn: false, kept: WISH },
   'first-signin-large': { view: 'first', loggedIn: false, kept: WISH, font: 2, engine: DOWN, offline: true },
@@ -117,9 +123,30 @@ const SCENES = {
   'kit-lists': { view: 'kit', part: 'Lists' },
   'kit-lists-large': { view: 'kit', part: 'Lists', font: 1.3 },
   'kit-dialog': { view: 'kit', part: 'Asking' },
+  // A group: who is here, and what each can do.
+  'people': { view: 'kit', part: 'People', do: (p) => press(p, 'Add someone') },
+  'people-largest': { view: 'kit', part: 'People', font: 2, do: (p) => press(p, 'Add someone') },
+  'people-large': { view: 'kit', part: 'People', font: 1.3, do: (p) => press(p, 'Add someone') },
+  'people-code': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Can only look'); await press(p, 'Show the code'); } },
+  'people-person': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); } },
+  'people-remove': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); await press(p, 'Remove'); } },
+  'people-look': { view: 'kit', part: 'People', me: 'look' },
+  'people-look-large': { view: 'kit', part: 'People', me: 'look', font: 2 },
+  'people-ended': { view: 'kit', part: 'People', me: 'look', group: { removed: true, canChange: false } },
+  'people-ended-large': { view: 'kit', part: 'People', me: 'look', font: 2, group: { removed: true, canChange: false } },
+  'people-ended-remove': { view: 'kit', part: 'People', me: 'look', group: { removed: true, canChange: false }, do: (p) => press(p, 'Remove from this phone') },
+  'people-look-open': { view: 'kit', part: 'People', me: 'look', do: (p) => press(p, "Who's here") },
+  'people-waiting': { view: 'kit', part: 'People', group: { online: 1, sync: { state: 'waiting', waiting: ['use'] } }, do: (p) => press(p, 'Add someone') },
+  'people-offline': { view: 'kit', part: 'People', font: 1.3, group: { online: 1, sync: { state: 'offline', waiting: ['use', 'look'] } }, do: (p) => press(p, 'Add someone') },
+  // Home settings, "Reaching friends".
+  'reaching': { view: 'kit', part: 'Reaching', joins: [{ name: 'Shopping List', group: 'Flat 3', link: 'l' }], do: (p) => press(p, 'Copy connection report') },
+  'reaching-large': { view: 'kit', part: 'Reaching', font: 2, server: { connected: false }, joins: [{ name: 'Shopping List', group: 'Flat 3', link: 'l' }] },
+  'reaching-own': { view: 'kit', part: 'Reaching', do: async (p) => { await press(p, 'My own'); await press(p, "Your server's address"); await p.keyboard.type('abc'); await press(p, 'Use it'); } },
+  'reaching-none': { view: 'kit', part: 'Reaching', server: { hatch: false, connected: false } },
   // Settings and Changes.
   'home-menu': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
   'icon-menu': { do: async (p) => { await p.mouse.move(46, 420); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
+  'share-app': { do: async (p) => { await SCENES['icon-menu'].do(p); await press(p, 'Share'); } },
   'settings': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); await press(p, 'Home settings'); await wait(400); } },
   'settings-mid': { do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 760 }); await wait(400); } },
   // Backup, in home settings and from the first screen of first run.

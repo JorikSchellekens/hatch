@@ -110,6 +110,12 @@ class StoreMove(private val files: File, private val secrets: Secrets, private v
     }
   }
 
+  /** Every secret of [app] goes. Its databases are files of its own (PrivateFiles.forget). */
+  fun forget(app: String) {
+    run()
+    synchronized(this) { secrets.change(emptyList(), secrets.names().filter { it.startsWith(secret(app, "")) }) }
+  }
+
   private fun mayAsk(app: String, kind: Kind, item: String) =
     state!!.let { app in strings(it.getJSONArray("apps")) && key(app, kind, item) !in strings(it.getJSONArray("asked")) }
 

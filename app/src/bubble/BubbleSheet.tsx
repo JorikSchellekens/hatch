@@ -19,8 +19,7 @@ import React from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn } from 'react-native-reanimated';
-import { Button, Text, tokens, useTheme } from '@hatch/kit';
+import { Appear, Button, Text, useTheme } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
@@ -142,9 +141,9 @@ function Body({ pkg, name, mode }: { pkg: string; name: string; mode: Mode }) {
 
   return (
     <View style={styles.fill}>
-      <Animated.View entering={FadeIn.duration(tokens.motion.duration.short)} style={StyleSheet.absoluteFill}>
+      <Appear style={StyleSheet.absoluteFill}>
         <Pressable accessibilityLabel={S.close} onPress={close} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: 0.24 }]} />
-      </Animated.View>
+      </Appear>
       {card ? <Card>{card}</Card> : null}
       {stage.kind === 'bar' ? <HatchBar appId={appId} name={name} onQuiet={close} /> : null}
     </View>
@@ -157,20 +156,21 @@ function Card({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
-      <Animated.View
-        entering={FadeIn.duration(tokens.motion.duration.short)}
-        accessibilityViewIsModal
-        style={{
-          margin: t.space.md,
-          marginBottom: insets.bottom + t.space.md,
-          padding: t.space.lg,
-          gap: t.space.md,
-          borderRadius: t.radius.lg,
-          backgroundColor: t.colors.surfaceContainerHigh,
-        }}
-      >
-        {children}
-      </Animated.View>
+      <Appear>
+        <View
+          accessibilityViewIsModal
+          style={{
+            margin: t.space.md,
+            marginBottom: insets.bottom + t.space.md,
+            padding: t.space.lg,
+            gap: t.space.md,
+            borderRadius: t.radius.lg,
+            backgroundColor: t.colors.surfaceContainerHigh,
+          }}
+        >
+          {children}
+        </View>
+      </Appear>
     </View>
   );
 }

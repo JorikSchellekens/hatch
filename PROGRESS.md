@@ -1,6 +1,39 @@
 # Hatch progress
 
 ## Status
+- 2026-12-29: Reaching friends (branch feat/connect; SPEC 6.10, packages/mailbox/README.md). Sharing now works when the other phone
+  is off, or on a network that lets nobody in: a small server keeps sealed changes and shared apps, relays when a direct way
+  fails, and passes a join on until a member's phone answers. NOTHING IS HOSTED and no address ships: until then everything goes
+  from phone to phone as before, plus what needs no server: a change of network connects again at once, a link nobody answers is
+  asked again in the background, and the words say what is so. Measured with `packages/bare/harness/run.sh` (processes behind
+  emulated NATs in a container, not phones), before and after (medians of 3 runs, Mac, milliseconds; "never" is 0 of 3):
+  both on networks that change address for every connection: first data never, now 219 through the server; written while the
+  reader's phone was off: never, now 579 after it comes on; app shared, sharer off: never, now 554; link opened after the inviter
+  left: never, now in after one background job of each phone; new address in the middle: 15776, now 367, and 752 without the server; background job when there
+  is nothing new: on the network 60 s, now 413 ms; two phones that can meet directly: 275, now 278. A
+  join is now tried afresh every ten seconds until it works, on both sides (again.test.js): before, one lost announcement or
+  request could mean minutes. A phone
+  that was busy for half a second while it started told nobody on its own wifi where it was, for as long as it ran, and the other
+  phone thought it was connected: a join took 12 to 26 s, or ran out. Now 2 to 3.5 s with the same stall (direct.test.js; real Bare
+  processes on a Mac, 10 runs before, 30 after). Phone
+  to phone with 20% of packets lost on every hop, 8 of 8 joined and got the first data (before: one of 6 never got it; the usual
+  time is the same, about 24 s); with nothing lost, 20 of 20. The changed Kotlin type-checks; no Gradle
+  build, nothing run on a phone: TESTING.md "Reaching friends". Not covered: networks that block UDP; the owner's own devices
+  (they never use the server). A group put back from a
+  backup asks to be let in the same way. Reads always see a group's whole view: while a phone took the
+  view the maker signed, records, lists and totals could be empty for a moment (still.test.js; came with roles). Without a server
+  the app offers no choice of one. Not built: push wake-ups (Groups: open decisions).
+- 2026-12-28: Sharing (branch feat/sharing; design/SHARING.md). Groups have roles every phone enforces (scope.js): started this,
+  can use it (default), can only look. Existing groups keep everybody as they were. The kit's Add someone is now also who is here,
+  with roles, removing and stopping links, so every app has it. App links and group invites are one link with icon and the sender's
+  signature; try before keeping, Stop updates, a waiting link for first run, a new /a/ page. A home screen from somebody unknown brings
+  only its look. JoinActivity is gone. hatchd changed (sharedHome.mjs `lookOnly`). Fixed on the way: with two invites open only the first
+  worked. Merged with the first minute: one waiting link (WaitingLink; `folderFirst` and the link goal are gone), a link skips
+  the question and the sign-in. The maker sees who invited whom. Keep has its own row under the app. Old /j/ invites open. The
+  changed Kotlin type-checks against the libraries; no Gradle build, nothing run on a phone: TESTING.md "Sharing". Not built: a picture of a home screen before
+  trying it. With the apps' own stores: a try-out has its own from its first open, Keep changes nothing of what was entered, and an
+  app not kept leaves nothing (AppStores.forget, the data engine's `forget`). One removed from home keeps its data for Bring back.
+  A phone put back from a backup joins its groups again as what its person was, to use or to look.
 - 2026-12-28: Asking feels instant (branch feat/instant; design/INSTANT.md). Three parts. Knobs: an app names its sizes,
   switches, choices, colours and words in `knobs.json`; words that fit exactly one change it without Claude, with Undo
   (home, the shared look and Water have some). Claude gets the rules and a small app's files with the request and makes its
@@ -1592,7 +1625,7 @@
 - New built-in app `apps-default/swapshop` (rebuild of the owner's phone-made "Shelf"; different id, Shelf untouched). One group per shop; each person opts apps in to their plank; friends tap Get, which opens Hatch's own "Add it?" (`device.openUrl`). Putting up uses `hatch.share.link`; icons go in the record as data URIs (144 px, 96 px over 24,000 base64 chars). Mac-rendered 144 px tiles were 18,500 to 22,300 chars; phone sizes are logged ("icon <id> <px> <chars>") and need measuring on the S23.
 - "Got it" by link identity: `miniApps.list()` entries now carry `shareId` (the /a/ id of the link a received app came from).
 - Kit `useBack(fn)`: Android Back runs `fn` for the app in front only (one React instance hears Back for every open local app), and not while a kit dialog is open. GroupSwitch uses it: Back from a group goes to the group list. Swapshop uses it for chooser -> shop -> shops.
-- Registered in `bundle:defaults` and SHIPPED_APPS, so DefaultApps.kt installs it on phones that lack it. Seam for design/SHARE_TO_GROUP.md in swapshop/share.ts putUp.
+- Registered in `bundle:defaults` and SHIPPED_APPS, so DefaultApps.kt installs it on phones that lack it. Seam for sending inside Hatch in swapshop/share.ts putUp.
 - Render fixtures: research/premium/render/fixtures/swapshop-*; pictures in research/premium/swapshop/.
 ### Shelf gaps (2026-12-10, feat/app-links-api)
 - `hatch.share.link(appId)`: the share link as a string (same link Share sends, made or reused). New personal grant `shareLinks`, asked once per app, never for received apps.
@@ -1661,8 +1694,12 @@
   member automatically, each member can Undo (notification), and a member who changes their
   copy keeps their own version (updates stop for them). Alternatives: members propose changes
   the creator accepts; anyone's change reaches everyone.
-- **Always-on mirror** (owner: not now). Blind peers (`blind-peering`) would keep encrypted
-  copies so a group syncs with nobody online; the engine has a `blindPeers` option, unwired.
+- **Hosting the server** (`packages/mailbox`): built, nothing runs. Who hosts it, where, and whether Hatch ships its address
+  (`SERVER` in GroupsEngine.kt) is the owner's decision.
+- **Waking a phone** (push, not built). Without it a phone in a pocket hears of a change in its next background job, about
+  every 30 minutes. `blind-push` can wake it through Google's messaging without the server or Google learning what changed, but
+  Google then sees when each phone is woken, and it needs a Google project, its library in the APK and Play services.
+  Recommendation: measure the server alone on two phones first; add it only if half an hour turns out to be too long.
 - **WebRTC** (browser WebTorrent peers): out of scope. It would take `react-native-webrtc` in the
   app process (a native WebRTC build; its APK size needs measuring), data channels
   bridged into the worker over the frames, and a `webrtc-polyfill` shim in the worker that

@@ -18,7 +18,7 @@ const members = [
 test('share ids: only Hatch share links', () => {
   expect(shareIdOf(link(A))).toBe(A);
   expect(shareIdOf(`https://evil.example/a/${A}#x`)).toBe(null);
-  expect(shareIdOf(`https://hatch.mempoolsurfer.com/j/${A}#x`)).toBe(null);
+  expect(shareIdOf(`https://hatch.mempoolsurfer.com/${A}#x`)).toBe(null);
 });
 
 test('got it is by link identity, not by name', () => {

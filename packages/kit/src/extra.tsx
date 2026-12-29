@@ -22,10 +22,10 @@ import * as Haptics from 'expo-haptics';
 import { requireOptionalNativeModule } from 'expo';
 import { tokens } from './tokens';
 import { useTheme } from './theme';
-import { Text, Button, useHatchBarInset, useScreenFloat } from './components';
+import { ReadOnlyContext, Text, Button, useHatchBarInset, useScreenFloat } from './components';
 import { keyProps, tagKind, useTag, type HatchSource } from './registry';
 import { EMPTY_ART } from './emptyArt';
-import { holdOverlay, isOverlayOpen, onOverlay } from './overlays';
+import { footerHeight, holdOverlay, isOverlayOpen, onOverlay } from './overlays';
 import { useAppIdOrNull } from './app';
 import { useBackInModal } from './modal';
 
@@ -60,15 +60,17 @@ type FabProps = { icon: string; label?: string; onPress: () => void; accessibili
  */
 export function FAB({ icon, label, onPress, accessibilityLabel, hatchSource }: FabProps) {
   const screen = useScreenFloat();
+  const readOnly = React.useContext(ReadOnlyContext) != null;
   const press = React.useRef(onPress);
   press.current = onPress;
   const setFab = screen?.setFab;
   React.useEffect(() => {
-    if (!setFab) return;
+    if (!setFab || readOnly) return;
     setFab(<FabView key="fab" icon={icon} label={label} accessibilityLabel={accessibilityLabel} hatchSource={hatchSource} onPress={() => press.current()} />);
     return () => setFab(null);
     // hatchSource is fixed for an element; onPress goes through the ref.
-  }, [setFab, icon, label, accessibilityLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [setFab, readOnly, icon, label, accessibilityLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (readOnly) return null;
   if (setFab) return null;
   return <FabView icon={icon} label={label} accessibilityLabel={accessibilityLabel} hatchSource={hatchSource} onPress={onPress} />;
 }
@@ -279,7 +281,7 @@ export function SegmentedButtons<T extends string>({
             style={{ flex: 1, minHeight: tokens.touch.min - pad * 2 + 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, paddingHorizontal: t.space.sm }}
           >
             {o.icon ? <PaperIcon source={o.icon} size={18} color={fg} /> : null}
-            <Text variant="label" numberOfLines={1} style={{ color: fg, fontWeight: on ? '600' : '500' }}>
+            <Text variant="label" numberOfLines={2} style={{ textAlign: 'center', color: fg, fontWeight: on ? '600' : '500' }}>
               {o.label}
             </Text>
           </Pressable>
@@ -421,10 +423,12 @@ export function Dialog({
   );
 }
 
-/** A short message above the Hatch bar. Show it by setting `message`; it calls onDismiss after `duration`. */
+/** A short message above the Hatch bar and a Screen's footer. Show it by setting `message`; it calls onDismiss after `duration`. */
 /** With an action it stays twice as long: there is something to read and to reach. */
 export function Toast({ message, onDismiss, action, duration = action ? 6000 : 3000 }: { message: string | null; onDismiss: () => void; action?: { label: string; onPress: () => void }; duration?: number }) {
-  const bottom = useHatchBarInset();
+  const inset = useHatchBarInset();
+  const appId = useAppIdOrNull() ?? '';
+  const bottom = Math.max(inset, React.useSyncExternalStore(onOverlay, () => footerHeight(appId)));
   return (
     <Portal>
       <Snackbar visible={!!message} onDismiss={onDismiss} duration={duration} action={action} wrapperStyle={{ bottom }}>

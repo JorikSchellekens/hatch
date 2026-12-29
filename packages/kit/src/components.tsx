@@ -25,6 +25,7 @@ import { useAppIdOrNull } from './app';
 import { reportScreen, reportScroll, reportTap } from './usage';
 import { fabAway, hatchBarInset, screenBottom } from './barInset';
 import { holdBarAside } from './barAside';
+import { holdFooter } from './overlays';
 import { KeptInput, KeptScroll } from './keptViews';
 
 /** Set by the host's jsx-dev-runtime: where this element is in the app's source. */
@@ -80,6 +81,9 @@ tagKind(Text, 'text');
 /** A FAB inside a Screen hands itself to the Screen, which floats it above the bar (never inside the scrolling content). */
 /** `away`: the person is scrolling down, so the FAB steps out of the content (fabAway). */
 type ScreenFloat = { setFab: (node: React.ReactNode | null) => void; fabBottom: number; away: boolean };
+/** Set while nothing on the screen can be changed (GroupSwitch): Screen shows this where its `footer` would be, and no FAB. */
+export const ReadOnlyContext = React.createContext<React.ReactNode>(null);
+
 const ScreenFloatContext = React.createContext<ScreenFloat | null>(null);
 export function useScreenFloat() {
   return React.useContext(ScreenFloatContext);
@@ -93,27 +97,31 @@ export function useScreenFloat() {
  * resting line's backdrop (app/src/bar/restScrim.ts), never bare under the line.
  * A `FAB` anywhere inside floats bottom right above the bar, and the content ends
  * above it; it steps away while the person scrolls down and while a kit Dialog is open. `footer`: actions pinned at the bottom, above the bar (a "Save" or
- * "Log spending" button that always shows); the content scrolls above them.
+ * "Log spending" button that always shows); the content scrolls above them. In a group the
+ * person can only look at, a line that says so takes the footer's place.
  */
 export function Screen({
   children,
   scroll = true,
   padded = true,
   top = false,
-  footer,
+  footer: actions,
   style,
 }: { children?: React.ReactNode; scroll?: boolean; padded?: boolean; top?: boolean; footer?: React.ReactNode } & Layout) {
   const t = useTheme();
   const inset = useHatchBarInset();
   const insetTop = useSafeAreaInsets().top;
   const [fab, setFab] = React.useState<React.ReactNode | null>(null);
+  const footer = React.useContext(ReadOnlyContext) ?? actions;
   const [footerH, setFooterH] = React.useState(0);
-  const { contentPad, fabBottom } = screenBottom(inset, footer ? footerH : 0, fab != null, t.space.lg);
+  const pinned = footer ? footerH : 0;
+  const { contentPad, fabBottom } = screenBottom(inset, pinned, fab != null, t.space.lg);
   const [away, setAway] = React.useState(false);
   const lastY = React.useRef(0);
   const float = React.useMemo(() => ({ setFab, fabBottom, away }), [fabBottom, away]);
   // Scroll depth for "What Hatch learns" (SPEC 4.4): the deepest point seen, reported on unmount.
   const appId = useAppIdOrNull();
+  React.useEffect(() => (pinned ? holdFooter(appId ?? '', pinned) : undefined), [appId, pinned]);
   const deepest = React.useRef(-1);
   React.useEffect(() => () => {
     if (deepest.current >= 0) reportScroll(appId, deepest.current);

@@ -29,6 +29,7 @@ import { KeepPlace } from '../../../packages/kit/src/keep';
 import { busyUntil, forgetTyped, noteBusy, onBusy } from '../../../packages/kit/src/busy';
 import { HatchGrants } from '../../../modules/hatch-runtime/sharing';
 import { emit, on } from './bus';
+import KeyboardRoom from './KeyboardRoom';
 import { registerSurface } from './errors';
 import { releaseApp } from './resources';
 import { S } from '../strings';
@@ -475,7 +476,9 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
               }}
             >
               <HatchAppProvider appId={appId}>
-                <HatchBarProvider hidden={hidden}>{body}</HatchBarProvider>
+                <HatchBarProvider hidden={hidden}>
+                  <KeyboardRoom appId={appId}>{body}</KeyboardRoom>
+                </HatchBarProvider>
               </HatchAppProvider>
             </View>
           </GestureDetector>

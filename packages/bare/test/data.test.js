@@ -143,6 +143,31 @@ test('many groups per app: each has its own members and records', async (t) => {
   assert.ok(a.events.some((e) => e.type === 'change' && e.scope === g1.id && e.group === g1.id && e.collection === 'messages'));
 });
 
+test('forget: an app that was not kept leaves no records, the others keep theirs', async (t) => {
+  const { engines: [a, b], teardown } = await setup(2);
+  t.after(teardown);
+  const file = await a.filePut({ ns: 'chess', base64: Buffer.from('board').toString('base64') });
+  const cached = (await a.fileGet({ ns: 'chess', ref: file })).path;
+  await a.write({ ns: 'chess', ops: Array.from({ length: 450 }, (_, i) => ({ t: 'put', c: i % 2 ? 'games' : 'moves', id: 'g' + i, v: { n: i, file } })) });
+  await a.put({ ns: 'chess-2', c: 'games', id: '1', v: { n: 1 } });
+  await a.put({ ...P, c: 'glasses', id: '1', v: { ml: 1 } });
+  await assert.rejects(route(a, { m: 'forget', a: ['water'], as: 'chess' }), (e) => e.code === 'NOT_ALLOWED');
+  assert.equal(await route(a, { m: 'forget', a: ['chess'] }), true);
+  assert.deepEqual(await Promise.all(['games', 'moves'].map(async (c) => (await a.records({ ns: 'chess', c })).items.length)), [0, 0]);
+  assert.equal(fs.existsSync(cached), false);
+  assert.equal((await a.records({ ns: 'chess-2', c: 'games' })).items.length, 1);
+  assert.equal((await a.records({ ...P, c: 'glasses' })).items.length, 1);
+  // With a group it stays as it is.
+  await a.put({ ns: 'chores', c: 'x', id: '1', v: { n: 1 } });
+  await a.create({ appId: 'chores', name: 'Flat 3' });
+  assert.equal(await a.forget('chores'), false);
+  assert.equal((await a.records({ ns: 'chores', c: 'x' })).items.length, 1);
+  // Records that go along to another device may be another app's there.
+  await b.joinDevice((await a.deviceInvite()).code, { timeout: 30000 });
+  assert.equal(await a.forget('water'), true);
+  assert.equal((await a.records({ ...P, c: 'glasses' })).items.length, 1);
+});
+
 test('own devices: a second phone joins the personal scope with a code and everything syncs', async (t) => {
   const { engines, teardown } = await setup(2, ['Jorik', 'Jorik']);
   t.after(teardown);

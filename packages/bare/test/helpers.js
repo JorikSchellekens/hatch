@@ -19,12 +19,12 @@ export async function setup(n = 2, names = ['Jorik', 'Sam', 'Ana', 'Ben']) {
     await testnet.destroy();
     for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
   };
-  return { testnet, engines, dirs, teardown, start: (dir, name) => start(dir, testnet, name) };
+  return { testnet, engines, dirs, teardown, start: (dir, name, opts) => start(dir, testnet, name, opts) };
 }
 
-export async function start(dir, testnet, name) {
+export async function start(dir, testnet, name, opts = {}) {
   const events = [];
-  const e = new Engine({ dir, swarm: { bootstrap: testnet.bootstrap }, onEvent: (ev) => events.push(ev) });
+  const e = new Engine({ dir, swarm: { bootstrap: testnet.bootstrap }, onEvent: (ev) => events.push(ev), ...opts });
   e.events = events;
   e.t = short(e);
   await e.ready();
