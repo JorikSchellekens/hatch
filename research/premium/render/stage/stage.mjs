@@ -104,10 +104,10 @@ AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-stage-'));
 ensureFonts();
 fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.stringify(version)};globalThis.__UI=${fs.readFileSync(path.join(repo, 'apps-default/home/ui.json'), 'utf8')};globalThis.__MINIS=${JSON.stringify(await miniIcons())};require(${JSON.stringify(S('natives.js'))});`);
-fs.copyFileSync(S('kitStates.tsx'), path.join(work, 'kitStates.tsx'));
+fs.writeFileSync(path.join(work, 'kitStates.tsx'), fs.readFileSync(S('kitStates.tsx'), 'utf8').replace("'../../../../packages/", `'${repo}/packages/`));
 await build(here, work, {
   source,
-  alias: { expo: S('expo.js'), 'react-native': S('rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
+  alias: { expo: S('expo.js'), 'react-native': (from) => S(from.includes('/apps-default/') ? 'rn-app.js' : 'rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
 });
 const server = await serve(work);
 const b = await browser();

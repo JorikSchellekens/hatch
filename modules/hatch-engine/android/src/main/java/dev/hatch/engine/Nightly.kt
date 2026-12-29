@@ -20,6 +20,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.hatch.runtime.Backup
 import dev.hatch.runtime.Engine
 import dev.hatch.runtime.HatchPaths
 import dev.hatch.runtime.SelfTest
@@ -248,6 +249,7 @@ object Nightly {
 
 class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
+    if (!Backup.opened()) return Result.retry() // a restore is halfway
     val force = inputData.getBoolean("force", false)
     if (!force && !Nightly.due(applicationContext)) return Result.success()
     // A pass takes longer than the 10 minutes WorkManager gives a plain worker:

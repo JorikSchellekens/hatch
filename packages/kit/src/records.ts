@@ -69,7 +69,10 @@ export type Db = {
   };
 };
 
-export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean };
+/** What a person can do with what is in a group: change it, or only look. Who made the group ("maker") can always do everything. */
+export type GroupRole = 'use' | 'look';
+
+export type GroupMember = { id: string; name: string; me: boolean; online: boolean; creator: boolean; role: GroupRole | 'maker'; /** Whose link they came with (a member id); null when it is not known. */ invitedBy?: string | null };
 
 export type GroupInfo = {
   id: string;
@@ -79,6 +82,10 @@ export type GroupInfo = {
   /** This phone's member id. */
   me: string;
   creator: string | null;
+  /** What you can do here. */
+  role: GroupRole | 'maker';
+  /** False when your writes would not count: you can only look, or you are not in it any more. */
+  canChange: boolean;
   members: GroupMember[];
   /** Members online now, you included. */
   online: number;
@@ -88,10 +95,26 @@ export type GroupInfo = {
   writable: boolean;
   /** You were removed or left: what you had stays, nothing new arrives. */
   removed: boolean;
+  /** How far your changes are and what is still to come; null when you are the only one here. */
+  sync?: GroupSync | null;
 };
 
+export type GroupSync = {
+  /**
+   * offline: no connection. receiving: changes are arriving. waiting: your last change is only on this phone, it goes when one of
+   * `waiting` is there. sent: it is on its way, `waiting` do not have it yet. current: everyone has it. unknown: nothing of yours
+   * is waiting, and nobody is there to ask for news.
+   */
+  state: 'offline' | 'receiving' | 'waiting' | 'sent' | 'current' | 'unknown';
+  /** Members whose phones do not have your last change, as far as this phone knows. */
+  waiting: string[];
+};
+
+/** A link to a group that still works. */
+export type OpenInvite = { id: string; role: GroupRole; expires: number; mine: boolean };
+
 export type Invite = {
-  /** https://hatch.mempoolsurfer.com/j/... Send it any way you like. */
+  /** https://hatch.mempoolsurfer.com/a/... Send it any way you like. */
   link: string;
   /** The link as a QR code: an SVG path in a size x size box (draw with <InviteQr />). */
   qr: { path: string; size: number };
@@ -105,8 +128,14 @@ export type Groups = {
   create(opts: { name: string }): Promise<GroupInfo>;
   info(groupId: string): Promise<GroupInfo>;
   members(groupId: string): Promise<GroupMember[]>;
-  /** A link (and QR code) that lets people join for 7 days, or `days`. Anyone in the group who is online lets them in. */
-  invite(groupId: string, opts?: { days?: number }): Promise<Invite>;
+  /** A link (and QR code) that lets people join for 7 days, or `days`, as someone who can use it (default) or only look. Anyone online who can use it lets them in. */
+  invite(groupId: string, opts?: { days?: number; role?: GroupRole }): Promise<Invite>;
+  /** Links to this group that still work. */
+  invites(groupId: string): Promise<OpenInvite[]>;
+  /** Stops a link: one you made, or any if you made the group. */
+  uninvite(groupId: string, inviteId: string): Promise<void>;
+  /** What someone can do from now on (only who made the group). What they added stays; "look" also stops every open link. */
+  setRole(groupId: string, memberId: string, role: GroupRole): Promise<void>;
   /** Joins from a link someone sent (Hatch also opens invite links itself: app.json "handles": {"invite": true}). */
   join(link: string): Promise<GroupInfo>;
   rename(groupId: string, name: string): Promise<void>;
@@ -136,6 +165,10 @@ type BareNative = {
 };
 type DataNative = { requestAccess(appId: string, owner: string): Promise<boolean> };
 
+const ONLY_LOOK = 'You can look, not change anything here.'; // group.onlyLook
+/** Android's own small message. Loaded when needed: this file also runs where there is no screen. */
+const toast = (text: string) => (require('react-native') as typeof import('react-native')).ToastAndroid.show(text, 0);
+
 function nativeBackend(): Backend {
   const listeners = new Set<(e: EngineEvent) => void>();
   let sub: { remove(): void } | null = null;
@@ -146,7 +179,15 @@ function nativeBackend(): Backend {
     return n;
   };
   return {
-    call: async (m, args, appId, ns) => JSON.parse(await need().engineCall(m, JSON.stringify(args), appId, ns)),
+    call: async (m, args, appId, ns) => {
+      try {
+        return JSON.parse(await need().engineCall(m, JSON.stringify(args), appId, ns));
+      } catch (e) {
+        // Someone who can only look tried to change something: said here, so every app says it.
+        if ((e as { code?: string })?.code === 'ERR_DATA_READ_ONLY') toast(ONLY_LOOK);
+        throw e;
+      }
+    },
     onEvent(fn) {
       listeners.add(fn);
       if (!sub) {
@@ -666,9 +707,12 @@ export function groups(appId: string): Groups {
     info: (id) => call('info', id),
     members: async (id) => ((await call('info', id)) as GroupInfo).members,
     invite: async (id, opts) => {
-      const r = await call('invite', id, { days: opts?.days ?? 7 });
-      return { link: r.link, expires: r.expires, qr: qrPath(r.link) };
+      const r = await call('invite', id, { days: opts?.days ?? 7, role: opts?.role ?? 'use' });
+      return { link: r.link, expires: r.expires, qr: qrPath(r.code) };
     },
+    invites: (id) => call('invites', id),
+    uninvite: async (id, invite) => void (await call('uninvite', id, invite)),
+    setRole: async (id, member, role) => void (await call('setRole', id, member, role)),
     join: (link) => call('join', link),
     rename: async (id, name) => void (await call('rename', id, name)),
     remove: async (id, member) => void (await call('remove', id, member)),
@@ -694,7 +738,14 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
   if (info.removed) return "You're no longer in this group. What you had stays on your phone.";
   const total = info.members.length;
   if (total <= 1) return 'Just you so far';
+  const { state, waiting = [] } = info.sync ?? {};
+  const one = waiting.length === 1 ? (info.members.find((m) => m.id === waiting[0])?.name ?? null) : null;
+  if (state === 'offline') return waiting.length ? "No connection. Your changes are safe on this phone and go out later." : 'No connection';
+  if (state === 'receiving') return 'Catching up…';
   if (info.online > 1) return `${info.online} of ${total} here now`;
+  if (state === 'waiting') return one ? `Waiting for ${one}'s phone` : `Waiting for ${waiting.length} phones`;
+  if (state === 'sent') return `Sent, not yet received by ${one ?? `${waiting.length} people`}`;
+  if (state === 'current') return 'Up to date';
   if (info.lastSync) {
     const mins = Math.floor((now - info.lastSync) / 60000);
     if (mins < 1) return 'Up to date just now';
@@ -736,6 +787,21 @@ export const devices = {
   join: async (code: string): Promise<Device[]> => ((await be().call('joinDevice', [code.trim()], null, null)) as { devices: Device[] }).devices,
   /** Takes a device out: the personal scope moves to new keys it does not get. */
   remove: async (id: string): Promise<void> => void (await be().call('removeDevice', [id], null, null)),
+};
+
+export type SyncServer = { use: 'hatch' | 'own' | 'off'; key: string | null; hatch: boolean; connected: boolean };
+export type WaitingJoin = { name: string | null; group: string | null; link: string };
+
+/** How this phone reaches friends' phones (SPEC 6.10). Hatch's own screens only. */
+export const connection = {
+  server: (): Promise<SyncServer> => be().call('getServer', [], null, null),
+  /** Hatch's server, the person's own (its address), or none. */
+  setServer: (use: SyncServer['use'], key?: string): Promise<SyncServer> => be().call('setServer', [{ use, key }], null, null),
+  /** Text for a bug report: how this phone is connected, without names, keys, addresses or content. */
+  report: async (): Promise<string> => ((await be().call('report', [], null, null)) as { text: string }).text,
+  /** Group links this phone opened that nobody has answered yet. */
+  joins: (): Promise<WaitingJoin[]> => be().call('joins', [], null, null),
+  forgetJoin: async (link: string): Promise<void> => void (await be().call('forgetJoin', [link], null, null)),
 };
 
 /** Hatch's own collections catalog (personal scope, every app): names and field types, never values. */

@@ -163,12 +163,15 @@ declare module '@hatch/kit' {
 
   /** `value` 0..1 for a bar; omit it for a spinner. */
   export function Progress(props: { value?: number } & Layout): React.JSX.Element;
+  /** Works inside react-native's Modal too, in front of it, and so does Toast. */
   export function Dialog(props: {
     visible: boolean;
     title: string;
     body?: string;
     confirm: { label: string; onPress: () => void };
     cancel?: { label: string; onPress: () => void };
+    /** A second, quieter choice beside confirm. */
+    alt?: { label: string; onPress: () => void };
     onDismiss: () => void;
   }): React.JSX.Element;
   /** Show by setting `message`; clear it in onDismiss. */
@@ -302,7 +305,11 @@ declare module '@hatch/kit' {
   export function InviteQr(props: { qr: { path: string; size: number }; size?: number; color?: string; background?: string }): React.JSX.Element;
   /** The link as a QR code path (InviteQr draws it). */
   export function qrPath(text: string): { path: string; size: number };
-  /** "Add someone": makes an invite link for the group and shows it as a QR code, with Send the link. */
+  /**
+   * "Add someone" and who is here: a link or a code with what the new person can do, everyone and
+   * what each can do, and for who made the group changing or removing them. For someone who can
+   * only look it says "Who's here". Every app with a group needs it, on the group's screen.
+   */
   export function InviteButton(props: { groupId: string | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }): React.JSX.Element;
   /** A name field and Start: makes a group of this app. */
   export function GroupStart(props: { title?: string; body?: string; placeholder?: string; onStarted?: (g: GroupInfo) => void }): React.JSX.Element;
@@ -328,10 +335,12 @@ declare module '@hatch/kit' {
   export function useAppId(): string;
   /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
   export function DevicesSection(): React.JSX.Element;
+  /** Hatch's own home settings: the server that helps groups and shared apps, links waiting for an answer, a connection report. */
+  export function ConnectionSection(): React.JSX.Element;
   /** Home settings: backup and restore (Hatch's own screens only). */
   export function BackupSection(): React.JSX.Element | null;
-  /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. */
-  export function RestoreButton(props: { title?: string }): React.JSX.Element | null;
+  /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. `first`: the first screen. */
+  export function RestoreButton(props: { title?: string; first?: boolean }): React.JSX.Element | null;
   export function toBase64(u: Uint8Array): string;
   export function fromBase64(s: string): Uint8Array;
 

@@ -62,8 +62,8 @@ class HatchShareModule : Module() {
     }
 
     /**
-     * Opens a Hatch link (share link /a/ or group invite /j/) in Hatch's own
-     * receive flow ("Sam shared Chores. Add it?"), whatever Android would pick
+     * Opens a Hatch link (an app or a place in a group) in Hatch's own
+     * receive flow ("Sam shared Chores"), whatever Android would pick
      * for the URL. Never installs anything by itself. False if it is not a Hatch link.
      */
     Function("openLink") { link: String ->
@@ -86,6 +86,29 @@ class HatchShareModule : Module() {
       requireLocal(appId)
       val activity = appContext.currentActivity ?: Foreground.current() ?: return@Coroutine "none"
       SharedApps.manageLinks(activity, appId)
+    }
+
+    /** Is this app, from someone else, getting its maker's changes? */
+    Function("follows") { appId: String ->
+      requireLocal(appId)
+      SharedApps.follows(appId)
+    }
+
+    /** Stop updates: the app stays as it is now. */
+    AsyncFunction("stopUpdates") Coroutine { appId: String ->
+      requireLocal(appId)
+      SharedApps.stopUpdates(context, appId)
+    }
+
+    /** First run: what the link tapped before Hatch was set up says ({name, from, group}), or null. */
+    Function("waitingLink") {
+      if (Instances.isLocked(Instances.idOf(appContext.reactContext))) null else WaitingLink.about(context)
+    }
+
+    /** First run is done: opens the waiting link in Hatch's receive flow. False when there is none. */
+    Function("openWaitingLink") {
+      if (Instances.isLocked(Instances.idOf(appContext.reactContext))) return@Function false
+      WaitingLink.open(appContext.currentActivity ?: Foreground.current() ?: return@Function false)
     }
 
     AsyncFunction("shareFile") Coroutine { appId: String ->

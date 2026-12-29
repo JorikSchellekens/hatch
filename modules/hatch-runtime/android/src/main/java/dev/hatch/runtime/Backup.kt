@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.work.Constraints
@@ -23,17 +24,21 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -44,9 +49,11 @@ import java.util.concurrent.TimeUnit
  *
  * files/hatch/backup/place.json   where backups go and how the last one went
  * files/hatch/restore.json        a restore that is ready, done or failed (restore.js)
+ * files/hatch/restore.go          it is to be carried out before Hatch opens (RestoreActivity)
  * shared preference hatch-backup  the recovery code. Android's own backup takes it along
  *   when it is encrypted with the screen lock (app/plugins/withHatchEngine.js), so
  *   the code may already be there on a new phone. The person keeps it as well.
+ *   After a restore the code is that backup's; the one before comes back with "Go back to before".
  */
 object Backup {
   private const val TAG = "HatchBackup"
@@ -56,7 +63,11 @@ object Backup {
   private const val NOTIFY_ID = 7470
   /** Once a day: the job looks every few hours and does nothing when there is a backup from today. */
   private const val EVERY_MS = 20 * 60 * 60 * 1000L
-  private const val FINISH_MS = 25_000L
+  /** A job that says nothing for this long hangs. One that counts files says so (restore.js). */
+  private const val SILENT_MS = 120_000L
+  /** Deleting what a restore left waits until Hatch has started. */
+  private const val SWEEP_AFTER_MS = 60_000L
+  private const val KEPT_MS = 7 * 86_400_000L // restore.js KEPT
 
   class BackupException(val code: String, message: String) : Exception(message)
 
@@ -93,6 +104,33 @@ object Backup {
   fun code(context: Context): String? = prefs(context).getString("code", null)
   private fun keepCode(context: Context, code: String) = prefs(context).edit().putString("code", code).commit()
 
+  /**
+   * The code goes with what is on the phone: a restored backup's own code from the moment
+   * it is in place ("next" until then), and the one from before again when it is taken back
+   * ("before"). With another code backups go to a folder of their own (backup.js ownSet).
+   */
+  private fun settleCode(context: Context, plan: JSONObject) {
+    val p = prefs(context)
+    val next = p.getString("next", null)
+    val e = p.edit()
+    when {
+      plan.has("failed") -> e.remove("next")
+      plan.optString("step") == "done" -> {
+        if (next == null) return
+        if (!p.contains("before")) e.putString("before", p.getString("code", null) ?: "")
+        e.putString("code", next).remove("next")
+      }
+      plan.optString("step") == "undone" -> {
+        e.remove("next").remove("before")
+        val before = p.getString("before", null) ?: return
+        // Without a code before, the restored one stays: it is the only one the person has.
+        if (before.isNotEmpty()) e.putString("code", before)
+      }
+      else -> return
+    }
+    e.commit()
+  }
+
   fun onChange(fn: (Map<String, Any?>) -> Unit): () -> Unit {
     synchronized(listeners) { listeners.add(fn) }
     return { synchronized(listeners) { listeners.remove(fn) } }
@@ -108,15 +146,35 @@ object Backup {
       "on" to o.optBoolean("on"),
       "kind" to o.optString("kind").ifEmpty { null },
       "place" to o.optString("name").ifEmpty { null },
-      "lastAt" to o.optLong("lastAt").takeIf { it > 0 }?.toDouble(),
-      "failed" to o.optString("failed").ifEmpty { null },
+      "lastAt" to lastAt(context, o).takeIf { it > 0 }?.toDouble(),
+      // What the last backup is without: files that could not be read, files that are in it as they were before, and apps whose worker's own store cannot be copied.
+      "missing" to o.optInt("missing"),
+      "older" to o.optInt("older"),
+      "apart" to (o.optJSONArray("apart")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList<String>()),
+      // One that was ended without a word (no charger any more, the phone restarted) says so too.
+      "failed" to (o.optString("failed").ifEmpty { null } ?: if (o.has("began") && !running) "UNFINISHED" else null),
+      "checkedAt" to o.optLong("checked").takeIf { it > 0 && lastAt(context, o) > 0 }?.toDouble(),
       "running" to running,
       "hasCode" to (code(context) != null),
       // "done": what was there before can still come back. "failed": nothing changed, told once.
-      "restored" to plan?.optString("step"),
+      // "in", "out": still to be done, and what it `needs`. "stays": it could not be taken back, so all of it is still there.
+      "restored" to plan?.let { if (it.has("failed")) (if (it.has("stays")) "stays" else "failed") else it.optString("step") },
+      // What should have been there and was deleted by something else: apps by their name.
+      "lost" to (plan?.optJSONArray("lost")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().map { it.substringAfterLast('/').let { n -> if (it.startsWith("apps/")) appName(n) else n } }),
+      // Copies of what was there before restores: how much they take, and until when the oldest one stays.
+      "copies" to plan?.optLong("size")?.takeIf { it > 0 && copiesAt(plan).isNotEmpty() }?.toDouble(),
+      "copiesUntil" to copiesAt(plan).minOrNull()?.takeIf { it > 0 }?.let { (it + KEPT_MS).toDouble() },
+      "undoUntil" to plan?.optJSONArray("copies")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.find { it.optString("id") == plan.optString("id") } }?.let { (it.optLong("at") + KEPT_MS).toDouble() },
+      "needs" to if (RestoreStart.waits(plan)) RestoreStart.needs(HatchPaths.allowed(context) && HatchPaths.root.isDirectory, context.filesDir.usableSpace) else null,
+      "signOut" to (plan?.let { prefs(context).getStringSet("signOut", null) }.orEmpty().map { appName(it) }),
       "restoredFrom" to plan?.optJSONObject("from")?.optLong("at")?.toDouble(),
     )
   }
+
+  private fun appName(id: String) = runCatching { JSONObject(File(HatchPaths.apps, "$id/app.json").readText()).getString("name") }.getOrDefault(id)
+
+  /** When the last backup was made that the code in use opens; 0 without one. */
+  private fun lastAt(context: Context, o: JSONObject): Long = if (o.optInt("lastCode") == code(context).hashCode()) o.optLong("lastAt") else 0
 
   // ---- the place ----
 
@@ -169,12 +227,14 @@ object Backup {
     private val waiting = HashMap<Int, CompletableDeferred<Any?>>()
     private val work = Executors.newSingleThreadExecutor()
     private var next = 0
+    @Volatile private var heard = SystemClock.elapsedRealtime()
     private val proc: BareHost.Proc
 
     init {
       val args = listOf("backup", "--hatch", HatchPaths.root.absolutePath, "--priv", context.filesDir.absolutePath)
       proc = BareHost.start(context, "backup", args, object : BareHost.Listener {
         override fun onJson(obj: JSONObject) {
+          heard = SystemClock.elapsedRealtime()
           if (obj.has("rq")) return ask(obj, null)
           val id = obj.optInt("id", 0)
           if (id == 0) {
@@ -226,6 +286,17 @@ object Backup {
       return d.await()
     }
 
+    /** For one that takes as long as it takes: given up on only when nothing is heard from it. */
+    suspend fun callLong(method: String): Any? = supervisorScope {
+      val answer = async { call(method) }
+      while (withTimeoutOrNull(5000) { answer.join() } == null) {
+        if (SystemClock.elapsedRealtime() - heard < SILENT_MS) continue
+        answer.cancel()
+        throw BackupException(RestoreStart.STUCK, "nothing heard for ${SILENT_MS / 1000} s")
+      }
+      answer.await()
+    }
+
     fun close() {
       proc.stop()
       work.shutdownNow()
@@ -259,7 +330,7 @@ object Backup {
 
   fun due(context: Context): Boolean {
     val o = read(context)
-    val ago = System.currentTimeMillis() - o.optLong("lastAt")
+    val ago = System.currentTimeMillis() - lastAt(context, o)
     return o.optBoolean("on") && (ago > EVERY_MS || ago < 0)
   }
 
@@ -270,26 +341,45 @@ object Backup {
       running = false
       return@withLock
     }
+    if (o.has("began")) failed(context, "UNFINISHED", byHand)
     running = true
-    tell(status(context))
+    change(context) { it.put("began", System.currentTimeMillis()) }
     val kind = o.optString("kind")
+    val with = code(context)
     try {
-      val ask = JSONObject().put("kind", kind).put("set", o.optString("set")).put("code", code(context)).put("phone", phone(context))
+      val ask = JSONObject().put("kind", kind).put("set", o.optString("set")).put("place", o.optJSONArray("uris").toString()).put("code", with).put("phone", phone(context))
         .put("version", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
       withContext(Dispatchers.IO) { AppStores.settle() }
       val r = job(context, place(context, kind, uris(o))) { it.call("backup", ask) } as JSONObject
-      Log.i(TAG, "backup made: ${r.optLong("wrote")} bytes, ${r.optJSONArray("left")?.length() ?: 0} files could not be read")
+      val missing = r.optJSONArray("missing")?.length() ?: 0
+      val older = r.optJSONArray("older")?.length() ?: 0
+      Log.i(TAG, "backup made: ${r.optLong("wrote")} bytes, $missing files could not be read, $older are as they were before")
       running = false
-      change(context) { it.put("lastAt", System.currentTimeMillis()).remove("failed") }
+      // Only now, that it was opened again with this code (backup.js).
+      change(context) {
+        it.put("lastAt", System.currentTimeMillis()).put("lastCode", with.hashCode()).put("missing", missing).put("older", older)
+          .put("apart", r.optJSONArray("apart") ?: JSONArray()).put("checked", r.optLong("checked"))
+        for (k in listOf("failed", "told", "began")) it.remove(k)
+      }
       context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID)
     } catch (e: Exception) {
-      val code = (e as? BackupException)?.code ?: "ERROR"
+      val code = if (e is CancellationException) "UNFINISHED" else (e as? BackupException)?.code ?: "ERROR"
       Log.w(TAG, "backup failed: $code ${e.message}")
       running = false
-      val told = o.optString("failed") == code
-      change(context) { it.put("failed", code) }
-      if (!byHand && !told) notify(context, code)
+      failed(context, code, byHand)
+      if (e is CancellationException) throw e
     }
+  }
+
+  /** Told once per reason until a backup worked. One that was only stopped goes on the next night: that is told when it has been days. */
+  private fun failed(context: Context, code: String, byHand: Boolean) {
+    val o = read(context)
+    val tell = !byHand && o.optString("told") != code && (code != "UNFINISHED" || System.currentTimeMillis() - lastAt(context, o) > 3 * 86_400_000L)
+    change(context) {
+      it.put("failed", code).remove("began")
+      if (tell) it.put("told", code)
+    }
+    if (tell) notify(context, code)
   }
 
   private fun channel(context: Context): NotificationManager? {
@@ -304,6 +394,11 @@ object Backup {
     val text = when (code) {
       "NO_PLACE" -> "Hatch can't reach the place you chose. Choose it again in Home settings." // notify.backup.place
       "NO_SPACE" -> "The place you chose is full. Make room there, or choose another in Home settings." // notify.backup.full
+      "UNREADABLE" -> "Hatch couldn't read all of its files on this phone. The backups you have are still there." // notify.backup.unreadable
+      "EMPTY" -> "Hatch found no apps on this phone, so it made no new backup. The backups you have are still there." // notify.backup.empty
+      "UNFINISHED" ->
+        if (read(context).optString("kind") == "file") "The last backups were stopped, and each one starts over. Open Hatch and tap Back up now, or choose a folder: that goes on where it stopped." // notify.backup.unfinished.file
+        else "The last backups were stopped before they were done. Open Hatch and tap Back up now." // notify.backup.unfinished
       else -> "Hatch tries again the next time the phone charges." // notify.backup.other
     }
     val n = Notification.Builder(context, CHANNEL)
@@ -360,17 +455,21 @@ object Backup {
   }
 
   /**
-   * Everything is fetched and checked next to what is there; then Hatch starts again,
-   * and its start puts it in place (finishRestore) before anything has a file open.
+   * Everything is fetched and checked next to what is there; then this process ends and
+   * RestoreActivity puts it in place, while nothing has a file open, and opens Hatch.
    */
   suspend fun restore(context: Context, set: String, name: String, code: String) = one.withLock {
     val (kind, place) = fromPlace(context)
     job(context, place) {
       val clean = it.call("readCode", code) as String
+      // A code from before an earlier restore only counts while that one can be taken back.
+      val e = prefs(context).edit().remove("next")
+      if (plan(context)?.optString("step") != "done") e.remove("before")
+      e.commit()
       it.call("prepare", JSONObject().put("kind", kind).put("set", set).put("name", name).put("code", clean))
-      keepCode(context, clean)
+      prefs(context).edit().putString("next", clean).commit()
     }
-    restart(context)
+    go(context)
   }
 
   suspend fun restoreCancel(context: Context) = one.withLock {
@@ -379,15 +478,43 @@ object Backup {
     if (kind == "file") job(context, null) { it.call("drop") }
   }
 
-  /** Back to before the restore: also done by Hatch's start. */
-  suspend fun undoRestore(context: Context) {
-    one.withLock { job(context, null) { it.call("undo") } }
-    restart(context)
+  /** On to RestoreActivity, in a process of its own: this one and all others end, so nothing has a file open. */
+  private fun go(context: Context) {
+    runCatching { goFile(context).createNewFile() }
+    GroupsEngine.stop()
+    endOthers(context)
+    context.startActivity(RestoreActivity.intent(context))
+    Runtime.getRuntime().exit(0)
   }
 
-  /** The person is done with it: what was there before goes now. */
+  /** One that waits for access or room: another go. */
+  suspend fun retryRestore(context: Context) = one.withLock { go(context) }
+
+  /** Back to before the restore: also carried out by RestoreActivity. */
+  suspend fun undoRestore(context: Context) = one.withLock {
+    job(context, null) { it.call("undo") }
+    go(context)
+  }
+
+  /** What restores and going back moved aside: its size, and the apps that are only there. JSON. */
+  suspend fun copies(context: Context): String = one.withLock { job(context, null) { it.call("copies") }.toString() }
+
+  /** All of it goes now. `known`: the ids of the apps the person was told are only there. */
+  suspend fun deleteCopies(context: Context, known: List<String>) {
+    one.withLock {
+      job(context, null) { it.call("forget", JSONArray(known)) }
+      prefs(context).edit().remove("before").commit()
+    }
+    tell(status(context))
+  }
+
+  /** The person does not want to wait for a restore that could not be done yet. Or they read how one went. */
   suspend fun forgetRestore(context: Context) {
-    one.withLock { job(context, null) { it.call("forget", true) } }
+    one.withLock {
+      val waits = RestoreStart.waits(plan(context))
+      job(context, null) { it.call(if (waits) "cancel" else "told") }
+      if (waits) prefs(context).edit().remove("next").commit()
+    }
     tell(status(context))
   }
 
@@ -397,43 +524,160 @@ object Backup {
     null
   }
 
+  // ---- at process start ----
+
+  /** A restore has to be carried out first: HatchComponents makes none of Hatch's screens and services, and RestoreActivity does it. */
+  @Volatile var stuck = false
+    private set
+  private val started = CountDownLatch(1)
+
   /**
-   * First thing at process start, Hatch's own process only: a restore that is ready is
-   * put in place, and one that was cut short is finished. Holds the start for as long as
-   * a few renames take; without a restore it is one look at whether a file is there.
+   * First thing at process start, Hatch's own process only: may it open? One look at the plan and
+   * nothing else, because Android ends a start that takes long. When a restore is to be carried
+   * out RestoreActivity does that, also when Android started Hatch for something in the background.
+   * False when Hatch must not open now. It never ends the process.
    */
   @Synchronized
-  fun finishRestore(context: Context) {
-    val plan = plan(context) ?: return
-    val step = plan.optString("step")
-    if (step != "in" && step != "out") {
-      // What was there before a restore goes after a week (restore.js KEPT), whenever Hatch next starts.
-      if (step == "undone" || System.currentTimeMillis() - plan.optLong("at") > 7 * 86_400_000L && step == "done")
-        Thread { runCatching { runBlocking { one.withLock { job(context, null) { it.call("forget", false) } } } } }.start()
-      return
-    }
+  fun mayOpen(context: Context): Boolean {
+    if (started.count == 0L) return !stuck
     try {
-      AppStores.beforeRestore(context)
-      val r = runBlocking { withTimeout(FINISH_MS) { job(context, null) { it.call("finish") } } }
-      Log.i(TAG, "restore: ${(r as? JSONObject)?.optString("step")}")
-    } catch (e: Exception) {
-      Log.w(TAG, "the restore could not be finished; the next start goes on", e)
+      val plan = plan(context)
+      look(context, plan)
+      if (stuck) {
+        Log.i(TAG, "a restore comes first")
+        // Not when it waits for the person: the screen would come up over whatever they do about it.
+        if (going(context)) context.startActivity(RestoreActivity.intent(context))
+      } else if (RestoreStart.waits(plan)) counted(context).delete() // it opens as it was, and what was counted may change
+      else if (plan != null) {
+        settle(context, plan)
+        sweepLater(context, plan)
+      }
+    } catch (e: Throwable) {
+      Log.e(TAG, "the restore could not be looked at", e)
+    } finally {
+      started.countDown()
     }
+    return !stuck
   }
 
-  private fun restart(context: Context) {
-    GroupsEngine.stop()
+  private fun look(context: Context, plan: JSONObject?) {
+    stuck = !RestoreStart.opens(plan, going(context))
+  }
+
+  /** In the engine's process: its services stay away as well. */
+  fun lookOnly(context: Context) = look(context, plan(context))
+
+  /** For work Android starts by itself: waits until the start is through. False: not now. */
+  fun opened(): Boolean = started.await(3, TimeUnit.MINUTES) && !stuck
+
+  /**
+   * There while a restore, or taking one back, is to be carried out at once. Gone when RestoreActivity
+   * has done what it could: Hatch then opens, or that screen waits for the person. A file, because
+   * deleting one also works on a full disk.
+   */
+  private fun goFile(context: Context) = File(context.filesDir, "hatch/restore.go")
+  fun going(context: Context) = goFile(context).exists()
+  private fun counted(context: Context) = File(context.filesDir, "hatch/restore.counted") // restore.js
+
+  /** RestoreActivity's work, on a thread of its own there. It may take as long as it takes, and be ended anywhere. */
+  fun carryOut(context: Context): RestoreStart.Now {
+    runCatching { goFile(context).createNewFile() }
+    Log.i(TAG, "restore: carried out from here")
+    // What was just fetched is on the disk before anything makes way for it.
+    if (!RestoreStart.halfway(plan(context))) runCatching { ProcessBuilder("sync").start().waitFor(30, TimeUnit.SECONDS) }
+    var now = attempt(context)
+    // Early after the phone starts its shared storage may not be there yet.
+    for (i in 1..10) {
+      if (!now.open || now.needs != RestoreStart.NO_ACCESS || !HatchPaths.allowed(context)) break
+      Thread.sleep(3000)
+      now = attempt(context)
+    }
+    Log.i(TAG, "restore: ${now.plan?.optString("step")}${if (now.open) "" else ", not finished"}${now.needs?.let { ", $it" } ?: ""}")
+    return now
+  }
+
+  private fun attempt(context: Context) = RestoreStart({ plan(context) }, { BareHost.endAll("backup") }) {
+    try {
+      runBlocking { job(context, null) { it.callLong("finish") } }
+      null
+    } catch (e: Exception) {
+      Log.w(TAG, "the restore could not be finished", e)
+      (e as? BackupException)?.code ?: RestoreStart.STUCK
+    }
+  }.run()
+
+  /** After carryOut(), on the main thread. True when Hatch can open: call open() then. */
+  fun carriedOut(context: Context, now: RestoreStart.Now): Boolean {
+    if (now.open) now.plan?.takeIf { !RestoreStart.waits(it) }?.let { settle(context, it) }
+    // While something may still move things without the plan saying so, the file keeps Hatch closed.
+    if (now.open || RestoreStart.halfway(now.plan)) goFile(context).delete()
+    return now.open && !going(context)
+  }
+
+  /** Everything is on one side: the code and the sign-ins of apps from other people. Again does nothing. */
+  private fun settle(context: Context, plan: JSONObject) {
+    runCatching { settleCode(context, plan) }.onFailure { Log.e(TAG, "the code could not be kept", it) }
+    runCatching { signOut(context, plan) }.onFailure { Log.e(TAG, "signing out", it) }
+  }
+
+  /**
+   * An app from someone else that has the same id after a restore may be another one: they all
+   * sign in again, once per restore. One that fails holds up nothing else. It is written in the
+   * log and on the Backup screen, and tried again at the next start. The ones still to do.
+   */
+  private fun signOut(context: Context, plan: JSONObject): Set<String> {
+    val p = prefs(context)
+    val waiting = p.getStringSet("signOut", null).orEmpty()
+    val step = plan.optString("step")
+    val key = "$step ${plan.optString("id")} ${plan.optLong("at")}"
+    val new = step in setOf("done", "undone") && !plan.has("failed") && p.getString("signedOut", null) != key
+    if (!new && waiting.isEmpty()) return emptySet()
+    val left = AppStores.signOut(context, waiting, new)
+    if (left.isNotEmpty()) AppLog.append("backup", "could not sign out after the restore: ${left.joinToString()}")
+    val e = p.edit().putStringSet("signOut", left)
+    if (new) e.putString("signedOut", key)
+    e.commit()
+    return left
+  }
+
+  /** When each kept copy was made (restore.js). */
+  private fun copiesAt(plan: JSONObject?): List<Long> = plan?.optJSONArray("copies")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optLong("at") } }.orEmpty()
+
+  /** Deletes what a restore left behind, in the background; and each copy of what was there before once it is a week old. */
+  private fun sweepLater(context: Context, plan: JSONObject) {
+    // While an app is not signed out the plan stays, so that the next start tries again.
+    val forget = prefs(context).getStringSet("signOut", null).isNullOrEmpty()
+    if (!forget && plan.optString("step") != "done") return
+    val step = plan.optString("step")
+    val copies = copiesAt(plan)
+    val over = step == "over" || System.currentTimeMillis() - (copies.minOrNull() ?: plan.optLong("at")) >= KEPT_MS
+    if (over && !forget || !over && plan.optBoolean("swept")) return
+    Thread {
+      runCatching {
+        Thread.sleep(SWEEP_AFTER_MS)
+        runBlocking { one.withLock { job(context, null) { if (over) it.call("forget") else it.call("sweep") } } }
+        tell(status(context))
+      }
+    }.apply { priority = Thread.MIN_PRIORITY }.start()
+  }
+
+  private fun endOthers(context: Context) {
     val am = context.getSystemService(ActivityManager::class.java)
     am?.runningAppProcesses?.filter { it.pid != Process.myPid() && it.uid == Process.myUid() }?.forEach { Process.killProcess(it.pid) }
+  }
+
+  /** From RestoreActivity: Hatch, new and in front, whatever was there. */
+  fun open(context: Context) {
+    endOthers(context)
     context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
       context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
-    Runtime.getRuntime().exit(0)
   }
 }
 
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
+    if (!Backup.opened()) return Result.retry()
     val now = inputData.getBoolean("now", false)
     if (!now && !Backup.due(applicationContext)) return Result.success()
     // The first backup may take longer than the 10 minutes a plain worker gets. Android may

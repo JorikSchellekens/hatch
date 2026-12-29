@@ -12,7 +12,6 @@ import {
   Animated,
   Dimensions,
   Image,
-  Modal,
   PixelRatio,
   Pressable,
   ScrollView,
@@ -51,6 +50,7 @@ import { tokens } from './tokens';
 import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
+import { Modal } from './modal';
 import { velocityTracker } from './velocity';
 import { scrubTouch } from './letterScrub';
 import { swipeArea, type SwipeHandler } from './swipeArea';

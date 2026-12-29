@@ -6,13 +6,14 @@
 // the phone at once and home sends it (HomeCards.tsx), so nothing said here is lost.
 // The only number shown is the download's own.
 import React from 'react';
-import { AccessibilityInfo, AppState, BackHandler, Keyboard, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, AppState, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, RestoreButton, Text, TextField, ThemeProvider, tokens, useHaptics, useKeyboardInset, useKeyboardRide, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import { HatchShare } from '../../../modules/hatch-runtime/sharing';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
@@ -22,7 +23,7 @@ import ScreenStatusBar from '../ui/ScreenStatusBar';
 import HeroWave, { heroTop, HERO_H, liftedContentTop } from './HeroWave';
 import WishBar from './WishBar';
 import { hatchEngine, needsTermux, useSteadyStatus } from './engineStatus';
-import { linkGoal, retriesItself, stepFor, type Goal } from './flow';
+import { retriesItself, stepFor, type Goal } from './flow';
 import { IDEAS, ideasFor, type Idea } from './ideas';
 import { openStorageSettings } from './permissions';
 import { readyLine } from './readyLine';
@@ -34,8 +35,8 @@ const M = tokens.motion;
 const PLANS = 'https://claude.com/pricing';
 
 type Props = {
-  /** Over: home is next. `link`: what to open there (somebody sent it). */
-  onFinish(link: string | null): void;
+  /** Over: home is next. */
+  onFinish(): void;
   /** Only Sign in with Claude (home's card, the setup screen, a signed-out phone). */
   signInOnly?: boolean;
 };
@@ -56,6 +57,8 @@ function Steps({ onFinish, signInOnly = false }: Props) {
   const [goal, setGoalHere] = React.useState<Goal | null>(keptGoal);
   const [files, setFiles] = React.useState(() => HatchRuntime.hasAllFilesAccess());
   const [refused, setRefused] = React.useState(false);
+  // Somebody sent them here: a link tapped before Hatch had its folder. Grid.tsx opens it over home.
+  const [link, setLink] = React.useState(() => (signInOnly ? null : HatchShare.waitingLink()));
   /** The words to change, back in the field. */
   const [words, setWords] = React.useState('');
   const setGoal = (g: Goal | null) => {
@@ -63,7 +66,7 @@ function Steps({ onFinish, signInOnly = false }: Props) {
     setGoalHere(g);
   };
 
-  const facts = { files, signedIn: st.loggedIn };
+  const facts = { files, signedIn: st.loggedIn, link: !!link };
   const step = signInOnly ? (st.loggedIn === true ? 'done' : 'signin') : stepFor(goal, facts);
 
   // Back from Android's settings: what is true now.
@@ -73,6 +76,7 @@ function Steps({ onFinish, signInOnly = false }: Props) {
       if (a !== 'active') return;
       const ok = HatchRuntime.hasAllFilesAccess();
       setFiles(ok);
+      if (!signInOnly) setLink(HatchShare.waitingLink());
       if (asked.current) setRefused(!ok);
       const s = hatchEngine.status();
       if (s.phase === 'failed' && s.reason === 'storage') void hatchEngine.retry();
@@ -85,32 +89,15 @@ function Steps({ onFinish, signInOnly = false }: Props) {
     if (files) void hatchEngine.start();
   }, [files]);
 
-  // A link that opened Hatch before it had its folder (Share.kt folderFirst).
-  const sentLink = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (signInOnly) return;
-    const take = (url: string | null | undefined) => {
-      const g = linkGoal(url);
-      if (!g) return;
-      sentLink.current = g.link;
-      // Somebody who already said what they want goes on with that; the link opens as well.
-      if (keptGoal()?.kind !== 'wish') setGoal(g);
-    };
-    Linking.getInitialURL().then(take, () => {});
-    const sub = Linking.addEventListener('url', (e) => take(e.url));
-    return () => sub.remove();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const over = React.useRef(false);
   const finish = () => {
     if (over.current) return;
     over.current = true;
     Keyboard.dismiss();
-    const link = goal?.kind === 'link' ? goal.link : sentLink.current;
     // A wish stays kept: home sends it. The rest is done with.
     if (!signInOnly) setOnboarded();
     if (goal && goal.kind !== 'wish') keepGoal(null);
-    onFinish(link);
+    onFinish();
   };
   React.useEffect(() => {
     if (step !== 'done') return;
@@ -131,7 +118,7 @@ function Steps({ onFinish, signInOnly = false }: Props) {
         finish();
         return true;
       }
-      if (step === 'wish') return false;
+      if (step === 'wish' || link) return false;
       change();
       return true;
     });
@@ -146,7 +133,8 @@ function Steps({ onFinish, signInOnly = false }: Props) {
   // This phone cannot run Hatch by itself: Termux, by hand (engine/EngineSetup.tsx).
   if (step === 'signin' && !st.connected && needsTermux(status)) return <EngineSetup onDone={() => {}} onSkip={finish} />;
 
-  const card = goal?.kind === 'wish' ? <WishCard text={goal.text} onChange={signInOnly ? undefined : change} /> : null;
+  const sent = link && (link.group || link.name);
+  const card = sent ? <WishCard label={O.sent} text={sent} /> : goal?.kind === 'wish' ? <WishCard label={O.yours} text={goal.text} onChange={signInOnly ? undefined : change} /> : null;
   if (step === 'wish') return <Wish words={words} onWish={wish} onLook={() => setGoal({ kind: 'look' })} />;
   if (step === 'folder')
     return (
@@ -242,7 +230,7 @@ function Wish({ words, onWish, onLook }: { words: string; onWish(text: string): 
   return (
     <Screen title={O.wishTitle} footer={<WishBar words={words} onSay={onWish} />} corner={
         <View style={{ flexDirection: 'row' }}>
-          <RestoreButton title={O.restore} />
+          <RestoreButton first title={O.restore} />
           <Button title={O.look} variant="text" onPress={onLook} />
         </View>
       } onKeyboard={setTyping}>
@@ -257,9 +245,13 @@ function useIdeas(): Idea[] | null {
   const [ideas, setIdeas] = React.useState<Idea[] | null>(null);
   React.useEffect(() => {
     let live = true;
-    (HatchLauncher?.listApps() ?? Promise.resolve([])).catch(() => []).then((apps) => live && setIdeas(ideasFor(apps)));
+    // The first look at the apps can take seconds on a new phone: then the ideas everyone gets, and they stay.
+    const show = (apps: Parameters<typeof ideasFor>[0]) => live && setIdeas((now) => now ?? ideasFor(apps));
+    const late = setTimeout(() => show([]), 600);
+    (HatchLauncher?.listApps() ?? Promise.resolve([])).catch(() => []).then(show);
     return () => {
       live = false;
+      clearTimeout(late);
     };
   }, []);
   return ideas;
@@ -280,22 +272,29 @@ function IdeaRow({ idea, onPress }: { idea: Idea; onPress(): void }) {
   );
 }
 
-/** Their words, kept in sight while the last things are done. */
-function WishCard({ text, onChange }: { text: string; onChange?(): void }) {
+/** Their words, or what a friend sent, kept in sight while the last things are done. */
+function WishCard({ label, text, onChange }: { label: string; text: string; onChange?(): void }) {
   const t = useTheme();
   return (
     <Pressable
       onPress={onChange}
       disabled={!onChange}
       accessibilityRole={onChange ? 'button' : 'text'}
-      accessibilityLabel={`${O.yours}: ${text}`}
+      accessibilityLabel={`${label}: ${text}`}
       accessibilityHint={onChange ? O.change : undefined}
       android_ripple={{ color: t.colors.surfaceContainerHighest }}
       style={[styles.row, { gap: t.space.md, padding: t.space.lg, marginBottom: t.space.md, borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerLow }]}
     >
-      <Text variant="title" numberOfLines={4} style={{ flex: 1 }}>
-        {text}
-      </Text>
+      <View style={{ flex: 1 }}>
+        {onChange ? null : (
+          <Text variant="label" color="onSurfaceVariant">
+            {label}
+          </Text>
+        )}
+        <Text variant="title" numberOfLines={4}>
+          {text}
+        </Text>
+      </View>
       {onChange ? <MaterialCommunityIcons name="pencil-outline" size={20} color={t.colors.onSurfaceVariant} /> : null}
     </Pressable>
   );

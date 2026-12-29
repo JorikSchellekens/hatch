@@ -52,8 +52,8 @@ async function phone() {
   await git.ensureRepo();
   writeTree(home, { '.hatch/chat.jsonl': '{"role":"user"}\n' });
 }
-function offer(keepLayout, files = THEIRS, from = 'Sam') {
-  writeTree(H.incomingHome(), { ...files, 'offer.json': JSON.stringify({ from, keepLayout, at: 1 }) });
+function offer(keepLayout, files = THEIRS, from = 'Sam', more = {}) {
+  writeTree(H.incomingHome(), { ...files, 'offer.json': JSON.stringify({ from, keepLayout, at: 1, ...more }) });
 }
 
 beforeEach(phone);
@@ -98,6 +98,22 @@ test('Use their layout too: their layout.json; Go back brings mine back', async 
   expect(read('layout.json')).toBe(THEIRS['layout.json']);
   await git.restoreTo('home', `${r.commit}^`);
   expect(read('layout.json')).toBe('{ "moved": "since the last commit" }\n');
+});
+
+test('nobody Hatch knows sent it: only the look, never the code', async () => {
+  offer(false, { ...THEIRS, 'actions.json': '{}' }, '', { lookOnly: true });
+  const r = await H.applySharedHome();
+  expect(r.written.sort()).toEqual(['layout.json', 'ui.json']);
+  expect(r.removed).toEqual([]);
+  for (const f of ['index.tsx', 'drawer.tsx', 'app.json', 'NOTES.md', 'dist/app.js']) expect(read(f)).toBe(MINE[f]);
+  expect(exists('grid.tsx') || exists('actions.json')).toBe(false);
+  expect(read('ui.json')).toBe(THEIRS['ui.json']);
+  await git.restoreTo('home', `${r.commit}^`);
+  expect(read('ui.json')).toBe(MINE['ui.json']);
+  expect(read('layout.json')).toBe(MY_LAYOUT);
+  offer(true, { ...THEIRS, 'ui.json': 'not json' }, '', { lookOnly: true });
+  await H.applySharedHome();
+  expect(read('ui.json')).toBe(MINE['ui.json']);
 });
 
 test('not a runnable home screen: refused, nothing changed', async () => {

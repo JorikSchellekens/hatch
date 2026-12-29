@@ -61,6 +61,8 @@ const SCENES = {
   'first-folder': { view: 'first', noFiles: true, loggedIn: false, kept: WISH },
   'first-folder-large': { view: 'first', noFiles: true, loggedIn: false, kept: WISH, font: 2 },
   'first-folder-refused': { view: 'first', noFiles: true, refuses: true, loggedIn: false, kept: WISH, do: (p) => press(p, 'Allow the folder') },
+  'first-link': { view: 'first', noFiles: true, loggedIn: false, link: { name: 'Chores', from: 'Sam', group: 'Flat 3' } },
+  'first-link-large': { view: 'first', noFiles: true, loggedIn: false, link: { name: 'Chores', from: 'Sam', group: 'Flat 3' }, font: 2 },
   'first-look-folder': { view: 'first', noFiles: true, loggedIn: false, kept: { 'hatch.goal.v1': '{"kind":"look"}' } },
   'first-signin': { view: 'first', loggedIn: false, kept: WISH },
   'first-signin-large': { view: 'first', loggedIn: false, kept: WISH, font: 2, engine: DOWN, offline: true },
@@ -117,22 +119,45 @@ const SCENES = {
   'kit-lists': { view: 'kit', part: 'Lists' },
   'kit-lists-large': { view: 'kit', part: 'Lists', font: 1.3 },
   'kit-dialog': { view: 'kit', part: 'Asking' },
+  // A group: who is here, and what each can do.
+  'people': { view: 'kit', part: 'People', do: (p) => press(p, 'Add someone') },
+  'people-largest': { view: 'kit', part: 'People', font: 2, do: (p) => press(p, 'Add someone') },
+  'people-large': { view: 'kit', part: 'People', font: 1.3, do: (p) => press(p, 'Add someone') },
+  'people-code': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Can only look'); await press(p, 'Show the code'); } },
+  'people-person': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); } },
+  'people-remove': { view: 'kit', part: 'People', do: async (p) => { await press(p, 'Add someone'); await press(p, 'Sam'); await press(p, 'Remove'); } },
+  'people-look': { view: 'kit', part: 'People', me: 'look' },
+  'people-look-open': { view: 'kit', part: 'People', me: 'look', do: (p) => press(p, "Who's here") },
+  'people-waiting': { view: 'kit', part: 'People', group: { online: 1, sync: { state: 'waiting', waiting: ['use'] } }, do: (p) => press(p, 'Add someone') },
+  'people-offline': { view: 'kit', part: 'People', font: 1.3, group: { online: 1, sync: { state: 'offline', waiting: ['use', 'look'] } }, do: (p) => press(p, 'Add someone') },
+  // Home settings, "Reaching friends".
+  'reaching': { view: 'kit', part: 'Reaching', joins: [{ name: 'Shopping List', group: 'Flat 3', link: 'l' }], do: (p) => press(p, 'Copy connection report') },
+  'reaching-large': { view: 'kit', part: 'Reaching', font: 2, server: { connected: false }, joins: [{ name: 'Shopping List', group: 'Flat 3', link: 'l' }] },
+  'reaching-own': { view: 'kit', part: 'Reaching', do: async (p) => { await press(p, 'My own'); await press(p, "Your server's address"); await p.keyboard.type('abc'); await press(p, 'Use it'); } },
+  'reaching-none': { view: 'kit', part: 'Reaching', server: { hatch: false, connected: false } },
   // Settings and Changes.
   'home-menu': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
   'icon-menu': { do: async (p) => { await p.mouse.move(46, 420); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); } },
+  'share-app': { do: async (p) => { await SCENES['icon-menu'].do(p); await press(p, 'Share'); } },
   'settings': { do: async (p) => { await p.mouse.move(60, 250); await p.mouse.down(); await wait(800); await p.mouse.up(); await wait(400); await press(p, 'Home settings'); await wait(400); } },
   'settings-mid': { do: async (p) => { await SCENES.settings.do(p); await p.mouse.move(200, 500); await p.mouse.wheel({ deltaY: 760 }); await wait(400); } },
   // Backup, in home settings and from the first screen of first run.
   ...Object.fromEntries(Object.entries({
     off: {}, place: { then: ['Turn on backup'] }, code: { then: ['Turn on backup', 'A folder'] },
     on: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10) } },
+    without: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), checkedAt: new Date(2026, 11, 24, 3, 10).getTime(), missing: 3, older: 1, apart: ['Film night'] } },
+    waits: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), restored: 'out', needs: 'NO_ROOM', copies: 25.3e6, signOut: ['Trip split'] } },
     failed: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'NO_PLACE' } },
-    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime() } },
+    stays: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'UNFINISHED', restored: 'stays', lost: ['Shopping List', 'Trip split'] } },
+    restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), copies: 25.3e6, copiesUntil: new Date(2026, 11, 19, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() } },
+    copies: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), copies: 25.3e6, copiesUntil: new Date(2026, 11, 19, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() }, then: ['Delete the copies'] },
+    undo: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime(), undoUntil: new Date(2026, 11, 19, 3, 10).getTime() }, then: ['Go back to before'] },
+    replace: { then: ['Restore from a backup', 'A folder', 'type', 'Next'] },
   }).flatMap(([n, { then = [], ...o }]) => [1, 1.3].map((font) => [`backup-${n}${font > 1 ? '-large' : ''}`, { font, ...o, do: async (p) => {
     await SCENES.settings.do(p);
     const show = () => p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() === 'Backup').pop()?.scrollIntoView({ block: 'start' }));
     await show();
-    for (const l of then) { await press(p, l); await show(); await wait(400); }
+    for (const l of then) { if (l === 'type') { await p.evaluate(() => [...document.querySelectorAll('input, textarea')].pop().focus()); await p.keyboard.type('K7QM-2XRT-9FHD-4WVB-P3NE'); } else { await press(p, l); await show(); } await wait(400); }
     await wait(300);
   } }]))),
   ...Object.fromEntries(Object.entries({
