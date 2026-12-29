@@ -1,6 +1,6 @@
 // Entry of Hatch's Bare process. One process per job, started by Hatch (Kotlin
 // WorkerHost on the phone):
-//   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url] [--asleep 1]
+//   main.js groups --dir <private dir> [--legacy <files/hatch>] [--bootstrap host:port,...] [--link-base url] [--server key] [--asleep 1]
 //     (the data engine: personal data, groups, devices, and share links: route.js)
 //   main.js backup --hatch </sdcard/Hatch> --priv <files dir>
 //     (making a backup and putting one back: backup/job.js)
@@ -41,7 +41,7 @@ async function groups() {
     return { host, port: Number(port) };
   });
   // --legacy: Hatch's files/hatch, where apps kept their data before the one data layer (legacy.js).
-  const engine = new Engine({ dir: args.dir, legacyRoot: args.legacy ?? null, swarm, linkBase: args['link-base'], asleep: args.asleep === '1', onEvent: (ev) => send({ ev }) });
+  const engine = new Engine({ dir: args.dir, legacyRoot: args.legacy ?? null, swarm, linkBase: args['link-base'], server: args.server ?? null, asleep: args.asleep === '1', onEvent: (ev) => send({ ev }) });
   const ready = engine.start();
   const call = (msg) => route(engine, msg);
   const decoder = new Decoder(async (msg) => {

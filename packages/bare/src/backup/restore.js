@@ -233,7 +233,9 @@ function settle(places, stage) {
   const theirs = readJson(file(stage.priv, 'received.json'), {}) ?? {};
   const mine = readJson(file(places.priv, 'received.json'), {}) ?? {};
   const sent = {};
-  const entry = (v, id) => (v?.local === true ? { local: true, at: Number(v.at) || 0 } : { name: String(v?.name ?? id).slice(0, 80), from: String(v?.from ?? '').slice(0, 80), at: Number(v?.at) || 0 });
+  // Being tried, and the link it came with, stay too: it is not a kept app because the phone changed.
+  const link = (v) => ({ ...(/^[0-9a-f]{16}$/.test(v?.share) ? { share: v.share } : {}), ...(typeof v?.trial?.link === 'string' ? { trial: { link: v.trial.link, version: String(v.trial.version ?? ''), at: Number(v.trial.at) || 0 } } : {}) });
+  const entry = (v, id) => (v?.local === true ? { local: true, at: Number(v.at) || 0 } : { name: String(v?.name ?? id).slice(0, 80), from: String(v?.from ?? '').slice(0, 80), at: Number(v?.at) || 0, ...link(v) });
   for (const [id, v] of Object.entries(theirs)) if (ID.test(id)) sent[id] = entry(v, id);
   for (const [id, v] of Object.entries(mine)) if (ID.test(id) && v?.local !== true) sent[id] = entry(v, id);
   const own = readJson(file(stage.priv, 'own-apps.json'), {})?.ids;

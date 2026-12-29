@@ -17,6 +17,9 @@ import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
 import { statusOpened } from '../../../packages/kit/src/appStatus';
 import { appRules } from '../../../packages/kit/src/rules';
 
+/** app.json `share` of an app from someone else (SharedApps.kt). */
+type Share = { stopped?: unknown; forked?: unknown };
+
 export type MiniApp = {
   id: string;
   name: string;
@@ -87,7 +90,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         ready: a.hasBundle,
         origin: a.received ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
-        noUpdates: !!(m.share && typeof m.share === 'object' && (m.share as { stopped?: unknown }).stopped === true),
+        noUpdates: !!(m.share && typeof m.share === 'object' && ((m.share as Share).stopped === true || (m.share as Share).forked === true)),
         iconStamp: a.iconStamp ?? null,
         shareId: shareIdOf(m.share),
       } as MiniApp;

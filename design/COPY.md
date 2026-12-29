@@ -28,6 +28,7 @@ are the real ones or not there.
 | `start.restore` | Restore |
 | `start.yours` | You asked for |
 | `start.yours.change` | Change |
+| `start.sent` | Opens next |
 | `start.folder.title` | Keep it on this phone |
 | `start.folder.body` | Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch. |
 | `start.folder.button` | Allow the folder |
@@ -817,7 +818,6 @@ share sheet has Quick Share for a phone next to you.)
 
 | Key | String |
 |---|---|
-| `receive.body` | It starts locked, and asks before it uses anything on your phone. |
 | `receive.add` | Add it |
 | `receive.no` | No thanks |
 | `receive.added` | {name} is on your home screen. |
@@ -826,6 +826,7 @@ share sheet has Quick Share for a phone next to you.)
 | `receive.home.title` | {sender} sent you their home screen. Try it? |
 | `receive.home.file.title` | Try this home screen? |
 | `receive.home.body` | It becomes your home screen, so it can open your apps like your own home screen does. Your apps and data stay. Go back any time from Changes. |
+| `receive.home.body.look` | Hatch can't check who sent this, so you get only how it looks: icons, colours, the bar. Nothing in it runs. Go back any time from Changes. |
 | `receive.home.try` | Try it |
 | `receive.home.theirLayout` | Use their layout too |
 | `receive.home.no` | Not now |
@@ -842,8 +843,13 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.message` | {sender} shared {name} with you: {link} |
 | `link.message.noSender` | Here's {name}, an app for Hatch: {link} |
 | `link.share.failed` | That didn't work. Try again, or share it as a file. |
-| `link.title` | {sender} shared {name}. Add it? |
-| `link.title.unknown` | Someone shared {name}. Add it? |
+| `link.title` | {sender} shared {name} |
+| `link.title.unknown` | Someone shared {name} |
+| `link.home` | a home screen |
+| `link.body` | Try it first, then keep it if you like it. It's your own copy: nothing of theirs is in it, and it asks before it uses anything on your phone. |
+| `link.try` | Try it |
+| `link.trying` | Trying {name} |
+| `link.keep` | Keep it |
 | `link.says` | The link says it's from {sender}. Hatch can't check that. |
 | `link.stopped` | They stopped sharing this app. |
 | `links.title` | Shared link for {name} |
@@ -856,18 +862,18 @@ from the sender's phone, so the words say "their phone", never a server.
 | `link.progress` | {percent}% of {size} |
 | `link.away.title` | {sender}'s phone isn't reachable right now |
 | `link.away.body` | Ask them to open Hatch, or to send the app as a file. |
-| `link.bad` | That link isn't a Hatch app, or it's damaged. |
+| `link.bad` | That isn't a Hatch link, or it's damaged. |
 | `link.notAnApp` | That link didn't bring a Hatch app. |
-| `link.unavailable` | This version of Hatch can't open app links yet. Update Hatch first. |
-| `link.page.title` | {sender} shared {name} on Hatch |
-| `link.page.body` | Open this link on an Android phone with Hatch, and Hatch asks if you want to add it. |
+| `link.unavailable` | This version of Hatch can't open links yet. Update Hatch first. |
+| `link.page.title` | {name}, or the group |
+| `link.page.body` | The link says it's from {sender}. You can try it before you keep it. It's your own copy, with nothing in it yet. |
 
-`link.title` names the sender only when that name is someone in a group on this
-phone; otherwise the title is `link.title.unknown` and the body starts with
+`link.title` names the sender only when the phone that signed the link is in a group
+on this phone; otherwise the title is `link.title.unknown` and the body starts with
 `link.says` (a link's names are text anyone can write). The close button of
 `links.*` is `crash.close`. `home.menu.noUpdates` is a disabled row on an app
 whose sender stopped sharing it, or whose group moved on without this phone.
-The body under `link.title` is `receive.body`; Add is `receive.add`. After an
+The body under `link.title` is `link.body`. After an
 update from the sender, the notification is `group.update.title` /
 `group.update.body` / `group.update.undo`, the same as group apps. Try again and
 Later are `group.join.retry` and `group.join.later`.
@@ -875,53 +881,84 @@ Later are `group.join.retry` and `group.join.later`.
 ### Groups: apps you share with friends (SPEC 6.10)
 
 Calm and short. A group is "the group" or its name ("Trip to Lisbon"); members
-are "people" or their names. Never "peers", "sync", "swarm", "node" or "key".
+are "people" or their names. Never "peers", "sync", "swarm", "node" or "key", and
+never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 
 | Key | String |
 |---|---|
 | `group.invite.button` | Add someone |
 | `group.invite.title` | Add someone to {group} |
-| `group.invite.body` | Send them this link. They need Hatch. The link works for 7 days. |
-| `group.invite.share` | Send the link |
-| `group.invite.copy` | Copy link |
-| `group.invite.copied` | Link copied |
+| `group.invite.share` | Send a link |
+| `group.invite.code` | Show the code |
 | `group.invite.message` | Join {group} on Hatch: {link} |
 | `group.join.title` | {sender} invited you to {group} |
 | `group.join.title.noSender` | You're invited to {group} |
-| `group.join.body` | You'll get {app} and what the group shares. It starts locked, like any app from someone else. |
+| `group.join.body` | You can see and change what's in it, together. You get {app} with it, which asks before it uses anything on your phone. |
+| `group.join.body.look` | You can look at what's in it, not change it. You get {app} with it, which asks before it uses anything on your phone. |
 | `group.join.nameAsk` | What should your friends see? |
 | `group.join.nameHint` | Your name |
 | `group.join.yes` | Join |
 | `group.join.no` | Not now |
 | `group.join.joining` | Joining {group}… |
 | `group.join.connecting` | Finding the group… |
-| `group.join.waiting` | Waiting for someone from the group to open Hatch… |
+| `group.join.waiting` | Waiting for a phone from the group to answer… |
 | `group.join.gettingApp` | Getting the app from the group… |
 | `group.join.joined` | You're in {group} |
-| `group.join.nobody.title` | Nobody from the group is online |
-| `group.join.nobody.body` | Someone who's already in needs Hatch open for a moment. Try again when they do. |
+| `group.join.nobody.title` | Nobody from the group answered yet |
+| `group.join.nobody.body` | Hatch keeps asking and tells you when you're in. It works as soon as someone in the group has Hatch open. |
+| `group.join.later.body` | Tap to open it. |
 | `group.join.failed.title` | That didn't work |
 | `group.join.failed.body` | Nothing changed on your phone. Try again in a moment. |
 | `group.join.retry` | Try again |
 | `group.join.later` | Later |
-| `group.join.badLink` | That link isn't a Hatch invite. |
-| `group.join.unavailable` | This version of Hatch can't join groups yet. Update Hatch first. |
 | `group.status.online` | {n} of {total} here now |
 | `group.status.justYou` | Just you so far |
 | `group.status.onlyYou` | Only you are here now |
 | `group.status.synced` | Up to date {when} |
 | `group.status.syncedNow` | Up to date just now |
 | `group.status.connecting` | Catching up… |
-| `group.status.offline` | Offline. Your changes go out when you're back. |
+| `group.status.current` | Up to date |
+| `group.status.waiting` | Waiting for {name}'s phone / Waiting for {n} phones |
+| `group.status.sent` | Sent, not yet received by {name} / {n} people |
+| `group.status.offline` | No connection |
+| `group.status.offline.unsent` | No connection. Your changes are safe on this phone and go out later. |
+| `connection.title` | Reaching friends |
+| `connection.body` | A small server keeps changes for friends whose phone is off. It can't read them. It does see your internet address, which phones share with each other, who fetches an app you shared, how much and when. It could hold something back, but it can't pretend that a friend has your change. |
+| `connection.body.off` | Changes and apps arrive when both phones have Hatch open. |
+| `connection.connected` | Connected |
+| `connection.away` | Can't reach the server right now. Hatch goes from phone to phone meanwhile. |
+| `connection.joining` | Waiting to join {group} |
+| `connection.copy` | Copy connection report |
+| `connection.copied` | Copied. It has no names and nothing you wrote. |
 | `group.status.removed` | You're no longer in this group. What you had stays on your phone. |
-| `group.members.title` | People |
-| `group.members.you` | You |
-| `group.members.here` | Here now |
-| `group.members.away` | Away |
-| `group.members.remove` | Remove from group |
-| `group.members.remove.confirm` | Remove {name}? They keep what they've seen, but won't see anything new. |
-| `group.leave` | Leave group |
-| `group.leave.confirm` | Leave {group}? Your phone keeps what you have. |
+| `group.role.use` | Can use it |
+| `group.role.look` | Can only look |
+| `group.role.maker` | started this |
+| `group.role.theMaker` | started this, makes the app |
+| `group.role.use.body` | They can see and change what is in it, and add people. |
+| `group.role.look.body` | They can see what is in it, and change nothing. |
+| `group.role.nowLook` | They can see what is in it, and change nothing. What they added stays. |
+| `group.role.app` | Only {you} can change the app itself for everyone. |
+| `group.onlyLook` | You can look, not change anything here. |
+| `group.people` | Who's here |
+| `group.people.you` | You |
+| `group.people.someone` | Someone |
+| `group.people.here` | here now |
+| `group.people.back` | Back |
+| `group.links` | Links that still work |
+| `group.links.until` | For anyone who has it, until {date} |
+| `group.links.stop` | Stop |
+| `group.remove` | Remove |
+| `group.remove.title` | Remove {name}? |
+| `group.remove.body` | Nothing new reaches them, and links to this group stop working. What they already have stays on their phone. |
+| `group.invitedBy` | Invited by {name}. |
+| `group.invitedBy.you` | Invited by you. |
+| `group.leave` | Leave |
+| `group.leave.title` | Leave {group}? |
+| `group.leave.body` | Nothing new arrives. What you have stays on your phone. |
+| `share.copy.body` | They get their own copy, with nothing of yours in it. When you change the app, theirs changes too. |
+| `share.group` | Add someone to mine |
+| `home.menu.stopUpdates` | Stop updates |
 | `group.update.title` | {sender} changed {app} |
 | `group.update.body` | Your copy is up to date. Undo puts the old one back on this phone. |
 | `group.update.undo` | Undo |

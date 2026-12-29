@@ -221,7 +221,32 @@ object AppStores : AppGuard {
   /** Is there anything on this phone that belongs to an app with this id? A new app must not find it. */
   fun holds(context: Context, id: String): Boolean =
     id in ReceivedApps.known(context) || rule.filesOf(id).exists() || Secrets.names().any { it.startsWith(StoreMove.secret(id, "")) } ||
-      listOf("grants/$id.json", "photos/$id.json", "data/$id.json").any { File(context.filesDir, "hatch/$it").exists() }
+      answers(context, id).any { it.exists() }
+
+  /** What the person let an app use, where Hatch keeps it. */
+  private fun answers(context: Context, id: String) = listOf("grants/$id.json", "photos/$id.json", "data/$id.json").map { File(context.filesDir, "hatch/$it") }
+
+  /**
+   * Everything the closed app from someone else [id] kept on this phone goes, for good: files, databases,
+   * cache, secrets, web logins and what it was allowed. Throws when some of it could not go yet (Android
+   * keeps web logins a page has used until Hatch starts again): asking again takes the rest. Not on the main thread.
+   */
+  fun forget(context: Context, id: String) {
+    require(HatchPaths.isValidId(id) && ReceivedApps.isReceived(context, id)) { "$id is not an app from someone else" }
+    move.forget(id)
+    val gone = rule.forget(id)
+    Grants.revoke(context, id, null)
+    DataStore.revoke(context, id, null)
+    answers(context, id).forEach { it.delete() }
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+      val web = CompletableFuture<Unit>()
+      Handler(Looper.getMainLooper()).post {
+        runCatching { ProfileStore.getInstance().deleteProfile("app-$id") }.fold({ web.complete(Unit) }, { web.completeExceptionally(it) })
+      }
+      web.get(10, TimeUnit.SECONDS)
+    }
+    if (!gone) throw IOException("some files of $id are still there")
+  }
 
   /**
    * The person took [id] as their own: its files go to the folder own apps share, where the name

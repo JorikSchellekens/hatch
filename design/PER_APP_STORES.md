@@ -83,6 +83,12 @@ is moved after it is put back, by the same rules; the secrets this phone kept ar
 other people sign in again after a restore, because one with the same id may be another app.
 A new app from someone else never gets an id any app has had on this phone.
 
+## When an app goes
+
+Removed from home, an app keeps all of this, so Bring back has it. An app that was tried and not kept leaves nothing:
+`AppStores.forget` takes its files, databases, cache, secrets, web logins and answers. Android lets go of web logins that a
+page has used only after Hatch starts again; until then the app counts as tried, and the next time takes the rest.
+
 ## What it costs (on the Mac; the S23 needs measuring)
 
 - Short text as an argument: about 1 microsecond. A file address: about 0.2 ms. A 1 MB picture as text: 4 to 8 microseconds.

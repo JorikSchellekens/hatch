@@ -103,6 +103,49 @@ test('the old phone still on: two phones in the group, both heard', { timeout: 1
   }
 });
 
+test('a next phone comes back as what its person was: to use, or only to look', { timeout: 120000 }, async () => {
+  const { engines, start, teardown } = await setup(3);
+  const [a, b, c] = engines;
+  const dirs = [];
+  const dir = () => dirs[dirs.push(temp()) - 1];
+  /** e is lost; its last backup goes into a new phone. */
+  const next = async (e, out) => {
+    const to = dir();
+    await e.close();
+    await importInto(to, out);
+    const n = await start(to);
+    engines.push(n);
+    await until(() => n.scopes.has(id) && !n.waitingGroups().length, 60000, 'being let in');
+    return n;
+  };
+  const { id } = await groupOf([a, b], { name: 'Flat 3' });
+  const [forB, forC] = [dir(), dir()];
+  try {
+    await c.join((await a.invite(id, { role: 'look' })).link, { timeout: 30000 });
+    const links = (await a.invites(id)).length;
+    await until(async () => (await b.info(id)).members.length === 3, 15000, 'c in the group');
+    await b.exportData({ dir: forB });
+    await until(async () => (await a.scopes.get(id).scope.list('i/rejoin-')).length === 2 && (await c.scopes.get(id).scope.list('i/rejoin-')).length === 2, 15000, 'the invites');
+    await c.exportData({ dir: forC });
+    const of = (d) => JSON.parse(fs.readFileSync(path.join(d, 'data.json'), 'utf8')).groups[0].rejoin;
+    assert.notEqual(of(forB), of(forC));
+    // The same again adds nothing, and nobody is shown these as links that were sent.
+    await b.exportData({ dir: forB });
+    assert.equal((await b.scopes.get(id).scope.list('i/rejoin-')).length, 2);
+    assert.equal((await a.invites(id)).length, links);
+    const [b2, c2] = [await next(b, forB), await next(c, forC)];
+    assert.equal((await b2.info(id)).role, 'use');
+    assert.equal((await c2.info(id)).role, 'look');
+    await b2.t.put(id, 'x', '1', { n: 1 });
+    await until(() => a.t.get(id, 'x', '1'));
+    await until(() => c2.t.get(id, 'x', '1'));
+    await assert.rejects(c2.t.put(id, 'x', '2', { n: 2 }), { code: 'READ_ONLY' });
+  } finally {
+    await teardown();
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test('nobody comes: the group waits, is in the next backup too, and can be started again', { timeout: 120000 }, async () => {
   const { engines, start, teardown } = await setup(2);
   const [a, b] = engines;

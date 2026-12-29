@@ -15,9 +15,7 @@ export type Goal =
   /** Something to make: their words, and whether they were one of Hatch's ideas (always a new app). */
   | { kind: 'wish'; text: string; idea: boolean; id: string }
   /** Look around first: home, without Claude. */
-  | { kind: 'look' }
-  /** A link somebody sent: it only needs the folder, then it opens (SPEC 6.5, 6.10). */
-  | { kind: 'link'; link: string };
+  | { kind: 'look' };
 
 export type Step = 'wish' | 'folder' | 'signin' | 'done';
 
@@ -26,13 +24,16 @@ export type Facts = {
   files: boolean;
   /** Signed in to Claude (null: not known yet, the engine is not running). */
   signedIn: boolean | null;
+  /** A link somebody sent waits (ShareLinkActivity.kt WaitingLink). It needs only the folder, then it opens. */
+  link: boolean;
 };
 
 export function stepFor(goal: Goal | null, f: Facts): Step {
-  if (!goal) return 'wish';
+  if (!goal && !f.link) return 'wish';
   if (!f.files) return 'folder';
   // Home and a shared app work without Claude; the bar asks when Claude is needed.
-  return goal.kind === 'wish' && f.signedIn !== true ? 'signin' : 'done';
+  // Something wished for before the link came stays kept, and home asks for the sign-in.
+  return !f.link && goal?.kind === 'wish' && f.signedIn !== true ? 'signin' : 'done';
 }
 
 /** The goal as it was kept, or null when it is not one (nothing there, or damaged). */
@@ -40,15 +41,9 @@ export function readGoal(json: string | null): Goal | null {
   try {
     const g = JSON.parse(json ?? 'null') as Partial<Record<string, unknown>> | null;
     if (g?.kind === 'look') return { kind: 'look' };
-    if (g?.kind === 'link' && typeof g.link === 'string' && g.link) return { kind: 'link', link: g.link };
     if (g?.kind === 'wish' && typeof g.text === 'string' && g.text.trim() && typeof g.id === 'string' && g.id) return { kind: 'wish', text: g.text, idea: g.idea === true, id: g.id };
   } catch {}
   return null;
-}
-
-/** A Hatch link (an app or a group) that opened Hatch before it was set up. */
-export function linkGoal(url: string | null | undefined): Extract<Goal, { kind: 'link' }> | null {
-  return url && /^https:\/\/[^/]+\/(a|j)\/[^/]+/.test(url) ? { kind: 'link', link: url } : null;
 }
 
 // ---- First run or not ----------------------------------------------------------

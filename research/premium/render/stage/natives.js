@@ -51,6 +51,7 @@ globalThis.__NATIVE = {
     isDefaultHome: () => !scene.notHome, rescueTileAdded: () => !!scene.tile, addRescueTile: async () => true, homeCrashState: () => ({ recent: 0, safe: false, lastError: null }), sinceProcessStart: () => 1000, shortcuts: async () => [], profiles: () => [{ user: 0, work: false, paused: false }], appCopyRefusal: async () => scene.refusal ?? null, appCopyAcknowledged: () => !scene.firstCopy, homeInFront: () => true, hasAccessibility: () => true, iconPacks: async () => [], setWallpaperOffsets: async () => true, clearIconCache: async () => {},
     bubbleStatus: () => ({ on: false, explained: false, canDraw: false, usage: false, hidden: [], why: null }),
   },
+  HatchShare: { waitingLink: () => scene.link ?? null, openWaitingLink: () => !!scene.link },
   HatchRuntime: {
     paths: () => ({ root: '/Hatch', apps: '/Hatch/apps', logs: '/Hatch/logs' }), hasAllFilesAccess: () => !scene.noFiles, requestAllFilesAccess: () => { scene.noFiles = !!scene.refuses; document.dispatchEvent(new Event('visibilitychange')); }, installDefaults: async () => [], installEngineFiles: async () => 0, listApps: async () => miniList,
     appIcon: (id) => MINIS[id]?.icon ?? null, appIconAsync: async (id) => MINIS[id]?.icon ?? null, engineToken: () => 'stage', readTheme: () => null, readUi: () => JSON.stringify(globalThis.__UI), materialYouColors: () => null,
