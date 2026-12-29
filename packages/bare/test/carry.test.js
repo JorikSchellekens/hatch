@@ -212,14 +212,15 @@ test(`the real processes (${runtime}): Hatch runs the engine and the backup job,
   const job = (hatch, priv) => start(['backup', '--hatch', hatch, '--priv', priv], ask);
   let j = await job(p('sd'), p('files'));
   const code = await j.call('newCode');
-  assert.deepEqual((await j.call('backup', { kind: 'folder', set: 'Pixel', code, phone: 'Pixel' })).left, []);
-  assert.equal((await j.call('backup', { kind: 'folder', set: 'Pixel', code, phone: 'Pixel' })).unchanged, true);
+  const first = await j.call('backup', { kind: 'folder', set: 'Pixel', place: '["a"]', code, phone: 'Pixel' });
+  assert.deepEqual([first.missing, first.older, first.apart], [[], [], []]);
+  assert.equal((await j.call('backup', { kind: 'folder', set: 'Pixel', place: '["a"]', code, phone: 'Pixel' })).unchanged, true);
   for (const kind of ['folder', 'file']) {
     const [sd, priv] = [p(`${kind}-sd`), p(`${kind}-files`)];
     fs.mkdirSync(path.join(priv, 'hatch'), { recursive: true });
     fs.mkdirSync(sd);
     if (kind === 'file') {
-      await j.call('backup', { kind, code, phone: 'Pixel' });
+      await j.call('backup', { kind, set: 'Pixel', place: '["b","c"]', code, phone: 'Pixel' });
       j = await job(sd, priv);
       await j.call('take');
     } else j = await job(sd, priv);

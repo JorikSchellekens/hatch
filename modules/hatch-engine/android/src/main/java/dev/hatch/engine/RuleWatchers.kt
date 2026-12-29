@@ -49,6 +49,7 @@ import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import dev.hatch.launcher.HatchNotificationListener
 import dev.hatch.launcher.Launcher
+import dev.hatch.runtime.Backup
 import dev.hatch.runtime.GroupsEngine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1091,6 +1092,7 @@ object RuleStates {
 
 class RuleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
+    if (!Backup.opened()) return Result.retry() // a restore is halfway
     val ctx = applicationContext
     when (inputData.getString("mode")) {
       "due" -> Rules.runDue(ctx, inputData.getLong("woke", 0L))

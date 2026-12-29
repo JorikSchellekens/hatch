@@ -126,7 +126,10 @@ const SCENES = {
   ...Object.fromEntries(Object.entries({
     off: {}, place: { then: ['Turn on backup'] }, code: { then: ['Turn on backup', 'A folder'] },
     on: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10) } },
+    without: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), checkedAt: new Date(2026, 11, 24, 3, 10).getTime(), missing: 3, older: 1, apart: ['Film night'] } },
+    waits: { backup: { on: true, kind: 'folder', place: 'Documents', lastAt: new Date().setHours(3, 10), restored: 'out', needs: 'NO_ACCESS', signOut: ['Trip split'] } },
     failed: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'NO_PLACE' } },
+    stays: { backup: { on: true, kind: 'file', place: 'Hatch backup 1.hatchbackup', lastAt: new Date(2026, 11, 20, 3, 10).getTime(), failed: 'UNFINISHED', restored: 'stays', lost: ['Shopping List', 'Trip split'] } },
     restored: { backup: { restored: 'done', restoredFrom: new Date(2026, 11, 12, 3, 10).getTime() } },
   }).flatMap(([n, { then = [], ...o }]) => [1, 1.3].map((font) => [`backup-${n}${font > 1 ? '-large' : ''}`, { font, ...o, do: async (p) => {
     await SCENES.settings.do(p);

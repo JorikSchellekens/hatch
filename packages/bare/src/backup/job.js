@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { BackupError, newCode, readCode, keysOf } from './seal.js';
 import { backupToFolder, backupToFile } from './backup.js';
-import { sets, look, prepare, finish, undo, forget, here } from './restore.js';
+import { sets, look, prepare, finish, undo, forget, told, cancel, sweep, here } from './restore.js';
 import { Folder, Picked, readFile } from './stores.js';
 
 /** @param {(op:string, fields?:object, bytes?:Uint8Array)=>Promise<any>} ask */
@@ -37,11 +37,14 @@ export function job({ places: { hatch, priv }, ask, tell = () => {}, importData 
     finish: () => finish(places),
     undo: () => undo(places),
     forget: (all) => forget(places, { all }),
+    told: () => told(places),
+    cancel: () => cancel(places),
+    sweep: () => sweep(places),
 
-    async backup({ kind, set, code, phone, version }) {
+    async backup({ kind, set, place, code, phone, version }) {
       forget(places);
-      const o = { keys: keysOf(code), places, dir, phone, version, tell, exportData: (have) => ask('export', { dir: places.data, have }) };
-      return kind === 'file' ? backupToFile({ ...o, files }) : backupToFolder({ ...o, set, store: picked });
+      const o = { keys: keysOf(code), set, place, places, dir, phone, version, tell, exportData: (have) => ask('export', { dir: places.data, have }) };
+      return kind === 'file' ? backupToFile({ ...o, files }) : backupToFolder({ ...o, store: picked });
     },
 
     /** The picked file, checked from end to end and kept on the phone until it is put back or let go. */

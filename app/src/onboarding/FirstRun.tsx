@@ -257,9 +257,13 @@ function useIdeas(): Idea[] | null {
   const [ideas, setIdeas] = React.useState<Idea[] | null>(null);
   React.useEffect(() => {
     let live = true;
-    (HatchLauncher?.listApps() ?? Promise.resolve([])).catch(() => []).then((apps) => live && setIdeas(ideasFor(apps)));
+    // The first look at the apps can take seconds on a new phone: then the ideas everyone gets, and they stay.
+    const show = (apps: Parameters<typeof ideasFor>[0]) => live && setIdeas((now) => now ?? ideasFor(apps));
+    const late = setTimeout(() => show([]), 600);
+    (HatchLauncher?.listApps() ?? Promise.resolve([])).catch(() => []).then(show);
     return () => {
       live = false;
+      clearTimeout(late);
     };
   }, []);
   return ideas;
