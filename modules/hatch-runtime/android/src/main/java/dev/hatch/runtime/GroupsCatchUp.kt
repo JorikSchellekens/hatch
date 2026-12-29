@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
  */
 class GroupsCatchUp(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
+    if (!Backup.opened()) return Result.retry() // a restore is halfway
     return try {
       GroupsEngine.catchUp(applicationContext, 60_000L)
       Result.success()

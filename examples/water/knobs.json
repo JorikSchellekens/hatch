@@ -1,0 +1,14 @@
+{
+  "goal": {
+    "label": "Goal",
+    "say": [
+      "goal",
+      "daily goal"
+    ],
+    "type": "number",
+    "min": 1,
+    "max": 20,
+    "step": 1,
+    "value": 8
+  }
+}

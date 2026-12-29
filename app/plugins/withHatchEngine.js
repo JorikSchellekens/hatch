@@ -8,7 +8,9 @@
 //   smokeRun.js with quickjs.wasm (evaluates bundles for the smoke check).
 // - Auto Backup rules: only shared prefs are included, so Claude's sign-in and sessions
 //   (files/home), the engine (files/engine, about 400 MB) and the hatchd token never go
-//   to Google backup (SPEC 13).
+//   to Google backup. People's apps are not in it either: Hatch's own backup keeps them
+//   (SPEC 13). Its recovery code is a shared pref, so Google may only take these when it
+//   encrypts them with the screen lock (disableIfNoEncryptionCapabilities, clientSideEncryption).
 // Claude Code itself is never packed: the phone downloads it (EngineV2.kt).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -73,16 +75,14 @@ function withEngineBins(config) {
 // Keeps expo-secure-store's rules (shared prefs except SecureStore). Nothing in the
 // "file" domain is included, so files/home (Claude's sign-in and sessions),
 // files/engine and files/hatchd-token are never backed up. Lint rejects excludes
-// outside an include, so the excludes live in this comment until there is one:
-// whoever adds the backup mirror (SPEC 13) with <include domain="file" .../> must
-// exclude home/, engine/ and hatchd-token in the same rule set.
+// outside an include.
 const EXCLUDES = `
     <exclude domain="sharedpref" path="SecureStore"/>
     <!-- No file domain is included: files/home (Claude), files/engine and hatchd-token stay out of backup. -->`;
 const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Auto Backup, Android 12 and higher. Written by app/plugins/withHatchEngine.js. -->
 <data-extraction-rules>
-  <cloud-backup>
+  <cloud-backup disableIfNoEncryptionCapabilities="true">
     <include domain="sharedpref" path="."/>${EXCLUDES}
   </cloud-backup>
   <device-transfer>
@@ -93,7 +93,7 @@ const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
 const FULL_BACKUP_CONTENT = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Auto Backup, Android 11 and lower. Written by app/plugins/withHatchEngine.js. -->
 <full-backup-content>
-  <include domain="sharedpref" path="."/>${EXCLUDES}
+  <include domain="sharedpref" path="." requireFlags="clientSideEncryption"/>${EXCLUDES}
 </full-backup-content>
 `;
 

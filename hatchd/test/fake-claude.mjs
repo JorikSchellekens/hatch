@@ -256,10 +256,12 @@ rl.on('line', async (line) => {
   } catch {
     return;
   }
-  const text = String(msg.message?.content || '');
+  // The app's files come before the words (known.mjs); what this model does depends on the words alone.
+  const given = String(msg.message?.content || '');
+  const text = given.replace(/^\(From Hatch\. [^\n]*\)\n[\s\S]*?<\/file-(\w+)>\n\n(?!<file-)(The person said:\n\n)?/, '');
   process.chdir(START_CWD); // a new app made on home moved into its folder for the last turn
   // FAKE_PROMPTS: the harness reads what Claude was told (hatch.data context).
-  if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text }) + '\n');
+  if (process.env.FAKE_PROMPTS) fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify({ cwd: path.basename(process.cwd()), text, ...(given === text ? null : { given }) }) + '\n');
   if (/SLOW/.test(text)) await new Promise((r) => setTimeout(r, 3000));
   const talky = /TALKY/.test(text);
   if (talky) say('Let me look at the app first.');
@@ -286,6 +288,27 @@ rl.on('line', async (line) => {
     // EARLY_LINE: says "HATCH: answer" first, as asked (engine.mjs EARLY_ASK).
     if (/EARLY_LINE/.test(text) && /"HATCH: answer"/.test(text)) say('HATCH: answer');
     return finish('Because it is the title.');
+  }
+  // EARLY[<what>]: the SUMMARY line before the last edits, in one message (engine.mjs SUMMARY_ASK), then a reply
+  // that takes a while. more: another edit after all. broken: the edit does not build. gone: the reply never comes.
+  // two: an edit in a message without the line, then nothing more to say for a second.
+  const early = !isFix && /EARLY\[(\w+)\]/.exec(text)?.[1];
+  if (early) {
+    const over = () => out({ type: 'stream_event', event: { type: 'message_stop' }, session_id: sid });
+    say(early === 'two' ? 'HATCH: change' : `HATCH: change\nSUMMARY: Early ${early}`);
+    write('index.tsx', early === 'broken' ? bundleBreak : good(`early ${early}`));
+    write('NOTES.md', `early ${early}\n`);
+    over();
+    // The reply takes until the change is built, and a little longer: how fast this machine is does not matter.
+    const built = () => fs.existsSync('dist/app.js') && fs.readFileSync('dist/app.js', 'utf8').includes(`early ${early}`);
+    if (/plain|gone|stopped/.test(early)) for (let i = 0; i < 400 && !built(); i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, { more: 5, stopped: 4000 }[early] ?? 800));
+    if (early === 'more') {
+      write('index.tsx', good('late more'));
+      over();
+    }
+    if (early === 'gone') return out({ type: 'result', is_error: true, result: 'API Error: 529 overloaded', session_id: sid });
+    return finish(early === 'two' ? 'Here it is.\nSUMMARY: Early two' : 'Here it is.');
   }
   const homeLine = () => write('../home/index.tsx', good(`button for ${path.basename(process.cwd())}`));
   if (/ASK_HOME/.test(text) || /about your change_part call/.test(text)) {
@@ -333,6 +356,31 @@ rl.on('line', async (line) => {
     // OPEN[x]: the person wants to go to an app; the answer ends with OPEN APP: x (engine.mjs HATCH_NOTE).
     const openAsk = /OPEN\[([^\]]+)\]/.exec(hatchSaid);
     if (openAsk) return finish(`Opening it.\nOPEN APP: ${openAsk[1]}`);
+    // FILL_IN: a new app in steps, a message each: a first screen, one with a type error, then the whole app.
+    if (/FILL_IN/.test(hatchSaid)) {
+      const over = () => out({ type: 'stream_event', event: { type: 'message_stop' }, session_id: sid });
+      const dist = path.join(START_CWD, '..', 'filled', 'dist', 'app.js');
+      fs.mkdirSync(path.join('..', 'filled', '.hatch'), { recursive: true });
+      process.chdir(path.join('..', 'filled'));
+      say('HATCH: change');
+      write('app.json', JSON.stringify({ id: 'filled', name: 'Filled', entry: 'index.tsx', origin: 'local' }, null, 2));
+      write('index.tsx', good('first screen'));
+      over();
+      for (let i = 0; i < 400 && !(fs.existsSync(dist) && fs.readFileSync(dist, 'utf8').includes('first screen')); i++) await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 300));
+      write('index.tsx', typeBreak);
+      over();
+      await new Promise((r) => setTimeout(r, 1500));
+      write('index.tsx', good('second step'));
+      over();
+      for (let i = 0; i < 400 && !fs.readFileSync(dist, 'utf8').includes('second step'); i++) await new Promise((r) => setTimeout(r, 50));
+      say('SUMMARY: Made Filled');
+      write('index.tsx', good('whole app'));
+      write('NOTES.md', 'whole\n');
+      over();
+      for (let i = 0; i < 400 && !fs.readFileSync(dist, 'utf8').includes('whole app'); i++) await new Promise((r) => setTimeout(r, 50));
+      return finish('It is ready.');
+    }
     const newApp = /NEW_APP|agenda/.test(hatchSaid) || /^(\w+ )?(make|build|create)( me)? (an?|my) /i.test(hatchSaid);
     if (!newApp && (/ANSWER_ONLY/.test(hatchSaid) || /\?\s*$|^(what|whats|what's|how|why|which|should)\b/i.test(hatchSaid))) {
       return finish('I cannot see your calendar from here; an app on the phone can. Want me to make one?');

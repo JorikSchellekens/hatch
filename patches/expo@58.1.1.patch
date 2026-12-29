@@ -1,0 +1,21 @@
+diff --git a/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt b/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
+index 545057083436a0f77c09894e3c682846407b70de..1ff3d5436bf8f4fc0283f8f27d935290c794eea1 100644
+--- a/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
++++ b/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt
+@@ -15,6 +15,7 @@ import expo.modules.kotlin.exception.toCodedException
+ import expo.modules.kotlin.jni.NativeArrayBuffer
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
++import expo.modules.kotlin.services.AppGuard
+ import kotlinx.coroutines.CoroutineName
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.cancel
+@@ -30,7 +31,7 @@ class ExpoFetchModule : Module() {
+       .addInterceptor(TransparentCompressionInterceptor)
+       .build()
+   }
+-  private val cookieHandler by lazy { ForwardingCookieHandler(reactContext) }
++  private val cookieHandler by lazy { ForwardingCookieHandler(reactContext).also { AppGuard.get().ownCookies(reactContext, it) } } // Hatch patch
+   private val cookieJarContainer by lazy { client.cookieJar as CookieJarContainer }
+ 
+   private val reactContext: ReactContext

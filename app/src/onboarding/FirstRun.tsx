@@ -11,7 +11,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, Text, TextField, ThemeProvider, tokens, useHaptics, useKeyboardInset, useKeyboardRide, useTheme } from '@hatch/kit';
+import { Button, RestoreButton, Text, TextField, ThemeProvider, tokens, useHaptics, useKeyboardInset, useKeyboardRide, useTheme } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
@@ -226,7 +226,7 @@ function Screen({ title, progress = null, above, children, footer, corner, onKey
         </Animated.View>
         {footer}
       </Animated.View>
-      {/* Room for one small way in beside the question: Look around, and Restore once Hatch has backups. */}
+      {/* Room for the small ways in beside the question: Restore, and Look around. */}
       <View pointerEvents="box-none" style={[styles.corner, { top: insets.top + t.space.xs, right: t.space.sm }]}>
         {corner}
       </View>
@@ -240,7 +240,12 @@ function Wish({ words, onWish, onLook }: { words: string; onWish(text: string): 
   const [typing, setTyping] = React.useState(!!words);
   const ideas = useIdeas();
   return (
-    <Screen title={O.wishTitle} footer={<WishBar words={words} onSay={onWish} />} corner={<Button title={O.look} variant="text" onPress={onLook} />} onKeyboard={setTyping}>
+    <Screen title={O.wishTitle} footer={<WishBar words={words} onSay={onWish} />} corner={
+        <View style={{ flexDirection: 'row' }}>
+          <RestoreButton title={O.restore} />
+          <Button title={O.look} variant="text" onPress={onLook} />
+        </View>
+      } onKeyboard={setTyping}>
       <Text color="onSurfaceVariant">{O.wishBody}</Text>
       {typing ? null : <View style={{ gap: t.space.sm, paddingTop: t.space.sm }}>{ideas?.map((i) => <IdeaRow key={i.text} idea={i} onPress={() => onWish(i.text)} />)}</View>}
     </Screen>

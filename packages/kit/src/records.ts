@@ -705,6 +705,18 @@ export function groupStatus(info: GroupInfo | null, now = Date.now()): string {
   return 'Only you are here now';
 }
 
+// ---- groups after a restore (Hatch's own screens only) ------------------------------
+
+/**
+ * Groups a restored phone is not back in yet (SPEC 13): it asks the others to let it
+ * in as a new device, which needs one of their phones to be on.
+ */
+export const waitingGroups = {
+  list: async (): Promise<{ id: string; name: string; appId: string }[]> => ((await be().call('waitingGroups', [], null, null)) as { id: string; name: string; appId: string }[] | null) ?? [],
+  /** Nobody answers any more: a new group with what this phone had, to invite people to again. */
+  startAgain: async (id: string): Promise<void> => void (await be().call('startGroupAgain', [id], null, null)),
+};
+
 // ---- the owner's devices (Hatch's own screens only) --------------------------------
 
 export type Device = { id: string; name: string; me: boolean; online: boolean };

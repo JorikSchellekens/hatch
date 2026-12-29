@@ -14,7 +14,7 @@ private const val TAG = "HatchShare"
 
 class HatchShareModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
+    get() = appContext.reactContext?.applicationContext ?: throw CodedException("ERR_NO_CONTEXT", "React context is gone", null)
 
   private var unsubscribe: (() -> Unit)? = null
   private var unsubscribeHome: (() -> Unit)? = null

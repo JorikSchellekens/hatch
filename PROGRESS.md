@@ -1,6 +1,34 @@
 # Hatch progress
 
 ## Status
+- 2026-12-28: Asking feels instant (branch feat/instant; design/INSTANT.md). Three parts. Knobs: an app names its sizes,
+  switches, choices, colours and words in `knobs.json`; words that fit exactly one change it without Claude, with Undo
+  (home, the shared look and Water have some). Claude gets the rules and a small app's files with the request and makes its
+  edits in one message; all checks run when that message is over, so the change is on screen while the reply is written. A
+  new app opens with its first working screen and fills in, also when it was asked for on home. Fewer git runs. Measured on
+  the Mac with a stand-in for Claude at a fixed pace: a small change on screen after 4.3 s instead of 10.4 (bar touched
+  first), 2 answers of Claude instead of 4. A real model may not follow the prompt every time: not measured, the experiment
+  is `hatchd/test/model-time.mjs`. Nothing ran on a phone.
+- 2026-12-28: Every app its own secrets and databases, and one rule for every address (branch feat/app-stores; SPEC 13,
+  design/PER_APP_STORES.md). Secrets and databases have the app's id in front; what apps kept together before moves once
+  (StoreMove.kt, stopped at every step in its test). Apps from other people also have their own files, cache and web
+  logins. Eleven libraries are patched to ask the rule, React Native's own package is wrapped (ReactDoors.kt), Expo's
+  unused second web view is out. Workers are for own and unlocked apps only. `examples/closed-doors` tries it all and says
+  pass or FAIL. On the Mac: 30 Kotlin tests, SQLite's guard against the app's own SQLite (`bun run test:sqlite`, needs
+  clang), Kotlin and Java type-checked against the jars of an earlier build. Not built or run on a phone.
+  hatchd is unchanged.
+- 2026-12-28: Backup and restore (branch feat/backup; SPEC 13). Off until the person turns it on in Home settings:
+  a folder, or two files for Google Drive, and a recovery code. Daily while charging and idle, sealed, incremental in a
+  folder, read back after writing, older ones kept. Restore from first run or Home settings: checked in full first, put
+  in place at Hatch's next start by renames, kept reversible for 7 days. The data engine's store is never copied: a
+  restored phone joins its groups as a new device. Tested on the Mac with a made-up phone (packages/bare/test/backup,
+  carry): 6122 files, 61.7 MB under Node: first backup 2.6 s, one changed line 109 ms and 289 KB, restore 2.1 s. The
+  process under Bare: 265 MB at most, and it ends with the job. The Bare bundle grew by 77 KB. The Kotlin was only
+  type-checked, nothing ran on a phone: TESTING.md "Backup and restore". `<RestoreButton />` from the kit is all a first
+  run screen needs. After a review: a folder per code, weekly versions that last, no torn private files, no success
+  without opening the backup again, nothing deleted at the start, the first "before" is kept, workers' own stores stay out,
+  and the screen says what a backup is without. After a second one: a restore never ends Hatch at the start or locks
+  anyone out (RestoreStart, RestoreActivity), order by count and not by clock, two files are read in full once a week. Google's settings backup now only runs when it is encrypted with the screen lock.
 - 2026-12-28: The first minute (branch feat/first-minute; SPEC 5). The tour is gone: say what you want, allow the folder,
   sign in, and it is being made on your own home. 12 screens, 489 words and at least 12 taps on Hatch's buttons before
   (6 with Skip) are 3 screens, 131 words and 3 taps with an idea (words counted in the stage, taps from the code; Android's
@@ -52,8 +80,7 @@
   per commit, most comes from the sheet that slides with the keyboard (the commit to judge on a phone), the settings
   cards, the merge of perf/lean and the folder. Automations 22799 -> 24246, Swapshop 35028 -> 35546, Trip Split 21874 ->
   21952, Chores 21301 -> 21622, Shopping List 15522 -> 16386, Group Chat 16372 -> 16798.
-  Found, not fixed: SPEC 13's backup of people's apps does not exist. Google's backup gets Hatch's shared preferences only,
-  so first run now says that instead of "Back up to Google". Four fresh critics; the last one would ship it.
+  Four fresh critics; the last one would ship it.
 - 2026-12-18: Lighter Hatch, part 3 (branch perf/lean). Merged fix/bar-stuck; its flattening test found one row of
   Swapshop. A phone on the Termux engine now tries the built-in one again after an update or a phone restart (at most
   3 per build) and changes over when nothing runs; Settings shows why it fell back. An app whose Claude session is not
@@ -1478,6 +1505,7 @@
 - JavaScript: denied.ts stands in for a refused library without loading it. The kit's boot cache, the onboarding and the rest of the host load gated libraries only when used (gates.test.ts).
 - `examples/closed-doors` is the hostile test app. `scripts/perf/instances.mjs` is ready to measure 2, 4 and 8 instances, before one instance per app is decided; it ran against a fake adb only.
 - Kotlin and patches, none of it built into an APK: GatedModules.kt, PrivateFiles.kt, Instances.kt, Grants.kt, MiniAppActivity.kt, HatchRuntimePackage.kt, Journal.kt and its calls, and the two patches. All of hatch-runtime, hatch-launcher and hatch-engine, and the patched files of both libraries, compile with kotlinc on the Mac against the jars of an earlier build; PrivateFilesTest passes there.
+- What it left for later was built on 2026-12-28 (design/PER_APP_STORES.md).
 ### One journal (2026-12-16, arch/next, hatchd 0.8.29)
 - `/sdcard/Hatch/logs/journal.jsonl` (SPEC 4.5): one line for everything Hatch did and how it ended. Every failure has a code and a reason, in the file and in the engine's `error` messages. No request, reply or person is in it.
 - Every turn starts in one place now (engine.mjs `#start`), so none can end without a line. `turn.timing` is gone: `done` carries `phases` and `ms`, and the phases add up to the total.

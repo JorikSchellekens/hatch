@@ -71,6 +71,12 @@ object ReceivedApps {
     return (0 until own.length()).none { own.optString(it) == id } || saysReceived(id)
   }
 
+  /** Every id either record has. Removed apps too: entries are never taken out. */
+  fun known(context: Context): List<String> {
+    val own = record(ownFile(context))?.optJSONArray("ids")
+    return read(context).keys().asSequence().toList() + (0 until (own?.length() ?: 0)).map { own!!.optString(it) }
+  }
+
   fun any(context: Context): Boolean = read(context).let { r -> r.keys().asSequence().any { r.optJSONObject(it)?.opt("local") != true } }
 
   fun info(context: Context, id: String): Info? {
@@ -84,10 +90,11 @@ object ReceivedApps {
   /** The name an ask shows: for an app from someone else the one it arrived with, not one it gave itself since. */
   fun displayName(context: Context, id: String): String = info(context, id)?.name ?: nameOf(HatchPaths.appDir(id), id)
 
-  /** Unlock (SPEC 13): the app becomes local and runs in the shared instance from its next open. */
+  /** Unlock (SPEC 13): the app becomes local and runs in the shared instance from its next open. Its data comes along. */
   @Synchronized
   fun unlock(context: Context, id: String) {
     val json = read(context)
+    AppStores.unlocked(id)
     json.put(id, JSONObject().put("local", true).put("at", System.currentTimeMillis()))
     write(context, json)
     patchManifest(id) { it.put("origin", "local") }
@@ -207,13 +214,14 @@ object ReceivedApps {
 
   /**
    * Installs an unpacked app as received and locked. If the id is taken, the
-   * app gets the next free id ("tip-splitter-2"). Returns the installed id.
+   * app gets the next free id ("tip-splitter-2"). Taken too: an id a removed app
+   * kept data or permissions under. Returns the installed id.
    */
   @Synchronized
   fun install(context: Context, pkg: Package, from: String): String {
     var id = pkg.id
     var n = 2
-    while (HatchPaths.appDir(id).exists()) {
+    while (HatchPaths.appDir(id).exists() || AppStores.holds(context, id)) {
       val base = pkg.id.take(60)
       id = "$base-$n"
       n += 1
