@@ -8,7 +8,7 @@
 // 2026-12-06: "Clicking the small letters on the [drawer] doesn't work").
 // It now takes its own top from each touch, which includes the transform.
 //
-// Pure maths, so it runs under `bun test` (packages/kit/test/drawerGesture.test.ts).
+// Pure maths, so it runs under `bun test` (packages/kit/test/ownList.test.ts).
 
 /**
  * The letter index under a finger `y` dp from the top of a scrubber `height`

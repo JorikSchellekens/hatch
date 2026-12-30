@@ -2,7 +2,7 @@
 // It can be anything (owner 2026-12-11). The file decides the kind (iconart.mjs iconMode):
 //
 //   glyph  one ink, no colours (the default, the easy path): Hatch draws it in white
-//          on the app's gradient tile, sized and centred for it
+//          on a lens of the app's colour, sized and centred for it
 //   full   its own colours or gradients: the SVG is the whole icon; the phone only
 //          applies the system's icon shape
 //
@@ -339,7 +339,7 @@ export function measureCoverage(hi) {
 // ---- the icon in the house style (preview PNG) ---------------------------------
 
 /** Icon style defaults; home/ui.json `icons` overrides them (SPEC 3.4, app/src/ui/hatchUi.ts). */
-export const ICON_STYLE = { style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true };
+export const ICON_STYLE = { style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true };
 
 export function iconStyle(root) {
   let o = {};
@@ -348,7 +348,7 @@ export function iconStyle(root) {
   } catch {}
   const c = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
   return {
-    style: o.style === 'flat' ? 'flat' : 'tile',
+    style: ['tile', 'flat'].includes(o.style) ? o.style : ICON_STYLE.style,
     gradient: c(o.gradient, ICON_STYLE.gradient),
     depth: c(o.depth, ICON_STYLE.depth),
     glyphs: typeof o.glyphs === 'boolean' ? o.glyphs : ICON_STYLE.glyphs,
@@ -496,19 +496,65 @@ function placeMask(mask, m, fit, size) {
  * same recipe as AppIcon.kt. `mark` is the glyph's shapes, or {mask, m, bounds}
  * (an m x m coverage map of the 24-unit box and its ink bounds).
  */
-export function renderTile(mark, hex, st, size = 192) {
-  const k = tileColors(hex, st);
-  const d = st.depth;
-  let glyph;
+export function renderIcon(mark, hex, st, size = 192) {
+  const glyph = placeMark(mark, size);
+  return st.style === 'lens' ? renderLens(glyph, hex, st, size) : renderTile(glyph, hex, st, size);
+}
+
+/** The mark's coverage in the icon, at its optical size. */
+function placeMark(mark, size) {
   if (Array.isArray(mark)) {
     const fit = glyphFit(mark);
     // The glyph in icon space (24 units = the icon), fitted and centred.
     const s24 = fit.k * 24;
     const placed = mark.map((sh) => ({ ...sh, segs: sh.segs.map((g) => ({ type: g.type, pts: g.pts.map((v, i) => 12 + (v - (i % 2 ? fit.cy : fit.cx)) * s24) })) }));
-    glyph = rasterize(placed, size);
-  } else {
-    glyph = placeMask(mark.mask, mark.m, fitBounds(...mark.bounds), size);
+    return rasterize(placed, size);
   }
+  return placeMask(mark.mask, mark.m, fitBounds(...mark.bounds), size);
+}
+
+/** The app's colour, held where a white mark reads on it. The same as AppIcon.kt lensColor. */
+export const lensColor = (hex) => tone(hex, Math.min(60, Math.max(34, toLab(rgbOf(hex))[0])), 84);
+
+/** A lens of coloured glass: the same numbers as LensIcon.kt, on a squircle. */
+function renderLens(mark, hex, st, size) {
+  const hue = lensColor(hex).map(lin);
+  const soft = blur(mark, size, size * 0.03);
+  const drop = Math.round(size * 0.027);
+  const lit = st.depth / 0.5, fall = (0.3 * st.gradient) / 0.6;
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  const px = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (2 * (x + 0.5)) / size - 1, v = (2 * (y + 0.5)) / size - 1;
+    const r = (u ** 4 + v ** 4) ** 0.25 || 1e-6;
+    const n = [(u / r) ** 3, (v / r) ** 3], nl = Math.hypot(...n) || 1;
+    const cover = Math.min(1, Math.max(0, ((1 - r) / nl) * size * 0.5 + 0.5));
+    if (!cover) continue;
+    const i = y * size + x, d = Math.max(0, ((1 - r) / nl) * 30), gx = n[0] / nl, gy = n[1] / nl;
+    const down = Math.max(0, (0.45 * gx + gy) / 1.0966), up = Math.max(0, (-0.45 * gx - gy) / 1.0966), far = Math.hypot(u, v);
+    const own = 0.72 - 0.42 * Math.min(1, Math.max(0, 1 - d / 11)) ** 9;
+    const rim = 1 - smooth(0, 1.15, d), inner = 1 - smooth(0, 0.9, Math.abs(d - 2.6));
+    const spot = Math.exp(-((((u + 0.22) * 30) / 17) ** 2 + (((v + 0.6) * 30) / 8.5) ** 2) / 2) * 0.085 * lit;
+    const shade = y >= drop ? soft[i - drop * size] : 0;
+    const c = hue.map((h) => {
+      let q = h * (1.08 + fall * v) * (own + (1 - own) * 0.83);
+      q += (h * 0.75 + 0.05) * down * down * smooth(0.35, 0.98, far) * 0.8 * lit;
+      q *= 1 - Math.min(0.4, 0.2 * lit) * up * smooth(0.5, 1, far);
+      q = mix((q + spot) * (1 - 0.3 * Math.min(1.5, lit) * shade * (1 - mark[i])), 1.35, mark[i]);
+      q = mix(q, 1, rim * (0.08 + 0.62 * up * up + 0.34 * down * down));
+      return mix(q, 1, inner * 0.16 * (down * down + 0.4 * up * up));
+    });
+    const dim = 1 / (1 + Math.max(0, Math.max(...c) - 0.8) * 0.8);
+    c.forEach((q, j) => (px[i * 4 + j] = Math.round(gam(Math.min(1, Math.max(0, q * dim))) * 255)));
+    px[i * 4 + 3] = Math.round(cover * (1 - 0.22 * (1 - own) * (1 - mark[i]) * (1 - rim * 0.5)) * 255);
+  }
+  return px;
+}
+
+function renderTile(glyph, hex, st, size) {
+  const k = tileColors(hex, st);
+  const d = st.depth;
   const shadow = d > 0 ? blur(glyph, size, size * 0.045) : null;
   const dy = Math.round(size * 0.025);
   const px = new Uint8Array(size * size * 4);
@@ -611,7 +657,7 @@ async function buildIcon(text, color, st) {
   }
   if (shapes) {
     const m = measure(shapes);
-    files['icon.png'] = png(renderTile(shapes, color, st, 192), 192, 192);
+    files['icon.png'] = png(renderIcon(shapes, color, st, 192), 192, 192);
     return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, paths: shapes.map((x) => ({ d: toD(x.segs), opacity: x.opacity, evenOdd: x.evenOdd })) }, files };
   }
   needRenderer();
@@ -632,7 +678,7 @@ async function buildIcon(text, color, st) {
     white[k * 4 + 3] = mask.rgba[k * 4 + 3];
   }
   files['glyph-mask.png'] = png(white, ART.maskPx, ART.maskPx);
-  files['icon.png'] = png(renderTile({ mask: cov, m: ART.maskPx, bounds }, color, st, 192), 192, 192);
+  files['icon.png'] = png(renderIcon({ mask: cov, m: ART.maskPx, bounds }, color, st, 192), 192, 192);
   return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, mask: 'glyph-mask.png', bounds }, files };
 }
 

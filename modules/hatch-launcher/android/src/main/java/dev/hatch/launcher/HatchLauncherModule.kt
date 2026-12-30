@@ -146,6 +146,11 @@ class HatchLauncherModule : Module() {
     // Android's answers to installs not taken yet (CopyInstallResults), oldest first.
     Function("takeAppCopyResults") { CopyInstallResults.take(context).map(CopyInstallResults::toMap) }
     // Home is in front (an installed change may open the app at once).
+    // Read by test builds only (app/src/engine/testState.ts). Only adb can set a debug property.
+    Function("testState") {
+      runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.hatch.state") as? String }.getOrNull().orEmpty()
+    }
+
     Function("homeInFront") { HomeActivity.inFront }
     AsyncFunction("revertAppCopy") { pkg: String, promise: Promise ->
       copier(promise, "revert", Bundle().apply { putString("original", pkg) }) { r ->
@@ -409,6 +414,9 @@ class HatchLauncherModule : Module() {
       wm.setWallpaperOffsets(token, x.coerceIn(0f, 1f), 0.5f)
       true
     }.runOnQueue(Queues.MAIN)
+    // The still wallpaper for the bar's glass, or why there is none (Wallpaper.kt).
+    Function("wallpaperId") { Wallpaper.id(context) }
+    AsyncFunction("wallpaperPicture") { maxHeight: Int -> Wallpaper.picture(context, maxHeight) }
     Function("openWallpaperPicker") {
       open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
     }

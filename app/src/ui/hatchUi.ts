@@ -16,7 +16,8 @@ export type ChangesLayout = 'list' | 'grid';
 export type SheetRadius = 'sm' | 'md' | 'lg';
 export type StatusWorking = 'ring' | 'none';
 export type StatusReady = 'dot' | 'ring' | 'none';
-export type IconStyle = 'tile' | 'flat';
+export type IconStyle = 'lens' | 'tile' | 'flat';
+export type BarMaterial = 'solid' | 'frost';
 
 export type HatchUi = {
   bar: {
@@ -34,6 +35,11 @@ export type HatchUi = {
      * struck through. 0 (no backdrop) to 1 (solid at the line).
      */
     restScrim: number;
+    /**
+     * What home's sheet is made of (SPEC 3.5): Hatch's frosted glass, or one plain colour. Same shape, same movement.
+     * Where glass cannot be shown honestly (glass/place.ts whyNoGlass) it is plain by itself.
+     */
+    material: BarMaterial;
   };
   changes: {
     /** Changes cards one per row, or two per row. */
@@ -58,10 +64,10 @@ export type HatchUi = {
   };
   /**
    * Mini-app icons (drawn natively by AppIcon.kt, previewed by hatchd/src/glyph.mjs;
-   * this copy is for the app's own use and tests): the house tile or the flat look.
+   * this copy is for the app's own use and tests): a lens, the house tile or the flat look.
    */
   icons: {
-    /** 'tile': gradient of the app colour, light glyph, soft depth. 'flat': one tone, coloured glyph. */
+    /** 'lens': a piece of coloured glass. 'tile': gradient of the app colour, light glyph, soft depth. 'flat': one tone, coloured glyph. */
     style: IconStyle;
     /** How strong the tile's top-to-bottom gradient is, 0 to 1. */
     gradient: number;
@@ -73,11 +79,11 @@ export type HatchUi = {
 };
 
 export const UI_DEFAULTS: HatchUi = {
-  bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4, restScrim: 0.92 },
+  bar: { align: 'center', size: 1, idleLabel: 'Find or make anything', idleOpacity: 0.4, restScrim: 0.92, material: 'frost' },
   changes: { layout: 'list', pictures: true },
   sheet: { radius: 'lg' },
   status: { working: 'ring', ready: 'dot', bar: true, notify: true },
-  icons: { style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true },
+  icons: { style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true },
 };
 
 export const UI_LIMITS = {
@@ -108,6 +114,7 @@ export function validUi(input: unknown): HatchUi {
       idleLabel: label,
       idleOpacity: clamp(bar.idleOpacity, UI_LIMITS.idleOpacity, D.bar.idleOpacity),
       restScrim: clamp(bar.restScrim, UI_LIMITS.restScrim, D.bar.restScrim),
+      material: pick(bar.material, ['solid', 'frost'] as const, D.bar.material),
     },
     changes: {
       layout: pick(changes.layout, ['list', 'grid'] as const, D.changes.layout),
@@ -121,7 +128,7 @@ export function validUi(input: unknown): HatchUi {
       notify: typeof status.notify === 'boolean' ? status.notify : D.status.notify,
     },
     icons: {
-      style: pick(icons.style, ['tile', 'flat'] as const, D.icons.style),
+      style: pick(icons.style, ['lens', 'tile', 'flat'] as const, D.icons.style),
       gradient: clamp(icons.gradient, [0, 1], D.icons.gradient),
       depth: clamp(icons.depth, [0, 1], D.icons.depth),
       glyphs: typeof icons.glyphs === 'boolean' ? icons.glyphs : D.icons.glyphs,
@@ -141,6 +148,7 @@ export function parseUi(text: string | null | undefined): HatchUi | null {
 
 /** The idle pill's horizontal centre, for gestures that start from it (point at). */
 export function idleCenterX(align: BarAlign, screenW: number, pillW: number, margin: number): number {
+  'worklet';
   if (align === 'left') return margin + pillW / 2;
   if (align === 'right') return screenW - margin - pillW / 2;
   return screenW / 2;

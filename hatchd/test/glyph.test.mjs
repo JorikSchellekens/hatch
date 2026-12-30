@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ART, ADVICE, fullMetrics, iconMode, loadRenderer, renderSquare, sanitize } from '../src/iconart.mjs';
-import { measure, parseGlyph, parsePathData, refreshGlyph, refreshStaleGlyphs, toD, iconStyle, glyphFit, tileColors, hueOf, ICON_STYLE, FIT } from '../src/glyph.mjs';
+import { renderIcon, measure, parseGlyph, parsePathData, refreshGlyph, refreshStaleGlyphs, toD, iconStyle, glyphFit, tileColors, hueOf, ICON_STYLE, FIT } from '../src/glyph.mjs';
 
 const drop = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-3.6 0-6.5-2.9-6.5-6.5 0-4.2 6.5-11.5 6.5-11.5s6.5 7.3 6.5 11.5c0 3.6-2.9 6.5-6.5 6.5z"/></svg>';
 
@@ -67,9 +67,9 @@ test('refreshGlyph writes glyph.json with the sha1 of icon.svg and a PNG preview
   expect(fs.existsSync(path.join(dir, '.hatch', 'glyph.json'))).toBe(false);
 });
 
-test('icon style comes from home/ui.json icons, clamped, tile by default', () => {
+test('icon style comes from home/ui.json icons, clamped, a lens by default', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-glyph-'));
-  expect(iconStyle(root)).toEqual({ style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true });
+  expect(iconStyle(root)).toEqual({ style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true });
   fs.mkdirSync(path.join(root, 'apps', 'home'), { recursive: true });
   fs.writeFileSync(path.join(root, 'apps', 'home', 'ui.json'), JSON.stringify({ icons: { style: 'flat', gradient: 4, glyphs: false } }));
   expect(iconStyle(root)).toEqual({ style: 'flat', gradient: 1, depth: 0.5, glyphs: false });
@@ -95,6 +95,20 @@ test('house tile: two tones, lighter at the top left, hue turned, mark tint pale
     expect(lum(k.glyphBottom)).toBeGreaterThan(200);
     expect(lum(tileColors(hex, ICON_STYLE, true).from)).toBeLessThan(lum(k.from));
   }
+});
+
+test('lens: its own colour, lighter where light leaves it, a white mark, and a little of what is behind it', () => {
+  const size = 120;
+  const px = renderIcon(parseGlyph('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>'), '#3A7CA5', ICON_STYLE, size);
+  const at = (x, y) => [...px.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+  const [r, g, b, a] = at(60, 60);
+  expect(Math.min(r, g, b)).toBeGreaterThan(235);
+  expect(a).toBe(255);
+  const low = at(98, 98), high = at(22, 22), side = at(20, 60);
+  expect(low[1]).toBeGreaterThan(high[1] + 20);
+  expect(side[2]).toBeGreaterThan(side[0]);
+  expect(side[3]).toBeLessThan(245);
+  expect(at(0, 0)[3]).toBe(0);
 });
 
 test('refreshStaleGlyphs checks built-in apps that arrived without glyph.json, once', async () => {

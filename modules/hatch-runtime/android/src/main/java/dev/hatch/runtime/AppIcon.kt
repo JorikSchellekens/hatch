@@ -45,8 +45,10 @@ import kotlin.math.sqrt
  * Tone is CIELAB L*, the same lightness axis as HCT tone; chroma is capped at
  * 48 like the kit's toneOf.
  *
- * House tile (DESIGN 8, 2026-12-10): with home/ui.json `icons.style` "tile"
- * (the default) the background is a diagonal two-tone gradient from the app
+ * With home/ui.json `icons.style` "lens" (the default) an app is a lens of its colour
+ * (LensIcon.kt), with its mark in white.
+ *
+ * House tile (DESIGN 8, 2026-12-10): with `icons.style` "tile" the background is a diagonal two-tone gradient from the app
  * colour (lighter and turned towards yellow at the top left, deeper at the
  * bottom right), a soft radial light at the top and a shade at the bottom; the
  * mark is white fading to a pale tint with a blurred shadow in a deep shade of
@@ -68,8 +70,8 @@ import kotlin.math.sqrt
  */
 object AppIcon {
   data class GlyphPath(val path: Path, val opacity: Float)
-  data class Style(val tile: Boolean, val gradient: Float, val depth: Float, val glyphs: Boolean) {
-    val key get() = "$tile|$gradient|$depth|$glyphs"
+  data class Style(val look: String, val gradient: Float, val depth: Float, val glyphs: Boolean) {
+    val key get() = "$look|$gradient|$depth|$glyphs"
   }
   /** The app's own icon from .hatch/glyph.json: exactly one of paths, mask (with bounds) or art. */
   data class Own(val src: String, val paths: List<GlyphPath>? = null, val mask: File? = null, val bounds: RectF? = null, val art: File? = null) {
@@ -83,9 +85,9 @@ object AppIcon {
   }
 
   /** Bump when the tile's picture changes, so cached PNGs are drawn again. */
-  const val RECIPE = 2
+  const val RECIPE = 3
 
-  val DEFAULT_STYLE = Style(tile = true, gradient = 0.6f, depth = 0.5f, glyphs = true)
+  val DEFAULT_STYLE = Style(look = "lens", gradient = 0.6f, depth = 0.5f, glyphs = true)
   private var styleCache: Pair<Long, Style>? = null
 
   /** home/ui.json `icons` (SPEC 3.4), clamped; re-read when the file changes. */
@@ -98,7 +100,7 @@ object AppIcon {
       val o = JSONObject(f.readText()).optJSONObject("icons") ?: JSONObject()
       fun c(k: String, d: Float) = if (o.has(k)) o.optDouble(k, d.toDouble()).toFloat().let { if (it.isNaN()) d else it.coerceIn(0f, 1f) } else d
       Style(
-        tile = o.optString("style", "tile") != "flat",
+        look = o.optString("style").takeIf { it == "tile" || it == "flat" } ?: DEFAULT_STYLE.look,
         gradient = c("gradient", DEFAULT_STYLE.gradient),
         depth = c("depth", DEFAULT_STYLE.depth),
         glyphs = if (o.has("glyphs")) o.optBoolean("glyphs", true) else true,
@@ -226,7 +228,43 @@ object AppIcon {
     spec.own?.art?.let { art -> renderFull(ctx, art, size)?.let { return it } }
     // A full icon whose picture cannot be read draws the house tile with the symbol.
     val s = if (spec.own?.art != null) spec.copy(own = null) else spec
-    return if (s.style.tile) renderTile(ctx, s, size, dark) else renderFlat(ctx, s, size, dark)
+    return when (s.style.look) {
+      "tile" -> renderTile(ctx, s, size, dark)
+      "flat" -> renderFlat(ctx, s, size, dark)
+      else -> renderLens(ctx, s, size)
+    }
+  }
+
+  /** The lens (LensIcon.kt), in the system's icon shape: the same by day and by night, like any other app's icon. */
+  private fun renderLens(ctx: Context, spec: Spec, size: Int): Bitmap {
+    fun covered(b: Bitmap): FloatArray {
+      val px = IntArray(size * size)
+      val inset = (b.width - size) / 2
+      b.getPixels(px, 0, size, inset, inset, size, size)
+      b.recycle()
+      return FloatArray(px.size) { Color.alpha(px[it]) / 255f }
+    }
+    val shape = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    AdaptiveIconDrawable(ColorDrawable(Color.WHITE), null).apply { setBounds(0, 0, size, size) }.draw(Canvas(shape))
+    val mark = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
+    drawGlyph(ctx, Canvas(mark), white, spec, size, size, glyphScale = 0.52f, fit = true)
+    // The mark's shadow: soft, 1.6 dp below it.
+    val shade = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val off = IntArray(2)
+    val soft = mark.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(max(1f, size * 0.03f), BlurMaskFilter.Blur.NORMAL) }, off)
+    Canvas(shade).drawBitmap(soft, off[0].toFloat(), off[1] + size * 0.027f, Paint().apply { color = Color.WHITE })
+    soft.recycle()
+    val hue = lensColor(spec)
+    val rgb = floatArrayOf(lin(Color.red(hue)).toFloat(), lin(Color.green(hue)).toFloat(), lin(Color.blue(hue)).toFloat())
+    val px = LensIcon.draw(size, covered(shape), covered(mark), covered(shade), rgb, spec.style.gradient, spec.style.depth)
+    return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, size, 0, 0, size, size) }
+  }
+
+  /** The app's colour, held where a white mark reads on it. The same as glyph.mjs lensColor. */
+  fun lensColor(spec: Spec): Int {
+    val base = MiniAppActivity.parseColor(spec.color)
+    return tone(base, toLab(base)[0].coerceIn(34.0, 60.0), 84.0)
   }
 
   /**

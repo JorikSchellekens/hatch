@@ -2,7 +2,7 @@
 // SPEC 3.1). Host code imports this; mini-apps reach the same functions
 // through `hatch.launcher` and the kit's launcher components.
 import { NativeModule, requireOptionalNativeModule, requireNativeView } from 'expo';
-import type { ComponentType } from 'react';
+import type { ComponentType, Ref } from 'react';
 import type { ViewProps } from 'react-native';
 
 /** Pixel rect in dp, window coordinates (from measureInWindow). */
@@ -97,6 +97,17 @@ export type WidgetProvider = {
   description: string | null;
 };
 
+export type Pixels = { width: number; height: number; /** RGBA, 8 bits each, alpha multiplied in. */ bytes: Uint8Array };
+export type WallpaperPicture = {
+  state: 'still' | 'live' | 'noAccess' | 'unreadable';
+  id: number;
+  /** How much larger than the screen Android shows it at home (1 on Android 10). */
+  zoom: number;
+  sdk: number;
+  lowRam: boolean;
+  picture: Pixels | null;
+};
+
 export type WallpaperColors = {
   primary: string | null;
   secondary: string | null;
@@ -157,6 +168,8 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   /** Android's answers to installs not taken yet (CopyInstallResults.kt). */
   takeAppCopyResults(): AppCopyInstallResult[];
   homeInFront(): boolean;
+  /** The state adb asked a test build to show (app/src/engine/testState.ts), or "". */
+  testState(): string;
   revertAppCopy(pkg: string): Promise<string>;
   redoAppCopy(pkg: string): Promise<string[]>;
   bubbleStatus(): BubbleStatus;
@@ -210,6 +223,10 @@ declare class HatchLauncherNative extends NativeModule<Events> {
   mediaPlayPause(): boolean;
   wallpaperColors(): WallpaperColors;
   setWallpaperOffsets(x: number, xStep: number): Promise<boolean>;
+  /** Changes when the home wallpaper does. -1 when it cannot be told. Not on older shells. */
+  wallpaperId?(): number;
+  /** The still home wallpaper, at most this tall, or why it cannot be had (Wallpaper.kt). */
+  wallpaperPicture?(maxHeight: number): Promise<WallpaperPicture>;
   openWallpaperPicker(): boolean;
   isDefaultHome(): boolean;
   openHomePicker(): boolean;
@@ -267,4 +284,18 @@ export function getHatchWidget(): ComponentType<HatchWidgetProps> | null {
 export function getHatchWidgetPreview(): ComponentType<HatchWidgetPreviewProps> | null {
   if (!previewView && HatchLauncher) previewView = requireNativeView<HatchWidgetPreviewProps>('HatchWidgetPreview');
   return previewView;
+}
+
+/** What a home layer view answers on its ref. */
+export type HomeLayer = {
+  /** What home drew, `scale` pixels per dp, see-through where it drew nothing. Null: nothing changed since last time. */
+  capture(scale: number): Promise<Pixels | null>;
+};
+export type HomeLayerProps = ViewProps & { ref?: Ref<HomeLayer> };
+let homeLayer: ComponentType<HomeLayerProps> | null | undefined;
+
+/** <HatchHomeLayer>: a view that can hand over a picture of its children (HomeLayerView.kt). Null on older shells. */
+export function getHomeLayer(): ComponentType<HomeLayerProps> | null {
+  if (homeLayer === undefined) homeLayer = requireOptionalNativeModule('HatchHomeLayer') ? requireNativeView<HomeLayerProps>('HatchHomeLayer') : null;
+  return homeLayer;
 }

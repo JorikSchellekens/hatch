@@ -42,13 +42,43 @@ const RULES = [
 const ruleList = () => { if (scene.rules === 'denied') throw new Error('not allowed'); return JSON.stringify(scene.rules === 'none' ? [] : scene.rules === 'many' ? Array.from({ length: 60 }, (_, i) => ({ ...RULES[i % 4], key: `k${i}`, appName: `App ${Math.floor(i / 6) + 1}` })) : RULES); };
 const RUNS = scene.rules === 'none' ? [] : [{ t: T0 - 26 * 36e5, key: 'r1', ok: false, error: 'x' }, { t: T0 - 5 * 36e5, key: 'r1', skipped: 'cooldown' }, { t: T0 - 2 * 36e5, key: 'r1', ok: true, steps: [{ type: 'notify', ok: true }] }];
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+/** A picture as the pixels Kotlin hands over: RGBA, alpha multiplied in. */
+const pixels = async (src, maxHeight) => {
+  const img = new Image(); img.src = src; await img.decode();
+  const k = Math.min(1, maxHeight / img.height), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) d[i + j] = Math.round((d[i + j] * d[i + 3]) / 255);
+  return { width: c.width, height: c.height, bytes: new Uint8Array(d.buffer) };
+};
+/** Home's layer alone, as HomeLayerView.kt gives it: what is around it is hidden for one picture. */
+globalThis.__layer = async (el) => {
+  const css = document.createElement('style');
+  css.textContent = '.shoot *{visibility:hidden!important}.shoot .layer,.shoot .layer *{visibility:inherit!important}.shoot .layer{visibility:visible!important}body.shoot{background:none!important}';
+  document.head.append(css); el.classList.add('layer'); document.body.classList.add('shoot');
+  try { return await pixels(`data:image/png;base64,${await globalThis.__shootHome()}`, 1e9); } finally { document.body.classList.remove('shoot'); el.classList.remove('layer'); css.remove(); }
+};
+/** The photograph as Android hangs it: fills the screen, slides its spare width, then enlarged about the middle. */
+const ZOOM = 1.04, PHOTO = 1480 / 2800;
+const hang = (x) => {
+  if (!('photo' in scene)) return;
+  const h = innerHeight, w = h * PHOTO, left = Math.floor((innerWidth - w) * x + 0.5);
+  document.body.style.backgroundSize = `${w * ZOOM}px ${h * ZOOM}px`;
+  document.body.style.backgroundPosition = `${innerWidth / 2 + (left - innerWidth / 2) * ZOOM}px ${(h - h * ZOOM) / 2}px`;
+};
+document.addEventListener('DOMContentLoaded', () => setTimeout(() => hang(0.5)));
+if (scene.material) globalThis.__UI.bar.material = scene.material;
 globalThis.__NATIVE = {
   HatchLauncher: {
+    testState: () => scene.state ?? '',
+    setWallpaperOffsets: async (x) => { hang(x); return true; },
+    wallpaperId: () => 1, wallpaperPicture: async (h) => ({ state: scene.wallState ?? 'still', id: 1, zoom: ZOOM, sdk: 35, lowRam: false, picture: scene.wallState ? null : await pixels(`/${scene.photo}.jpg`, h) }),
     listApps: async () => APPS.map((a) => ({ key: key(a), package: a.pkg, activity: '.Main', label: a.label, user: 0, work: false, paused: false, category: null, suspended: false, system: false, installed: 1, hatch: false })),
     icon: androidIcon, notificationCounts: () => ({ 'com.android.mms': 2 }), hasNotificationAccess: () => !scene.noDots, media: () => null, battery: () => ({ level: 0.82, charging: false, full: false }),
     nextAlarm: () => new Date(2026, 11, 19, 7, 30).getTime(), wallpaperColors: () => ({ primary: scene.seed ?? '#3C6E71', secondary: null, tertiary: null, supportsDarkText: !!scene.paleWall, supportsDarkTheme: true, dark, palette: null }),
     readHomeFile: async (n) => (n === 'layout.json' && layout ? JSON.stringify(layout) : null), writeHomeFile: async () => true, takePinRequests: () => [], takeAppCopyResults: () => [], takeRestoredWidgetIds: () => ({}), widgetIds: () => [], widgetProviders: async () => [],
-    isDefaultHome: () => !scene.notHome, rescueTileAdded: () => !!scene.tile, addRescueTile: async () => true, homeCrashState: () => ({ recent: 0, safe: false, lastError: null }), sinceProcessStart: () => 1000, shortcuts: async () => [], profiles: () => [{ user: 0, work: false, paused: false }], appCopyRefusal: async () => scene.refusal ?? null, appCopyAcknowledged: () => !scene.firstCopy, homeInFront: () => true, hasAccessibility: () => true, iconPacks: async () => [], setWallpaperOffsets: async () => true, clearIconCache: async () => {},
+    isDefaultHome: () => !scene.notHome, rescueTileAdded: () => !!scene.tile, addRescueTile: async () => true, homeCrashState: () => ({ recent: 0, safe: false, lastError: null }), sinceProcessStart: () => 1000, shortcuts: async () => [], profiles: () => [{ user: 0, work: false, paused: false }], appCopyRefusal: async () => scene.refusal ?? null, appCopyAcknowledged: () => !scene.firstCopy, homeInFront: () => true, hasAccessibility: () => true, iconPacks: async () => [], clearIconCache: async () => {},
     bubbleStatus: () => ({ on: false, explained: false, canDraw: false, usage: false, hidden: [], why: null }),
   },
   HatchShare: { waitingLink: () => scene.link ?? null, openWaitingLink: () => !!scene.link },

@@ -520,7 +520,7 @@ between phones (no server). Friends need Hatch.
   who is online, `me`) and `status` ("3 here now"): show it at the top.
 - **People**: `<InviteButton groupId={group.id} />` ("Add someone": a link or a code
   for 7 days, who is here, what each can do, changing or removing them). Put it on
-  the group's screen of every app with a group: joined members have no Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
+  the group's screen of every app with a group: for joined members the bar only offers to make the app their own. Add `"handles": { "invite": true }` to app.json; Hatch opens
   an invite link in this app on the group (GroupSwitch does this; with your own
   screens use `useOpenTarget()`).
 - **Who can do what is already right; do not build it.** People who are added can use
@@ -1087,8 +1087,8 @@ dock, icons, widgets, "make my home screen...") usually come as turns on
 `home`. A request made in another app may change home too, for example a home
 screen button for that app (see "Changing other apps").
 
-- **Never remove the app drawer or the ability to open apps.** Swiping up (and
-  typing in the Hatch bar) must always show every app, and tapping one must
+- **Never remove the list of apps or the ability to open apps.** Swiping up (and
+  typing in the field) must always show every app, and tapping one must
   open it. Never hide the Hatch bar's space at the bottom.
 - **Where things sit is `layout.json`**, not code. For "move", "pin", "put X in
   the dock", "bigger icons", "5 columns", "hide X": edit `layout.json` only. The
@@ -1099,7 +1099,7 @@ screen button for that app (see "Changing other apps").
   ```json
   {
     "version": 1,
-    "grid": { "columns": 4, "rows": 5, "iconSize": 56, "labels": true,
+    "grid": { "columns": 4, "rows": 5, "iconSize": 60, "labels": true,
               "shape": "system", "themedIcons": false, "iconPack": null },
     "dock": [ { "type": "app", "key": "com.android.chrome/com.google.android.apps.chrome.Main#0" }, null ],
     "pages": [ { "items": [
@@ -1121,22 +1121,31 @@ screen button for that app (see "Changing other apps").
     resize or remove widget entries.
   - `shape`: `system`, `circle`, `squircle`, `rounded`, `square`, `teardrop`.
 - **Code changes** (`index.tsx` and the other files) are for how the home screen
-  looks and behaves: a new At a Glance line, a different drawer look, a
+  looks and behaves: a new At a Glance line, another order of the apps, a
   suggestions row. Use the kit's launcher components (`AppGrid`, `AppIcon`,
-  `Dock`, `Folder`, `ItemCell`, `LetterScroller`, `WidgetSlot`,
+  `Dock`, `Folder`, `ItemCell`, `AppSheet`, `LetterScroller`, `WidgetSlot`,
   `NotificationDot`) and
   `hatch.launcher` (apps, widgets, notification counts, wallpaper colours,
   `on('homePressed')`, `on('homeBack')`, `on('query')`).
 - A home card that shows another app's messages, usage or the calendar goes in
   `NeedsAccess` (see "Phone data"): without the access it shows its calm Allow
   row, never an empty space.
-- **The drawer is home's own code**, not the kit's: `drawer.tsx` (the list,
-  letter strip, grab handle), `drawerPull.ts` (when a drag down on
-  the list starts closing it: at its top, after `PULL_SLOP` dp; never after a
-  long-press) and `drawerMotion.ts` (how far the drawer moves per dp, the flick
-  speed, the snap point). "Make the drawer close faster / easier / only from
-  the handle" is a change to those files, nothing else.
-- Home pressed while on home goes to page one and closes the drawer, folders and
+- **Every app stands on Hatch's sheet.** Home renders the kit's `<AppSheet>`
+  (`appList.tsx`) and with it says which apps, in what order (`items`), how many
+  in a row (`columns`), how an icon looks (`renderItem`), what a touch, a hold or
+  a drag does (`handlers`), what counts as "Yours" (`yours`), the letters along
+  the edge (`letterOf`, `null` for none) and words home itself understands
+  (`wish`). "Most used first", "no names in the list", "six in a row", "hide
+  work apps there" are changes to that file or to `layout.json`. The sheet
+  itself is Hatch's: glass or solid is `bar.material` in `ui.json`; its heights,
+  movement, field and what Enter does cannot be changed, say so kindly.
+  `appSheet.open()` and `appSheet.close()` bring it up and put it away.
+- **A home may have a list of its own instead** (some do): then it does not
+  render `<AppSheet>`, opens its list with `useSwipeArea`, follows the bar with
+  `hatch.launcher.on('query')` and `hatch.launcher.search.onSubmit`, and hides
+  the idle bar with `useHatchBarAside`. Keep it if the person has one; build one
+  only when they ask for something the sheet cannot do.
+- Home pressed while on home goes to page one and puts away the sheet, folders and
   menus. Back closes the topmost thing and never leaves home.
 - **Home can be shared** (Home settings, Share your home screen): the other
   phone gets this folder (code, `ui.json`, `layout.json`, `NOTES.md`) and
@@ -1144,7 +1153,7 @@ screen button for that app (see "Changing other apps").
   behaves in this folder, and keep `NOTES.md` true for someone else's Claude.
 - If home breaks, Hatch shows a simple fallback home with "Undo last change",
   "Fix it" and "Reset home". After any change, make sure it still renders: it
-  must load, show icons, open the drawer and open an app.
+  must load, show icons, bring up every app and open one.
 - **The rescue is Hatch's, not yours.** Hatch has a rescue screen built into
   the app: a Quick Settings tile "Hatch rescue", and a silent 3 s hold on the
   Hatch bar on home. It offers Undo, Reset home screen, Reset the look, and
@@ -1190,14 +1199,18 @@ is ignored.
 ```json
 {
   "version": 1,
-  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4, "restScrim": 0.92 },
+  "bar": { "align": "center", "size": 1, "idleLabel": "Find or make anything", "idleOpacity": 0.4, "restScrim": 0.92, "material": "frost" },
   "changes": { "layout": "list", "pictures": true },
   "sheet": { "radius": "lg" },
   "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true },
-  "icons": { "style": "tile", "gradient": 0.6, "depth": 0.5, "glyphs": true }
+  "icons": { "style": "lens", "gradient": 0.6, "depth": 0.5, "glyphs": true }
 }
 ```
 
+- `bar.material`: what home's sheet and field are made of: `frost` (frosted
+  glass over the wallpaper) or `solid` ("less transparent", "no glass").
+  It stays solid where Hatch cannot read the wallpaper (a live one, no file
+  access), with high contrast text, and on slow phones.
 - `bar.align`: `center`, `left` or `right` (where the resting pill sits; while
   Hatch works the bar is full width). `bar.size`: 0.7 to 1.3. `bar.idleLabel`:
   the words on home's resting pill, up to 24 characters, `""` for none.
@@ -1216,8 +1229,8 @@ is ignored.
   Splitter is ready"). `status.notify`: `false` stops the phone notification
   when an app is ready while the person is in another app. Home code can also
   draw its own from `useAppStatus(appId)` / `useAppStatuses()` in `@hatch/kit`.
-- `icons`: how every app's home screen icon is drawn. `icons.style`: `tile`
-  (a gradient of the app's colour with a light glyph) or `flat` (one soft tone,
+- `icons`: how every app's home screen icon is drawn. `icons.style`: `lens`
+  (a piece of glass in the app's colour), `tile` (a gradient of it with a light glyph) or `flat` (one soft tone,
   coloured glyph). `icons.gradient` and `icons.depth`: 0 to 1 (how strong the
   gradient, and the highlight and glyph shadow, are). `icons.glyphs`: `false`
   uses each app's Material Symbol instead of the icon it drew. "Flatter

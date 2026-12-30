@@ -322,7 +322,7 @@ export default function Sheet({
   const remove = (it: engine.HistoryItem) => {
     if (!appId) return;
     h.tap();
-    engine.askFor(appId, S.historyRemoveAsk(it.summary || it.message, it.commit), from === undefined ? appId : from);
+    engine.takeOut(appId, S.historyRemoveAsk(it.summary || it.message), it.commit, from === undefined ? appId : from);
     setTimeout(() => close(), 250);
   };
 

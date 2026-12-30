@@ -331,7 +331,7 @@ declare module '@hatch/kit' {
 
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
-  export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;
+  export function HatchBarProvider(props: { hidden: boolean; room?: number; children: React.ReactNode }): React.JSX.Element;
   export function useAppId(): string;
   /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
   export function DevicesSection(): React.JSX.Element;
@@ -552,6 +552,32 @@ declare module '@hatch/kit' {
    * the start (negative = up), vy dp/s over the last 80 ms.
    */
   export function useSwipeArea(onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void): ViewProps;
+  export type AppSheetWish = { verb: string; title: string; detail: string };
+  export type AppSheetProps<T extends LauncherItem = LauncherItem> = {
+    /** Every app, in the order of the list. */
+    items: readonly T[];
+    /** Icons in a row, default 4. */
+    columns?: number;
+    /** dp, for the height of a row. Draw the same size in `renderItem`. */
+    iconSize?: number;
+    /** One app: its icon and name. Keep the function the same between renders (useCallback). */
+    renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers: ItemHandlers<T>;
+    /** What the letters along the right edge go by; default the first letter. Null: no letters. */
+    letterOf?: ((item: T) => string) | null;
+    /** Keys that stand ready above the keyboard before typing, after the most used ones. */
+    suggested?: readonly string[];
+    /** What "Yours" leaves in the list; default the apps made with Hatch. */
+    yours?: (item: T) => boolean;
+    /** Words this home gives a meaning of its own: what the button and its row say. Null: Hatch decides. */
+    wish?: (text: string) => AppSheetWish | null;
+    /** A swipe down on home. */
+    onSwipeDown?: () => void;
+  };
+  /** Puts home's apps on Hatch's sheet (swipe up, or type). Home says what is on it; Hatch owns the sheet, the field and Enter. */
+  export function AppSheet<T extends LauncherItem>(props: AppSheetProps<T>): null;
+  /** Open the app list, close it, ask whether it is up. */
+  export const appSheet: { open(): void; close(): void; isOpen(): boolean };
   /** The row under home search results: "Ask: <query>" for questions and automations, else "Make: <query>". */
   export type SearchSuggestion = { kind: 'ask' | 'make'; label: string };
   export function searchSuggestion(query: string): SearchSuggestion;

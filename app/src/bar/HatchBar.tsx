@@ -33,7 +33,7 @@
 import React from 'react';
 import { AppState, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolateColor, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
@@ -77,6 +77,12 @@ import { FieldTrail, useDictation } from './Dictate';
 import { AFTER_LOGIN_MS, keepWords, prefillFrom, retryKind, type Kept } from './keptWords';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
+import { barGlass, barTouched, useGlassOn } from '../glass/barGlass';
+import { foundFor, openFound, useHomeApps } from '../sheet/apps';
+import { FieldDrag, FieldInput, FieldRow, FIELD_TEXT, Mic, Verb, Yours } from '../sheet/Field';
+import { useSheetInk } from '../sheet/ink';
+import { FIELD, SLOP, fieldHeight } from '../sheet/motion';
+import { go, onSheet as onSheetMoved, setSaid, sheetHeight, sheetMotion, useSaid, useSheetHeight } from '../sheet/state';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchUpdate from '../../../modules/hatch-engine/update';
@@ -215,7 +221,15 @@ export default function HatchBar({
   const ui = useHatchUi();
   const visible = useBarVisible(appId, onHomeOptions !== undefined);
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  // On home the bar is the field of the sheet every app stands on (SPEC 3.5), unless this home has a list of its own.
+  const onWall = appId === null && !!onHomeOptions;
+  const homeApps = useHomeApps();
+  const onSheet = onWall && homeApps !== null;
+  const stands = useSheetHeight();
+  const fieldOpen = onSheet && stands !== 'rest';
+  const { yours } = useSaid();
+  const paper = useSheetInk();
   const [sheet, setSheet] = React.useState<{ mode: SheetMode; target?: string; targetName?: string; since?: number; follow?: number } | null>(null);
   const [resting, setResting] = React.useState(false);
   // The app (home's drawer search) asked the idle pill to step aside (kit useHatchBarAside).
@@ -429,9 +443,10 @@ export default function HatchBar({
       Keyboard.dismiss();
       setTyping(false);
       setResting(false);
+      if (onSheet) go('rest');
       setSheet({ mode: mode ?? (appId === null && !target ? 'recent' : 'chat'), target, targetName, since });
     },
-    [appId]
+    [appId, onSheet]
   );
 
   // Chat or dispatch (the agent decides by what it does): a turn asked from this bar that ends
@@ -582,7 +597,7 @@ export default function HatchBar({
   else if (note) view = { kind: 'note', ...note };
   else if (turn?.phase === 'working' && st.down && engine.unsent(turn.requestId))
     view = { kind: 'needs', text: onOpenSetup ? S.needsNoEngine : S.needsEngineDown, onPress: onOpenSetup ?? (() => engine.restartEngine()) };
-  else if (turn?.phase === 'working') view = { kind: 'working', status: turn.status || S.statusStart, requestId: turn.requestId, turn };
+  else if (turn?.phase === 'working') view = { kind: 'working', status: engine.gettingReady(turn.requestId) ? S.barGettingReady : turn.status || S.statusStart, requestId: turn.requestId, turn };
   else if (turn?.phase === 'done' && turn.stopped) view = { kind: 'flash', text: S.stoppedKept };
   else if (turn?.phase === 'done') {
     const show = finish?.id === turn.requestId && finish.stage === 'show';
@@ -600,12 +615,16 @@ export default function HatchBar({
   } else if (turn?.phase === 'error') view = { kind: 'error', text: turn.error || S.errorShort, turn, retry: turn.from === appId ? retryKind(turn) : null };
   else if (flash) view = { kind: 'flash', text: flash };
   else if (typing) view = { kind: 'typing' };
+  // The sheet finds and opens apps whatever Claude is doing: there, signing in waits for the first wish (`signFirst`).
+  else if (onSheet) view = { kind: 'idle' };
   else if (st.loggedIn === false) view = { kind: 'needs', text: st.login.stage === 'url' || st.login.stage === 'starting' ? S.signingIn : S.needsSignIn, onPress: () => signIn(null) };
   else if (st.down)
     view = onOpenSetup
       ? { kind: 'needs', text: S.needsNoEngine, onPress: onOpenSetup }
       : { kind: 'needs', text: S.needsEngineDown, onPress: () => engine.restartEngine() };
   else view = { kind: 'idle' };
+  // While the sheet is up its lower edge is the field. What Hatch was saying is there again when it goes down.
+  if (fieldOpen && (view.kind === 'working' || view.kind === 'done' || view.kind === 'flash')) view = { kind: typing ? 'typing' : 'idle' };
   // What the bar shows now, for gesture callbacks that outlive this render.
   const viewKind = React.useRef(view.kind);
   viewKind.current = view.kind;
@@ -648,6 +667,9 @@ export default function HatchBar({
     for (const id of away.appIds) engine.dismissStatus(id);
   };
 
+  /** Not signed in: a wish stays in the field, and goes by itself after signing in. */
+  const signFirst = onSheet && st.loggedIn === false;
+  const afterSignIn = React.useRef<{ text: string; t: number } | null>(null);
   function signIn(tn: engine.Turn | null) {
     if (tn) {
       // The request goes by itself once sign-in finishes.
@@ -657,8 +679,13 @@ export default function HatchBar({
     engine.startLogin();
   }
   React.useEffect(() => {
+    if (st.loggedIn !== true) return;
+    const wish = afterSignIn.current;
+    afterSignIn.current = null;
+    // Still the words in the field: not sent when they were changed or taken back in the meantime.
+    if (wish && wish.text === textRef.current.trim() && Date.now() - wish.t < AFTER_LOGIN_MS) return submit(wish.text);
     const tn = afterLogin.current;
-    if (st.loggedIn !== true || !tn) return;
+    if (!tn) return;
     afterLogin.current = null;
     if (Date.now() - tn.t > AFTER_LOGIN_MS) return;
     kept.current = null;
@@ -830,21 +857,30 @@ export default function HatchBar({
   // Listening and review grow with the words, up to voiceLook.layout.maxLines (then they scroll).
   const voiceH = view.kind === 'listening' || view.kind === 'review' ? voicePillHeight(voiceWordsH, VL.layout, B.expandedHeight) : 0;
   // Size, place, words and fill of the idle pill come from home/ui.json (SPEC 3.4).
-  const idleBase = Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
-  const idleWidth = lineOn ? Math.max(idleBase, width - 2 * B.sideMargin) : idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
-  const idleH = Math.round(B.idleHeight * ui.bar.size);
-  const fullWidth = width - 2 * B.sideMargin;
+  // On home the pill may be glass (glass/GlassStage.tsx draws it): then it is as wide as a field.
+  const glassOn = useGlassOn() && onWall;
+  /** The bar as a field: on glass, and on any sheet. Its width stays; the ends of what is in it move (sheet/Field.tsx). */
+  const asField = glassOn || onSheet;
+  const oneLine = fieldHeight(ui.bar.size, fontScale);
+  const [lines, setLines] = React.useState(1);
+  const idleBase = asField ? Math.min(1, ui.bar.size) * (width - 2 * FIELD.margin) : Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
+  const idleWidth = lineOn && !asField ? Math.max(idleBase, width - 2 * B.sideMargin) : idleBase + (undoFor && !asField && view.kind === 'idle' ? B.undoExtraWidth : 0);
+  const idleH = asField ? (fieldOpen ? fieldHeight(ui.bar.size, fontScale, lines) : oneLine) : Math.round(B.idleHeight * ui.bar.size);
+  const fullWidth = onSheet ? idleBase : width - 2 * B.sideMargin;
+  const fullHeight = onSheet ? idleH : B.expandedHeight;
   const pillW = useSharedValue<number>(idleWidth);
   const pillH = useSharedValue<number>(idleH);
   const radius = useSharedValue<number>(idleH / 2);
   React.useEffect(() => {
     pillW.value = withSpring(expanded ? fullWidth : idleWidth, M.spring.settle);
-    pillH.value = withSpring(voiceH || (twoLine ? B.twoLine.height : expanded ? B.expandedHeight : idleH), M.spring.settle);
-    radius.value = withSpring(voiceH ? B.twoLine.radius : twoLine ? B.twoLine.radius : (expanded ? B.expandedHeight : idleH) / 2, M.spring.settle);
-  }, [expanded, fullWidth, idleWidth, idleH, twoLine, voiceH, pillW, pillH, radius]);
+    pillH.value = withSpring(voiceH || (twoLine ? B.twoLine.height : expanded ? fullHeight : idleH), M.spring.settle);
+    radius.value = withSpring(voiceH ? B.twoLine.radius : twoLine ? B.twoLine.radius : (onSheet ? oneLine : expanded ? B.expandedHeight : idleH) / 2, M.spring.settle);
+  }, [expanded, fullWidth, fullHeight, oneLine, onSheet, idleWidth, idleH, twoLine, voiceH, pillW, pillH, radius]);
   const pill = useAnimatedStyle(() => ({ width: pillW.value, height: pillH.value, borderRadius: radius.value }));
 
-  const pillEdge = useAnimatedStyle(() => ({ borderRadius: radius.value }));
+  // The solid field's own edge goes as the sheet's comes.
+  const rising = onWall ? sheetMotion() : null;
+  const pillEdge = useAnimatedStyle(() => ({ borderRadius: radius.value, opacity: 0.3 * (1 - Math.min(1, (rising?.open.value ?? 0) / 0.12)) }));
 
   // Fill colour: amber for Needs you, red only for Error, a darker grey while "Let go to cancel".
   // Listening is tinted (voiceLook.colors) so it can never be mistaken for Working.
@@ -864,16 +900,18 @@ export default function HatchBar({
   // On home the idle pill sits on the wallpaper, not on a screen: smoked glass with the wallpaper's
   // ink, so its words read on any picture in either theme.
   const wallInk = useWallpaperInk();
-  const onWall = appId === null && !!onHomeOptions;
-  const idleFill = onWall ? (wallInk.dark ? '#FFFFFF' : '#0B0B0D') : fill;
-  const idleInk = onWall ? wallInk.color : t.colors.onSurface;
+  const idleFill = onSheet ? t.colors.surfaceContainer : onWall ? (wallInk.dark ? '#FFFFFF' : '#0B0B0D') : fill;
+  const idleInk = onWall && !asField ? wallInk.color : onSheet ? paper.ink : t.colors.onSurface;
   // The pill's colour follows its state on `effects` (ahead of its words), from whatever colour it has at that moment.
   // At rest only the fill is see-through (home/ui.json idleOpacity); label and mark stay opaque.
-  const tone = view.kind === 'idle' ? withAlpha(idleFill, ui.bar.idleOpacity) : fill;
+  // Glass shows through while idle and typing; a state with a colour of its own covers it.
+  const plain = ['idle', 'typing', 'working', 'done', 'flash', 'choosing'].includes(view.kind) || (view.kind === 'note' && !view.needs);
+  const clear = plain && (glassOn || fieldOpen);
+  const tone = clear ? withAlpha(onSheet ? idleFill : fill, 0) : onSheet && plain ? idleFill : view.kind === 'idle' ? withAlpha(idleFill, ui.bar.idleOpacity) : fill;
   // The words of a new state fade in while the pill takes its shape. Listening and review are one, and so are
   // working and done: their line rolls (StatusRoll). Only opacity moves, on a view that stays mounted: taking
   // views out and putting them back under the gesture detector made Android lose the bar's native view.
-  const words = view.kind === 'review' ? 'listening' : view.kind === 'done' ? 'working' : view.kind === 'idle' && lineOn && away ? `line ${away.key}` : view.kind;
+  const words = view.kind === 'review' ? 'listening' : view.kind === 'done' ? 'working' : view.kind === 'idle' && lineOn && away ? `line ${away.key}` : onSheet && view.kind === 'idle' ? 'typing' : view.kind;
   const wordsIn = useSharedValue(1);
   const wordsWere = React.useRef(words);
   React.useLayoutEffect(() => {
@@ -900,18 +938,31 @@ export default function HatchBar({
       ? t.colors.onErrorContainer
       : view.kind === 'listening' && talk !== 'cancel'
         ? colors[VL.colors.listeningInk]
-        : t.colors.onSurface;
+        : onSheet && plain
+          ? paper.ink
+          : t.colors.onSurface;
 
   const submit = (said: string = text) => {
     const q = said.trim();
     if (!q) return;
     const target = typing === 'point' ? point.pointed() : null;
+    // The sheet lit an app: Enter opens it (sheet/find.ts). Anything else goes on as words.
+    const opened = onSheet && !target && openFound(q);
+    if (signFirst && !opened) {
+      setText(q);
+      Keyboard.dismiss();
+      setTyping(false);
+      afterSignIn.current = { text: q, t: Date.now() };
+      return engine.startLogin();
+    }
     setText('');
     setTyping(false);
     emit('bar:query', '');
     Keyboard.dismiss();
     point.end(false);
+    if (opened) return;
     if (target || android) return send(q, target);
+    if (onSheet) return void (interceptSubmit(q, appId) || send(q));
     // "open gym" opens it at once (runtime/openIntent.ts); then home search: an exact app match launches (A4, barSearch.ts).
     openNamed(q).then((opened) => opened || interceptSubmit(q, appId) || send(q));
   };
@@ -936,9 +987,47 @@ export default function HatchBar({
     setPrefilled(false);
   }, [typing]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // --- The sheet and the field are one thing: what moves one tells the other. ---
+  const searched = dict.value;
+  React.useEffect(() => {
+    if (!onSheet) return;
+    if (typing && sheetHeight() === 'rest') go('half');
+    if (!typing && sheetHeight() === 'half') go('rest');
+  }, [onSheet, typing]);
+  React.useEffect(
+    () =>
+      onSheet
+        ? onSheetMoved((now, was) => {
+            // Pulled up from the keyboard, or down: the keyboard goes. It only ever comes for a tap on the field.
+            if (now === 'rest' || (now === 'full' && was === 'half')) {
+              Keyboard.dismiss();
+              setTyping(false);
+            }
+          })
+        : undefined,
+    [onSheet]
+  );
+  React.useEffect(() => {
+    if (!onSheet) return;
+    if (stands !== 'rest') return setSaid({ text: searched });
+    // Down: a search is over, a wish that was not sent stays in the field.
+    const id = setTimeout(() => {
+      setSaid({ text: '' });
+      if (foundFor(homeApps, textRef.current).apps.length) setText('');
+    }, 300);
+    return () => clearTimeout(id);
+  }, [onSheet, stands, searched, homeApps]);
+  React.useEffect(() => {
+    if (!searched) setLines(1);
+  }, [searched]);
+  const enter = React.useRef(dict.send);
+  enter.current = dict.send;
+  React.useEffect(() => on('bar:enter', () => onSheet && enter.current()), [onSheet]);
+  const found = onSheet ? foundFor(homeApps, searched) : null;
+
   const keyboardUp = kb > 0;
   const showPill = !(hidden && view.kind === 'idle' && !undoFor);
-  const bottom = keyboardUp ? Math.max(0, kb - resizedBy) + B.bottomGap : insets.bottom + B.bottomGap;
+  const bottom = keyboardUp ? Math.max(0, kb - resizedBy) + (onSheet ? FIELD.keys : B.bottomGap) : insets.bottom + (asField ? FIELD.gap : B.bottomGap);
   // It moves there with the keyboard. From the window's full height, so a window that resizes does not add to it.
   const ride = useKeyboardRide(bottom + resizedBy);
   const rideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: resizedBy - ride.value }] }), [resizedBy]);
@@ -948,11 +1037,36 @@ export default function HatchBar({
   const pillMid = useSharedValue(0);
   const threadX = useSharedValue(width / 2);
   React.useEffect(() => {
-    const barH = expanded ? B.expandedHeight : idleH;
+    const barH = expanded ? fullHeight : idleH;
     pillTop.value = height - bottom - barH;
     pillMid.value = height - bottom - barH / 2;
     threadX.value = expanded ? width / 2 : idleCenterX(ui.bar.align, width, idleWidth, B.sideMargin);
-  }, [height, width, bottom, expanded, idleH, idleWidth, ui.bar.align, pillTop, pillMid, threadX]);
+  }, [height, width, bottom, expanded, fullHeight, idleH, idleWidth, ui.bar.align, pillTop, pillMid, threadX]);
+
+  // Home's sheet follows the pill, the finger and the keyboard on the UI thread (glass/barGlass.ts).
+  const g = asField ? barGlass() : null;
+  const glassAlign = ui.bar.align;
+  useAnimatedReaction(
+    () => {
+      if (!asField) return null;
+      const w = pillW.value;
+      const h0 = pillH.value;
+      const x = idleCenterX(glassAlign, width, w, B.sideMargin);
+      const y = height - ride.value - h0 / 2;
+      return { pill: [x, y, w, h0, radius.value], finger: [x - w / 2 + ctl.chargeX.value, y - h0 / 2 + ctl.chargeY.value, ctl.chargeA.value > 0.5 ? 1 : 0], aside: asideV.value };
+    },
+    (now) => {
+      if (!now || !g) return;
+      g.pill.value = now.pill;
+      g.finger.value = now.finger;
+      g.aside.value = now.aside;
+    },
+    [asField, glassAlign, width, height]
+  );
+  const busy = view.kind === 'working';
+  React.useEffect(() => {
+    if (g) g.busy.value = busy ? 1 : 0;
+  }, [g, busy]);
 
   // --- Hold to talk, point at, swipe up (INTERACTION 4.4, 4.10) ---
   const gMode = useSharedValue(G_NONE);
@@ -976,6 +1090,7 @@ export default function HatchBar({
   /** The press began on the Working bar: a tap there watches it live, a hold still talks. */
   const pressOnWorking = React.useRef(false);
   const jsBegin = () => {
+    if (asField) barTouched();
     pressOnWorking.current = viewKind.current === 'working';
     // The resting line acts as the bar: the morph back to the pill is part of this press.
     setResting(false);
@@ -1149,14 +1264,17 @@ export default function HatchBar({
   // Stepped aside, the faded pill takes no touches (they reach the app under it).
   const panOn = (view.kind === 'idle' && !asideNow) || view.kind === 'working' || talk !== null;
   const stopShown = view.kind === 'working' && !(view.turn.kind === 'undo' || view.turn.kind === 'goBack' || view.turn.kind === 'action');
+  const listUp = stands === 'full' && !searched;
+  const endWidth = 56 + (listUp ? 68 : 0) + (fieldOpen && searched ? 40 : 0);
   const pan = usePanGesture({
     minDistance: 0,
     enabled: panOn,
     // The Undo chip at the pill's right end keeps its own press.
     // The Stop button on the Working bar keeps its own press too.
     // So does the working-away line's Open (or Try again).
+    // On the sheet the microphone and "Yours" do too.
     hitSlop:
-      (undoFor || (lineOn && away?.actionLabel)) && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : stopShown ? { right: -(tokens.touch.min + 8) } : undefined,
+      onSheet && view.kind === 'idle' && !undoFor && !lineOn ? { right: -endWidth } : (undoFor || (lineOn && away?.actionLabel)) && view.kind === 'idle' ? { right: -(B.undoChip.w + 8) } : stopShown ? { right: -(tokens.touch.min + 8) } : undefined,
     onBegin: (e) => {
       'worklet';
       if (holdOn.value) {
@@ -1177,7 +1295,11 @@ export default function HatchBar({
       'worklet';
       const m = gMode.value;
       if (m === G_PENDING) {
-        if (e.translationY < -30) {
+        if (onSheet && Math.abs(e.translationY) > SLOP && Math.abs(e.translationY) > Math.abs(e.translationX)) {
+          // Up or down: the sheet has it (FieldDrag).
+          gMode.value = G_SWIPE;
+          chargeFade();
+        } else if (e.translationY < -30) {
           gMode.value = G_SWIPE;
           chargeFade();
           scheduleOnRN(jsSwipe);
@@ -1254,8 +1376,96 @@ export default function HatchBar({
       </View>
     ) : null;
 
+  const undoChip = () =>
+    undoFor ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={S.undoA11y(Math.max(1, Math.round((undoFor.until - Date.now()) / 1000)))}
+            onPress={() => {
+              h.undo();
+              engine.undo(undoFor.turn, undoFor.turn.kind === 'action' ? S.actionUndone : undoFor.turn.name ? S.undone(undoFor.turn.name) : undefined);
+              setUndoFor(null);
+            }}
+            style={[styles.undo, onSheet ? { height: 40, borderRadius: 20, marginRight: 8, backgroundColor: paper.quiet } : { backgroundColor: t.colors.secondaryContainer }]}
+          >
+            <Icon name="undo" size={18} color="onSurface" />
+            <Text variant="label" style={{ color: onSheet ? paper.ink : t.colors.onSecondaryContainer }}>
+              {S.undo}
+            </Text>
+            <Animated.View style={[styles.drain, { backgroundColor: onSheet ? paper.ink : t.colors.onSecondaryContainer }, drainStyle]} />
+          </Pressable>
+    ) : null;
   let content: React.ReactNode;
-  if (view.kind === 'idle') {
+  const conversation = () => openSheet('recent');
+  const drained = undoFor && !fieldOpen;
+  if (onSheet && (view.kind === 'typing' || (view.kind === 'idle' && !(lineOn && !fieldOpen)))) {
+    // The field, at every height of the sheet. At rest it is the bar; the wave mark opens what was asked.
+    const words = fieldOpen || !found?.apps.length ? searched : '';
+    content = (
+      <FieldRow
+        one={oneLine}
+        onMark={fieldOpen ? conversation : undefined}
+        end={
+          drained ? undoChip() : (
+            <>
+              {fieldOpen ? <Yours on={yours} shown={listUp} onPress={() => setSaid({ yours: !yours })} /> : null}
+              {fieldOpen && searched && found?.verb && !dict.listening ? <Verb word={signFirst && found.verb !== S.verbOpen ? (st.login.stage === 'starting' || st.login.stage === 'url' ? S.verbSigningIn : S.verbSignIn) : found.verb} onPress={dict.send} /> : typing ? dict.mic : <Mic onPress={() => void beginListening(false)} />}
+            </>
+          )
+        }
+      >
+        {view.kind === 'typing' ? (
+          <FieldInput
+            input={input}
+            d={dict}
+            rest={lines === 1 && !dict.listening ? found?.rest ?? '' : ''}
+            placeholder={dict.listening ? S.voiceFieldListening : fieldNote ?? S.barPlaceholderHome}
+            selected={prefilled}
+            onLines={setLines}
+            onBlur={() => emit('bar:query', '')}
+          />
+        ) : (
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={S.barA11y}
+            onAccessibilityTap={openTypingKept}
+            accessibilityActions={[{ name: 'apps', label: S.sheetApps }, { name: 'talk', label: S.sheetTalk }]}
+            onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'apps' ? go(fieldOpen ? 'rest' : 'full') : e.nativeEvent.actionName === 'talk' ? conversation() : undefined)}
+            style={[styles.row, { gap: t.space.sm }]}
+          >
+            <Text numberOfLines={fieldOpen ? lines : 1} style={[FIELD_TEXT, { color: words ? paper.ink : withAlpha(paper.ink, 0.8), flexShrink: 1 }]}>
+              {words || (fieldOpen ? S.barPlaceholderHome : ui.bar.idleLabel)}
+            </Text>
+            {fieldOpen ? null : limitTurn && limitIdle ? (
+              <View style={[styles.dot, { backgroundColor: t.colors.attention }]} />
+            ) : away && aw.show === 'dot' && !undoFor ? (
+              <AwayDot tone={away.tone} visible={visible} accessibilityLabel={away.text} />
+            ) : null}
+          </View>
+        )}
+        {dict.drain}
+      </FieldRow>
+    );
+  } else if (onSheet && (view.kind === 'working' || view.kind === 'done' || view.kind === 'flash')) {
+    // What Hatch says stands in the field's own place, with one thing you can do about it.
+    content = (
+      <FieldRow
+        one={oneLine}
+        end={
+          view.kind === 'working' && stopShown ? (
+            <IconButton icon="stop" onPress={() => engine.cancel(view.kind === 'working' ? view.requestId : '')} accessibilityLabel={S.stop} />
+          ) : view.kind === 'done' && view.allow ? (
+            <Verb word={S.barAllow} onPress={() => view.kind === 'done' && view.allow && allowNow(rulesNative, view.allow)} />
+          ) : null
+        }
+      >
+        <View accessible accessibilityLiveRegion="polite" accessibilityRole={view.kind === 'working' ? 'button' : 'text'} onAccessibilityTap={view.kind === 'working' ? conversation : undefined} style={{ alignSelf: 'stretch', flex: 1, justifyContent: 'center' }}>
+          <StatusRoll line={twoLine ? line : clip(line)} color={paper.ink} align="left" lines={twoLine ? 2 : 1} />
+        </View>
+      </FieldRow>
+    );
+  } else if (view.kind === 'idle') {
     content = lineOn && away ? (
       // Working away, inside the pill: mark, lead dot, the line, and Open at the right end (like Undo).
       // It fades in with `wordsStyle`, as every other state's words do, in the same view.
@@ -1301,24 +1511,7 @@ export default function HatchBar({
             <AwayDot tone={away.tone} visible={visible} accessibilityLabel={away.text} />
           ) : null}
         </View>
-        {undoFor ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={S.undoA11y(Math.max(1, Math.round((undoFor.until - Date.now()) / 1000)))}
-            onPress={() => {
-              h.undo();
-              engine.undo(undoFor.turn, undoFor.turn.kind === 'action' ? S.actionUndone : undoFor.turn.name ? S.undone(undoFor.turn.name) : undefined);
-              setUndoFor(null);
-            }}
-            style={[styles.undo, { backgroundColor: t.colors.secondaryContainer }]}
-          >
-            <Icon name="undo" size={18} color="onSurface" />
-            <Text variant="label" style={{ color: t.colors.onSecondaryContainer }}>
-              {S.undo}
-            </Text>
-            <Animated.View style={[styles.drain, { backgroundColor: t.colors.onSecondaryContainer }, drainStyle]} />
-          </Pressable>
-        ) : null}
+        {undoChip()}
       </View>
     );
   } else if (view.kind === 'typing') {
@@ -1334,7 +1527,7 @@ export default function HatchBar({
             if (typing === 'point' && !text.trim()) point.end(false);
           }}
           placeholder={dict.listening ? S.voiceFieldListening : fieldNote ?? (typing === 'point' ? S.placeholderPointAt : appId === null ? S.barPlaceholderHome : S.barPlaceholderApp)}
-          placeholderTextColor={t.colors.onSurfaceVariant}
+          placeholderTextColor={clear ? withAlpha(t.colors.onSurface, 0.9) : t.colors.onSurfaceVariant}
           style={[t.type.body as object, { flex: 1, color: t.colors.onSurface }]}
           returnKeyType="send"
           onSubmitEditing={dict.send}
@@ -1460,6 +1653,15 @@ export default function HatchBar({
     );
   }
 
+  /** Home's field can be pulled: up is every app, down is home again. */
+  const grip = (bar: React.ReactElement) =>
+    onWall ? (
+      <FieldDrag on={onSheet && !asideNow && talk === null} held={holdOn} beside={pan} onDown={awayCanGo ? dismissAway : undefined}>
+        <View collapsable={false}>{bar}</View>
+      </FieldDrag>
+    ) : (
+      bar
+    );
   return (
     <View
       pointerEvents="box-none"
@@ -1494,10 +1696,10 @@ export default function HatchBar({
         </Animated.View>
       ) : null}
       {birth ? <Birth key={birth} appId={birth} from={{ x: width / 2, y: height - bottom - tokens.wave.barCyFromBottom }} onDone={() => setBirth(null)} /> : null}
-      {heard ? <Heard key={heard} text={heard} bottom={bottom + (expanded ? B.expandedHeight : idleH) + B.heard.gap} onDone={() => setHeard(null)} /> : null}
+      {heard ? <Heard key={heard} text={heard} bottom={bottom + (expanded ? fullHeight : idleH) + B.heard.gap} onDone={() => setHeard(null)} /> : null}
       {/* The dock and the root of each state's content are always real Android views (collapsable): a View that is one
           in some states only makes Android move its children to another parent in the middle of an animation. */}
-      <Animated.View collapsable={false} pointerEvents="box-none" style={[styles.dock, { bottom: 0, alignItems: ALIGN[ui.bar.align], paddingHorizontal: B.sideMargin }, rideStyle]} {...(view.kind === 'idle' || view.kind === 'listening' ? {} : swipe.panHandlers)}>
+      <Animated.View collapsable={false} pointerEvents="box-none" style={[styles.dock, { bottom: 0, alignItems: ALIGN[ui.bar.align], paddingHorizontal: B.sideMargin }, rideStyle]} {...(onSheet || view.kind === 'idle' || view.kind === 'listening' ? {} : swipe.panHandlers)}>
         {view.kind === 'choosing' && view.question.length > B.statusMaxChars ? (
           // What a change to an Android app adds can be longer than the pill: all of it, before the answer.
           <ScrollView style={{ flexGrow: 0, maxHeight: height * 0.4, marginBottom: B.chipsGap, borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }} contentContainerStyle={{ padding: t.space.md }}>
@@ -1517,6 +1719,7 @@ export default function HatchBar({
           </Animated.View>
         ) : null}
         {/* One detector for the idle pill, the resting line and the whole hold: it never unmounts mid-hold. */}
+        {grip(
         <GestureDetector gesture={pan}>
           <View collapsable={false} pointerEvents={asideNow ? 'none' : 'auto'} style={[styles.touch, resting ? restingZone : null]}>
             {showPill ? (
@@ -1527,13 +1730,13 @@ export default function HatchBar({
                   pillRest,
                   pillTone,
                   {
-                    elevation: view.kind === 'idle' ? 0 : 2,
+                    elevation: view.kind === 'idle' || clear || onSheet ? 0 : 2,
                   },
                 ]}
               >
                 {/* A hairline keeps the pill's shape on a wallpaper as dark as its glass. */}
-                {view.kind === 'idle' && onWall ? <Animated.View style={[StyleSheet.absoluteFill, { borderWidth: StyleSheet.hairlineWidth, borderColor: idleInk, opacity: 0.3 }, pillEdge]} /> : null}
-                {expanded || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
+                {(view.kind === 'idle' || onSheet) && onWall && !glassOn ? <Animated.View style={[StyleSheet.absoluteFill, { borderWidth: StyleSheet.hairlineWidth, borderColor: idleInk }, pillEdge]} /> : null}
+                {(expanded && !(clear && glassOn)) || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
                 <Animated.View collapsable={false} style={[styles.inner, wordsStyle]}>
                   {content}
                 </Animated.View>
@@ -1543,6 +1746,7 @@ export default function HatchBar({
             ) : null}
           </View>
         </GestureDetector>
+        )}
       </Animated.View>
       {sheet ? (
         <Sheet

@@ -24,3 +24,6 @@ export const Platform = { OS: 'android', Version: 36, select: (o) => ('android' 
 // Android's balanced line breaks, as the browser's.
 import { Text as RNText } from '../shims/rn.js';
 export const Text = React.forwardRef(({ textBreakStrategy, style, ...p }, ref) => React.createElement(RNText, { ...p, ref, style: textBreakStrategy === 'balanced' ? [style, { textWrap: 'balance' }] : style }));
+// A field of several lines starts as one, as Android's does (a browser's starts as two).
+import { TextInput as RNInput } from '../shims/rn.js';
+export const TextInput = React.forwardRef((p, ref) => React.createElement(RNInput, { ...p, ref, ...(p.multiline && !p.numberOfLines ? { rows: 1 } : null) }));
