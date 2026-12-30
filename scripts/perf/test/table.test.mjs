@@ -95,3 +95,21 @@ test('an APK is counted by part', () => {
   expect(p['native libraries'].packed).toBeLessThan(5000);
   expect(p['classes (dex)'].raw).toBe(300);
 });
+
+test('the glass is measured state by state, and the screen rate is put back', () => {
+  const log = path.join(dir, 'glass-log');
+  const run = (args, env = {}) => {
+    fs.writeFileSync(log, '');
+    return spawnSync('bun', [path.join(here, '../glass.mjs'), '--serial', 'X', '--times', '2', ...args], { encoding: 'utf8', env: { ...process.env, ADB: adb, FAKE_ADB_LOG: log, PERF_TEST_SPEED: '1000', ...env } });
+  };
+  const r = run(['--look', 'frost', '--hz', '60']);
+  expect(r.stderr).toBe('');
+  expect(r.stdout).toMatch(/frost, screen at 120 Hz \(asked 60\)/);
+  expect(r.stdout).toMatch(/\| opening \| \d+ \| 5 \|.*\| 2 \|/); // 20 ms of GPU for ten frames
+  expect(r.stdout).toMatch(/something keeps drawing/);
+  expect(fs.readFileSync(log, 'utf8').trim().split('\n').filter((l) => l.startsWith('settings put')).at(-1)).toBe('settings put system min_refresh_rate 120.0');
+  const other = run(['--look', 'frost'], { FAKE_ADB_FRONT: 'com.secret.bank/.Main' });
+  expect(other.status).toBe(1);
+  expect(fs.readFileSync(log, 'utf8')).not.toMatch(/^input (tap|swipe|motionevent)/m);
+  expect(run(['--look', 'a;ls']).status).toBe(2);
+});

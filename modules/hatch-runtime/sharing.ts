@@ -41,7 +41,7 @@ declare class HatchGrantsNative extends NativeModule {
   revoke(appId: string, capability: string | null): void;
   /** Shows what the app may use, to take things back. */
   manage(appId: string): Promise<boolean>;
-  /** Asks "... so it's locked. Unlock it?"; resolves true if unlocked. */
+  /** "Change it" on an app from someone else: Android asks; true when it is the person's own (Unlock.kt). */
   unlock(appId: string): Promise<boolean>;
 }
 

@@ -8,8 +8,8 @@ import { tokens } from './tokens';
  * content never jumps when the pill rests. `"bar": "hidden"`: the navigation
  * inset only.
  */
-export function hatchBarInset(navInset: number, hidden: boolean): number {
-  return navInset + (hidden ? 0 : tokens.bar.reserve);
+export function hatchBarInset(navInset: number, hidden: boolean, room: number = tokens.bar.reserve): number {
+  return navInset + (hidden ? 0 : room);
 }
 
 /**

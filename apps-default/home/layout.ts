@@ -51,7 +51,7 @@ export type Layout = {
 export const DEFAULT_GRID: Layout['grid'] = {
   columns: 4,
   rows: 5,
-  iconSize: 56,
+  iconSize: 60,
   labels: true,
   shape: 'system',
   themedIcons: false,

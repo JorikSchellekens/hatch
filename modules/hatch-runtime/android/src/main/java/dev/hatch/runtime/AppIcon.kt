@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -45,8 +46,11 @@ import kotlin.math.sqrt
  * Tone is CIELAB L*, the same lightness axis as HCT tone; chroma is capped at
  * 48 like the kit's toneOf.
  *
- * House tile (DESIGN 8, 2026-12-10): with home/ui.json `icons.style` "tile"
- * (the default) the background is a diagonal two-tone gradient from the app
+ * With home/ui.json `icons.style` "lens" (the default) an app is a round lens of its colour
+ * (LensIcon.kt), with its mark in white. A full icon (below) too: hatchd found its sign and
+ * its strongest colour (hatchd/src/iconlens.mjs). One without a sign stays a picture, cut round.
+ *
+ * House tile (DESIGN 8, 2026-12-10): with `icons.style` "tile" the background is a diagonal two-tone gradient from the app
  * colour (lighter and turned towards yellow at the top left, deeper at the
  * bottom right), a soft radial light at the top and a shade at the bottom; the
  * mark is white fading to a pale tint with a blurred shadow in a deep shade of
@@ -68,12 +72,15 @@ import kotlin.math.sqrt
  */
 object AppIcon {
   data class GlyphPath(val path: Path, val opacity: Float)
-  data class Style(val tile: Boolean, val gradient: Float, val depth: Float, val glyphs: Boolean) {
-    val key get() = "$tile|$gradient|$depth|$glyphs"
+  data class Style(val look: String, val gradient: Float, val depth: Float, val glyphs: Boolean) {
+    val key get() = "$look|$gradient|$depth|$glyphs"
   }
-  /** The app's own icon from .hatch/glyph.json: exactly one of paths, mask (with bounds) or art. */
-  data class Own(val src: String, val paths: List<GlyphPath>? = null, val mask: File? = null, val bounds: RectF? = null, val art: File? = null) {
-    val kind get() = if (art != null) "full" else if (mask != null) "mask" else "paths"
+  /**
+   * The app's own icon from .hatch/glyph.json: paths, a mask with its bounds, or art. Art that
+   * can be a lens has the mask of its sign as well, and `hue`, its strongest colour.
+   */
+  data class Own(val src: String, val paths: List<GlyphPath>? = null, val mask: File? = null, val bounds: RectF? = null, val art: File? = null, val hue: String? = null) {
+    val kind get() = if (art != null) (if (mask != null) "sign-$hue" else "full") else if (mask != null) "mask" else "paths"
   }
   data class Spec(val name: String, val icon: String?, val color: String?, val own: Own? = null, val style: Style = DEFAULT_STYLE) {
     val glyph get() = own?.paths
@@ -83,9 +90,9 @@ object AppIcon {
   }
 
   /** Bump when the tile's picture changes, so cached PNGs are drawn again. */
-  const val RECIPE = 2
+  const val RECIPE = 4
 
-  val DEFAULT_STYLE = Style(tile = true, gradient = 0.6f, depth = 0.5f, glyphs = true)
+  val DEFAULT_STYLE = Style(look = "lens", gradient = 0.6f, depth = 0.5f, glyphs = true)
   private var styleCache: Pair<Long, Style>? = null
 
   /** home/ui.json `icons` (SPEC 3.4), clamped; re-read when the file changes. */
@@ -98,7 +105,7 @@ object AppIcon {
       val o = JSONObject(f.readText()).optJSONObject("icons") ?: JSONObject()
       fun c(k: String, d: Float) = if (o.has(k)) o.optDouble(k, d.toDouble()).toFloat().let { if (it.isNaN()) d else it.coerceIn(0f, 1f) } else d
       Style(
-        tile = o.optString("style", "tile") != "flat",
+        look = o.optString("style").takeIf { it == "tile" || it == "flat" } ?: DEFAULT_STYLE.look,
         gradient = c("gradient", DEFAULT_STYLE.gradient),
         depth = c("depth", DEFAULT_STYLE.depth),
         glyphs = if (o.has("glyphs")) o.optBoolean("glyphs", true) else true,
@@ -127,11 +134,17 @@ object AppIcon {
       if (j.optString("src") != sha) return null
       // Only hatchd's own file names, inside .hatch/.
       fun picture(key: String): File? = j.optString(key).takeIf { Regex("[a-z-]+\\.png").matches(it) }?.let { File(dir, ".hatch/$it") }?.takeIf { it.isFile }
-      if (j.optString("mode") == "full") return picture("image")?.let { Own(sha, art = it) }
-      if (j.has("mask")) {
-        val b = j.getJSONArray("bounds")
-        return picture("mask")?.let { Own(sha, mask = it, bounds = RectF(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())) }
+      fun bounds(o: JSONObject): RectF {
+        val b = o.getJSONArray("bounds")
+        return RectF(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())
       }
+      if (j.optString("mode") == "full") {
+        val art = picture("image") ?: return null
+        val lens = j.optJSONObject("lens")
+        val sign = File(dir, ".hatch/lens-mask.png").takeIf { lens != null && it.isFile } ?: return Own(sha, art = art)
+        return Own(sha, mask = sign, bounds = bounds(lens!!), art = art, hue = if (lens.isNull("color")) null else lens.optString("color"))
+      }
+      if (j.has("mask")) return picture("mask")?.let { Own(sha, mask = it, bounds = bounds(j)) }
       val arr = j.getJSONArray("paths")
       val out = (0 until arr.length()).map { i ->
         val p = arr.getJSONObject(i)
@@ -223,23 +236,70 @@ object AppIcon {
   }
 
   fun render(ctx: Context, spec: Spec, size: Int, dark: Boolean = isDark(ctx)): Bitmap {
-    spec.own?.art?.let { art -> renderFull(ctx, art, size)?.let { return it } }
+    val lens = spec.style.look == "lens"
+    if (lens && spec.own?.art != null && spec.own.mask != null) return renderLens(ctx, spec.copy(color = spec.own.hue ?: spec.color), size)
+    spec.own?.art?.let { art -> renderFull(ctx, art, size, lens)?.let { return it } }
     // A full icon whose picture cannot be read draws the house tile with the symbol.
     val s = if (spec.own?.art != null) spec.copy(own = null) else spec
-    return if (s.style.tile) renderTile(ctx, s, size, dark) else renderFlat(ctx, s, size, dark)
+    return when (s.style.look) {
+      "tile" -> renderTile(ctx, s, size, dark)
+      "flat" -> renderFlat(ctx, s, size, dark)
+      else -> renderLens(ctx, s, size)
+    }
+  }
+
+  /** The lens (LensIcon.kt): round on every phone, the same by day and by night. */
+  private fun renderLens(ctx: Context, spec: Spec, size: Int): Bitmap {
+    fun covered(b: Bitmap): FloatArray {
+      val px = IntArray(size * size)
+      val inset = (b.width - size) / 2
+      b.getPixels(px, 0, size, inset, inset, size, size)
+      b.recycle()
+      return FloatArray(px.size) { Color.alpha(px[it]) / 255f }
+    }
+    val shape = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    Canvas(shape).drawCircle(size / 2f, size / 2f, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    val mark = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
+    drawGlyph(ctx, Canvas(mark), white, spec, size, size, glyphScale = 0.52f, fit = true)
+    // The mark's shadow: soft, 1.6 dp below it.
+    val shade = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val off = IntArray(2)
+    val soft = mark.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(max(1f, size * 0.03f), BlurMaskFilter.Blur.NORMAL) }, off)
+    Canvas(shade).drawBitmap(soft, off[0].toFloat(), off[1] + size * 0.027f, Paint().apply { color = Color.WHITE })
+    soft.recycle()
+    val hue = lensColor(spec)
+    val rgb = floatArrayOf(lin(Color.red(hue)).toFloat(), lin(Color.green(hue)).toFloat(), lin(Color.blue(hue)).toFloat())
+    val px = LensIcon.draw(size, covered(shape), covered(mark), covered(shade), rgb, spec.style.gradient, spec.style.depth)
+    return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, size, 0, 0, size, size) }
+  }
+
+  /** The app's colour, held where a white mark reads on it. The same as glyph.mjs lensColor. */
+  fun lensColor(spec: Spec): Int {
+    val base = MiniAppActivity.parseColor(spec.color)
+    return tone(base, toLab(base)[0].coerceIn(34.0, 60.0), 84.0)
   }
 
   /**
    * A full icon: hatchd's 512 px picture of icon.svg fills the visible 72 units of
-   * the adaptive icon, and the system's shape masks it. Halved step by step, then
+   * the adaptive icon, and the system's shape masks it (a circle for `round`). Halved step by step, then
    * filtered to `size`, so fine lines do not alias at small sizes.
    */
-  private fun renderFull(ctx: Context, art: File, size: Int): Bitmap? {
+  private fun renderFull(ctx: Context, art: File, size: Int, round: Boolean): Bitmap? {
     var bmp = BitmapFactory.decodeFile(art.path) ?: return null
     while (bmp.width / 2 >= size) {
       val half = Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true)
       bmp.recycle()
       bmp = half
+    }
+    if (round) {
+      val scaled = Bitmap.createScaledBitmap(bmp, size, size, true)
+      val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+      val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+      Canvas(out).drawCircle(size / 2f, size / 2f, size / 2f, ink)
+      if (scaled !== bmp) scaled.recycle()
+      bmp.recycle()
+      return out
     }
     val layer = (size * 108f / 72f).toInt()
     val inset = (layer - size) / 2f

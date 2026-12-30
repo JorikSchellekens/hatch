@@ -61,7 +61,7 @@ export const S = {
   historyAfter: 'After', // history.after
   historyLastNight: 'Last night', // history.lastNight
   historyRemove: 'Remove', // history.remove
-  historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
+  historyRemoveAsk: (what: string) => `Take out: ${what}`, // history.remove.ask
   historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
   historyUpdateWaiting: 'A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now.', // history.update.waiting
   historyUpdateWhy: (reason: string) => `Last try: ${reason}`, // history.update.why
@@ -92,11 +92,28 @@ export const S = {
 
   // The Hatch bar (COPY.md section 2)
   barIdleHome: 'Ask Hatch', // bar.idle.home
-  barPlaceholderHome: 'Make an app, or find one', // bar.placeholder.home
+  barPlaceholderHome: 'Find or make anything', // bar.placeholder.home
   barPlaceholderApp: 'What should change?', // bar.placeholder.app
   barA11ySend: 'Send', // bar.a11y.send
+  verbOpen: 'Open', // field.open
+  verbSignIn: 'Sign in', // field.signin
+  verbSigningIn: 'Opening…', // field.signin.opening
+  verbMake: 'Make', // field.make
+  verbAsk: 'Ask', // field.ask
+  verbChange: 'Change', // field.change
+  insideOf: (app: string) => `In ${app}`, // field.inside
+  wishMake: 'Make this app', // field.make.title
+  wishMakeDetail: 'It gets a place on your home screen', // field.make.detail
+  wishAsk: 'Ask Hatch', // field.ask.title
+  wishAskDetail: 'You get an answer, not an app', // field.ask.detail
+  sheetYours: 'Yours', // apps.yours
+  sheetYoursA11y: 'Only apps you made', // apps.yours.a11y
+  sheetApps: 'All apps', // apps.a11y
+  sheetCloseApps: 'Close apps', // apps.close.a11y
+  sheetTalk: 'What you asked Hatch', // field.talk.a11y
   barA11y: 'Hatch bar. Tap to type, hold to talk.', // bar.a11y.bar
   statusStart: 'Getting started…', // bar.status.start
+  barGettingReady: 'Getting Hatch ready…', // start.ready
   // Builder interaction (COPY.md "Builder interaction", A5)
   listening: 'Listening…', // bar.listening
   didntCatch: "Didn't catch that. Try again?", // bar.didntCatch

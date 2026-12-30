@@ -24,6 +24,8 @@ export type Turn = {
   kicks: number;
   answer: string;
   commit: string | null;
+  /** History's Remove: the commit it takes out (takeOut). */
+  takeOut?: string;
   error: string | null;
   needs: { kind: 'login' | 'limit'; resetsAt?: number | null } | null;
   /** Hatch asks before it goes on ("Also change Home?"); answer() sends the pick. */
@@ -194,7 +196,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.73';
+export const HATCHD_VERSION = '0.8.75';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -256,8 +258,11 @@ async function runActionHeadless(m: { requestId: string; appId: string; action: 
   send({ type: 'actionResult', requestId: m.requestId, appId: m.appId, action: m.action, ok: r.ok, text: r.ok ? r.text : undefined, error: r.ok ? undefined : r.error, ms: r.ms });
 }
 
+/** Test builds: the state adb asked for, over the real one (testState.ts). */
+let shown: Partial<EngineState> | null = null;
+
 function set(patch: Partial<EngineState>) {
-  state = { ...state, ...patch };
+  state = { ...state, ...patch, ...shown };
   listeners.forEach((l) => l());
 }
 
@@ -348,6 +353,17 @@ export function send(msg: object) {
 
 /** Asked here, but the engine has not been reached yet: it goes out as soon as it answers. */
 export const unsent = (requestId: string) => queue.some((q: any) => q?.requestId === requestId);
+
+/** A request that waits for the engine's first setup on this phone (the download): the bar says so. */
+export function gettingReady(requestId: string) {
+  if (state.connected || !unsent(requestId)) return false;
+  try {
+    const s = hatchEngine.status();
+    return s.engine === 'v2' && (s.phase === 'downloading' || s.phase === 'preparing');
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The first sign of a request (the bar or its text field was touched): hatchd starts
@@ -744,12 +760,11 @@ function addTurn(turn: Turn) {
   set({ turns: [...state.turns.filter((t) => t.requestId !== turn.requestId).slice(-19), turn] });
 }
 
-/** Sends a request from the bar. `from` is the app on screen, or null on home. */
-/** A change to `appId` started from another window's bar (`from`), e.g. Remove in the history. */
-export function askFor(appId: string, text: string, from: string | null): string {
+/** Remove in an app's history: a turn on `appId` that takes out what `commit` added. `text` is what the person sees. */
+export function takeOut(appId: string, text: string, commit: string, from: string | null): string {
   const requestId = newRequestId();
-  addTurn({ ...localTurn(requestId, text, from), appId });
-  send({ type: 'prompt', appId, text, requestId, pick: 'app' });
+  addTurn({ ...localTurn(requestId, text, from), appId, takeOut: commit });
+  send({ type: 'prompt', appId, text, requestId, pick: 'app', takeOut: commit });
   return requestId;
 }
 
@@ -765,6 +780,7 @@ export function askChat(appId: string, text: string, from: string | null, sid?: 
   return requestId;
 }
 
+/** Sends a request from the bar. `from` is the app on screen, or null on home. */
 export function ask(text: string, from: string | null, pick?: 'new', target?: PointTarget | null): string {
   const requestId = newRequestId();
   addTurn(localTurn(requestId, text, from));
@@ -795,6 +811,7 @@ export function answer(turn: Turn, pick: string) {
 export function retryTurn(turn: Turn): string {
   dismiss(turn.requestId);
   if (isAndroidApp(turn.appId) && androidHandlers) return androidHandlers.retry(turn) ?? turn.requestId;
+  if (turn.takeOut && turn.appId) return takeOut(turn.appId, turn.text, turn.takeOut, turn.from);
   if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null);
   return ask(turn.text, turn.from);
 }
@@ -1185,4 +1202,21 @@ export function checkAfterUpdate(): Promise<{ results: { appId: string; ok: bool
 /** True while a turn is running for this app (the sheet's live view, the crash screen). */
 export function runningTurn(appId: string): Turn | null {
   return state.turns.find((t) => t.appId === appId && t.phase === 'working') ?? null;
+}
+
+if (process.env.EXPO_PUBLIC_HATCH_TEST === '1') {
+  const { watchTestState } = require('./testState') as typeof import('./testState');
+  const launcher = (require('../../../modules/hatch-launcher') as typeof import('../../../modules/hatch-launcher')).default;
+  watchTestState(
+    () => launcher?.testState?.() ?? '',
+    (text) => ({ ...localTurn(newRequestId(), text, null), t: Date.now() }),
+    (patch) => {
+      // What is said stands once and then goes its way (Done, Undo, gone); being signed in or not stays.
+      const { turns = [], appStatus = [], ...stays } = patch ?? {};
+      shown = patch ? stays : null;
+      set({ turns, appStatus });
+      // Back to the phone's own: what the engine says next fills it in.
+      if (!patch) ws?.close();
+    }
+  );
 }
