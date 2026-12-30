@@ -449,7 +449,15 @@ Used when `app.json` has no image `icon`. The look is a default the owner can
 change: `home/ui.json` `icons` (SPEC 3.4).
 
 - Shape: the system's adaptive icon shape.
-- **House tile** (`icons.style` `"tile"`, the default; recipe 2, 2026-12-10,
+- **Lens** (`icons.style` `"lens"`, the default; recipe 3, 2026-12-30): a piece of
+  glass in the app's colour (tone held between 34 and 60), 72 % of it in the
+  middle and 42 % less at the edge, brighter towards the bottom by
+  `icons.gradient`, light gathered at the lower right and shade at the upper
+  left by `icons.depth`, a fine white rim and an inner line 2.6 dp in. The mark
+  is white with a soft shadow 1.6 dp down, at the optical size below. Drawn by
+  `LensIcon.kt` and, with the same numbers, by `hatchd/src/glyph.mjs`. The small
+  Hatch mark is not shown on lenses.
+- **House tile** (`icons.style` `"tile"`; recipe 2, 2026-12-10,
   owner: the old tile was "still just a bit shit"). Same in light and dark mode,
   like any other app's icon (dark: 4 tones lower). g = `icons.gradient`
   (default 0.6), d = `icons.depth` (default 0.5).

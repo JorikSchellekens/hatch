@@ -170,7 +170,8 @@ const DRAWER_NEW = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber
 async function shipDrawer(newDrawer = DRAWER_NEW) {
   fs.writeFileSync(path.join(home, 'drawer.tsx'), DRAWER_OLD);
   await git.commitPaths(['home/drawer.tsx'], 'Hatch apps (drawer)');
-  writeTree(path.join(shipped, 'home'), { 'drawer.tsx': newDrawer });
+  // null: this APK has no drawer.tsx any more.
+  if (newDrawer !== null) writeTree(path.join(shipped, 'home'), { 'drawer.tsx': newDrawer });
   const v = appVersion(path.join(shipped, 'home'), null, null);
   for (const [f, text] of Object.entries({ ...OLD, 'drawer.tsx': DRAWER_OLD })) v.known[f] = [...(v.known[f] || []), D.blobHash(Buffer.from(text))];
   fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
@@ -235,6 +236,28 @@ test('conflict resolved: Claude gets the marked file, keeps the owner\'s intent,
   expect(sh('rev-list', '--count', `${head}..HEAD`)).toBe('1');
   expect(sh('log', '-1', '--format=%B')).toContain('Hatch-Merged: resolved');
   expect(JSON.parse(read('.hatch/default.json')).version).toBe(D.shippedVersion('home').version);
+});
+
+test('a file the owner changed that the update dropped: its change is moved by the turn, never lost without a word', async () => {
+  await shipDrawer(null);
+  const mine = 'line 1: bigger letters\nline 2\nline 3\nline 4\nline 5\nline 6\n';
+  await ownerEdits(mine);
+  // Nobody to move it: their home stays as it was, and it still has its drawer.
+  const [kept] = await D.updateAll({ finish: async () => ({ ok: false, reason: 'no one to resolve it' }) });
+  expect(kept.waiting).toBe(true);
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(read('index.tsx')).toBe(OLD['index.tsx']);
+  let seen = null;
+  const r = await D.retryOne('home', {
+    finish: async (a) => {
+      seen = a;
+      fs.rmSync(path.join(home, 'drawer.tsx'));
+      return { ok: true };
+    },
+  });
+  expect(seen.gone).toEqual(['drawer.tsx']);
+  expect(r.result).toBe('updated');
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
 });
 
 test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again runs it once more', async () => {

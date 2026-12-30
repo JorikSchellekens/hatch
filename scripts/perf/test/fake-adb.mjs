@@ -86,7 +86,11 @@ else if (cmd.startsWith('stat -c')) out('195000000');
 else if (cmd.startsWith('du -sk')) out(`250000\t${cmd.split(' ')[2]}`);
 else if (cmd === 'dumpsys diskstats') out('Package Names: ["com.secret.bank","dev.hatch"]\nApp Sizes: [1,500000000]\nApp Data Sizes: [2,300000000]\nCache Sizes: [3,4000000]');
 else if (cmd.startsWith('dumpsys package dexopt')) out('  [dev.hatch]\n    path: x\n      arm64: [status=speed-profile] [reason=install]');
-else if (cmd.startsWith('dumpsys package')) out('    versionCode=399 minSdk=29\n    versionName=0.1.0');
+else if (cmd === 'dumpsys gpu --gpuwork') out(`GPU work information.\ngpu_id uid total_active_duration_ns total_inactive_duration_ns\n0 10077 9000000000 5\n0 10500 ${n * 20e6} 5`);
+else if (cmd === 'dumpsys display') out('  mActiveRenderFrameRate=120.0');
+else if (cmd.startsWith('settings get')) out('120.0');
+else if (cmd.startsWith('pidof')) out('100');
+else if (cmd.startsWith('dumpsys package')) out('    userId=10500\n    versionCode=399 minSdk=29\n    versionName=0.1.0');
 else if (cmd.startsWith('date')) out('12-18 12:00:00.000');
 else if (cmd.startsWith('logcat') && cmd.includes('ReactNativeJS')) out("I/ReactNativeJS(100): 'home first full frame 900 ms (complete; 400 ms after home mounted)'");
 else if (cmd.startsWith('logcat')) out(`12-18 12:00:01.000  900  950 I ActivityTaskManager: Displayed dev.hatch/dev.hatch.runtime.MiniAppActivity for user 0: +1s20ms

@@ -72,10 +72,12 @@ object Copy {
   const val ASK_NO = "No" // ask.no
   fun askNever(name: String) = "$name asked for something Hatch never allows for apps from other people." // ask.never
 
-  fun unlockTitle(name: String, sender: String) = "$name came from $sender, so it's locked. Unlock it?" // unlock.title
-  const val UNLOCK_BODY = "Unlocked apps can use everything your own apps can." // unlock.body
-  const val UNLOCK_YES = "Unlock" // unlock.yes
-  const val UNLOCK_NO = "Keep locked" // unlock.no
+  fun unlockTitle(name: String) = "Make $name yours to change it?" // unlock.title
+  fun unlockBody(sender: String) = (if (sender.isEmpty()) "It came from someone else" else "It came from $sender") +
+    ", so it's locked. Your own copy keeps what's in it, stops getting their changes, and can use everything your own apps can." // unlock.body, unlock.body.noSender
+  const val UNLOCK_YES = "Make it mine" // unlock.yes
+  const val UNLOCK_NO = "Not now" // unlock.no
+  const val RECEIVED_BAR = "Change it" // received.bar
 
   const val BG_TITLE = "Running in the background" // notify.background.title
   const val BG_STOP = "Stop" // notify.background.stop

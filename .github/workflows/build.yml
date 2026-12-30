@@ -28,6 +28,8 @@ jobs:
       # already had build 111 from the old repo; the offset keeps every new
       # build above that so Android accepts it as an update.
       HATCH_VERSION_CODE_OFFSET: 400
+      # Builds of a branch can show any state over adb (app/src/engine/testState.ts); builds of main cannot.
+      EXPO_PUBLIC_HATCH_TEST: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_MAXSIZE: 2G
       # Gradle downloads the NDK fresh on every run, so its mtime changes and

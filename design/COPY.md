@@ -191,8 +191,22 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 
 | Key | String |
 |---|---|
-| `bar.idle.home` | Ask Hatch (the default: the owner can change it, home/ui.json `bar.idleLabel`, SPEC 3.4) |
-| `bar.placeholder.home` | Make an app, or find one |
+| `bar.idle.home` | Find or make anything (the default: the owner can change it, home/ui.json `bar.idleLabel`, SPEC 3.4) |
+| `bar.placeholder.home` | Find or make anything |
+| `field.open` | Open |
+| `field.make` | Make |
+| `field.ask` | Ask |
+| `field.signin` | Sign in (on the button, signed out, for a wish) |
+| `field.signin.opening` | Opening… |
+| `field.make.title` | Make this app |
+| `field.make.detail` | It gets a place on your home screen |
+| `field.ask.title` | Ask Hatch |
+| `field.ask.detail` | You get an answer, not an app |
+| `field.talk.a11y` | What you asked Hatch |
+| `apps.yours` | Yours |
+| `apps.yours.a11y` | Only apps you made |
+| `apps.a11y` | All apps |
+| `apps.close.a11y` | Close apps |
 | `bar.placeholder.app` | What should change? |
 | `bar.placeholder.pointAt` | What should change here? |
 | `bar.a11y.mic` | Talk |
@@ -557,7 +571,7 @@ until it merges. Under it, small and muted, what stopped the last try
 | `history.after` | After |
 | `history.lastNight` | Last night |
 | `history.remove` | Remove |
-| `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
+| `history.remove.ask` | Take out: {what} (what the person sees as their request; which change it is goes along as data) |
 | `history.line.overnight` | {what}: {why} |
 | `history.asked` | You asked: {request} |
 | `history.update.waiting` | A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now. |
@@ -794,11 +808,9 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `home.widgets.title` | Widgets |
 | `home.widgets.search` | Search widgets |
 | `home.widgets.noRoom` | No room here. Try another page. |
-| `drawer.noMatch` | No apps called "{query}" |
-| `drawer.make` | Make: {query} |
-| `drawer.ask` | Ask: {query} (a question or an automation: "what automations do I have", "remind me at 9"; sent without forcing a new app) |
-| `drawer.search` | Search apps or ask Hatch |
-| `drawer.search.clear` | Clear search |
+| `drawer.change` | Change (the button, for an Android app that can be changed) |
+| `drawer.change.title` | Change {name} |
+| `drawer.change.detail` | You can always undo it |
 | `home.a11y.madeBadge` | Made with Hatch |
 
 ---
@@ -1011,10 +1023,12 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `ask.thing.calendarWrite` | your calendar to add events |
 | `ask.thing.photos` | photos you pick |
 | `ask.thing.notifications` | notifications from {source} |
-| `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
-| `unlock.body` | Unlocked apps can use everything your own apps can. |
-| `unlock.yes` | Unlock |
-| `unlock.no` | Keep locked |
+| `received.bar` | Change it (the bar inside an app from someone else) |
+| `unlock.title` | Make {name} yours to change it? |
+| `unlock.body` | It came from {sender}, so it's locked. Your own copy keeps what's in it, stops getting their changes, and can use everything your own apps can. |
+| `unlock.body.noSender` | It came from someone else, so it's locked. (the rest as `unlock.body`) |
+| `unlock.yes` | Make it mine |
+| `unlock.no` | Not now |
 
 ### Asking before any app reads personal data
 

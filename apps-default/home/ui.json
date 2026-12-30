@@ -3,9 +3,10 @@
   "bar": {
     "align": "center",
     "size": 1,
-    "idleLabel": "Ask Hatch",
+    "idleLabel": "Find or make anything",
     "idleOpacity": 0.4,
-    "restScrim": 0.92
+    "restScrim": 0.92,
+    "material": "frost"
   },
   "changes": {
     "layout": "list",
@@ -21,7 +22,7 @@
     "notify": true
   },
   "icons": {
-    "style": "tile",
+    "style": "lens",
     "gradient": 0.6,
     "depth": 0.5,
     "glyphs": true

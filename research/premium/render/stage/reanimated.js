@@ -28,3 +28,4 @@ export const useFrameCallback = (f) => {
 export const useScrollViewOffset = () => useSharedValue(0);
 export const useAnimatedScrollHandler = (h) => (e) => { const f = typeof h === 'function' ? h : h.onScroll; try { f && f(e.nativeEvent ?? e); } catch {} };
 export default B;
+export const scrollTo = (ref, x, y) => { const el = ref.current; (el?.scrollTo ? el : el?.getScrollableNode?.())?.scrollTo?.({ x, y, left: x, top: y }); };

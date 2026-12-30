@@ -95,6 +95,8 @@ export {
   sinceProcessStartMs,
   useSwipeArea,
 } from './launcher';
+export { AppSheet, appSheet } from './appSheet';
+export type { AppSheetProps, AppSheetWish } from './appSheet';
 export { bootCache } from './bootCache';
 export { setMaking, getMaking, useMaking, markBorn, useBorn, registerIconRect, iconRect, onIconRect, requestRemeasure } from './making';
 export type { MakingState, IconRect } from './making';
