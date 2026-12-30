@@ -3,8 +3,9 @@
 //
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
-//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: point-at {component, label, props, source};
-//                                         style "chat": a reply typed in a conversation, the turn stays a chat)
+//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?, takeOut?} (target: point-at {component, label, props, source};
+//                                         style "chat": a reply typed in a conversation, the turn stays a chat;
+//                                         takeOut: the commit History's Remove takes out, for Claude only)
 //   No guessing before the turn (owner 2026-12-07): on home the words are one turn of the Hatch agent
 //   (appId "home"), inside an app one turn of that app's agent; the agent answers or changes things.
 //   started has style null ("Thinking…") unless it is a reply in a chat (style "chat") or pick "new";

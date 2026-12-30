@@ -557,7 +557,7 @@ until it merges. Under it, small and muted, what stopped the last try
 | `history.after` | After |
 | `history.lastNight` | Last night |
 | `history.remove` | Remove |
-| `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
+| `history.remove.ask` | Take out: {what} (what the person sees as their request; which change it is goes along as data) |
 | `history.line.overnight` | {what}: {why} |
 | `history.asked` | You asked: {request} |
 | `history.update.waiting` | A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now. |
@@ -1011,10 +1011,12 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `ask.thing.calendarWrite` | your calendar to add events |
 | `ask.thing.photos` | photos you pick |
 | `ask.thing.notifications` | notifications from {source} |
-| `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
-| `unlock.body` | Unlocked apps can use everything your own apps can. |
-| `unlock.yes` | Unlock |
-| `unlock.no` | Keep locked |
+| `received.bar` | Change it (the bar inside an app from someone else) |
+| `unlock.title` | Make {name} yours to change it? |
+| `unlock.body` | It came from {sender}, so it's locked. Your own copy keeps what's in it, stops getting their changes, and can use everything your own apps can. |
+| `unlock.body.noSender` | It came from someone else, so it's locked. (the rest as `unlock.body`) |
+| `unlock.yes` | Make it mine |
+| `unlock.no` | Not now |
 
 ### Asking before any app reads personal data
 

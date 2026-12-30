@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -31,6 +33,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
@@ -74,9 +78,77 @@ class MiniAppActivity : ReactActivity() {
     // The Recents name until applyTaskDescription has read app.json (off the main thread).
     title = intent?.getStringExtra(EXTRA_NAME) ?: appId
     applyTaskDescription()
-    if (received) offerKeep()
+    if (received) receivedBar()
     // Background mode (SPEC 8): keep this app running with the screen off.
     if (BackgroundService.wantsBackground(appId)) BackgroundService.add(this, appId, title?.toString() ?: appId)
+  }
+
+  /**
+   * The Hatch bar of an app from someone else. The app runs in an instance of its own that has no
+   * bar and no engine, so this one is Android's: over the app, where the app cannot draw, in the room
+   * every app leaves for the bar. There from the first frame, whatever the engine is doing. A tap asks
+   * (Unlock); with a yes the app starts again as the person's own, its bar open for typing.
+   */
+  private fun receivedBar(kept: Boolean = false) {
+    if (!kept && ReceivedApps.trial(this, appId) != null) return offerKeep()
+    describer.execute {
+      // app.json "bar": "hidden" (a game, a full screen): "Change it" is in its menu on home.
+      val hidden = runCatching { JSONObject(File(HatchPaths.appDir(appId), "app.json").readText()).optString("bar") == "hidden" }.getOrDefault(false)
+      if (!hidden) main.post { if (!isFinishing && !isDestroyed) showReceivedBar() }
+    }
+  }
+
+  private fun showReceivedBar() {
+    val content = findViewById<ViewGroup>(android.R.id.content)
+    val d = resources.displayMetrics.density
+    fun dp(n: Int) = (n * d).toInt()
+    val dark = AppIcon.isDark(this)
+    // The pill is 40 dp high and 8 dp above the navigation inset (tokens.bar), its touch area 48.
+    val pill = GradientDrawable().apply {
+      setColor(if (dark) 0xFF2B2F2D.toInt() else 0xFFE9EFEC.toInt())
+      cornerRadius = dp(28).toFloat()
+    }
+    val bar = TextView(this).apply {
+      text = Copy.RECEIVED_BAR
+      textSize = 14f
+      gravity = Gravity.CENTER
+      minHeight = dp(48)
+      minWidth = dp(96)
+      setTextColor(if (dark) 0xFFF1F3F2.toInt() else 0xFF171D1B.toInt())
+      background = InsetDrawable(pill, 0, dp(4), 0, dp(4))
+      setPadding(dp(20), dp(8), dp(20), dp(8))
+      isClickable = true
+      isFocusable = true
+      accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+          super.onInitializeAccessibilityNodeInfo(host, info)
+          info.className = Button::class.java.name
+        }
+      }
+      setOnClickListener { keeper.launch { if (Unlock.ask(this@MiniAppActivity, appId)) main.post(::startAsOwn) } }
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(bar) { v, insets ->
+      (v.layoutParams as ViewGroup.MarginLayoutParams).let {
+        val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom + dp(4)
+        if (it.bottomMargin != bottom) {
+          it.bottomMargin = bottom
+          v.layoutParams = it
+        }
+      }
+      // The app's own field has the keyboard: the bar steps aside, as it does in the person's own apps.
+      v.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
+      insets
+    }
+    content.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+    ViewCompat.requestApplyInsets(bar)
+  }
+
+  /** The app is the person's own now: the same window again, in the shared instance, its bar open for typing. */
+  private fun startAsOwn() {
+    if (isFinishing || isDestroyed) return
+    val id = appId
+    putBar(intent, "typing")
+    restart { Instances.release(id) }
   }
 
   /**
@@ -127,6 +199,7 @@ class MiniAppActivity : ReactActivity() {
       setOnClickListener {
         content.removeView(row)
         leaveRoom(0)
+        receivedBar(kept = true)
         Dialogs.toast(this@MiniAppActivity, Copy.receiveAdded(ReceivedApps.displayName(this@MiniAppActivity, appId)))
         keeper.launch { runCatching { SharedApps.keep(applicationContext, appId) }.onFailure { Log.w(OPEN_TAG, "keep $appId: ${it.message}") } }
       }
@@ -319,7 +392,7 @@ class MiniAppActivity : ReactActivity() {
   }
 
   companion object {
-    /** Keep goes on when the app is closed right after the tap. */
+    /** Keep, and a yes to Change it, go on when the app is closed right after the tap. */
     private val keeper = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Apps whose window is in front now (resumed). A window left in the background is not. */
     val inFront: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -355,6 +428,11 @@ class MiniAppActivity : ReactActivity() {
       return if (at == 0L || System.currentTimeMillis() - at in 0..BAR_FRESH_MS) json else null
     }
 
+    private fun putBar(intent: Intent, mode: String) {
+      intent.putExtra(EXTRA_BAR, mode)
+      intent.putExtra(EXTRA_BAR_AT, System.currentTimeMillis())
+    }
+
     /** The bar mode asked for by [intent], once: the extra is removed so it is not replayed. */
     fun takeBarRequest(intent: Intent?): String? {
       val mode = intent?.getStringExtra(EXTRA_BAR) ?: return null
@@ -366,10 +444,7 @@ class MiniAppActivity : ReactActivity() {
 
     fun intentFor(context: Context, id: String, name: String?, color: String?, bar: String?): Intent =
       intentFor(context, id, name, color).apply {
-        if (bar != null) {
-          putExtra(EXTRA_BAR, bar)
-          putExtra(EXTRA_BAR_AT, System.currentTimeMillis())
-        }
+        if (bar != null) putBar(this, bar)
       }
     val running = HashMap<String, WeakReference<MiniAppActivity>>()
 

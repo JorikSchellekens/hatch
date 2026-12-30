@@ -502,7 +502,7 @@ export class Engine {
 
   /**
    * {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: what the person pointed at;
-   * style "chat": a reply typed in a conversation).
+   * style "chat": a reply typed in a conversation; takeOut: the commit whose change History's Remove takes out).
    *
    * No guessing up front (owner 2026-12-07: "just hand the question off to the agent and let it
    * decide what to do"). On home the words go to one turn of the Hatch agent (home's session,
@@ -512,7 +512,7 @@ export class Engine {
    * only an answer is a chat (done.style). Only exact paths stay: an app's declared action
    * phrase (tryAction, index.mjs) and an explicit pick from the client.
    */
-  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid }, reply = this.emit) {
+  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid, takeOut }, reply = this.emit) {
     text = String(text || '').trim();
     if (!text) return this.#error({ requestId, code: 'bad-request', reason: 'the request had no words' });
     if (Date.now() < this.limitedUntil) return this.#noUsage(requestId, appId ?? 'home');
@@ -541,7 +541,7 @@ export class Engine {
     }
     // sid: a reply in an earlier conversation continues that conversation's Claude session (#runTurnNoted).
     const cont = !isNew && apps.SESSION_RE.test(String(sid)) ? sid : null;
-    const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, steps: [], pointed: pointedAt(pointTarget), status: startLine };
+    const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, steps: [], pointed: pointedAt(pointTarget) ?? takenOut(takeOut), status: startLine };
     this.emit({
       type: 'started',
       requestId,
@@ -2503,6 +2503,12 @@ function restoreSnapshot(dir, before) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), b);
   }
+}
+
+/** History's Remove: which change the person means, for Claude only (their words name it, without the code). */
+export function takenOut(commit) {
+  if (typeof commit !== 'string' || !/^[0-9a-f]{4,40}$/.test(commit)) return null;
+  return `\n\n(Hatch note: the person tapped Remove on the change made in commit ${commit}. Remove what that change added and keep everything else as it is.)`;
 }
 
 /**

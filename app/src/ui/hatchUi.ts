@@ -17,6 +17,7 @@ export type SheetRadius = 'sm' | 'md' | 'lg';
 export type StatusWorking = 'ring' | 'none';
 export type StatusReady = 'dot' | 'ring' | 'none';
 export type IconStyle = 'tile' | 'flat';
+export type BarMaterial = 'solid' | 'frost' | 'optic' | 'optic-plain' | 'clear';
 
 export type HatchUi = {
   bar: {
@@ -34,6 +35,11 @@ export type HatchUi = {
      * struck through. 0 (no backdrop) to 1 (solid at the line).
      */
     restScrim: number;
+    /**
+     * What home's bar is made of: a plain pill, or one of the glass looks (frost is Hatch's own) (glass/materials.ts).
+     * Where glass cannot be shown honestly (glass/place.ts whyNoGlass) the bar is the plain pill.
+     */
+    material: BarMaterial;
   };
   changes: {
     /** Changes cards one per row, or two per row. */
@@ -73,7 +79,7 @@ export type HatchUi = {
 };
 
 export const UI_DEFAULTS: HatchUi = {
-  bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4, restScrim: 0.92 },
+  bar: { align: 'center', size: 1, idleLabel: 'Ask Hatch', idleOpacity: 0.4, restScrim: 0.92, material: 'solid' },
   changes: { layout: 'list', pictures: true },
   sheet: { radius: 'lg' },
   status: { working: 'ring', ready: 'dot', bar: true, notify: true },
@@ -108,6 +114,7 @@ export function validUi(input: unknown): HatchUi {
       idleLabel: label,
       idleOpacity: clamp(bar.idleOpacity, UI_LIMITS.idleOpacity, D.bar.idleOpacity),
       restScrim: clamp(bar.restScrim, UI_LIMITS.restScrim, D.bar.restScrim),
+      material: pick(bar.material, ['solid', 'frost', 'optic', 'optic-plain', 'clear'] as const, D.bar.material),
     },
     changes: {
       layout: pick(changes.layout, ['list', 'grid'] as const, D.changes.layout),
@@ -141,6 +148,7 @@ export function parseUi(text: string | null | undefined): HatchUi | null {
 
 /** The idle pill's horizontal centre, for gestures that start from it (point at). */
 export function idleCenterX(align: BarAlign, screenW: number, pillW: number, margin: number): number {
+  'worklet';
   if (align === 'left') return margin + pillW / 2;
   if (align === 'right') return screenW - margin - pillW / 2;
   return screenW / 2;

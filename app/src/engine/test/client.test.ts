@@ -4,6 +4,7 @@ import { beforeEach, expect, mock, test } from 'bun:test';
 
 const calls: string[] = [];
 let engineKind: 'v2' | 'termux' = 'termux';
+let enginePhase = 'ready';
 let appStateListener: ((s: string) => void) | null = null;
 let statusListener: ((s: any) => void) | null = null;
 
@@ -22,7 +23,7 @@ mock.module('../../../../modules/hatch-runtime', () => ({
 }));
 mock.module('../hatchEngine', () => ({
   hatchEngine: {
-    status: () => ({ engine: engineKind, phase: 'ready' }),
+    status: () => ({ engine: engineKind, phase: enginePhase }),
     start: async () => calls.push('v2:start'),
     onStatus: (fn: (s: any) => void) => ((statusListener = fn), () => {}),
   },
@@ -480,4 +481,26 @@ test('a turn that asks: the question shows, the answer goes out, and a missed an
   hear({ type: 'choose', requestId: id, appId: 'water', ...choose });
   hear({ type: 'hello', ok: true, version: client.HATCHD_VERSION, boot: 'b2', turns: [], ended: [{ requestId: id, appId: 'water', commit: null }] });
   expect(turn()).toMatchObject({ phase: 'done', stopped: true });
+});
+
+test('Remove shows plain words and sends the commit as data, also when tried again', () => {
+  const id = client.takeOut('water', 'Take out: Bigger buttons', 'abc1234', null);
+  const turn = client.getState().turns.find((t) => t.requestId === id)!;
+  expect(turn).toMatchObject({ text: 'Take out: Bigger buttons', appId: 'water', takeOut: 'abc1234' });
+  const next = client.retryTurn(turn);
+  const again = client.getState().turns.find((t) => t.requestId === next)!;
+  expect(again).toMatchObject({ text: 'Take out: Bigger buttons', appId: 'water', from: null, takeOut: 'abc1234' });
+});
+
+test('a request that waits for the first setup says so, and not once the engine only starts', () => {
+  engineKind = 'v2';
+  client.connect();
+  sockets.at(-1)!.close(1006);
+  const id = client.ask('add a total', 'water');
+  enginePhase = 'downloading';
+  expect(client.gettingReady(id)).toBe(true);
+  enginePhase = 'starting';
+  expect(client.gettingReady(id)).toBe(false);
+  enginePhase = 'ready';
+  expect(client.gettingReady('another')).toBe(false);
 });

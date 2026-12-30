@@ -26,7 +26,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
-import HatchLauncher from '../../../modules/hatch-launcher';
+import HatchLauncher, { getHomeLayer, type HomeLayer } from '../../../modules/hatch-launcher';
 import { HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { AppCode, makeAppConsole, type LoadedApp } from '../runtime/loader';
 import { Versions, type Shown } from '../runtime/versions';
@@ -50,6 +50,7 @@ import { watchMiniApps } from '../runtime/launcher';
 import { installNotifyTaps } from '../runtime/notifyTaps';
 import LiveTheme from './LiveTheme';
 import BubbleBridge from '../bubble/BubbleBridge';
+import GlassStage from '../glass/GlassStage';
 
 const HOME = 'home';
 /** Holding the Hatch bar this long opens the safe-mode menu (SPEC 3.3). */
@@ -302,6 +303,9 @@ export default function HomeHost() {
   }, [menu]);
 
   const safeActions = useSafeActions(() => load('start again'));
+  const layer = React.useRef<HomeLayer>(null);
+  // Home as a picture, for the glass that passes over it (glass/). A plain view on older shells.
+  const Layer = getHomeLayer();
 
   // The fix landed (or home went back to before the update): load it again, even if no new bundle arrives.
   const fixState = fix?.state;
@@ -338,13 +342,15 @@ export default function HomeHost() {
             onTouchCancel={() => noteBusy(HOME, 'touch')}
           >
             <HatchAppProvider appId={HOME}>
-              <HatchBarProvider hidden={false}>{body}</HatchBarProvider>
+              <HatchBarProvider hidden={false}>{Layer ? <Layer ref={layer} style={styles.fill}>{body}</Layer> : body}</HatchBarProvider>
             </HatchAppProvider>
           </View>
           {/* What was asked for in the first run, and Hatch's own questions (onboarding/HomeCards.tsx).
               A full-screen, touch-through overlay of its own, never in home's layout (build 222);
               before the bar, so the bar and its sheet draw above it. */}
           {state.kind === 'ready' ? <HomeCards /> : null}
+          {/* The glass under the bar (ui.json bar.material): over the icons, under the bar's words. */}
+          {access && state.kind === 'ready' ? <GlassStage layer={layer} /> : null}
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
             // A silent 3 s hold on the bar opens the rescue (owner decision 4, SPEC 3.3);

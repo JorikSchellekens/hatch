@@ -1,0 +1,129 @@
+// What is behind the glass on home: the still wallpaper, where Android puts it, with home's own
+// drawing on top. Read when it changes, copied when home settles, never while anything moves.
+import React from 'react';
+import { AccessibilityInfo, PixelRatio, useWindowDimensions } from 'react-native';
+import { useSharedValue, type SharedValue } from 'react-native-reanimated';
+import type { SkImage } from '@shopify/react-native-skia';
+import HatchLauncher, { type HomeLayer, type WallpaperPicture } from '../../../modules/hatch-launcher';
+import { MATERIALS, type MaterialName } from './materials';
+import { makeCopies, toImage, type Copies } from './copies';
+import { onMoved, wallpaperAt } from './offset';
+import { wallpaperFrame, wallpaperTravel, whyNoGlass, type NoGlass } from './place';
+import { onBarTouched } from './barGlass';
+
+/** Home has settled when its page has not moved for this long. */
+const SETTLE_MS = 300;
+/** Pixels per dp of the sharpest copy (materials.ts). */
+const SHARP = 2;
+
+export type Backdrop = { copies: Copies; shift: SharedValue<number>; screen: { width: number; height: number }; dpr: number };
+
+export function useBackdrop(material: MaterialName | 'solid', slow: boolean, layer: React.RefObject<HomeLayer | null>): Backdrop | { why: NoGlass } | null {
+  const { width, height } = useWindowDimensions();
+  const [contrast, setContrast] = React.useState(false);
+  const [wall, setWall] = React.useState<(Omit<WallpaperPicture, 'picture'> & { image: SkImage | null }) | null>(null);
+  const [copies, setCopies] = React.useState<Copies | null>(null);
+  const shift = useSharedValue(0);
+  const wanted = material !== 'solid';
+
+  React.useEffect(() => {
+    if (!wanted) return;
+    void AccessibilityInfo.isHighTextContrastEnabled?.().then(setContrast, () => {});
+    const sub = AccessibilityInfo.addEventListener('highTextContrastChanged', setContrast);
+    return () => sub.remove();
+  }, [wanted]);
+
+  // The wallpaper: read once, and again only when Android says it is another one.
+  const readId = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!wanted) return;
+    let gone = false;
+    const read = async () => {
+      if (!HatchLauncher?.wallpaperPicture) return setWall({ state: 'unreadable', id: -1, zoom: 1, sdk: 0, lowRam: false, image: null });
+      const id = HatchLauncher.wallpaperId?.() ?? -1;
+      if (id >= 0 && id === readId.current) return;
+      readId.current = id;
+      const { picture, ...facts } = await HatchLauncher.wallpaperPicture(Math.round(height * SHARP));
+      if (gone) return;
+      const image = picture ? toImage(picture) : null;
+      setWall({ ...facts, state: facts.state === 'still' && !image ? 'unreadable' : facts.state, image });
+    };
+    const again = () => void read().catch(() => setWall(null));
+    again();
+    const subs = [HatchLauncher?.addListener('onColorsChanged', again), HatchLauncher?.addListener('onHomeShown', again)];
+    return () => {
+      gone = true;
+      readId.current = null;
+      subs.forEach((s) => s?.remove());
+    };
+  }, [wanted, height]);
+
+  const why = wall && whyNoGlass({ material, highContrast: contrast, sdk: wall.sdk, lowRam: wall.lowRam, picture: wall.state, slow });
+  const usable = wanted && wall && !why && wall.image ? wall : null;
+
+  React.useEffect(() => {
+    if (!usable?.image) return setCopies(null);
+    const image = usable.image;
+    const screen = { width, height };
+    const at = (offset: number) => ({ picture: { width: image.width(), height: image.height() }, screen, offset, zoom: usable.zoom });
+    const travel = wallpaperTravel(at(0));
+    let madeAt = wallpaperAt();
+    let home: SkImage | null = null;
+    let first = true;
+    let gone = false;
+    let running = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const make = async () => {
+      if (running || gone) return;
+      running = true;
+      try {
+        const offset = wallpaperAt();
+        const shot = (await layer.current?.capture(SHARP)) ?? null;
+        if (gone || (!shot && !first && offset === madeAt)) return;
+        if (shot) {
+          home?.dispose();
+          home = toImage(shot);
+        }
+        const next = makeCopies({ wallpaper: image, frame: wallpaperFrame(at(offset)), home, copies: MATERIALS[material as MaterialName].copies, slides: travel >= 1, screen, dpr: PixelRatio.get() });
+        first = false;
+        madeAt = offset;
+        shift.value = -(wallpaperAt() - madeAt) * travel;
+        setCopies(next);
+      } catch {
+        setCopies(null); // no room for them: the bar is a plain pill
+      } finally {
+        running = false;
+      }
+    };
+    const settle = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void make(), SETTLE_MS);
+    };
+    void make();
+    const offs = [
+      onMoved((x) => {
+        shift.value = -(x - madeAt) * travel;
+        settle();
+      }),
+      // Icons may have moved or a widget redrawn since: the view answers at once if nothing did.
+      onBarTouched(() => void make()),
+    ];
+    const shown = HatchLauncher?.addListener('onHomeShown', settle);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      offs.forEach((o) => o());
+      shown?.remove();
+      home?.dispose();
+    };
+  }, [usable, material, width, height, layer, shift]);
+
+  // Freed once the canvas has had time to draw without them.
+  React.useEffect(() => {
+    if (!copies) return;
+    return () => void setTimeout(copies.dispose, 500);
+  }, [copies]);
+
+  if (why) return { why };
+  return copies ? { copies, shift, screen: { width, height }, dpr: PixelRatio.get() } : null;
+}

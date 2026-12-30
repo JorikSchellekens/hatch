@@ -61,7 +61,7 @@ export const S = {
   historyAfter: 'After', // history.after
   historyLastNight: 'Last night', // history.lastNight
   historyRemove: 'Remove', // history.remove
-  historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
+  historyRemoveAsk: (what: string) => `Take out: ${what}`, // history.remove.ask
   historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
   historyUpdateWaiting: 'A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now.', // history.update.waiting
   historyUpdateWhy: (reason: string) => `Last try: ${reason}`, // history.update.why
@@ -97,6 +97,7 @@ export const S = {
   barA11ySend: 'Send', // bar.a11y.send
   barA11y: 'Hatch bar. Tap to type, hold to talk.', // bar.a11y.bar
   statusStart: 'Getting started…', // bar.status.start
+  barGettingReady: 'Getting Hatch ready…', // start.ready
   // Builder interaction (COPY.md "Builder interaction", A5)
   listening: 'Listening…', // bar.listening
   didntCatch: "Didn't catch that. Try again?", // bar.didntCatch

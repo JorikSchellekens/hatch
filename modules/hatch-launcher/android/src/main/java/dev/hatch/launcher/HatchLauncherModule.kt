@@ -409,6 +409,9 @@ class HatchLauncherModule : Module() {
       wm.setWallpaperOffsets(token, x.coerceIn(0f, 1f), 0.5f)
       true
     }.runOnQueue(Queues.MAIN)
+    // The still wallpaper for the bar's glass, or why there is none (Wallpaper.kt).
+    Function("wallpaperId") { Wallpaper.id(context) }
+    AsyncFunction("wallpaperPicture") { maxHeight: Int -> Wallpaper.picture(context, maxHeight) }
     Function("openWallpaperPicker") {
       open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
     }
