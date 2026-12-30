@@ -73,27 +73,13 @@ class HatchGrantsModule : Module() {
       true
     }
 
-    /** Asks "<App> came from <sender>, so it's locked. Unlock it?" and unlocks on yes. */
+    /** "Change it" on an app from someone else: asks, and makes it the person's own on yes (Unlock). True when it is their own. */
     AsyncFunction("unlock") Coroutine { appId: String ->
       requireLocal()
-      val info = ReceivedApps.info(context, appId) ?: return@Coroutine true
       val activity = appContext.currentActivity ?: Foreground.current() ?: return@Coroutine false
-      val answer = CompletableDeferred<Boolean>()
-      activity.runOnUiThread {
-        Dialogs.builder(activity)
-          .setTitle(Copy.unlockTitle(info.name, info.from.ifEmpty { "someone else" }))
-          .setMessage(Copy.UNLOCK_BODY)
-          .setPositiveButton(Copy.UNLOCK_YES) { _, _ -> answer.complete(true) }
-          .setNegativeButton(Copy.UNLOCK_NO) { _, _ -> answer.complete(false) }
-          .setOnDismissListener { answer.complete(false) }
-          .show()
-      }
-      val yes = answer.await()
-      if (yes) {
-        MiniAppActivity.running[appId]?.get()?.finishAndRemoveTask()
-        ReceivedApps.unlock(context, appId)
-        Share.emitAppsChanged(appId)
-      }
+      val yes = Unlock.ask(activity, appId)
+      // A window it still has from before is in the wrong instance.
+      if (yes) MiniAppActivity.running[appId]?.get()?.takeIf { it.receivedId != null }?.finishAndRemoveTask()
       yes
     }
   }

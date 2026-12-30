@@ -1,6 +1,9 @@
 # Hatch progress
 
 ## Status
+- 2026-12-30: Glass bar, a proof (branch proof/glass; design/next/glass/PROOF.md). Home's real bar can be frosted glass over
+  the wallpaper and icons: `bar.material` in home's ui.json, `solid` until measured. No new permission. Shown in the browser stage
+  only: the Kotlin is uncompiled and no phone has run it (`scripts/perf/glass.mjs` measures it there).
 - 2026-12-29: Reaching friends (branch feat/connect; SPEC 6.10, packages/mailbox/README.md). Sharing now works when the other phone
   is off, or on a network that lets nobody in: a small server keeps sealed changes and shared apps, relays when a direct way
   fails, and passes a join on until a member's phone answers. NOTHING IS HOSTED and no address ships: until then everything goes
@@ -1597,7 +1600,7 @@
 - Git (git.mjs, config.mjs SAFE_GIT): a repository inside an app could start programs through `git status`; programs from its config are off, a nested `.git` is renamed `.git-set-aside` and its files are recorded, and `.gitattributes` in apps have no effect. ReceivedApps.unpack drops `.git` and `.hatch` at any depth and in any case.
 - `.hatch/session.json` is used only when it holds a real session id (it goes on claude's command line).
 - Tests: received.test.mjs (records, git, session, socket), harness.mjs (origin changed to local, then the next turn, a restart, Undo, Go back, Unlock), walls.test.mjs (real CLI 2.1.346). ReceivedApps.kt compiled alone on the Mac and gave the same answers as received.mjs in 7 states; no APK built.
-- Open: an unlocked app still takes its sender's new versions by itself (SharedApps.update), as own code.
+- An unlocked app takes no new versions from its sender (SharedApps.leaveMaker, isOwn).
 ### Nothing a turn writes escapes Undo (2026-12-14, fix/walls, hatchd 0.8.25)
 - claude.mjs: own turns write inside apps, PREFERENCES.md and theme.json only. Closed: apps/CLAUDE.md and every other loose file or dot folder in apps/, any app's `dist/` (the bundle the phone runs) and `node_modules/`. The CLI reads the rule `apps/*/**` as the loose files too (measured, 2.1.346); `apps/*/*` is right. An altered apps/CLAUDE.md is replaced by Engine.installFiles when home starts (it compares bytes; read, not run).
 - A stopped, failed or cut-off turn puts PREFERENCES.md back as theme.json already was (theme.json now also after a restart), and removes a folder that cannot be an app.

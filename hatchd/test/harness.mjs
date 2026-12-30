@@ -479,8 +479,14 @@ async function fakeRun() {
   send({ type: 'open', appId: id });
 
   // 8i. History's Remove quotes an old request; with pick "app" it never becomes a theme change.
-  const rm = await ask('Remove this feature: make everything rounder, introduced in abc1234. Keep everything else as it is.', id, { pick: 'app' });
+  // The person sees plain words everywhere; only Claude is told the commit.
+  const rm = await ask('Take out: make everything rounder', id, { pick: 'app', takeOut: 'abc1234' });
   ok(rm.end.type === 'done' && rm.end.appId === id, `Remove runs as a turn on the app (${rm.end.appId})`);
+  ok(/Take out: make everything rounder[^]*commit abc1234/.test(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-turn-prompt.txt'), 'utf8')), 'Claude is told which change');
+  send({ type: 'history', appId: id });
+  const rmH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === rm.end.commit);
+  const rmChat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8');
+  ok(rmH.items[0].message === 'Take out: make everything rounder' && !rmChat.includes('abc1234') && !msgs.some((m) => m.type === 'started' && m.requestId === rm.requestId && JSON.stringify(m).includes('abc1234')), 'the commit is in no words the person sees');
 
   // 8j. No SUMMARY line from Claude: a small call writes the card line after Done.
   const ns = await ask('NO_SUMMARY please', id);

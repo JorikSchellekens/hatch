@@ -15,6 +15,8 @@ const WALLS = {
   pale: 'radial-gradient(90% 50% at 70% 20%, #ffffff 0%, transparent 70%), linear-gradient(180deg, #e8ecef 0%, #f3f0ea 50%, #dfe7ea 100%)',
   black: '#000',
 };
+/** The glass study's photographs, 0 to 5: scene.photo. */
+const PHOTOS = path.resolve(here, '../../../../design/next/glass/frost/wallpapers');
 async function miniIcons() {
   const g = await import(pathToFileURL(path.join(repo, 'hatchd/src/glyph.mjs')).href);
   const out = {};
@@ -37,6 +39,7 @@ async function miniIcons() {
 export async function openStage({ motion = false } = {}) {
 const version = /HATCHD_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(repo, 'app/src/engine/client.ts'), 'utf8'))[1];
 const R = (p) => JSON.stringify(path.join(repo, p));
+const glass = fs.existsSync(path.join(repo, 'app/src/glass/GlassStage.tsx'));
 const source = `
 import MCI from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/MaterialCommunityIcons.json';
 (globalThis as any).__MCI = MCI; (globalThis as any).__HATCH_APP_ID = 'home';
@@ -63,6 +66,9 @@ import BubbleSheet from ${R('app/src/bubble/BubbleSheet.tsx')};
 import Automations from ${R('apps-default/automations/index.tsx')};
 import * as Kit from './kitStates';
 import ScreenStatusBar from ${R('app/src/ui/ScreenStatusBar.tsx')};
+${glass ? `import GlassStage from ${R('app/src/glass/GlassStage.tsx')};
+import { getHomeLayer } from ${R('modules/hatch-launcher/index.ts')};
+import { load as loadGlass } from ${JSON.stringify(S('skia-glass.js'))};` : 'const GlassStage: any = null, getHomeLayer = () => View, loadGlass = async () => {};'}
 (window as any).__bus = emit;
 engine.connect();
 engine.appVisible('home', true);
@@ -89,10 +95,13 @@ const VIEWS: Record<string, () => React.ReactElement> = {
   kit: () => <LiveTheme><HatchAppProvider appId="kit"><HatchBarProvider hidden={false}><ScreenStatusBar />{React.createElement((Kit as any)[scene.part])}</HatchBarProvider></HatchAppProvider></LiveTheme>,
 };
 void hatchEngine.status();
+const Layer: any = getHomeLayer();
+const layer = React.createRef<any>();
 const HomeScreen = () => (
   <LiveTheme>
-    <View style={fill}><HatchAppProvider appId="home"><HatchBarProvider hidden={false}><Home /></HatchBarProvider></HatchAppProvider></View>
+    <View style={fill}><HatchAppProvider appId="home"><HatchBarProvider hidden={false}><Layer ref={layer} style={fill}><Home /></Layer></HatchBarProvider></HatchAppProvider></View>
     {scene.cards || scene.view ? <HomeCards /> : null}
+    {scene.material ? <GlassStage layer={layer} /> : null}
     <HatchBar appId={null} onHomeOptions={() => true} />
   </LiveTheme>
 );
@@ -101,7 +110,7 @@ function First() {
   return over ? <HomeScreen /> : <FirstRun onFinish={() => setOver(true)} />;
 }
 AppRegistry.registerComponent('app', () => () => <SafeAreaProvider>{scene.view ? VIEWS[scene.view]() : <HomeScreen />}</SafeAreaProvider>);
-AppRegistry.runApplication('app', { rootTag: document.getElementById('root') });
+void (scene.material ? loadGlass() : Promise.resolve()).then(() => AppRegistry.runApplication('app', { rootTag: document.getElementById('root') }));
 `;
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-stage-'));
@@ -110,8 +119,12 @@ fs.writeFileSync(path.join(work, 'setup.js'), `globalThis.__VERSION=${JSON.strin
 fs.writeFileSync(path.join(work, 'kitStates.tsx'), fs.readFileSync(S('kitStates.tsx'), 'utf8').replace("'../../../../packages/", `'${repo}/packages/`));
 await build(here, work, {
   source,
-  alias: { expo: S('expo.js'), 'react-native': (from) => S(from.includes('/apps-default/') ? 'rn-app.js' : 'rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': S('skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
+  alias: { expo: S('expo.js'), 'react-native': (from) => S(from.includes('/apps-default/') ? 'rn-app.js' : 'rn.js'), 'react-native-reanimated': S(motion ? 'motion-rea.js' : 'reanimated.js'), '@shopify/react-native-skia': (from) => S(from.includes('/app/src/glass/') ? 'skia-glass.js' : 'skia.js'), 'react-native-gesture-handler': S(motion ? 'motion-gesture.js' : 'gesture-handler.js'), 'expo-file-system': S('files.js'), 'expo-secure-store': S('secure-store.js'), 'expo-battery': S('battery.js'), 'react-native-safe-area-context': S('safe-area.js'), hatch: S('hatch.js'), '@hatch/kit': path.join(repo, 'packages/kit/src/index.ts') },
 });
+if (glass) {
+  for (const f of ['canvaskit.js', 'canvaskit.wasm']) fs.copyFileSync(path.resolve(here, '../../../../node_modules/canvaskit-wasm/bin', f), path.join(work, f));
+  for (const f of fs.readdirSync(PHOTOS).filter((f) => f.endsWith('.jpg'))) fs.copyFileSync(path.join(PHOTOS, f), path.join(work, f));
+}
 const server = await serve(work);
 const b = await browser();
 const problems = [];
@@ -124,6 +137,10 @@ async function open(id, scene, dark, before) {
     if (before) await page.evaluateOnNewDocument(before);
     await page.setViewport(VIEWPORT);
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }]);
+    if (scene.material) {
+      // Home alone, see-through: everything that is not inside its layer is hidden for one picture.
+      await page.exposeFunction('__shootHome', () => page.screenshot({ omitBackground: true, encoding: 'base64' }));
+    }
     const { do: _act, wall = 'dusk', font = 1, ...rest } = scene;
     await page.evaluateOnNewDocument((wall, font) => {
       document.addEventListener('DOMContentLoaded', () => {
@@ -148,8 +165,8 @@ async function open(id, scene, dark, before) {
           setInterval(grow, 50);
         }
       });
-    }, WALLS[wall], font);
-    await page.goto(`http://127.0.0.1:${server.address().port}/#${encodeURIComponent(JSON.stringify({ ...rest, fontScale: font }))}`, { waitUntil: 'networkidle0', timeout: 20000 });
+    }, 'photo' in scene ? `url(/${scene.photo}.jpg) 0 0/cover` : WALLS[wall], font);
+    await page.goto(`http://127.0.0.1:${server.address().port}/#${encodeURIComponent(JSON.stringify({ ...rest, fontScale: font }))}`, { waitUntil: scene.material ? 'load' : 'networkidle0', timeout: 20000 });
     await page.evaluate(() => document.fonts.ready);
     return page;
 }

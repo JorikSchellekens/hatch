@@ -27,7 +27,9 @@ const boards = new Set();
 let board = 0;
 globalThis.__keyboard = (h) => { board = h; boards.forEach((f) => f({ nativeEvent: { shown: h > 0, height: h, focused: true, editing: h > 0 } })); };
 const Keyboard = ({ onKeyboard }) => { const f = React.useRef(onKeyboard); f.current = onKeyboard; React.useEffect(() => { const g = (e) => f.current(e); boards.add(g); if (board) g({ nativeEvent: { shown: true, height: board, focused: true, editing: true } }); return () => boards.delete(g); }, []); return null; };
-export const requireNativeView = (n) => (n === 'HatchKeyboard' ? Keyboard : (p) => React.createElement(View, p));
+// Home as a picture for the bar's glass: the runner takes it (stage.mjs, __shootHome).
+const HomeLayer = ({ ref, ...p }) => { const el = React.useRef(null); React.useImperativeHandle(ref, () => ({ capture: () => globalThis.__shootHome ? globalThis.__layer(el.current) : Promise.resolve(null) }), []); return React.createElement(View, { ...p, ref: el }); };
+export const requireNativeView = (n) => (n === 'HatchHomeLayer' ? HomeLayer : n === 'HatchKeyboard' ? Keyboard : (p) => React.createElement(View, p));
 export class NativeModule {}
 export class EventEmitter { addListener() { return { remove() {} }; } removeAllListeners() {} emit() {} }
 export const registerRootComponent = () => {};

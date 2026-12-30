@@ -520,7 +520,7 @@ between phones (no server). Friends need Hatch.
   who is online, `me`) and `status` ("3 here now"): show it at the top.
 - **People**: `<InviteButton groupId={group.id} />` ("Add someone": a link or a code
   for 7 days, who is here, what each can do, changing or removing them). Put it on
-  the group's screen of every app with a group: joined members have no Hatch bar there. Add `"handles": { "invite": true }` to app.json; Hatch opens
+  the group's screen of every app with a group: for joined members the bar only offers to make the app their own. Add `"handles": { "invite": true }` to app.json; Hatch opens
   an invite link in this app on the group (GroupSwitch does this; with your own
   screens use `useOpenTarget()`).
 - **Who can do what is already right; do not build it.** People who are added can use
@@ -1190,7 +1190,7 @@ is ignored.
 ```json
 {
   "version": 1,
-  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4, "restScrim": 0.92 },
+  "bar": { "align": "center", "size": 1, "idleLabel": "Ask Hatch", "idleOpacity": 0.4, "restScrim": 0.92, "material": "solid" },
   "changes": { "layout": "list", "pictures": true },
   "sheet": { "radius": "lg" },
   "status": { "working": "ring", "ready": "dot", "bar": true, "notify": true },
@@ -1198,6 +1198,9 @@ is ignored.
 }
 ```
 
+- `bar.material`: `solid`, or glass over the wallpaper: `frost`, `optic`, `clear`.
+  The bar stays solid where Hatch cannot read the wallpaper (a live one, no file
+  access), with high contrast text, and on slow phones.
 - `bar.align`: `center`, `left` or `right` (where the resting pill sits; while
   Hatch works the bar is full width). `bar.size`: 0.7 to 1.3. `bar.idleLabel`:
   the words on home's resting pill, up to 24 characters, `""` for none.

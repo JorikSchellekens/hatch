@@ -33,7 +33,7 @@
 import React from 'react';
 import { AppState, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolateColor, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
@@ -77,6 +77,7 @@ import { FieldTrail, useDictation } from './Dictate';
 import { AFTER_LOGIN_MS, keepWords, prefillFrom, retryKind, type Kept } from './keptWords';
 import { useHatchUi } from '../ui/useHatchUi';
 import { idleCenterX } from '../ui/hatchUi';
+import { GLASS_PILL, barGlass, barTouched, useGlassOn } from '../glass/barGlass';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import HatchUpdate from '../../../modules/hatch-engine/update';
@@ -582,7 +583,7 @@ export default function HatchBar({
   else if (note) view = { kind: 'note', ...note };
   else if (turn?.phase === 'working' && st.down && engine.unsent(turn.requestId))
     view = { kind: 'needs', text: onOpenSetup ? S.needsNoEngine : S.needsEngineDown, onPress: onOpenSetup ?? (() => engine.restartEngine()) };
-  else if (turn?.phase === 'working') view = { kind: 'working', status: turn.status || S.statusStart, requestId: turn.requestId, turn };
+  else if (turn?.phase === 'working') view = { kind: 'working', status: engine.gettingReady(turn.requestId) ? S.barGettingReady : turn.status || S.statusStart, requestId: turn.requestId, turn };
   else if (turn?.phase === 'done' && turn.stopped) view = { kind: 'flash', text: S.stoppedKept };
   else if (turn?.phase === 'done') {
     const show = finish?.id === turn.requestId && finish.stage === 'show';
@@ -830,9 +831,12 @@ export default function HatchBar({
   // Listening and review grow with the words, up to voiceLook.layout.maxLines (then they scroll).
   const voiceH = view.kind === 'listening' || view.kind === 'review' ? voicePillHeight(voiceWordsH, VL.layout, B.expandedHeight) : 0;
   // Size, place, words and fill of the idle pill come from home/ui.json (SPEC 3.4).
-  const idleBase = Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
-  const idleWidth = lineOn ? Math.max(idleBase, width - 2 * B.sideMargin) : idleBase + (undoFor && view.kind === 'idle' ? B.undoExtraWidth : 0);
-  const idleH = Math.round(B.idleHeight * ui.bar.size);
+  // On home the pill may be glass (glass/GlassStage.tsx draws it): then it is as wide as a field.
+  const onWall = appId === null && !!onHomeOptions;
+  const glassOn = useGlassOn() && onWall;
+  const idleBase = glassOn ? width - 2 * GLASS_PILL.margin : Math.round((appId === null ? B.idleWidthHome : B.idleWidthApp) * ui.bar.size);
+  const idleWidth = lineOn ? Math.max(idleBase, width - 2 * B.sideMargin) : idleBase + (undoFor && !glassOn && view.kind === 'idle' ? B.undoExtraWidth : 0);
+  const idleH = glassOn ? GLASS_PILL.height : Math.round(B.idleHeight * ui.bar.size);
   const fullWidth = width - 2 * B.sideMargin;
   const pillW = useSharedValue<number>(idleWidth);
   const pillH = useSharedValue<number>(idleH);
@@ -864,12 +868,13 @@ export default function HatchBar({
   // On home the idle pill sits on the wallpaper, not on a screen: smoked glass with the wallpaper's
   // ink, so its words read on any picture in either theme.
   const wallInk = useWallpaperInk();
-  const onWall = appId === null && !!onHomeOptions;
   const idleFill = onWall ? (wallInk.dark ? '#FFFFFF' : '#0B0B0D') : fill;
-  const idleInk = onWall ? wallInk.color : t.colors.onSurface;
+  const idleInk = onWall && !glassOn ? wallInk.color : t.colors.onSurface;
   // The pill's colour follows its state on `effects` (ahead of its words), from whatever colour it has at that moment.
   // At rest only the fill is see-through (home/ui.json idleOpacity); label and mark stay opaque.
-  const tone = view.kind === 'idle' ? withAlpha(idleFill, ui.bar.idleOpacity) : fill;
+  // Glass shows through while idle and typing; a state with a colour of its own covers it.
+  const clear = glassOn && ['idle', 'typing'].includes(view.kind);
+  const tone = clear ? withAlpha(fill, 0) : view.kind === 'idle' ? withAlpha(idleFill, ui.bar.idleOpacity) : fill;
   // The words of a new state fade in while the pill takes its shape. Listening and review are one, and so are
   // working and done: their line rolls (StatusRoll). Only opacity moves, on a view that stays mounted: taking
   // views out and putting them back under the gesture detector made Android lose the bar's native view.
@@ -954,6 +959,33 @@ export default function HatchBar({
     threadX.value = expanded ? width / 2 : idleCenterX(ui.bar.align, width, idleWidth, B.sideMargin);
   }, [height, width, bottom, expanded, idleH, idleWidth, ui.bar.align, pillTop, pillMid, threadX]);
 
+  // Home's glass follows the pill, the finger and the keyboard on the UI thread (glass/barGlass.ts).
+  const g = glassOn ? barGlass() : null;
+  const glassAlign = ui.bar.align;
+  useAnimatedReaction(
+    () => {
+      if (!glassOn) return null;
+      const w = pillW.value;
+      const h0 = pillH.value;
+      const x = idleCenterX(glassAlign, width, w, B.sideMargin);
+      const y = height - ride.value - h0 / 2;
+      return { pill: [x, y, w, h0, radius.value], finger: [x - w / 2 + ctl.chargeX.value, y - h0 / 2 + ctl.chargeY.value, ctl.chargeA.value > 0.5 ? 1 : 0], aside: asideV.value };
+    },
+    (now) => {
+      if (!now || !g) return;
+      g.pill.value = now.pill;
+      g.finger.value = now.finger;
+      g.aside.value = now.aside;
+    },
+    [glassOn, glassAlign, width, height]
+  );
+  const glassOpen = clear && expanded;
+  React.useEffect(() => {
+    if (!g) return;
+    if (glassOpen) barTouched(); // opened without a touch: home is copied again now
+    g.open.value = glassOpen ? 1 : 0;
+  }, [g, glassOpen]);
+
   // --- Hold to talk, point at, swipe up (INTERACTION 4.4, 4.10) ---
   const gMode = useSharedValue(G_NONE);
   const canPoint = appId !== null && !android;
@@ -976,6 +1008,7 @@ export default function HatchBar({
   /** The press began on the Working bar: a tap there watches it live, a hold still talks. */
   const pressOnWorking = React.useRef(false);
   const jsBegin = () => {
+    if (glassOn) barTouched();
     pressOnWorking.current = viewKind.current === 'working';
     // The resting line acts as the bar: the morph back to the pill is part of this press.
     setResting(false);
@@ -1334,7 +1367,7 @@ export default function HatchBar({
             if (typing === 'point' && !text.trim()) point.end(false);
           }}
           placeholder={dict.listening ? S.voiceFieldListening : fieldNote ?? (typing === 'point' ? S.placeholderPointAt : appId === null ? S.barPlaceholderHome : S.barPlaceholderApp)}
-          placeholderTextColor={t.colors.onSurfaceVariant}
+          placeholderTextColor={clear ? withAlpha(t.colors.onSurface, 0.9) : t.colors.onSurfaceVariant}
           style={[t.type.body as object, { flex: 1, color: t.colors.onSurface }]}
           returnKeyType="send"
           onSubmitEditing={dict.send}
@@ -1527,12 +1560,12 @@ export default function HatchBar({
                   pillRest,
                   pillTone,
                   {
-                    elevation: view.kind === 'idle' ? 0 : 2,
+                    elevation: view.kind === 'idle' || clear ? 0 : 2,
                   },
                 ]}
               >
                 {/* A hairline keeps the pill's shape on a wallpaper as dark as its glass. */}
-                {view.kind === 'idle' && onWall ? <Animated.View style={[StyleSheet.absoluteFill, { borderWidth: StyleSheet.hairlineWidth, borderColor: idleInk, opacity: 0.3 }, pillEdge]} /> : null}
+                {view.kind === 'idle' && onWall && !glassOn ? <Animated.View style={[StyleSheet.absoluteFill, { borderWidth: StyleSheet.hairlineWidth, borderColor: idleInk, opacity: 0.3 }, pillEdge]} /> : null}
                 {expanded || talk ? <BarWave c={ctl} w={pillW} h={pillH} /> : null}
                 <Animated.View collapsable={false} style={[styles.inner, wordsStyle]}>
                   {content}
