@@ -396,7 +396,8 @@ function mergeManifest3(baseText, oursText, theirsText) {
 /**
  * What a merge of one app would write. `base`: {path: hash} of the shipped version the
  * app last took (upstream.mjs). Reads files and git, writes nothing.
- * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], notes: [string]}.
+ * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], gone: [f], notes: [string]}: `gone` are the conflicts
+ * that are a changed file the update no longer has.
  */
 export async function planMerge(appDir, shippedDir, v, base) {
   const known = v.known || {};
@@ -405,6 +406,7 @@ export async function planMerge(appDir, shippedDir, v, base) {
   const remove = [];
   const merged = [];
   const conflicts = [];
+  const gone = [];
   const notes = [];
   const tmp = path.join(appDir, '.hatch', 'merge');
   const all = new Set([...listFiles(appDir), ...Object.keys(files)]);
@@ -433,6 +435,11 @@ export async function planMerge(appDir, shippedDir, v, base) {
       continue;
     }
     // Changed by the owner, or their own file.
+    if (theirs === null && base[f] && CODE_RE.test(f)) {
+      // The update no longer has this file, and it holds something the owner asked for: that has to move, not vanish.
+      gone.push(f);
+      conflicts.push(f);
+    }
     if (theirs === null || oursHash === files[f] || KEEP_IF_CHANGED.has(f)) continue;
     if (base[f] === files[f]) continue; // Hatch did not change this file
     const was = base[f] ? await upstream.blob(base[f]) : null;
@@ -451,7 +458,7 @@ export async function planMerge(appDir, shippedDir, v, base) {
     merged.push(f);
     if (r.conflicts > 0) conflicts.push(f);
   }
-  return { write, remove, merged, conflicts, notes };
+  return { write, remove, merged, conflicts, gone, notes };
 }
 
 /** The app's own files (not dist/, .hatch/, node_modules/, layout.json), to put the owner's version back. */
@@ -532,7 +539,7 @@ async function mergeOne(id, v, { base, stamp, changed, log, commit, finish }) {
   for (const f of plan.remove) fs.rmSync(path.join(appDir, f), { force: true });
   let done;
   try {
-    done = await finish({ appId: id, conflicts: plan.conflicts, merged: plan.merged, version: v.version });
+    done = await finish({ appId: id, conflicts: plan.conflicts, gone: plan.gone, merged: plan.merged, version: v.version });
   } catch (e) {
     done = { ok: false, reason: typeof e === 'string' ? e : e?.message || '' };
   }

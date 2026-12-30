@@ -4,6 +4,7 @@
 // runtime and the hatchd protocol (history, restore, make). sdk/hatch.d.ts
 // declares the same shape.
 import HatchLauncher, { type Rect } from '../../../modules/hatch-launcher';
+import { movedTo } from '../glass/offset';
 import { hatchEngine } from '../onboarding/engineStatus';
 import { openSetup } from '../onboarding/open';
 import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
@@ -11,6 +12,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { HatchGrants, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
+import { changeIt } from './changeIt';
 import { setSubmitInterceptor } from './barSearch';
 import { changeAndroidApp, hook as hookAndroidTurns, originalOf, rememberApps } from './androidTurn';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
@@ -90,7 +92,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         ready: a.hasBundle,
         origin: a.received ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
-        noUpdates: !!(m.share && typeof m.share === 'object' && ((m.share as Share).stopped === true || (m.share as Share).forked === true)),
+        noUpdates: a.received && !!(m.share && typeof m.share === 'object' && ((m.share as Share).stopped === true || (m.share as Share).forked === true)),
         iconStamp: a.iconStamp ?? null,
         shareId: shareIdOf(m.share),
       } as MiniApp;
@@ -197,12 +199,20 @@ export function createLauncher() {
       restore: (id: string, commit: string) => {
         engine.restoreTo(id, commit);
       },
-      /** "Change it": opens the app with its Hatch bar already in typing mode (it talks to that app). */
-      changeIt: (id: string, rect?: Rect | null) => {
-        if (HatchLauncher) return HatchLauncher.launchMiniApp(id, { bar: 'typing', rect: rect ?? null });
-        HatchRuntime.openAppWith(id, { bar: 'typing' });
-        return true;
-      },
+      /**
+       * "Change it": opens the app with its Hatch bar already in typing mode (it talks to that app).
+       * An app from someone else is locked: Android asks first, and with a yes it is the person's own.
+       */
+      changeIt: (id: string, rect?: Rect | null) =>
+        changeIt(id, {
+          received: (x) => HatchGrants.receivedInfo(x) !== null,
+          unlock: (x) => HatchGrants.unlock(x),
+          open: (x) => {
+            if (HatchLauncher) return HatchLauncher.launchMiniApp(x, { bar: 'typing', rect: rect ?? null });
+            HatchRuntime.openAppWith(x, { bar: 'typing' });
+            return true;
+          },
+        }),
       /** Opens the home Hatch bar's sheet on an app's History ("Go back to here"). */
       showHistory: (id: string, name?: string) => emit('bar:sheet', { appId: null, mode: 'history', target: id, targetName: name ?? id }),
       /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
@@ -256,7 +266,10 @@ export function createLauncher() {
     },
     wallpaper: {
       colors: () => native().wallpaperColors(),
-      setOffsets: (x: number, xStep: number) => native().setWallpaperOffsets(x, xStep),
+      setOffsets: (x: number, xStep: number) => {
+        movedTo(x);
+        return native().setWallpaperOffsets(x, xStep);
+      },
       openPicker: () => native().openWallpaperPicker(),
     },
     system: {

@@ -20,7 +20,7 @@ test('the reserve covers every bar state at rest: idle pill at its largest, the 
 test('the inset does not change when the pill rests as the line (one constant, no bar state in it)', () => {
   const src = fs.readFileSync(path.join(import.meta.dir, '../src/components.tsx'), 'utf8');
   const hook = src.slice(src.indexOf('export function useHatchBarInset'), src.indexOf('export type TextVariant'));
-  expect(hook).toContain('hatchBarInset(insets.bottom, hidden)');
+  expect(hook).toContain('hatchBarInset(insets.bottom, hidden, room)');
   expect(hook).not.toMatch(/rest|idle|expanded/i);
 });
 
@@ -62,4 +62,9 @@ test('a FAB inside a Screen is floated by the Screen, never left in the scrollin
   expect(fab).toContain('if (setFab) return null;');
   const screen = fs.readFileSync(path.join(import.meta.dir, '../src/components.tsx'), 'utf8');
   expect(screen.slice(screen.indexOf('export function Screen'), screen.indexOf('export function AppBar'))).toContain('{fab}');
+});
+
+test('home says how much room its field takes, which grows with the text', () => {
+  expect(hatchBarInset(24, false, 86)).toBe(110);
+  expect(hatchBarInset(24, true, 86)).toBe(24);
 });

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const KEEP = new Set(['glyph.json', 'glyph-mask.png', 'icon-full.png']);
+const KEEP = new Set(['glyph.json', 'glyph-mask.png', 'icon-full.png', 'lens-mask.png']);
 /**
  * The APK leaves out asset folders whose name starts with a dot, so .hatch/ ships
  * as this name and DefaultApps.kt (ASSET_HATCH) copies it back to .hatch/.

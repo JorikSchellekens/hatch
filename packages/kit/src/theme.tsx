@@ -299,12 +299,13 @@ const NO_OVERRIDES: ThemeOverrides = {};
  * `fixed`: Hatch's protected screens (the rescue, SPEC 3.3) ignore theme.json
  * and the wallpaper and always look the same (default tokens, Hatch's seed;
  * only the system's light or dark follows).
+ * `dark`: what stands on Hatch's glass follows the glass, not the phone's light or dark.
  */
-export function ThemeProvider({ children, seed: seedOverride, fixed = false }: { children: React.ReactNode; seed?: string; fixed?: boolean }) {
+export function ThemeProvider({ children, seed: seedOverride, fixed = false, dark: darkOverride }: { children: React.ReactNode; seed?: string; fixed?: boolean; dark?: boolean }) {
   const scheme = useColorScheme();
   const live = useThemeOverrides();
   const o = fixed ? NO_OVERRIDES : live;
-  const dark = o.mode === 'dark' ? true : o.mode === 'light' ? false : scheme === 'dark';
+  const dark = darkOverride ?? (o.mode === 'dark' ? true : o.mode === 'light' ? false : scheme === 'dark');
   // Re-read the wallpaper palette when the colour scheme flips; the system
   // recreates its palette on wallpaper change and usually fires this too.
   const [wallSeed, setSeed] = useState(wallpaperSeed);

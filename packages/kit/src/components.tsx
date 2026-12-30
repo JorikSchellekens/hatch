@@ -33,11 +33,11 @@ type Src = { hatchSource?: HatchSource };
 
 type Layout = { style?: StyleProp<ViewStyle> };
 
-const HatchBarContext = React.createContext<{ hidden: boolean }>({ hidden: false });
+const HatchBarContext = React.createContext<{ hidden: boolean; room?: number }>({ hidden: false });
 
 /** Set by the host around every mini-app: app.json `"bar": "hidden"` frees the bar's space. */
-export function HatchBarProvider({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
-  const value = React.useMemo(() => ({ hidden }), [hidden]);
+export function HatchBarProvider({ hidden, room, children }: { hidden: boolean; /** What the bar takes above the navigation bar, where it is not the usual reserve (home's field, which grows with the text). */ room?: number; children: React.ReactNode }) {
+  const value = React.useMemo(() => ({ hidden, room }), [hidden, room]);
   return <HatchBarContext.Provider value={value}>{children}</HatchBarContext.Provider>;
 }
 
@@ -58,8 +58,8 @@ export function useHatchBarAside(on: boolean): void {
  */
 export function useHatchBarInset(): number {
   const insets = useSafeAreaInsets();
-  const { hidden } = React.useContext(HatchBarContext);
-  return hatchBarInset(insets.bottom, hidden);
+  const { hidden, room } = React.useContext(HatchBarContext);
+  return hatchBarInset(insets.bottom, hidden, room);
 }
 
 export type TextVariant = keyof typeof tokens.type;

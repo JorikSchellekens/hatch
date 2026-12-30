@@ -68,8 +68,10 @@ test('the mark draws from plain props, never a shared value or the clock', () =>
   const root = path.join(import.meta.dir, '..', '..', '..');
   const mark = fs.readFileSync(path.join(root, 'packages/kit/src/waveMark.tsx'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
   expect(mark).not.toMatch(/react-native-reanimated|useSharedValue|usePathValue|useDerivedValue|useClock/);
-  const bar = fs.readFileSync(path.join(root, 'app/src/bar/HatchBar.tsx'), 'utf8');
-  const idle = bar.slice(bar.indexOf("if (view.kind === 'idle')"), bar.indexOf("view.kind === 'typing'"));
-  expect(idle).toContain('<WaveMark');
-  expect(idle).not.toMatch(/<Wave\b/);
+  const bar = fs.readFileSync(path.join(root, 'app/src/bar/rows/idle.tsx'), 'utf8');
+  expect(bar).toContain('<WaveMark');
+  // Home's field has the same mark, and no wave that moves by itself (sheet/Field.tsx).
+  const field = fs.readFileSync(path.join(root, 'app/src/sheet/Field.tsx'), 'utf8');
+  expect(field).toContain('<WaveMark');
+  expect(field).not.toMatch(/<Wave\b/);
 });

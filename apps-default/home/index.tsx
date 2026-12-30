@@ -1,14 +1,12 @@
 // The home screen (SPEC 3.1, design/DESIGN.md 7): a Pixel-like grid over the
-// wallpaper. At a Glance, pages of icons, folders and widgets, a dock, and an
-// A-Z drawer (swipe up, or type in the Hatch bar; drawer.tsx). Long-press for menus, drag
+// wallpaper. At a Glance, pages of icons, folders and widgets, a dock, and every
+// app on Hatch's sheet (swipe up, or type; appList.tsx). Long-press for menus, drag
 // to move. Where things sit lives in layout.json (see layout.ts).
 //
-// Rules (miniapp-CLAUDE.md): never remove the drawer or the ability to open
+// Rules (miniapp-CLAUDE.md): never remove the app list or the ability to open
 // apps; after any change, make sure it still renders.
 import React from 'react';
-import { Pressable, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Extrapolation, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import hatch, { type InstalledApp, type MiniApp } from 'hatch';
@@ -20,13 +18,10 @@ import {
   FolderIcon,
   Text,
   Toast,
-  WaveMark,
   WidgetSlot,
+  appSheet,
   dotKey,
   launchItem,
-  matchesQuery,
-  searchSuggestion,
-  useHatchBarAside,
   useHatchBarInset,
   bootCache,
   iconsPending,
@@ -35,7 +30,6 @@ import {
   useInstalledApps,
   whenIconsSettled,
   useNotificationCounts,
-  useSwipeArea,
   tokens,
   useTheme,
   useWallpaperInk,
@@ -63,8 +57,7 @@ import {
   type WidgetItem,
 } from './layout';
 import { Glance } from './glance';
-import { HomeDrawer } from './drawer';
-import { dragDistance, dragProgress, progressVelocity, settleAfterDrag } from './drawerMotion';
+import { AppList } from './appList';
 import { ItemMenu, EditMenu, type MenuTarget } from './menus';
 import { AppCopy, startCopyChange } from './appCopy';
 import { appCopyIntent, canEditCopy, type CopyTarget } from './appCopyIntent';
@@ -75,26 +68,19 @@ import { HomeSettings } from './settings';
 const L = hatch.launcher;
 /** Home stays hidden until its icons are drawn, but never longer than this after it mounts. */
 const FIRST_FRAME_CAP_MS = 500;
-/** The drawer's spring (`spatial`). */
-const DRAWER_SPRING = tokens.motion.spring.spatial;
-/** The small Hatch mark on your mini-apps' icons: always in the drawer; true shows it on home too. */
+/** The small Hatch mark on the icons of apps you made. */
 const MARK_ON_HOME = false;
 type Rect = { x: number; y: number; width: number; height: number };
 
 const T = {
-  noMatch: (q: string) => `No apps called “${q}”`, // drawer.noMatch
-  make: (q: string) => `Make: ${q}`, // drawer.make
-  ask: (q: string) => `Ask: ${q}`, // drawer.ask
-  search: 'Search apps or ask Hatch', // drawer.search
-  clearSearch: 'Clear search', // drawer.search.clear
+  change: 'Change', // drawer.change
+  changeTitle: (n: string) => `Change ${n}`, // drawer.change.title
+  changeDetail: 'You can always undo it', // drawer.change.detail
   folder: 'Folder', // home.folder.default
   noRoom: 'No room here. Try another page.', // home.widgets.noRoom
   hidden: (n: string) => `${n} is hidden. Find it in Settings, Hidden apps.`, // home.hidden
   remove: 'Remove', // PLACEHOLDER (drop target while dragging)
 };
-
-/** A question or an automation is asked, not made (the kit decides, so the host can update it). */
-const isAsk = (q: string) => searchSuggestion(q).kind === 'ask';
 
 /** The grid's cell for page items, the dock and folders, resolved to something AppIcon can draw. */
 type Resolved = LauncherItem;
@@ -225,30 +211,6 @@ export default function Home() {
   const { layout, setLayout } = useLayout(apps, minis);
   const grid = React.useRef<AppGridHandle>(null);
 
-  // Two places to type: the Hatch bar (barQuery) and the drawer's own field at
-  // the top (typed), which opens focused. One search at a time: the drawer
-  // filters by whichever is in use.
-  const [barQuery, setQuery] = React.useState('');
-  const [typed, setTyped] = React.useState('');
-  const query = typed || barQuery;
-  const [drawerOpen, setDrawerOpen] = React.useState(false);
-  const [drawerPrepared, setDrawerPrepared] = React.useState(false);
-  // One search on screen: while the drawer is open its field is the search, so
-  // the Hatch bar's idle pill fades away (typing in the bar still shows the bar).
-  // Drawer progress, 0 closed to 1 open. The drawer and home's scale-back both
-  // read it on the UI thread.
-  const drawerP = useSharedValue(0);
-  // It leaves with the drawer's first dp and comes back once the drawer is below it (2 % is under the
-  // pill), whichever way a finger throws it, so the two never overlap.
-  const [raised, setRaised] = React.useState(false);
-  useAnimatedReaction(
-    () => drawerP.value,
-    (p, was) => {
-      if (p > 0.02 !== (was ?? 0) > 0.02 || (p > 0 && !was)) scheduleOnRN(setRaised, p > 0.02 || p > (was ?? 0));
-    }
-  );
-  useHatchBarAside(raised);
-  const openedByQuery = React.useRef(false);
   const [folder, setFolder] = React.useState<{ id: string; from: Rect } | null>(null);
   const [menu, setMenu] = React.useState<MenuTarget | null>(null);
   const [copyTarget, setCopyTarget] = React.useState<CopyTarget | null>(null);
@@ -257,7 +219,7 @@ export default function Home() {
   const [settings, setSettings] = React.useState(false);
   const [resizing, setResizing] = React.useState<number | null>(null);
   const [toast, setToast] = React.useState<string | null>(null);
-  const [drag, setDrag] = React.useState<{ key: string; item: Resolved; from: 'grid' | 'dock' | 'drawer' | 'folder'; at: Point } | null>(null);
+  const [drag, setDrag] = React.useState<{ key: string; item: Resolved; from: 'grid' | 'dock' | 'list' | 'folder'; at: Point } | null>(null);
   const dockRect = React.useRef<Rect | null>(null);
   const flipAt = React.useRef(0);
 
@@ -292,13 +254,13 @@ export default function Home() {
   const look = React.useMemo<IconLook>(() => iconGrid ? {
     size: iconGrid.iconSize, shape: iconGrid.shape, themed: iconGrid.themedIcons, pack: iconGrid.iconPack,
   } : {}, [iconGrid]);
-  const dotOf = (i: Resolved) => {
+  const dotOf = React.useCallback((i: Resolved) => {
     const k = dotKey(i);
     return k ? counts[k] ?? 0 : 0;
-  };
+  }, [counts]);
 
-  // Everything for the drawer and search: Android apps (not hidden) and mini-apps.
-  const drawerItems = React.useMemo<Resolved[]>(() => {
+  // Every app for the list and search: Android apps (not hidden) and mini-apps.
+  const listItems = React.useMemo<Resolved[]>(() => {
     const hidden = new Set(layout?.hidden ?? []);
     const out: Resolved[] = [];
     for (const a of apps ?? []) if (!hidden.has(a.key)) out.push({ type: 'app', key: a.key, package: a.package, activity: a.activity, user: a.user, label: a.label, suspended: a.suspended, work: a.work, edited: a.edited, copyOf: a.copyOf });
@@ -306,127 +268,20 @@ export default function Home() {
     return out;
   }, [apps, minis, layout?.hidden]);
 
-  // ---- drawer -----------------------------------------------------------
-
-  /** What else changes when the drawer starts to open or close. */
-  const drawerSet = React.useCallback((open: boolean) => {
-    if (open) setDrawerPrepared(true);
-    setDrawerOpen(open);
-    if (!open) {
-      openedByQuery.current = false;
-      setTyped('');
-    }
-  }, []);
-  const animateDrawer = React.useCallback(
-    (open: boolean) => {
-      drawerSet(open);
-      drawerP.value = withSpring(open ? 1 : 0, { ...DRAWER_SPRING, overshootClamping: true });
-    },
-    [drawerP, drawerSet]
-  );
-
-  // Where the drawer was when the finger took it (as a drag distance), so a drawer caught
-  // while it moves carries on from there, either way. `slop`: what the finger had moved by then.
-  const grip = useSharedValue<{ at: number; slop: number } | null>(null);
-
-  /**
-   * The finger moved `dist` dp toward open (up) or closed (down): the drawer follows it on the
-   * curve. With a release speed `vy` it settles instead, by flick first, then by position.
-   */
-  const follow = React.useCallback(
-    (dist: number, opening: boolean, vy?: number) => {
-      scheduleOnUI(() => {
-        'worklet';
-        const g = (grip.value ??= { at: dragDistance(opening ? drawerP.value : 1 - drawerP.value, height), slop: dist });
-        if (vy === undefined) {
-          const p = dragProgress(g.at + dist - g.slop, height);
-          drawerP.value = opening ? p : 1 - p;
-          return;
-        }
-        grip.value = null;
-        const d = Math.max(0, g.at + dist);
-        const open = settleAfterDrag(opening, dragProgress(d, height), vy);
-        drawerP.value = withSpring(open ? 1 : 0, { ...DRAWER_SPRING, velocity: progressVelocity(d, vy, height), overshootClamping: true });
-        scheduleOnRN(drawerSet, open);
-      });
-    },
-    [drawerP, drawerSet, grip, height]
-  );
-
-  // While a vertical swipe is under way the pages do not scroll sideways: a
-  // thumb's arc would otherwise hand the touch to the page scroll halfway up.
-  const [swiping, setSwiping] = React.useState(false);
-  const swipingRef = React.useRef(false);
-  const onSwipeUp = React.useCallback(
-    (phase: 'move' | 'end', dy: number, vy: number) => {
-      if (swipingRef.current !== (phase === 'move')) {
-        swipingRef.current = phase === 'move';
-        setSwiping(phase === 'move');
-      }
-      if (phase === 'move') {
-        follow(-dy, true);
-        return;
-      }
-      // Swipe down on home: the notification shade (Pixel).
-      if (dy > 0 && (dy > 80 || vy > 800) && drawerP.value < 0.02) {
-        grip.value = null;
-        drawerP.value = 0;
-        if (!L.system.expandNotifications()) setToast(null);
-        return;
-      }
-      follow(-dy, true, vy);
-    },
-    [follow, drawerP, grip]
-  );
-
-  const swipeArea = useSwipeArea(onSwipeUp);
-
-  // The grab handle: drag down to close, from any scroll position.
-  const onHandleDrag = React.useCallback((phase: 'move' | 'end', dy: number, vy: number) => follow(dy, false, phase === 'end' ? vy : undefined), [follow]);
-
-  // The list pulled down at its top (drawer.tsx moved the drawer with the finger): settle.
-  const onPullEnd = React.useCallback((dist: number, vy: number) => follow(dist, false, vy), [follow]);
-
-  // The Hatch bar is the search box: typing filters the drawer live.
+  // ---- typing ------------------------------------------------------------
+  // Hatch finds apps and takes wishes by itself (the sheet). One thing is home's: "change WhatsApp"
+  // changes an installed Android app, which has its own review flow.
+  const copyIntent = React.useCallback((text: string) => appCopyIntent(text, apps ?? [], (minis ?? []).map((m) => m.name)), [apps, minis]);
   React.useEffect(
     () =>
-      L.on('query', (q: string) => {
-        const text = typeof q === 'string' ? q : '';
-        setQuery(text);
-        if (text.trim() && !drawerOpen) {
-          openedByQuery.current = true;
-          animateDrawer(true);
-        } else if (!text.trim() && openedByQuery.current) animateDrawer(false);
-      }),
-    [animateDrawer, drawerOpen]
-  );
-
-  const results = React.useMemo(() => (query.trim() ? drawerItems.filter((i) => matchesQuery(i.label, query)) : []), [drawerItems, query]);
-
-  // Edits of installed Android apps have their own review flow. A bare typed
-  // app name opens the app.
-  React.useEffect(
-    () =>
-      L.search.onSubmit((text, input) => {
-        const copy = appCopyIntent(text, apps ?? [], (minis ?? []).map((app) => app.name));
-        if (copy) {
-          // The words are there: the change starts as a turn in the bar at once (no sheet to wait on).
-          void startCopyChange(copy).then((r) => r === 'ask' && setCopyTarget(copy));
-          animateDrawer(false);
-          return true;
-        }
-        if (input === 'voice') return false;
-        const q = text.trim().toLocaleLowerCase();
-        if (!q) return false;
-        const exact = drawerItems.find((i) => i.label.toLocaleLowerCase() === q);
-        const one = drawerItems.filter((i) => matchesQuery(i.label, q));
-        const pick = exact ?? (one.length === 1 && one[0].label.toLocaleLowerCase().startsWith(q) ? one[0] : null);
-        if (!pick) return false;
-        launchItem(pick, null);
-        animateDrawer(false);
+      L.search.onSubmit((text) => {
+        const copy = copyIntent(text);
+        if (!copy) return false;
+        // The words are there: the change starts as a turn in the bar at once (no sheet to wait on).
+        void startCopyChange(copy).then((r) => r === 'ask' && setCopyTarget(copy));
         return true;
       }),
-    [apps, minis, drawerItems, animateDrawer]
+    [copyIntent]
   );
 
   // An app copy stands in for its original: pinned shortcuts of the original move to the
@@ -494,9 +349,9 @@ export default function Home() {
     if (settings) return setSettings(false), true;
     if (resizing !== null) return setResizing(null), true;
     if (folder) return setFolder(null), true;
-    if (drawerOpen) return animateDrawer(false), true;
+    if (appSheet.isOpen()) return appSheet.close(), true;
     return false;
-  }, [menu, editAt, picker, settings, resizing, folder, drawerOpen, animateDrawer]);
+  }, [menu, editAt, picker, settings, resizing, folder]);
 
   React.useEffect(() => {
     const offs = [
@@ -510,11 +365,11 @@ export default function Home() {
         setPicker(false);
         setSettings(false);
         setFolder(null);
-        if (drawerOpen) animateDrawer(false);
+        appSheet.close();
       }),
     ];
     return () => offs.forEach((o) => o());
-  }, [closeTop, drawerOpen, animateDrawer]);
+  }, [closeTop]);
 
   // ---- pins and restored widgets ----------------------------------------
 
@@ -560,19 +415,6 @@ export default function Home() {
   // "home first full frame N ms" is for timing with adb (N = ms since the
   // Hatch process started; "since home mounted" when the build lacks it).
   const [shown, setShown] = React.useState(false);
-  // Let Home paint before filling the drawer's list and requesting its icons.
-  // Opening the drawer fills it immediately if the owner gets there first.
-  React.useEffect(() => {
-    if (!shown || drawerPrepared) return;
-    let idle: number | undefined;
-    const frame = requestAnimationFrame(() => {
-      idle = requestIdleCallback(() => React.startTransition(() => setDrawerPrepared(true)));
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      if (idle !== undefined) cancelIdleCallback(idle);
-    };
-  }, [shown, drawerPrepared]);
   const mountedAt = React.useRef(Date.now()).current;
   const firstFrameLogged = React.useRef(false);
   React.useEffect(() => {
@@ -624,10 +466,10 @@ export default function Home() {
 
   // ---- drag and drop ----------------------------------------------------
 
-  const dropOn = (at: Point, key: string, dragged: Resolved, from: 'grid' | 'dock' | 'drawer' | 'folder') => {
+  const dropOn = (at: Point, key: string, dragged: Resolved, from: 'grid' | 'dock' | 'list' | 'folder') => {
     if (!layout) return;
     // Remove target at the top.
-    if (at.y < insets.top + 72 && from !== 'drawer') {
+    if (at.y < insets.top + 72 && from !== 'list') {
       setLayout((l) => removeKey(l, key));
       h.tap();
       return;
@@ -640,7 +482,7 @@ export default function Home() {
       const slot = Math.max(0, Math.min(slots - 1, Math.floor(((at.x - d.x) / d.width) * slots)));
       setLayout((l) => {
         const existing = l.dock[slot];
-        let next = from === 'drawer' ? l : removeKey(l, key);
+        let next = from === 'list' ? l : removeKey(l, key);
         const dock = [...next.dock];
         while (dock.length < slots) dock.push(null);
         dock[slot] = ref;
@@ -661,7 +503,7 @@ export default function Home() {
       const movingIsBlock = movingItem?.type === 'folder' || movingItem?.type === 'widget';
       // Onto another icon: a folder. Onto a folder: into it.
       if (target && target.type !== 'widget' && !movingIsBlock) {
-        let next = from === 'drawer' ? l : removeKey(l, key);
+        let next = from === 'list' ? l : removeKey(l, key);
         const pagesN = next.pages.map((p, pi) => {
           if (pi !== cell.page) return p;
           return {
@@ -681,7 +523,7 @@ export default function Home() {
       const w = moving?.w ?? 1;
       const hh = moving?.h ?? 1;
       if (!fits(l, cell.page, cell.x, cell.y, w, hh, key)) return l;
-      let next = from === 'drawer' ? l : removeKey(l, key);
+      let next = from === 'list' ? l : removeKey(l, key);
       const pagesN = next.pages.map((p) => ({ items: [...p.items] }));
       while (pagesN.length <= cell.page) pagesN.push({ items: [] });
       const base: PageItem = moving ? { ...moving } : ({ ...ref } as PageItem);
@@ -699,12 +541,12 @@ export default function Home() {
     return null;
   };
 
-  const dragHandlers = (from: 'grid' | 'dock' | 'drawer' | 'folder', keyOf: (x: any) => string, itemOf: (x: any) => Resolved | null) => ({
+  const dragHandlers = (from: 'grid' | 'dock' | 'list' | 'folder', keyOf: (x: any) => string, itemOf: (x: any) => Resolved | null) => ({
     onDragStart: (x: any, at: Point) => {
       const item = itemOf(x);
       if (!item) return;
       setMenu(null);
-      if (from === 'drawer') animateDrawer(false);
+      if (from === 'list') appSheet.close();
       if (from === 'folder') setFolder(null);
       setDrag({ key: keyOf(x), item, from, at });
     },
@@ -748,7 +590,6 @@ export default function Home() {
       const r = resolve(cell);
       if (r) setMenu({ kind: 'item', item: r, key: cell.key, rect, onHome: true, from: fromOf(r), noUpdates: noUpdatesOf(r) });
     },
-    onSwipe: onSwipeUp,
     ...dragHandlers(
       'grid',
       (c: Cell) => c.key,
@@ -783,7 +624,6 @@ export default function Home() {
       const r = c.ref && resolve(c.ref);
       if (r) setMenu({ kind: 'item', item: r, key: c.key, rect, onHome: true, from: fromOf(r), noUpdates: noUpdatesOf(r) });
     },
-    onSwipe: onSwipeUp,
     ...dragHandlers(
       'dock',
       (c: DockCell) => c.key,
@@ -791,14 +631,11 @@ export default function Home() {
     ),
   };
 
-  const drawerHandlers: ItemHandlers<Resolved> = {
-    onPress: (i, rect) => {
-      launchItem(i, rect);
-      if (query) animateDrawer(false);
-    },
+  const listHandlers: ItemHandlers<Resolved> = {
+    onPress: (i, rect) => launchItem(i, rect),
     onLongPress: (i, rect) => setMenu({ kind: 'item', item: i, key: i.key, rect, onHome: false, from: fromOf(i), noUpdates: noUpdatesOf(i) }),
     ...dragHandlers(
-      'drawer',
+      'list',
       (i: Resolved) => i.key,
       (i: Resolved) => i
     ),
@@ -876,26 +713,13 @@ export default function Home() {
 
   // ---- render -----------------------------------------------------------
 
-  // Home fades and scales back a little as the drawer comes up (LAUNCHER_FEATURES 7),
-  // from the same progress value as the drawer.
-  // The clock and battery change colour when the drawer reaches them, not before.
-  const [covered, setCovered] = React.useState(false);
-  useAnimatedReaction(
-    () => drawerP.value * height > height - insets.top / 2,
-    (now, was) => {
-      if (now !== (was ?? false)) scheduleOnRN(setCovered, now);
-    },
-    [height, insets.top]
-  );
-  const homeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(drawerP.value, [0, 1], [1, 0], Extrapolation.CLAMP),
-    transform: [{ scale: interpolate(drawerP.value, [0, 1], [1, 0.94], Extrapolation.CLAMP) }],
-  }));
-  const drawerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: interpolate(drawerP.value, [0, 1], [height, 0], Extrapolation.CLAMP) }],
-  }));
-
   if (!layout) return <View style={styles.fill} />;
+  const wish = (text: string) => {
+    const copy = copyIntent(text);
+    return copy ? { verb: T.change, title: T.changeTitle(copy.name), detail: T.changeDetail } : null;
+  };
+  /** A swipe down on home: the notifications, as on a Pixel. */
+  const swipeDown = () => void L.system.expandNotifications();
 
   // Large text: names take two lines where the cell has room for them.
   const labelLines = fontScale > 1.15 && cellH >= layout.grid.iconSize + tokens.home.labelGap + 2 * t.type.small.lineHeight * fontScale + t.space.sm ? 2 : 1;
@@ -929,8 +753,8 @@ export default function Home() {
 
   return (
     <View collapsable={false} style={[styles.fill, { opacity: shown ? 1 : 0 }]}>
-      {/* The clock and battery: dark on the light drawer or a pale wallpaper, light otherwise. */}
-      <StatusBar barStyle={(covered || settings ? !t.dark : ink.dark) ? 'dark-content' : 'light-content'} />
+      {/* The clock and battery: dark on a pale wallpaper, light otherwise. The sheet sets its own. */}
+      <StatusBar barStyle={(settings ? !t.dark : ink.dark) ? 'dark-content' : 'light-content'} />
       {/* Top and bottom scrims: keep the status bar, dock and Hatch bar crisp. Dark ink needs none. */}
       {ink.dark ? null : (
         <>
@@ -946,8 +770,7 @@ export default function Home() {
           />
         </>
       )}
-      {/* The drawer opens from anywhere on home: gaps, the dock, page dots, At a Glance, icons. */}
-      <Animated.View style={[styles.fill, { paddingTop: insets.top }, homeStyle]} {...swipeArea}>
+      <View style={[styles.fill, { paddingTop: insets.top }]}>
         {layout.glance ? <Glance inset={(width / layout.grid.columns - layout.grid.iconSize) / 2} /> : <View style={{ height: t.space.xl }} />}
         <View style={styles.fill} onLayout={(e) => setGridBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
           <AppGrid
@@ -957,12 +780,11 @@ export default function Home() {
             rows={layout.grid.rows}
             renderItem={renderCell}
             handlers={gridHandlers}
-            scrollEnabled={!drag && resizing === null && !swiping}
+            scrollEnabled={!drag && resizing === null}
             draggingKey={drag?.key ?? null}
             onScrollProgress={(x, n) => L.wallpaper.setOffsets(x, n > 1 ? 1 / (n - 1) : 0)}
             onEmptyLongPress={(at) => setEditAt(at)}
             onEmptyDoubleTap={() => L.system.lockScreen()}
-            onSwipe={onSwipeUp}
           />
         </View>
         <Dock
@@ -977,76 +799,20 @@ export default function Home() {
             return r ? renderIcon(r, state, false) : <View style={{ height: layout.grid.iconSize }} />;
           }}
         />
-      </Animated.View>
+      </View>
 
-      {/* The drawer: a full, solid surface (see-through, its icons and words greyed too). */}
-      <Animated.View
-        pointerEvents={drawerOpen ? 'auto' : 'none'}
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.surface, paddingTop: insets.top }, drawerStyle]}
-      >
-        <HomeDrawer
-          prepared={drawerPrepared}
-          items={drawerItems}
-          query={query}
-          columns={layout.grid.columns}
-          handlers={drawerHandlers}
-          renderItem={(i, state) => <AppIcon item={i} look={look} dot={dotOf(i)} pressed={state.pressed} labelColor={t.colors.onSurface} labelLines={fontScale > 1.15 ? 2 : 1} holdsFirstFrame={false} />}
-          bottomInset={barInset}
-          progress={drawerP}
-          height={height}
-          onHandleDrag={onHandleDrag}
-          onPullEnd={onPullEnd}
-          // The field at the top works like the Hatch bar. It focuses when the drawer opens, but not
-          // when typing in the Hatch bar opened it, and it steps aside while the person types there.
-          search={
-            barQuery.trim() && !typed
-              ? undefined
-              : {
-                  open: drawerOpen && !openedByQuery.current,
-                  value: typed,
-                  onChange: setTyped,
-                  placeholder: T.search,
-                  clearLabel: T.clearSearch,
-                  onSubmit: () => {
-                    const text = typed.trim();
-                    const q = text.toLocaleLowerCase();
-                    if (!q) return;
-                    const pick =
-                      results.find((i) => i.label.toLocaleLowerCase() === q) ??
-                      results.find((i) => i.label.toLocaleLowerCase().startsWith(q)) ??
-                      results[0];
-                    // An app by that name opens; otherwise the words go to Hatch, as Enter in the bar does.
-                    if (pick) launchItem(pick, null);
-                    else if (isAsk(text)) L.ask(text);
-                    else L.make(text);
-                    animateDrawer(false);
-                  },
-                }
-          }
-          emptyText={query.trim() && results.length === 0 ? T.noMatch(query.trim()) : undefined}
-          footer={
-            query.trim() ? (
-              <Pressable
-                onPress={() => {
-                  if (isAsk(query.trim())) L.ask(query.trim());
-                  else L.make(query.trim());
-                  animateDrawer(false);
-                }}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.make,
-                  { marginHorizontal: t.space.lg, gap: t.space.md, borderRadius: t.radius.md, backgroundColor: pressed ? t.colors.surfaceContainerHighest : t.colors.surfaceContainerHigh },
-                ]}
-              >
-                <WaveMark width={28} height={20} />
-                <Text numberOfLines={2} style={{ flex: 1 }}>
-                  {isAsk(query.trim()) ? T.ask(query.trim()) : T.make(query.trim())}
-                </Text>
-              </Pressable>
-            ) : null
-          }
-        />
-      </Animated.View>
+      <AppList
+        items={listItems}
+        columns={layout.grid.columns}
+        look={look}
+        names={layout.grid.labels}
+        dotOf={dotOf}
+        largeText={fontScale > 1.15}
+        handlers={listHandlers}
+        suggested={dockCells.flatMap((c) => (c.ref ? [c.key] : []))}
+        wish={wish}
+        onSwipeDown={swipeDown}
+      />
 
       <Folder
         open={!!openFolder}
@@ -1066,7 +832,7 @@ export default function Home() {
       {/* While dragging: the remove target and the icon under the finger. */}
       {drag ? (
         <>
-          {drag.from !== 'drawer' ? (
+          {drag.from !== 'list' ? (
             <View pointerEvents="none" style={[styles.remove, { top: insets.top + t.space.md, backgroundColor: drag.at.y < insets.top + 72 ? t.colors.errorContainer : t.colors.surfaceContainerHigh, borderRadius: t.radius.full }]}>
               <Text variant="label">{T.remove}</Text>
             </View>
@@ -1134,6 +900,5 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  make: { paddingHorizontal: 16, paddingVertical: 16, marginTop: 8, minHeight: 56, flexDirection: 'row', alignItems: 'center' },
   remove: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 12 },
 });
