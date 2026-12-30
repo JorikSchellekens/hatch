@@ -86,7 +86,7 @@ const PREMIUM =
 const FILLS_IN =
   `Then at once index.tsx: the main screen with its signature, small and really working (their first tap does something and is saved), nothing pretended. ` +
   `Hatch opens it as soon as it builds. Then add the rest in small edits, all of a step in one message, each step leaving the app whole: Hatch shows it after each. ` +
-  `Then icon.svg (the app's logo, modern style: see "The logo" in CLAUDE.md) and NOTES.md with the Product block.`;
+  `Then icon.svg (the app's sign: see "The logo" in CLAUDE.md) and NOTES.md with the Product block.`;
 const HATCH_NOTE = (taken, open) =>
   `You are Hatch, the person's phone. Decide what they want and do it yourself, in this turn:\n` +
   `- A question, or a wish for advice, ideas or a chat: answer in a few short sentences, in plain words, and ask back if you need to know more. ` +
@@ -99,7 +99,7 @@ const HATCH_NOTE = (taken, open) =>
   `- A new app or tool: make it in a new folder ../<id>/ (id: short, lowercase letters, digits and dashes; not one of: ${taken}). ` +
   `Write app.json first ({"id", "name", "icon", "color", "entry": "index.tsx", "origin": "local"}). ${FILLS_IN} ` +
   `${PREMIUM} Do not add it to home yourself: Hatch shows the new app.\n` +
-  `- The home screen (layout, dock, icons, widgets, the drawer): change this folder (see CLAUDE.md). Hatch's bar or sheets: ui.json here ("Hatch's own look"). ` +
+  `- The home screen (layout, dock, icons, widgets, the list of apps): change this folder (see CLAUDE.md). Hatch's bar or sheets: ui.json here ("Hatch's own look"). ` +
   `How every app looks: the set_look tool ("Changing how everything looks"). A general preference of theirs: the remember tool.\n` +
   `- One of their apps: change it in ../<id>/. Open to you in this turn: ${open}. For any other, call change_part first ("Changing other apps"). Something that should happen on its own (a reminder, at a time, when something happens): ` +
   `a rule in the rules.json of the app it belongs to ("Rules" in CLAUDE.md). Removing an app: the REMOVE APP: line ("Removing apps").\n` +
@@ -502,7 +502,7 @@ export class Engine {
 
   /**
    * {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: what the person pointed at;
-   * style "chat": a reply typed in a conversation).
+   * style "chat": a reply typed in a conversation; takeOut: the commit whose change History's Remove takes out).
    *
    * No guessing up front (owner 2026-12-07: "just hand the question off to the agent and let it
    * decide what to do"). On home the words go to one turn of the Hatch agent (home's session,
@@ -512,7 +512,7 @@ export class Engine {
    * only an answer is a chat (done.style). Only exact paths stay: an app's declared action
    * phrase (tryAction, index.mjs) and an explicit pick from the client.
    */
-  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid }, reply = this.emit) {
+  async prompt({ appId, text, pick, requestId, target: pointTarget, style: wanted, sid, takeOut }, reply = this.emit) {
     text = String(text || '').trim();
     if (!text) return this.#error({ requestId, code: 'bad-request', reason: 'the request had no words' });
     if (Date.now() < this.limitedUntil) return this.#noUsage(requestId, appId ?? 'home');
@@ -541,7 +541,7 @@ export class Engine {
     }
     // sid: a reply in an earlier conversation continues that conversation's Claude session (#runTurnNoted).
     const cont = !isNew && apps.SESSION_RE.test(String(sid)) ? sid : null;
-    const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, steps: [], pointed: pointedAt(pointTarget), status: startLine };
+    const turn = { requestId, appId: target, text, hatch, style, isNew, name, sid: cont, cancelled: false, fixed: false, rounds: 0, steps: [], pointed: pointedAt(pointTarget) ?? takenOut(takeOut), status: startLine };
     this.emit({
       type: 'started',
       requestId,
@@ -1392,7 +1392,7 @@ export class Engine {
    * Never commits and never throws: resolves {ok, reason?, said?}; the caller
    * commits, or puts the owner's version back.
    */
-  async resolveUpdate({ appId, conflicts = [], merged = [], version = '' }) {
+  async resolveUpdate({ appId, conflicts = [], gone = [], merged = [], version = '' }) {
     const requestId = `update-${appId}-${Date.now()}`;
     const turn = { requestId, appId, text: S.updateMerge, auto: true, isNew: false, name: null, cancelled: false, fixed: false, rounds: 0, steps: [], selfTestTaps: 0, selfTestTag: 'update', lastLook: true, clock: new journal.Phases('queue') };
     const short = version.slice(0, 8);
@@ -1461,12 +1461,18 @@ export class Engine {
         `variable, a prop), the merged file now has it twice, outside the marked places: keep one, Hatch's version ` +
         `with what the person's did added, and make every use fit it.`;
       const reply = `Reply with one or two plain lines on what you kept of theirs and what you brought in from the update.`;
-      if (conflicts.length) {
+      const marked = conflicts.filter((f) => !gone.includes(f));
+      const moved = gone.length
+        ? `The new version no longer uses ${gone.join(', ')}, which the person had changed: its work is done elsewhere now (this folder's code and NOTES.md say where). ` +
+          `Find what they changed there (git log and git diff of that file), do the same thing in the new place if it is not there already, then delete the old file. `
+        : '';
+      if (!marked.length && moved) await oneTurn(`${intro}. ${moved}Change nothing else. Do not touch layout.json. ${reply}`);
+      if (marked.length) {
         await oneTurn(
-          `${intro}, but in ${conflicts.join(', ')} both changed the same lines. Those places are marked:\n` +
+          `${intro}, but in ${marked.join(', ')} both changed the same lines. Those places are marked:\n` +
             `<<<<<<< yours (the person's version)\n||||||| shipped before (what both started from)\n=======\n>>>>>>> Hatch update (the new version)\n\n` +
             `Resolve every marked place: keep what the person wanted (their intent, their look and behaviour), and bring in what Hatch's update fixes or adds around it. ` +
-            `Remove every marker line. ${twice} Change nothing else unless the merge needs it to build. Do not touch layout.json. ${reply}`
+            `Remove every marker line. ${twice} ${moved}Change nothing else unless the merge needs it to build. Do not touch layout.json. ${reply}`
         );
       }
       let check = await this.#checks(turn);
@@ -2503,6 +2509,12 @@ function restoreSnapshot(dir, before) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), b);
   }
+}
+
+/** History's Remove: which change the person means, for Claude only (their words name it, without the code). */
+export function takenOut(commit) {
+  if (typeof commit !== 'string' || !/^[0-9a-f]{4,40}$/.test(commit)) return null;
+  return `\n\n(Hatch note: the person tapped Remove on the change made in commit ${commit}. Remove what that change added and keep everything else as it is.)`;
 }
 
 /**

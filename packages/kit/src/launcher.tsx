@@ -57,6 +57,7 @@ import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { iconFace, iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
+import { noteUsed } from './used';
 import { statusIdOf, statusOpened, useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
@@ -331,6 +332,7 @@ let touchedIcon: { key: string; rect: Rect } | null = null;
 /** Launches an item the standard way, growing it out of its icon (or `rect`, where the icon is not known). */
 export function launchItem(item: LauncherItem, cell?: Rect | null): boolean {
   if (!HatchLauncher) return false;
+  noteUsed(item.key);
   const rect = touchedIcon?.key === item.key ? touchedIcon.rect : cell;
   switch (item.type) {
     case 'app':
@@ -424,9 +426,12 @@ function onInk(listener: () => void) {
   return () => void inkListeners.delete(listener);
 }
 let inkHooked = false;
-/** Ink for text and marks on the wallpaper: white, or dark when Android says the wallpaper is pale enough. Live. */
+/** Host side: what is inside does not stand on the wallpaper but on the sheet, in this ink. */
+export const InkContext = React.createContext<WallpaperInk | null>(null);
+/** Ink for text and marks on the wallpaper: white, or dark when Android says the wallpaper is pale enough. Live. On the sheet: the sheet's ink. */
 export function useWallpaperInk(): WallpaperInk {
-  return React.useSyncExternalStore(onInk, inkNow, inkNow);
+  const wall = React.useSyncExternalStore(onInk, inkNow, inkNow);
+  return React.useContext(InkContext) ?? wall;
 }
 
 /** Icon names: tight, since they sit in a narrow column, and the colour of where they are. */
@@ -1047,9 +1052,15 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
     page: () => pageRef.current,
   }));
 
+  // Also said without a scroll: at the start, and when a page comes or goes.
+  const progress = (x: number) => {
+    if (props.onScrollProgress && size.width > 0) props.onScrollProgress(pageCount > 1 ? x / (size.width * (pageCount - 1)) : 0, pageCount);
+  };
+  React.useEffect(() => progress(Math.min(pageRef.current, pageCount - 1) * size.width), [pageCount, size.width]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x;
-    if (props.onScrollProgress && size.width > 0) props.onScrollProgress(pageCount > 1 ? x / (size.width * (pageCount - 1)) : 0, pageCount);
+    progress(x);
     const p = Math.round(x / Math.max(1, size.width));
     if (p !== pageRef.current) {
       pageRef.current = p;
@@ -1397,7 +1408,7 @@ export function matchesQuery(label: string, query: string): boolean {
 
 /**
  * Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`.
- * Kept for apps that use it; the default home draws its own drawer from
+ * Kept for apps that use it; a home may draw a list of its own from
  * ItemCell and its own scrubber (apps-default/home/drawer.tsx), so how the
  * drawer scrolls and closes is the owner's to change (SPEC 0, malleability).
  */

@@ -8,6 +8,21 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## Change it, on an app from someone else (branch fix/received-change)
+
+Kotlin changed, type-checked but not built: Unlock (new), MiniAppActivity, HatchGrantsModule, SharedApps, Copy. The engine changed.
+
+1. [ ] Open an app a friend sent, or a group from its "You're in" notification on a new phone while Hatch still gets ready: a small
+       "Change it" bar is at the bottom from the first frame, over nothing of the app. It steps aside for the app's keyboard, and
+       turning the phone keeps it above the navigation bar.
+2. [ ] Tap it: "Make Chores yours to change it?". Not now: nothing changes. Again, Make it mine: the app starts again with what was
+       in it, the usual Hatch bar open for typing. Ask for a change: it is made. Its group still works.
+3. [ ] The same from "Change it" when you hold its icon on home. Your own apps open at once, with no question.
+4. [ ] After that the maker changes the app: nothing on your phone changes, and its menu has no "Stop updates" and no "No longer updated".
+5. [ ] A tried app: Trying and Keep it first; after Keep it, the "Change it" bar.
+6. [ ] With the engine still downloading, ask for a change in an own app: the bar says "Getting Hatch ready…".
+7. [ ] Changes, Remove: the conversation says "Take out: Bigger buttons", with no code, and that change goes, the rest stays.
+
 ## Told when you're in, and who is who (branch fix/told-when-in)
 
 Kotlin changed, type-checked but not built: ShareLinkActivity, GroupUpdateNotice, GroupNames, Copy.

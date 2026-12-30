@@ -7,9 +7,8 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
-import { Button, Text, ThemeProvider, tokens, useTheme } from '@hatch/kit';
+import { Button, Text, ThemeProvider, tokens, useHatchBarInset, useTheme } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchUpdate from '../../../modules/hatch-engine/update';
 import * as engine from '../engine/client';
@@ -177,7 +176,7 @@ type Tap = { title: string; onPress(): void };
 
 function Card({ title, body, yes, no }: { title: string; body: string; yes?: Tap; no: Tap }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const room = useHatchBarInset();
   const reduced = useReducedMotion();
   const p = useSharedValue(reduced ? 1 : 0);
   React.useEffect(() => {
@@ -185,7 +184,7 @@ function Card({ title, body, yes, no }: { title: string; body: string; yes?: Tap
   }, [p]);
   const comes = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ translateY: 24 * (1 - p.value) }] }));
   return (
-    <Animated.View collapsable={false} pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + tokens.bar.reserve + t.space.sm, left: t.space.md, right: t.space.md }, comes]}>
+    <Animated.View collapsable={false} pointerEvents="box-none" style={[styles.wrap, { bottom: room + t.space.sm, left: t.space.md, right: t.space.md }, comes]}>
       <View style={[styles.card, { backgroundColor: t.colors.surfaceContainerHigh, borderRadius: t.radius.lg, padding: t.space.lg, gap: t.space.xs }]}>
         <Text variant="title" numberOfLines={2} accessibilityRole="header">
           {title}

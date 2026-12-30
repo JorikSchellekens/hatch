@@ -3,8 +3,9 @@
 //
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
-//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: point-at {component, label, props, source};
-//                                         style "chat": a reply typed in a conversation, the turn stays a chat)
+//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?, takeOut?} (target: point-at {component, label, props, source};
+//                                         style "chat": a reply typed in a conversation, the turn stays a chat;
+//                                         takeOut: the commit History's Remove takes out, for Claude only)
 //   No guessing before the turn (owner 2026-12-07): on home the words are one turn of the Hatch agent
 //   (appId "home"), inside an app one turn of that app's agent; the agent answers or changes things.
 //   started has style null ("Thinking…") unless it is a reply in a chat (style "chat") or pick "new";
@@ -14,6 +15,7 @@
 //   the theme change id as commit when that was all); done/error carry closeApps:[ids] for new apps
 //   that were taken away (stopped or failed checks).
 //   {type:"cancel", requestId}
+//   {type:"iconLook", appId, look:"lens"|"own"} -> {type:"iconLook", appId, ok}, then to all {type:"iconChanged", appId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}], waiting:{version,conflicts}|null}
 //                                         (appId "theme": changes to theme.json)
 //                                         then {type:"summary", appId, commit, summary} (broadcast) for each
@@ -110,7 +112,7 @@ import crypto from 'node:crypto';
 import { runCheckAppCli, runCheckAppsCli } from './checks.mjs';
 import { WebSocketServer } from 'ws';
 import { config, VERSION } from './config.mjs';
-import { refreshStaleGlyphs } from './glyph.mjs';
+import { refreshGlyph, refreshStaleGlyphs } from './glyph.mjs';
 import { authStatus, startAuth } from './claude.mjs';
 import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
@@ -434,6 +436,14 @@ async function handle(ws, msg) {
       rules.scheduleSync(); // its rules leave with it (SPEC 6.9)
       return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ...r });
     }
+    case 'iconLook': {
+      // An old icon shown as a lens, or as it was drawn. Only this phone's look: nothing is committed or sent.
+      const { appId, look } = msg;
+      if (!apps.isApp(appId) || (look !== 'lens' && look !== 'own')) return send(ws, { type: 'iconLook', appId, ok: false });
+      const icon = await engine.queued(appId, () => refreshGlyph(apps.appDir(appId), config.root, look));
+      send(ws, { type: 'iconLook', appId, ok: !!icon?.ok });
+      return broadcast({ type: 'iconChanged', appId });
+    }
     case 'setExpiry': {
       // hatch.app.expire(at): the app's own lifetime, in its app.json, committed.
       const appId = String(msg.appId || '');
@@ -624,7 +634,8 @@ function updateDefaults() {
     })
     .then(async (results) => {
       // Built-in apps come without .hatch/glyph.json: check their icon.svg once (DESIGN 8).
-      const icons = await refreshStaleGlyphs(config.apps, config.root);
+      const icons = await refreshStaleGlyphs(config.apps, config.root, git.iconAsked);
+      for (const appId of icons) broadcast({ type: 'iconChanged', appId });
       if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });

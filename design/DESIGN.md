@@ -449,7 +449,15 @@ Used when `app.json` has no image `icon`. The look is a default the owner can
 change: `home/ui.json` `icons` (SPEC 3.4).
 
 - Shape: the system's adaptive icon shape.
-- **House tile** (`icons.style` `"tile"`, the default; recipe 2, 2026-12-10,
+- **Lens** (`icons.style` `"lens"`, the default; recipe 3, 2026-12-30): a piece of
+  glass in the app's colour (tone held between 34 and 60), 72 % of it in the
+  middle and 42 % less at the edge, brighter towards the bottom by
+  `icons.gradient`, light gathered at the lower right and shade at the upper
+  left by `icons.depth`, a fine white rim and an inner line 2.6 dp in. The mark
+  is white with a soft shadow 1.6 dp down, at the optical size below. Drawn by
+  `LensIcon.kt` and, with the same numbers, by `hatchd/src/glyph.mjs`. The small
+  Hatch mark is not shown on lenses.
+- **House tile** (`icons.style` `"tile"`; recipe 2, 2026-12-10,
   owner: the old tile was "still just a bit shit"). Same in light and dark mode,
   like any other app's icon (dark: 4 tones lower). g = `icons.gradient`
   (default 0.6), d = `icons.depth` (default 0.5).
@@ -477,6 +485,17 @@ change: `home/ui.json` `icons` (SPEC 3.4).
   (light) / 30 (dark), glyph in the same hue at tone 30 / 90, no gradient or shadow.
 - Themed icons on: background `primaryContainer`, foreground
   `onPrimaryContainer`, like every other themed icon.
+- **Lens** (`icons.style` `"lens"`, the default since 2026-12-30): every app made here is
+  a round lens of its colour with a white mark, on every phone and whatever shape the
+  phone's own icons have (`LensIcon.kt`, `glyph.mjs` renderLens). A full icon (next)
+  from before that date is shown as one too, once, on this phone only: `icon.svg` stays, nothing
+  is committed or sent to people it is shared with, and `iconLook` shows it as drawn again. Not
+  when the person had a say in the icon (named in the wish, drawn again since, a picture, or
+  somebody else's app: `git.iconAsked`). `hatchd/src/iconlens.mjs` finds its ground along the edge, takes the
+  rest as the mark, and takes the ground's colour, or the strongest colour of the mark
+  when the ground is white, grey, black or a pale tint. Light and dark inks on one colour
+  both turn white, the dark one half as strong. Without a clear ground and mark it stays
+  the picture, cut round. `icons.style` `"tile"` shows full icons as they were drawn.
 - **Full icons** (owner 2026-12-11): an `icon.svg` with its own colours (a
   gradient, two or more paints, or one paint other than black or white) is the
   whole icon. hatchd renders it with resvg to `.hatch/icon-full.png` (512 px);

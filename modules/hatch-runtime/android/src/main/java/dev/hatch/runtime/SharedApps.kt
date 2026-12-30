@@ -302,6 +302,17 @@ object SharedApps {
     Share.emitAppsChanged(appId)
   }
 
+  /** The app is the person's own from here (Unlock): nothing of its maker's comes in any more, and no old version of theirs goes back over it. */
+  fun leaveMaker(context: Context, appId: String) {
+    val following = follows(appId)
+    if (manifest(appId)?.optJSONObject("share") != null) patchShare(appId) { it.put("forked", true) }
+    prevDir(context, appId).deleteRecursively()
+    if (following) scope.launch { runCatching { GroupsEngine.call(context, "shareUnfollow", JSONArray().put(appId), null) } }
+  }
+
+  /** The person's own app takes no code from anyone, whatever its app.json says. */
+  private fun isOwn(context: Context, appId: String) = appId != "home" && !ReceivedApps.isReceived(context, appId)
+
   /** How long to look for the sender's phone before saying it isn't reachable. Needs measuring on phones. */
   const val REACH_MS = 45_000
 
@@ -396,8 +407,8 @@ object SharedApps {
     if (!HatchPaths.isValidId(appId)) return
     val unfollow = suspend { GroupsEngine.call(context, "shareUnfollow", JSONArray().put(appId), null) }
     val g = manifest(appId)?.optJSONObject("share")
-    if (g == null) {
-      unfollow() // deleted here
+    if (g == null || isOwn(context, appId)) {
+      unfollow() // deleted here, or the person's own now
       return
     }
     val incoming = ev.optString("version")
@@ -414,8 +425,10 @@ object SharedApps {
     } finally {
       zip.delete()
     }
-    replaceCode(context, appId, pkg.dir)
+    // The person may have made it theirs while this was fetched. Under the lock Unlock writes with.
+    val swapped = synchronized(ReceivedApps) { !isOwn(context, appId) && run { replaceCode(context, appId, pkg.dir); true } }
     pkg.dir.deleteRecursively()
+    if (!swapped) return
     patchShare(appId) { it.put("version", incoming).put("code", codeVersion(appId) ?: "").remove("skip") }
     GroupsEngine.call(context, "shareFollowSet", JSONArray().put(appId).put(incoming), null)
     Log.i(TAG, "$appId updated to $incoming")

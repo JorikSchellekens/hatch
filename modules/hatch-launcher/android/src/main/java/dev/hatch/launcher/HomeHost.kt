@@ -61,6 +61,17 @@ object HomeHost {
 
   fun current(): ReactHost? = host
 
+  /** Home will be wanted soon (Android asks which home app to use): its instance starts now, behind the question. */
+  fun warm(app: Application) {
+    main.post {
+      try {
+        get(app)?.start()
+      } catch (e: Throwable) {
+        Log.w(TAG, "could not start home early", e)
+      }
+    }
+  }
+
   /** Reloads the home JS (P1 "restart launcher", and after a crash). */
   fun reload(reason: String) {
     main.post {
