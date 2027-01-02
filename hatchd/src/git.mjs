@@ -273,6 +273,24 @@ async function changedLines(appId, n) {
   return out;
 }
 
+/**
+ * Whether the person had a say in the app's icon: it came from somebody else, the wish it was made
+ * from names it, or it was drawn again since (not by a Hatch update, a reset, or overnight). When
+ * history cannot say, yes: then nobody touches it.
+ */
+export async function iconAsked(appId) {
+  try {
+    if (JSON.parse(fs.readFileSync(path.join(config.apps, appId, 'app.json'), 'utf8')).origin === 'received') return true;
+  } catch {
+    return true;
+  }
+  const r = await git(['log', '--format=%x1e%B', '--', `${appId}/icon.svg`, `${appId}/icon.png`], { allowFail: true });
+  const all = r.ok ? r.stdout.split('\x1e').map((x) => x.trim()).filter(Boolean) : [];
+  if (!all.length) return true;
+  const people = all.filter((m) => !/^Hatch-(Update|Reset|Auto):/m.test(m) && !/ before the (Hatch update|reset)$|^(Keep|Remove) /m.test(m));
+  return people.length > 1 || /\b(icons?|ikon\w*|ic[oô]n\w*|ícone\w*|logos?)\b/i.test(people[0] ?? '');
+}
+
 /** Short hash of the newest commit that touched the app, or null. */
 export async function lastCommit(appId) {
   const r = await git(['log', '-n1', '--format=%h', '--', `${appId}/`], { allowFail: true });

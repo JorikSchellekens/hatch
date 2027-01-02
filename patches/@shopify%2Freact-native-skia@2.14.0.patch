@@ -40,3 +40,207 @@ index 24b5e11978b111a0ee102f88cee7efb3fd040a43..b0cf03ec59571faf89c3baf7a31bad5b
          this.context = context;
          this.initializeReader();
      }
+diff --git a/android/src/main/java/com/reactnative/skia/SkiaBaseView.java b/android/src/main/java/com/reactnative/skia/SkiaBaseView.java
+index 38ea5d3..a3c33cc 100644
+--- a/android/src/main/java/com/reactnative/skia/SkiaBaseView.java
++++ b/android/src/main/java/com/reactnative/skia/SkiaBaseView.java
+@@ -16,6 +16,7 @@ public abstract class SkiaBaseView extends ReactViewGroup implements SkiaViewAPI
+     private static final int KIND_TEXTURE_VIEW = 1;
+ 
+     private View mView;
++    int mCanvasId = 0; // Hatch patch: SkiaTextureView logs it
+ 
+     // Props, applied together in updateView().
+     private boolean mOpaque = false;
+diff --git a/android/src/main/java/com/reactnative/skia/SkiaBaseViewManager.java b/android/src/main/java/com/reactnative/skia/SkiaBaseViewManager.java
+index 0c2d6cc..fc4b1a0 100644
+--- a/android/src/main/java/com/reactnative/skia/SkiaBaseViewManager.java
++++ b/android/src/main/java/com/reactnative/skia/SkiaBaseViewManager.java
+@@ -16,6 +16,7 @@ public abstract class SkiaBaseViewManager<T extends SkiaBaseView> extends ReactV
+         super.setNativeId(view, nativeId);
+         int nativeIdResolved = Integer.parseInt(nativeId);
+         ((SkiaBaseView)view).registerView(nativeIdResolved);
++        ((SkiaBaseView)view).mCanvasId = nativeIdResolved; // Hatch patch: for its log line
+     }
+ 
+     @ReactProp(name = "debug")
+diff --git a/android/src/main/java/com/reactnative/skia/SkiaTextureView.java b/android/src/main/java/com/reactnative/skia/SkiaTextureView.java
+index 0d10e45..996313a 100644
+--- a/android/src/main/java/com/reactnative/skia/SkiaTextureView.java
++++ b/android/src/main/java/com/reactnative/skia/SkiaTextureView.java
+@@ -34,6 +34,7 @@ public class SkiaTextureView extends TextureView implements TextureView.SurfaceT
+     @Override
+     public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surfaceTexture, int width, int height) {
+         Log.i(tag, "onSurfaceTextureAvailable:  " + width + "x" + height);
++        Log.i("HatchGlass", name() + ": ready");
+         mApi.onSurfaceTextureCreated(surfaceTexture, width, height);
+     }
+ 
+@@ -45,13 +46,40 @@ public class SkiaTextureView extends TextureView implements TextureView.SurfaceT
+ 
+     @Override
+     public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surfaceTexture) {
++        Log.i("HatchGlass", name() + ": gone");
+         mApi.onSurfaceDestroyed();
+         return true;
+     }
+ 
++    // Hatch patch: `adb logcat -s HatchGlass` says for each canvas its React instance, its size, and how many
++    // pictures of it came on the screen: one line for each movement.
++    private int shown = 0;
++    private long firstAt = 0;
++    private final Runnable still = () -> {
++        Log.i("HatchGlass", name() + ": " + shown + " pictures in " + (android.os.SystemClock.uptimeMillis() - firstAt - STILL_MS) + " ms");
++        shown = 0;
++    };
++    private static final long STILL_MS = 1000;
++
++    private String name() {
++        int id = mApi instanceof SkiaBaseView ? ((SkiaBaseView) mApi).mCanvasId : 0;
++        Context app = getContext() instanceof com.facebook.react.uimanager.ThemedReactContext
++                ? ((com.facebook.react.uimanager.ThemedReactContext) getContext()).getReactApplicationContext() : getContext();
++        return "canvas " + id + " of React instance " + Integer.toHexString(System.identityHashCode(app)) + ", " + getWidth() + "x" + getHeight();
++    }
++
++    private void count() {
++        if (shown++ == 0) {
++            firstAt = android.os.SystemClock.uptimeMillis();
++        }
++        removeCallbacks(still);
++        postDelayed(still, STILL_MS);
++    }
++
+     private long _prevTimestamp = 0;
+     @Override
+     public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
++        count();
+         if (!mDebug) {
+             return;
+         }
+diff --git a/cpp/rnskia/RNSkJsiViewApi.h b/cpp/rnskia/RNSkJsiViewApi.h
+index 8d52716..feaf718 100644
+--- a/cpp/rnskia/RNSkJsiViewApi.h
++++ b/cpp/rnskia/RNSkJsiViewApi.h
+@@ -28,12 +28,13 @@ using RNSkViewInfo = struct RNSkViewInfo {
+   std::unordered_map<std::string, RNJsi::ViewProperty> props;
+ };
+ 
++// Hatch patch: one registry for each React instance (it belongs to the
++// instance's view API), not one for the process. Ids come from a counter in
++// JS that starts at 1000 in every instance, so a second instance took the
++// first one's entries and the first one's canvases were never drawn again.
+ class ViewRegistry {
+ public:
+-  static ViewRegistry &getInstance() {
+-    static ViewRegistry instance;
+-    return instance;
+-  }
++  ViewRegistry() = default;
+ 
+   ViewRegistry(const ViewRegistry &) = delete;
+   ViewRegistry &operator=(const ViewRegistry &) = delete;
+@@ -100,7 +101,6 @@ public:
+   }
+ 
+ private:
+-  ViewRegistry() = default;
+   mutable std::shared_mutex _mutex;
+   std::unordered_map<size_t, std::shared_ptr<RNSkViewInfo>> _registry;
+   std::unordered_set<size_t> _unregistered;
+@@ -139,7 +139,7 @@ public:
+     auto nativeId = arguments[0].asNumber();
+ 
+     // Safely execute operations while holding the registry lock
+-    ViewRegistry::getInstance().withViewInfo(
++    _views.withViewInfo(
+         nativeId, [&](std::shared_ptr<RNSkViewInfo> info) {
+           auto name = arguments[1].asString(runtime).utf8(runtime);
+           info->props.insert_or_assign(
+@@ -175,7 +175,7 @@ public:
+ 
+     // find Skia View
+     int nativeId = arguments[0].asNumber();
+-    auto view = ViewRegistry::getInstance().getView(nativeId);
++    auto view = _views.getView(nativeId);
+     if (view != nullptr) {
+       view->requestRedraw();
+     }
+@@ -204,7 +204,7 @@ public:
+     auto recorderId = arguments[1].asNumber();
+     auto values = arguments[2].asObject(runtime).asArray(runtime);
+     std::shared_ptr<RNSkView> view;
+-    ViewRegistry::getInstance().withExistingViewInfo(
++    _views.withExistingViewInfo(
+         nativeId, [&](const std::shared_ptr<RNSkViewInfo> &info) {
+           view = info->view;
+           if (view != nullptr) {
+@@ -253,7 +253,7 @@ public:
+     int nativeId = arguments[0].asNumber();
+     sk_sp<SkImage> image;
+     std::shared_ptr<RNSkView> view =
+-        ViewRegistry::getInstance().getView(nativeId);
++        _views.getView(nativeId);
+     if (view != nullptr) {
+       if (count > 1 && !arguments[1].isUndefined() && !arguments[1].isNull()) {
+         auto rect = JsiSkRect::fromValue(runtime, arguments[1]);
+@@ -290,7 +290,7 @@ public:
+     // find Skia view
+     int nativeId = arguments[0].asNumber();
+     std::shared_ptr<RNSkView> view =
+-        ViewRegistry::getInstance().getView(nativeId);
++        _views.getView(nativeId);
+     auto context = _platformContext;
+     auto bounds =
+         count > 1 && !arguments[1].isUndefined() && !arguments[1].isNull()
+@@ -335,7 +335,7 @@ public:
+     // find Skia View
+     int nativeId = arguments[0].asNumber();
+     std::shared_ptr<RNSkView> view =
+-        ViewRegistry::getInstance().getView(nativeId);
++        _views.getView(nativeId);
+     if (view != nullptr) {
+       auto pixelDensity = _platformContext->getPixelDensity();
+       auto sizeObj = jsi::Object(runtime);
+@@ -378,7 +378,7 @@ public:
+   /**
+    Call to remove all draw view infos
+    */
+-  void unregisterAll() { ViewRegistry::getInstance().clear(); }
++  void unregisterAll() { _views.clear(); }
+ 
+   /**
+    * Registers a skia view
+@@ -386,7 +386,7 @@ public:
+    * @param view View to register
+    */
+   void registerSkiaView(size_t nativeId, std::shared_ptr<RNSkView> view) {
+-    ViewRegistry::getInstance().withViewInfo(
++    _views.withViewInfo(
+         nativeId,
+         [&](std::shared_ptr<RNSkViewInfo> info) {
+           info->view = view;
+@@ -405,7 +405,7 @@ public:
+    * @param nativeId View id
+    */
+   void unregisterSkiaView(size_t nativeId) {
+-    ViewRegistry::getInstance().removeViewInfo(nativeId);
++    _views.removeViewInfo(nativeId);
+   }
+ 
+   /**
+@@ -415,7 +415,7 @@ public:
+    or a valid view, effectively toggling the view's availability.
+    */
+   void setSkiaView(size_t nativeId, std::shared_ptr<RNSkView> view) {
+-    ViewRegistry::getInstance().withViewInfo(
++    _views.withViewInfo(
+         nativeId,
+         [&](std::shared_ptr<RNSkViewInfo> info) {
+           if (view != nullptr) {
+@@ -433,5 +433,6 @@ public:
+ 
+ private:
+   std::shared_ptr<RNSkPlatformContext> _platformContext;
++  ViewRegistry _views;
+ };
+ } // namespace RNSkia

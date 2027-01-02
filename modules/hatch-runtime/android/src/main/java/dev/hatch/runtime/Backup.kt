@@ -392,8 +392,8 @@ object Backup {
     val nm = channel(context) ?: return
     val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val text = when (code) {
-      "NO_PLACE" -> "Hatch can't reach the place you chose. Choose it again in Home settings." // notify.backup.place
-      "NO_SPACE" -> "The place you chose is full. Make room there, or choose another in Home settings." // notify.backup.full
+      "NO_PLACE" -> "Hatch can't reach the place you chose. Choose it again in Hatch's settings." // notify.backup.place
+      "NO_SPACE" -> "The place you chose is full. Make room there, or choose another in Hatch's settings." // notify.backup.full
       "UNREADABLE" -> "Hatch couldn't read all of its files on this phone. The backups you have are still there." // notify.backup.unreadable
       "EMPTY" -> "Hatch found no apps on this phone, so it made no new backup. The backups you have are still there." // notify.backup.empty
       "UNFINISHED" ->

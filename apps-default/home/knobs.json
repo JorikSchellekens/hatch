@@ -1,5 +1,6 @@
 {
   "iconSize": { "label": "Icons", "say": ["icons", "app icons"], "type": "number", "min": 40, "max": 72, "step": 8, "at": "layout.json#grid.iconSize" },
+  "columns": { "label": "Icons in a row", "say": ["icons in a row", "apps in a row", "columns"], "type": "number", "min": 3, "max": 7, "step": 1, "at": "layout.json#grid.columns" },
   "names": {
     "label": "Names under icons",
     "say": ["names under icons", "names under the icons", "icon names", "app names", "icon labels", "labels"],
@@ -14,6 +15,13 @@
     "type": "choice",
     "options": { "left": ["left"], "center": ["middle", "center", "centre"], "right": ["right"] },
     "at": "ui.json#bar.align"
+  },
+  "glass": {
+    "label": "Glass",
+    "say": ["glass", "bar", "sheet"],
+    "type": "choice",
+    "options": { "frost": ["glass", "frosted", "see-through", "transparent"], "solid": ["solid", "plain", "less transparent", "not transparent"] },
+    "at": "ui.json#bar.material"
   },
   "barWords": { "label": "Words in the bar", "say": ["words in the bar", "bar words", "bar"], "type": "text", "max": 24, "at": "ui.json#bar.idleLabel" }
 }

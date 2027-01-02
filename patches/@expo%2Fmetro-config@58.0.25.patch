@@ -1,0 +1,83 @@
+diff --git a/build/transform-plugins/helpers.js b/build/transform-plugins/helpers.js
+index dcdbc1886c8fee126ef309812fe36f650100eee3..08821c2f87af19f9a3016ebafe195833d7788b78 100644
+--- a/build/transform-plugins/helpers.js
++++ b/build/transform-plugins/helpers.js
+@@ -60,58 +60,24 @@ _export(exports, {
+         return withLocation;
+     }
+ });
+-const defaultWrapHelper = ({ statement }, name)=>statement(`
+-    function %%name%%(e) {
+-      return e && e.__esModule ? e : { default: e };
+-    }
+-  `)({
++// Hatch: the code that joins modules is the same in every file, so it is in the bundle once, as the
++// globals of app/build-tools/moduleJoin.js. The upstream versions write it out in each file.
++const defaultWrapHelper = ({ statement }, name)=>statement(`var %%name%% = __hatchDefault;`)({
+         name
+     });
+-const namespaceWrapHelper = ({ statement }, name)=>{
+-    // NOTE(@kitten): A looser option than the above that matches Metro's legacy behaviour
+-    return statement(`
+-    function %%name%%(e) {
+-      if (e && e.__esModule) return e;
+-      var n = {};
+-      if (e) Object.keys(e).forEach(function (k) {
+-        if (k === 'default') return;
+-        var d = Object.getOwnPropertyDescriptor(e, k);
+-        Object.defineProperty(n, k, d.get ? d : {
+-          enumerable: true,
+-          get: function () { return e[k]; }
+-        });
+-      });
+-      n.default = e;
+-      return n;
+-    }
+-  `)({
++const namespaceWrapHelper = ({ statement }, name)=>statement(`var %%name%% = __hatchNamespace;`)({
+         name
+     });
+-};
+-const liveExportAllHelper = ({ statement }, id)=>{
+-    return statement(`
+-    Object.keys(%%id%%).forEach(function (k) {
+-      if (k !== 'default' && !Object.prototype.hasOwnProperty.call(exports, k)) {
+-        Object.defineProperty(exports, k, {
+-          enumerable: true,
+-          get: function () { return %%id%%[k]; }
+-        });
+-      }
+-    });
+-  `)({
++const liveExportAllHelper = ({ statement }, id)=>statement(`__hatchExportAll(exports, %%id%%);`)({
+         id
+     });
+-};
+ const liveExportHelper = (t, exportName, expr)=>{
+-    return t.expressionStatement(t.callExpression(t.memberExpression(t.identifier('Object'), t.identifier('defineProperty')), [
++    return t.expressionStatement(t.callExpression(t.identifier('__hatchExport'), [
+         t.identifier('exports'),
+         t.stringLiteral(exportName),
+-        t.objectExpression([
+-            t.objectProperty(t.identifier('enumerable'), t.booleanLiteral(true)),
+-            t.objectProperty(t.identifier('get'), t.functionExpression(null, [], t.blockStatement([
+-                t.returnStatement(expr)
+-            ])))
+-        ])
++        t.functionExpression(null, [], t.blockStatement([
++            t.returnStatement(expr)
++        ]))
+     ]));
+ };
+ const assignExportHelper = (t, exportName, expr)=>{
+@@ -141,9 +107,7 @@ const varDeclaratorCallHelper = (t, id, fn, arg)=>t.variableDeclaration('var', [
+         ]))
+     ]);
+ const esModuleExportTemplate = ({ statement })=>{
+-    return statement(`
+-    Object.defineProperty(exports, '__esModule', {value: true});
+-  `)();
++    return statement(`__hatchModule(exports);`)();
+ };
+ const nullBoundExpression = (t, expr)=>t.parenthesizedExpression(t.sequenceExpression([
+         t.numericLiteral(0),

@@ -14,7 +14,7 @@ import { onEngineEvent, waitingGroups } from './records';
 import { amount, day, failure, when, WORDS, without } from './backupWords';
 import { useTheme } from './theme';
 
-type Kind = 'folder' | 'file';
+export type Kind = 'folder' | 'file';
 type Status = {
   available: boolean;
   on: boolean;
@@ -47,8 +47,8 @@ type Status = {
   progress?: number;
 };
 type Copies = { size: number; only: { id: string; name: string }[] };
-type SetInfo = { set: string; phone: string; at: number };
-type Look = { set: string; name: string; at: number; phone: string; apps: { id: string; name: string; received?: boolean }[]; older: boolean; here: { apps: number; used: boolean } };
+export type SetInfo = { set: string; phone: string; at: number };
+export type Look = { set: string; name: string; at: number; phone: string; apps: { id: string; name: string; received?: boolean }[]; older: boolean; here: { apps: number; used: boolean } };
 type Native = {
   status(): Status;
   code(): string | null;
@@ -73,10 +73,10 @@ type Runtime = { hasAllFilesAccess(): boolean; requestAllFilesAccess(): void };
 const native = () => requireOptionalNativeModule<Native>('HatchBackup');
 const runtime = () => requireOptionalNativeModule<Runtime>('HatchRuntime');
 const T = WORDS;
-const codeOf = (e: unknown) => String((e as { code?: string })?.code ?? '').replace('ERR_BACKUP_', '');
+export const codeOf = (e: unknown) => String((e as { code?: string })?.code ?? '').replace('ERR_BACKUP_', '');
 
 /** null: not in this build, or not for this app. */
-function useBackup(): [Native, Status] | null {
+export function useBackup(): [Native, Status] | null {
   const n = React.useMemo(native, []);
   const [s, set] = React.useState<Status | null>(() => {
     try {
@@ -309,14 +309,14 @@ function WaitingGroups() {
 
 type Step = { at: 'files' } | { at: 'pick' } | { at: 'phones'; sets: SetInfo[] } | { at: 'code'; set: SetInfo } | { at: 'sure'; look: Look } | { at: 'working' };
 
-/** `first`: on the first screen, where there may be nothing yet to take the place of. */
-export function RestoreButton({ title = T.restore, first = false }: { title?: string; first?: boolean }) {
+/** `first`: on the first screen, where there may be nothing yet to take the place of. `button`: drawn by the caller. */
+export function RestoreButton({ title = T.restore, first = false, button }: { title?: string; first?: boolean; button?: (open: () => void) => React.ReactNode }) {
   const b = useBackup();
   const [open, setOpen] = React.useState(false);
   if (!b) return null;
   return (
     <>
-      <Button title={title} variant="text" onPress={() => setOpen(true)} />
+      {button ? button(() => setOpen(true)) : <Button title={title} variant="text" onPress={() => setOpen(true)} />}
       {open ? <Restore n={b[0]} first={first} copies={b[1].copies} progress={b[1].progress} onClose={() => setOpen(false)} /> : null}
     </>
   );

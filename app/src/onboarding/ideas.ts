@@ -5,13 +5,13 @@
 // is read here and goes nowhere.
 import type { InstalledApp } from '../../../modules/hatch-launcher';
 
-export type Idea = { text: string; glyph: string; /** Apps that say this one suits the person. */ suits?: RegExp };
+export type Idea = { text: string; /** The row's words: the request, short. */ title: string; glyph: string; colors: [string, string]; /** Apps that say this one suits the person. */ suits?: RegExp };
 
 export const IDEAS: Idea[] = [
-  { text: 'A habit tracker for my daily habits, like reading, stretching and no phone after 10pm', glyph: 'calendar-check', suits: /./ },
-  { text: "What's on this weekend: show my calendar for Saturday and Sunday", glyph: 'calendar-weekend', suits: /calendar/i },
-  { text: 'Plant watering reminders: keep track of my plants and when each one needs water', glyph: 'sprout', suits: /plant|garden/i },
-  { text: 'A workout timer for intervals, like 40 seconds on and 20 off for 8 rounds', glyph: 'timer-outline', suits: /strava|fitness|workout|\bgym|garmin|fitbit|shealth|runkeeper|hevy|strong\b/i },
+  { text: 'A habit tracker for my daily habits, like reading, stretching and no phone after 10pm', title: 'A habit tracker for my daily habits', glyph: 'calendar-check', colors: ['#3B8F55', '#5CCB7C'], suits: /./ },
+  { text: "What's on this weekend: show my calendar for Saturday and Sunday", title: "What's on this weekend", glyph: 'white-balance-sunny', colors: ['#D08A1E', '#F5B32F'], suits: /calendar/i },
+  { text: 'Plant watering reminders: keep track of my plants and when each one needs water', title: 'Plant watering reminders', glyph: 'sprout', colors: ['#2F8F84', '#4CC7B6'], suits: /plant|garden/i },
+  { text: 'A workout timer for intervals, like 40 seconds on and 20 off for 8 rounds', title: 'A workout timer for intervals', glyph: 'timer', colors: ['#C9343C', '#FF5F5A'], suits: /strava|fitness|workout|\bgym|garmin|fitbit|shealth|runkeeper|hevy|strong\b/i },
 ];
 
 /** Three ideas, the ones that suit this phone first. */

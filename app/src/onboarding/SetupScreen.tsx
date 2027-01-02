@@ -1,6 +1,6 @@
 // "What Hatch may do" (SPEC 5): every Android setting Hatch itself uses, what it is for and
 // whether it is on, one tap each. Home asks for each at the moment it matters (asks.ts); this
-// is where to find them afterwards. Opened from Home settings and the rescue (open.ts).
+// is where to find them afterwards. Opened from Hatch's settings and the rescue (open.ts).
 // Compiled, in Hatch's fixed look, in MainActivity.
 import React from 'react';
 import { AppState, BackHandler, ScrollView, View } from 'react-native';

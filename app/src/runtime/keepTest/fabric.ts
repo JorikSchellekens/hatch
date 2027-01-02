@@ -63,7 +63,20 @@ export function mount() {
   const tag = (surface += 10);
   return { render: (el: unknown) => Fabric.render(el, tag, () => {}, true), stop: () => Fabric.stopSurface(tag) };
 }
-export const settle = (ms = 25) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Waits until React has nothing left to do: `ms`, and then until short timers come back on time three times in a
+ * row. On a busy computer a fixed wait ended before the effects had run, and another test failed each time.
+ */
+export async function settle(ms = 25) {
+  const wait = (t: number) => new Promise((r) => setTimeout(r, t));
+  await wait(ms);
+  const end = performance.now() + 5000;
+  for (let calm = 0; calm < 3 && performance.now() < end; ) {
+    const t = performance.now();
+    await wait(4);
+    calm = performance.now() - t < 12 ? calm + 1 : 0;
+  }
+}
 
 /** All text on the fake screen, and the views of one type. */
 export function text(nodes = native.root): string {

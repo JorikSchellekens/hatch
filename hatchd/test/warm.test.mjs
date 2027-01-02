@@ -11,7 +11,10 @@ const cli = path.join(tmp, 'cli.mjs');
 // Answers every message with a result, like the CLI's stream-json.
 fs.writeFileSync(cli, `import readline from 'node:readline';
 const id = process.argv[process.argv.findIndex((a) => a === '--session-id' || a === '--resume') + 1];
-for await (const l of readline.createInterface({ input: process.stdin })) console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: id }) + '\\n' + JSON.stringify({ type: 'result', result: 'ok', session_id: id }));
+for await (const l of readline.createInterface({ input: process.stdin })) {
+  if (l.includes('new version of this built-in app')) await new Promise((r) => setTimeout(r, 700));
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: id }) + '\\n' + JSON.stringify({ type: 'result', result: 'ok', session_id: id }));
+}
 `);
 Object.assign(process.env, { HOME: tmp, HATCH_ROOT: root, HATCH_PRIVATE: path.join(tmp, 'priv'), HATCH_CLAUDE: JSON.stringify([process.execPath, cli]), HATCH_LEAVE_CLOSE_MS: '150', HATCHD_ENTRY: path.resolve(import.meta.dir, '../src/index.mjs') });
 const { WarmPool } = await import('../src/claude.mjs');
@@ -94,6 +97,26 @@ test('the touch on the bar starts the process the request then uses', async () =
   engine.warm({ appId: 'home', chat: true });
   expect(engine.pool.procs.get('home').sessionId).toBe(before);
 });
+
+test('the bar is touched while an update of home is being merged: its turn runs to its end', async () => {
+  const engine = new Engine(() => {});
+  pools.push(engine.pool);
+  const update = engine.queued('home', () => engine.resolveUpdate({ appId: 'home', conflicts: ['index.tsx'], merged: ['index.tsx'], version: 'abcdef12' }));
+  await until(() => !!engine.pool.procs.get('home')?.turn);
+  const p = engine.pool.procs.get('home');
+  expect(engine.atRest()).toBe(false);
+  expect(engine.warm({ appId: null })).toBe(false);
+  engine.pool.warm('home', apps.appDir('home'), { sessionId: 'another', started: false }, {});
+  expect(engine.pool.get('home', apps.appDir('home'), { sessionId: 'another', started: false }, { alone: true })).toBe(p);
+  engine.pool.warm('a', apps.appDir('a'), apps.session('a'), {}); // trims
+  engine.newConversation('home');
+  expect(p.alive).toBe(true);
+  const r = await update;
+  expect(r.reason ?? '').not.toContain('claude exited');
+  expect(r.cut).toBe(undefined);
+  await until(() => engine.atRest());
+  expect(engine.warm({ appId: null })).toBe(true);
+}, 30000);
 
 test('a timer that is a millisecond early by the clock still closes it', async () => {
   const pool = new WarmPool({});
