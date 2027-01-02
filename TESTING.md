@@ -8,18 +8,70 @@ Download: https://github.com/JorikSchellekens/hatch/releases/tag/latest
 
 ---
 
+## A thing's place in its own window, and the glass after a start (branch glass/next)
+
+Kotlin changed, not built here: HomeLayerView and HatchHomeLayerModule (onQuiet), HomeCamera (new), HomeActivity (onHomeGone).
+
+1. [ ] In an app swipe up on the field, slowly, then fast: its place follows the finger. Let go low: it goes down again. The same from the small mark.
+2. [ ] Pull it further up, scroll, pull down from the top; open People, go back with Android's Back.
+3. [ ] Trip Split, Add someone: the People page over the app, ready to send a link. In the same place: change what a person can do, stop a link.
+4. [ ] Remove the app from its own place: the app closes, home offers Undo.
+5. [ ] On home ask for a new app, touch "Working on": its place, with steps as they come. Stop works.
+6. [ ] Open the field, tap the microphone, put Android's question aside: the sheet still stands, the field is glass, no dark block.
+7. [ ] Restart Hatch: the field has nearly its final shade at once and turns to glass without a flash. Made icons are never letters (after the second start).
+8. [ ] `adb logcat -s HatchGlass` while you use home for a minute: how often, "held the main thread" and "there after" in ms, the first one after installing above all. "none" means the picture failed. Nothing while a finger is down or the sheet is up.
+9. [ ] Swipe home's page and pull the sheet up at once: are the old page's icons behind the glass, and for how long?
+10. [ ] TalkBack: open a page of the place and go back: the focus is on the line you came from. Close it: on the field.
+11. [ ] Font at its largest: nothing in the place is cut that matters.
+12. [ ] Icons behind the glass are sharp, in the right place and the right way up, with the wallpaper between them (not black).
+13. [ ] Right after installing, open the sheet many times in the first five minutes: it stays glass.
+14. [ ] Dark wallpaper, Android in light mode, `bar.material: solid`: the sheet is dark. A light wallpaper in dark mode: light.
+
+## The first minute, an invitation and a shared app on the sheet (branch glass/c)
+
+Kotlin changed, type-checked but not built: Invites (new), ShareLinkActivity, HatchShareModule, HatchRuntimeModule (showWallpaper),
+MiniAppActivity (the look of the Trying row), GroupNames, StoreMove, Copy. Seen in the browser stage only.
+"The first minute", "Told when you're in" and "Sharing" below stay valid; where they say a dialog, it is now the sheet on home.
+
+1. [ ] Clean install, open: your own wallpaper behind a solid sheet, no flash of another colour. Allow the folder: the sheet clears
+       to glass in about a second, without moving. Write down whether it stutters. With a live wallpaper it stays solid.
+2. [ ] Type half a wish, swipe Hatch away, open it: the words are in the field. Say it, tap Change: they are back, keyboard up.
+3. [ ] At the end home arrives on the same wallpaper: no blank frame between the sheet going down and home.
+4. [ ] With the keyboard up and the largest font: the question and the field are in view.
+5. [ ] A friend's group link from a chat: home comes to the front with the question and stays up. Pull it down: a card on home;
+       Open brings it back. Restart the phone before answering: it is there again.
+6. [ ] Join without a name saved: only "Join as ..." or a typed name joins. In: "Tell you when friends change it?" once, Tell me or
+       Later, then "You're in ..." and the app on its group.
+7. [ ] Nobody answers: Later asks "Tell you when you're in?" once. Swipe Hatch away right after Join: you still get in later.
+8. [ ] Tap a second invitation while the first is still joining: the second is asked, the first goes on by itself.
+9. [ ] A shared app: Try it, percent, it opens with the Trying row. Press Home while it is being fetched: nothing opens over another app.
+
+## Change it, on an app from someone else (branch fix/received-change)
+
+Kotlin changed, type-checked but not built: Unlock (new), MiniAppActivity, HatchGrantsModule, SharedApps, Copy. The engine changed.
+
+1. [ ] Open an app a friend sent, or a group from its "You're in" notification on a new phone while Hatch still gets ready: a small
+       "Change it" bar is at the bottom from the first frame, over nothing of the app. It steps aside for the app's keyboard, and
+       turning the phone keeps it above the navigation bar.
+2. [ ] Tap it: "Make Chores yours to change it?". Not now: nothing changes. Again, Make it mine: the app starts again with what was
+       in it, the usual Hatch bar open for typing. Ask for a change: it is made. Its group still works.
+3. [ ] The same from "Change it" when you hold its icon on home. Your own apps open at once, with no question.
+4. [ ] After that the maker changes the app: nothing on your phone changes, and its menu has no "Stop updates" and no "No longer updated".
+5. [ ] A tried app: Trying and Keep it first; after Keep it, the "Change it" bar.
+6. [ ] With the engine still downloading, ask for a change in an own app: the bar says "Getting Hatch ready…".
+7. [ ] Changes, Remove: the conversation says "Take out: Bigger buttons", with no code, and that change goes, the rest stays.
+
 ## Told when you're in, and who is who (branch fix/told-when-in)
 
 Kotlin changed, type-checked but not built: ShareLinkActivity, GroupUpdateNotice, GroupNames, Copy.
 
-1. [ ] A new phone B (Android 13 or later, notifications never asked), A's Hatch closed. B opens A's group link: Join stays grey until
-       there is a name. Wait until "Nobody from the group answered yet": it says Hatch "can tell you when you're in". Later: Android
-       asks about notifications. Allow, then open Hatch on A: B gets "You're in ...", and a tap opens the group.
-2. [ ] The same with "Don't allow": the next time nobody answers, the words promise no notification (they say the app will be on your
-       home screen), and Later does not ask again.
+1. [ ] A new phone B (Android 13 or later, notifications never asked), A's Hatch closed. B opens A's group link: there is no Join until
+       there is a name. Wait until "Nobody from the group answered yet": Later: Hatch asks "Tell you when
+       you're in?". Tell me: Android asks. Allow, then open Hatch on A: B gets "You're in ...", and a tap opens the group.
+2. [ ] The same with Later or "Don't allow": the next time nobody answers, Later does not ask again.
 3. [ ] As 1, but restart B after Later and do not open Hatch there. Open Hatch on A and keep it open: the notification comes with the
        next catch-up (about 30 minutes; Android decides). Write down how long.
-4. [ ] Tap Later while it still says "Waiting for a phone from the group": nothing else comes up after it, and Hatch goes on.
+4. [ ] Tap Later while it still says "Waiting for a phone from the group": at most the question of 1, and Hatch goes on.
 5. [ ] A group with 5 people of whom 2 are here: "2 here now". Two people without a name: each says when they joined, in the list and
        when tapped. After somebody is removed those times are still the same.
 
@@ -217,12 +269,12 @@ A clean install is needed: uninstall Hatch, move /sdcard/Hatch aside, install, o
 3. [ ] Clean install, stopwatch: tap an idea, allow the folder (turn on the switch: Hatch comes back by itself, no back
        button), sign in (Hatch comes back by itself). Home shows it being made in the bar. Write down: seconds to home,
        to the first thing in the app, to Done, and what the download took. Keep all three ideas' results: they work?
-4. [ ] Hold the bar instead: Android asks for the microphone, then it listens. No to the microphone: you can still type.
+4. [ ] Press or hold the microphone instead: Android asks for it, then it listens. No to the microphone: you can still type.
        Keyboard up: the question and the field are in view.
 5. [ ] After saying it, swipe Hatch away, open it: the words are there, at the step still to do. Once more between
        Sign in and home, and once with the phone restarted: it is made once, not twice.
 6. [ ] Sign in before the download is done: "Sign-in opens as soon as Hatch is ready", and it does. Close the browser
-       halfway: "Open sign-in again" works. No plan: "No Claude plan?" says what works without.
+       halfway: "Open sign-in again" works. "No Claude plan? Look around first." leads to home, with what you asked for kept.
 7. [ ] Folder refused (press back): it says why, the button is still there.
 8. [ ] Less than 500 MB free: it says how much it needs; "Free up space" opens Android's page; after freeing, it goes on.
 9. [ ] On home: "Hear when it's ready?" while the first app is made; "Keep Hatch as your home screen?" after it is there;

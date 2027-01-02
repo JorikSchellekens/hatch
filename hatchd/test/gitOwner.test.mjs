@@ -74,3 +74,23 @@ test('no hatchd source runs git except through git.mjs', () => {
   const direct = files.filter((f) => /(execFile|execFileSync|spawn|spawnSync|exec|execSync)\(\s*['"`]git['"`]/.test(fs.readFileSync(path.join(src, String(f)), 'utf8')));
   expect(direct).toEqual([]);
 });
+
+test('whether the person had a say in an icon: the wish, a new drawing, or somebody else made it', async () => {
+  const save = (id, message, svg, app = { origin: 'local' }) => {
+    fs.mkdirSync(path.join(apps, id), { recursive: true });
+    fs.writeFileSync(path.join(apps, id, 'app.json'), JSON.stringify(app));
+    fs.writeFileSync(path.join(apps, id, 'icon.svg'), svg);
+    return git.commitPaths([`${id}/`], message);
+  };
+  await save('plain', 'a shopping list', '<svg>1</svg>');
+  expect(await git.iconAsked('plain')).toBe(false);
+  await save('plain', 'Hatch update\n\nHatch-Update: 1.2', '<svg>2</svg>');
+  expect(await git.iconAsked('plain')).toBe(false);
+  await save('plain', 'a red cat please', '<svg>3</svg>');
+  expect(await git.iconAsked('plain')).toBe(true);
+  await save('wish', 'a cat diary with a cat as its icon', '<svg>1</svg>');
+  expect(await git.iconAsked('wish')).toBe(true);
+  await save('sent', 'Keep Cats', '<svg>1</svg>', { origin: 'received' });
+  expect(await git.iconAsked('sent')).toBe(true);
+  expect(await git.iconAsked('nobody')).toBe(true);
+});

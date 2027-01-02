@@ -33,18 +33,18 @@ are the real ones or not there.
 | `start.folder.body` | Your apps and what you put in them stay in a folder here. On the next screen, turn on Hatch. |
 | `start.folder.button` | Allow the folder |
 | `start.folder.refused` | Hatch can't keep or open anything without its folder. Find Hatch on the next screen and turn it on. |
+| `start.folder.next` | Next: sign in with Claude. You need a Claude Pro or Max plan. |
 | `start.signin.title` | Sign in with Claude |
 | `start.signin.body` | Claude makes it, on the Claude Pro or Max plan you have. There's nothing else to pay for. |
 | `start.signin.button` | Sign in |
 | `start.signin.waiting` | Sign-in opens as soon as Hatch is ready. |
 | `start.signin.open` | Finish in your browser. Hatch goes on by itself. |
 | `start.signin.pasteCode` | If it shows a code, paste it here |
-| `start.signin.send` | Use this code |
+| `start.signin.send` | Use |
 | `start.signin.again` | Open sign-in again |
 | `start.signin.failed` | Claude didn't sign you in. Check you're online, then try again. |
-| `start.signin.noPlan` | No Claude plan? |
-| `start.signin.noPlan.body` | Making and changing things needs Claude Pro or Max. Your home screen and apps friends send you work without it. |
-| `start.signin.noPlan.button` | See the plans |
+| `start.signin.look` | No Claude plan? Look around first. Your apps, the search and apps from friends work without it. |
+| `start.signin.keep` | Not now. What you asked for stays on your home screen. |
 | `start.ready` | Getting Hatch ready… |
 | `start.ready.mb` | Getting Hatch ready: {got} of {all} MB |
 | `start.failed.offline` | You're offline. Hatch goes on when you're back. |
@@ -55,17 +55,8 @@ are the real ones or not there.
 | `start.failed.freeUp` | Free up space |
 | `start.retry` | Try again |
 | `common.notNow` | Not now |
-| `start.bar.hold` | Hold to talk |
-| `start.bar.orType` | or tap to type |
-| `start.bar.listening` | Listening |
-| `start.bar.letGo` | Let go when done |
-| `start.bar.tapDone` | Tap when done |
-| `start.bar.talkNow` | Talk now |
-| `start.bar.placeholder` | Anything you like |
-| `start.bar.askingMic` | Allow the microphone so Hatch can hear you. |
-| `start.bar.micNeeded` | Hatch needs the microphone to hear you. You can type instead. |
-| `start.bar.unavailable` | Talking isn't available on this phone. Tap to type. |
-| `start.bar.nothing` | Didn't catch that. Try again. |
+| `start.field` | Anything you like |
+| `start.field.verb` | Make |
 | `bar.a11y.send` | Send |
 
 The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
@@ -106,7 +97,7 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 | `setup.claude.off` | Signed out. Tap to sign in. |
 | `setup.claude.on` | Signed in |
 | `setup.backup` | Google's backup |
-| `setup.backup.why` | Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in Home settings. |
+| `setup.backup.why` | Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in settings. |
 | `setup.home.name` | Home screen |
 | `setup.home.why` | Home always comes back to Hatch |
 | `setup.notifications.name` | Notifications |
@@ -191,8 +182,28 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 
 | Key | String |
 |---|---|
-| `bar.idle.home` | Ask Hatch (the default: the owner can change it, home/ui.json `bar.idleLabel`, SPEC 3.4) |
-| `bar.placeholder.home` | Make an app, or find one |
+| `bar.idle.home` | Find or make anything (the default: the owner can change it, home/ui.json `bar.idleLabel`, SPEC 3.4) |
+| `bar.placeholder.home` | Find or make anything |
+| `bar.placeholder.home.short` | Find or make (large text, where the whole does not fit) |
+| `field.open` | Open |
+| `field.make` | Make |
+| `field.inside` | In {app} |
+| `field.ask` | Ask |
+| `field.change` | Change (in an app: what Enter does) |
+| `field.signin` | Sign in (on the button, signed out, for a wish) |
+| `field.signin.opening` | Opening… |
+| `field.make.title` | Make this app |
+| `field.make.detail` | It gets a place on your home screen |
+| `field.ask.title` | Ask Hatch |
+| `field.ask.detail` | You get an answer, not an app |
+| `field.talk.a11y` | What you asked Hatch |
+| `field.picture.a11y` | Add a picture |
+| `field.picture.remove.a11y` | Take the picture away |
+| `field.picture.failed` | Couldn't read that picture. |
+| `apps.yours` | Yours |
+| `apps.yours.a11y` | Only apps you made |
+| `apps.a11y` | All apps |
+| `apps.close.a11y` | Close apps |
 | `bar.placeholder.app` | What should change? |
 | `bar.placeholder.pointAt` | What should change here? |
 | `bar.a11y.mic` | Talk |
@@ -203,10 +214,9 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 
 | Key | String |
 |---|---|
-| `bar.listening` | Listening… |
 | `bar.cancel` | Let go to cancel |
 | `bar.didntCatch` | Didn't catch that. Try again? |
-| `bar.micNeeded` | Hatch needs the microphone to hear you. Tap to allow. |
+| `bar.micNeeded` | Hatch needs the microphone to hear you. |
 | `bar.micNeeded.button` | Allow |
 | `bar.listening.title` | Listening |
 | `bar.listening.letGo` | Let go to send |
@@ -222,6 +232,7 @@ The ideas are in `app/src/onboarding/ideas.ts`: word for word what gets sent.
 | `bar.voice.unavailable` | Talking isn't set up on this phone. Tap to type. |
 | `bar.voice.language` | Hatch can't hear your language on this phone yet. |
 | `bar.voice.trouble` | Couldn't hear you just now. Try again? |
+| `bar.voice.type` | Type (on the button, when talking does not work) |
 
 App code takes these through app/src/bar/voiceLook.ts (one place for every voice
 state decision, to move into editable code later).
@@ -246,6 +257,8 @@ A mic sits in every text field Hatch owns. Tap it: the words go into the field a
 | `bar.choose.remove` | Also remove {name}? |
 | `bar.choose.yes` | Yes |
 | `bar.choose.no` | No |
+| `bar.choosing.answer` | Answer (on the button, when the question was put away) |
+| `bar.choosing.stop` | Stop the change (ends all of it, where No only leaves out the extra part) |
 
 ### Working: status lines
 
@@ -277,7 +290,6 @@ Fallback lines, used when there is no paraphrase or for each step:
 | `bar.status.slow` | This one is taking a bit longer… |
 | `bar.status.queued` | Next in line… |
 | `bar.status.queuedBusy` | Two apps are being made. Yours is next. |
-| `bar.status.waking` | Waking Hatch up… |
 | `bar.status.checking` | Checking it over… |
 | `bar.status.tryingOut` | Trying your app out… |
 | `bar.status.polishing` | Polishing the details… |
@@ -291,6 +303,7 @@ Fallback lines, used when there is no paraphrase or for each step:
 | Key | String |
 |---|---|
 | `bar.done` | Done |
+| `bar.done.changed` | {name} is changed |
 | `bar.done.knob` | {label}: {value} (a knob turned without Claude: "Tile size: bigger", "Names under icons: off") |
 | `changes.keptFirst` | Keep {name} as it was arranged (in Changes: what the person had moved by hand, kept on its own before a knob changes the same file) |
 | `bar.done.newApp` | {name} is ready |
@@ -421,6 +434,7 @@ as the person named it.
 | `bar.needs.engineDown` | Can't make changes now. Tap to fix it. | Restarts it |
 | `bar.needs.offline` | You're offline. Your apps still work, but changes need the internet. | |
 | `bar.needs.noPlan` | Hatch needs a Claude Pro or Max plan. | Opens sign-in |
+| `bar.needs.setUp` | Set up (on the button in the field) | |
 
 ### Error (red, 2 s)
 
@@ -429,7 +443,6 @@ as the person named it.
 | `bar.error.short` | That didn't work. |
 | `bar.error.fixing` | Fixing it… |
 | `bar.error.gaveUp` | That change didn't work, so your app is as it was. Try saying it another way. |
-| `bar.error.couldntHear` | Couldn't reach Claude. Try again in a moment. |
 | `bar.error.tryAgain` | Try again (a chip on a failed request: sends the same words; after "gaveUp" it puts them back in the field to say it another way) |
 | `bar.error.a11yEdit` | Puts your words back to change them (hint on the failed line: a tap opens typing with the words) |
 
@@ -448,10 +461,9 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `bar.safe.hint` | Keep holding for home options |
 | `bar.stopped.kept` | Stopped. Your app is as it was. |
 | `bar.done.fixed` | Fixed |
-| `bar.a11y.undo` | Undo. {count} seconds left. |
 | `bar.needs.limit.title` | Claude needs a break |
 | `bar.needs.limit.remind` | Tell me when it's back |
-| `bar.needs.limit.ok` | OK |
+| `bar.needs.limit.tellMe` | Tell me (the same, on the button in the field) |
 | `point.this.button` | this button |
 | `point.this.text` | this text |
 | `point.this.number` | this number |
@@ -464,8 +476,6 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `point.this.field` | this box |
 | `point.this.icon` | this icon |
 | `point.this.part` | this part |
-| `sheet.now` | Now |
-| `sheet.undid` | Undid "{query}". |
 | `safe.undone` | Your home screen is back |
 | `safe.wasReset` | Home is reset |
 | `home.a11y.making` | {name}, being made |
@@ -482,7 +492,6 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.newConversation` | New conversation |
 | `conversations.home` | Home (the name on home's conversations) |
 | `conversations.untitled` | Conversation (one with no request in it yet) |
-| `sheet.newConversation.done` | New conversation. The last one is in Conversations. (a short note: New conversation starts at once, no question, since nothing is lost) |
 | `sheet.earlier` | Conversations (the label of the button that lists this app's conversations; pick one to carry on in it) |
 | `sheet.earlier.empty` | No conversations yet. |
 | `sheet.forget.row` | Forget everything about {name} (a text button, last in an app's Conversations) |
@@ -494,6 +503,11 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.forget.failed` | Couldn't forget this time. Nothing was changed. |
 | `sheet.forget.done` | Claude forgot what it learned in {name} (the history card) |
 | `sheet.empty` | Ask for a change. It happens while you watch. |
+| `talk.list.title` | What you asked |
+| `talk.more` | Ask something else (in the field, under an answer) |
+| `talk.looking` | Looking (in the field, until the answer comes) |
+| `talk.changed` | Changed (a change's line; a tap shows its steps, Go back to here and See this change) |
+| `talk.picture.a11y` | The picture you sent |
 | `sheet.goBack` | Go back to here |
 | `sheet.seeChange` | See this change (a11y label of a turn's picture: opens that change in Changes, never a Go back) |
 | `sheet.wentBack` | Back to how it was at {time}. |
@@ -520,11 +534,70 @@ Never lose what was said: the words of a request that failed, hit the usage limi
 | `sheet.home.removed` | Recently removed |
 | `sheet.home.bringBack` | Bring back {name} (a removed app; tap puts it back with its chat and saved things) |
 | `history.title` | Changes |
-| `history.empty` | No changes yet. Every change shows up here, and you can go back to any of it. |
 | `history.overnight` | Hatch made this overnight |
 | `sheet.step.checked` | Checked it over |
 | `sheet.step.untested` | Hatch could not test this change first |
 | `sheet.step.typeProblems` | Small type problems left: {count} |
+
+### A thing's place
+
+The same page whether the thing is being made, ready, waiting, in trouble or came from a friend: its name and what is
+going on with one button, its past as pictures, and under that everything that belongs to it. Nothing here says how
+long something takes. `sheet.forget.*`, `learns.*`, `history.asked`, `history.overnight`, `history.update.*`,
+`sheet.goBack`, `bar.undo` and `grants.*` are used here too.
+
+| Key | String |
+|---|---|
+| `place.ask` | What should change? |
+| `place.new` | Something new (its name is not known yet) |
+| `place.made` | Made {when} |
+| `place.changed` | Changed {when} |
+| `place.wentBack` | Went back {when} |
+| `place.from` | From {who} |
+| `place.starting` | Getting started |
+| `place.changing` | Making your change |
+| `place.asks` | It has a question for you |
+| `place.notYet` | Not made yet |
+| `place.snag` | Hit a snag. Nothing is lost. |
+| `place.tryNow` | Try now |
+| `place.signIn` | Sign in to go on |
+| `place.backTo` | Back to how it was {when} |
+| `place.backOlder` | Back to an older version |
+| `place.first` | How it came |
+| `place.version.a11y` | Version {n} of {of}. {what} |
+| `place.said` | What you said |
+| `place.said.none` | Nothing yet. Say what should change. |
+| `place.said.takeOut` | Take this out |
+| `place.said.notIn` | Not in it any more |
+| `place.forget.how` | The app and what you saved in it stay. |
+| `place.people` | People |
+| `place.people.none` | Only you |
+| `place.people.how` | Only you have it. Where an app can be used together, you start that in the app itself, and everyone in it is here. |
+| `place.uses` | What it can use |
+| `place.uses.none` | Nothing yet |
+| `place.automations` | Automations |
+| `place.automations.none` | None yet |
+| `place.automations.empty` | Say when something should happen, and it shows up here. |
+| `place.send` | Send to a friend |
+| `place.send.title` | Send {name} |
+| `place.send.copy` | A copy of their own |
+| `place.send.copy.how` | Nothing of yours is in it. When you change the app, theirs changes too. |
+| `place.send.mine.how` | You see and change what is in it together. |
+| `place.send.file` | As a file |
+| `place.send.file.how` | A copy that stays as it is. |
+| `place.send.stop` | Stop sharing |
+| `place.send.stop.how` | The link stops working. Copies people have stay as they are. |
+| `place.failed` | That didn't work. Nothing changed. Try again in a moment. |
+| `place.stopUpdates.how` | It stays as it is now. |
+| `place.add` | Add to home |
+| `place.icon.old` | Use my old icon |
+| `place.icon.old.how` | It is still here, just as it was. |
+| `place.icon.round` | Use the round icon |
+| `place.icon.round.how` | Your old icon stays, and you can switch back. |
+| `place.remove` | Remove |
+| `place.remove.how` | You can bring it back. |
+| `place.remove.failed` | That didn't work, so nothing was removed. Try again in a moment. |
+| `place.removed` | {name} removed |
 
 ### What Hatch learns (in an app's History)
 
@@ -553,12 +626,7 @@ until it merges. Under it, small and muted, what stopped the last try
 
 | Key | String |
 |---|---|
-| `history.before` | Before |
-| `history.after` | After |
-| `history.lastNight` | Last night |
-| `history.remove` | Remove |
-| `history.remove.ask` | Remove this feature: {what}, introduced in {commit}. Keep everything else as it is. |
-| `history.line.overnight` | {what}: {why} |
+| `history.remove.ask` | Take out: {what} (what the person sees as their request; which change it is goes along as data) |
 | `history.asked` | You asked: {request} |
 | `history.update.waiting` | A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now. |
 | `history.update.why` | Last try: {reason} |
@@ -700,6 +768,8 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `fixing.status.start` | Fixing it after the update… |
 | `fixing.request` | Fix after the Hatch update |
 | `fixing.merge.request` | Bring in the Hatch update |
+| `fixing.merge.kept` | Your changes, still there after the update: |
+| `fixing.merge.left` | Your changes that could not come along: |
 | `fixing.merge.done` | Brought in the Hatch update and kept your changes. |
 | `fixing.home.stuck` | Your home screen still needs a fix |
 | `fixing.app.stuck` | {name} still needs a fix |
@@ -722,10 +792,6 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 
 | Key | String |
 |---|---|
-| `home.menu.shortcuts` | Shortcuts |
-| `home.menu.appInfo` | App info |
-| `home.menu.redoCopy` | Update your copy |
-| `home.menu.backToOriginal` | Back to the original |
 | `home.copy.reverted` | Back to the original {name}. Android asks whether to remove your copy. |
 | `home.copy.redo` | {name} was updated. Make these changes again: (the earlier requests, one per line) |
 | `copy.refused.title` | Hatch can't change {name} (a menu row, off, with the reason below it) |
@@ -745,60 +811,70 @@ Claude's own line (or `fixing.merge.done`), or why it waits.
 | `copy.ready.title` | {name} is ready (first install only; Android's confirm opens from it) |
 | `copy.ready.body` | Tap to install it. |
 | `copy.channel` | App copies |
-| `settings.copies` | App copies |
-| `settings.copies.active` | Your copy is in use. Tap to go back to the original. |
-| `settings.copies.inactive` | Not in use. Tap to remove it. |
-| `settings.bubble` | Hatch bubble |
-| `settings.bubble.body` | A small bubble over your Android apps. Tap it to change the app you're in. |
-| `settings.bubble.explain.title` | The Hatch bubble |
-| `settings.bubble.explain.body` | Hatch shows a small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps. |
-| `settings.bubble.explain.asks` | Android asks you for two things first, in its Settings: Display over other apps, so the bubble can show, and Usage access, so Hatch knows which app you're in. Hatch only learns which app is open, never what is on the screen. |
-| `settings.bubble.explain.ok` | Turn it on |
-| `settings.bubble.overlay` | Allow Display over other apps |
-| `settings.bubble.overlay.body` | So the bubble can show over your apps. Find Hatch and turn it on. |
-| `settings.bubble.usage` | Allow Usage access |
-| `settings.bubble.usage.body` | So Hatch knows which app you're in. Find Hatch and turn it on. |
-| `settings.bubble.hidden` | Hidden on {n} apps. Tap to show it on every app again. |
 | `bubble.a11y.working` | Hatch is changing this app |
 | `bubble.a11y.needs` | Hatch has a question about this change |
 | `bubble.needsEngine` | Hatch can't change Android apps on this phone. |
 | `bubble.menu.hideHere` | Hide the bubble on {name} |
 | `bubble.menu.off` | Turn the bubble off |
-| `bubble.menu.offNote` | You can turn it on again in Home settings. |
+| `bubble.menu.offNote` | You can turn it on again in Hatch's settings. |
 | `assist.noApp` | Open an app first, then ask. |
-| `settings.assistant` | Use Hatch as your assistant |
-| `settings.assistant.body` | Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens the Hatch bar for the app you have open. |
 | `common.notNow` | Not now |
 | `common.cancel` | Cancel |
 | `common.ok` | OK |
+| `home.menu.share` | Share |
+| `home.menu.appInfo` | App info |
 | `home.menu.uninstall` | Uninstall |
 | `home.menu.hide` | Hide |
 | `home.menu.changeIt` | Change it |
-| `home.menu.share` | Share |
+| `home.menu.redoCopy` | Update your copy |
+| `home.menu.backToOriginal` | Back to the original |
+| `home.menu.send` | Send to a friend |
+| `home.menu.past` | See its past |
+| `home.menu.permissions` | Permissions |
+| `home.menu.from` | From {s} |
+| `home.menu.noUpdates` | No longer updated |
+| `home.menu.put` | Add to home |
+| `home.menu.remove` | Remove |
+| `home.menu.offHome` | Take off home screen |
+| `home.menu.moveOut` | Move out of the folder |
+| `home.menu.changeName` | Change the name |
+| `home.menu.apart` | Take it apart |
+| `home.menu.more` | More |
+| `home.menu.resize` | Resize |
+| `home.menu.widgetSettings` | Widget settings |
 | `home.menu.shareFile` | Share as file |
 | `home.menu.sharedLinks` | Shared links |
-| `home.menu.noUpdates` | No longer updated |
-| `home.menu.history` | History |
-| `home.menu.delete` | Delete |
-| `home.menu.removeFromHome` | Remove from Home |
-| `home.menu.from` | From {sender} |
+| `home.menu.stopUpdates` | Stop updates |
+| `home.folder.default` | Folder |
+| `home.done.apart` | Folder taken apart |
+| `home.done.asItWas` | It is as it was. |
+| `home.done.off` | {n} is off your home screen |
+| `home.done.removed` | {n} removed |
+| `home.done.back` | {n} is back |
+| `home.line.needs` | {n} needs you |
+| `home.line.needsMany` | {n} apps need you |
+| `home.line.making` | {n} is being made |
+| `home.line.changing` | {n} is being changed |
+| `home.line.makingMany` | {n} apps are being changed |
+| `home.line.event` | {what} at {at} |
+| `home.line.noTitle` | Something |
+| `home.line.alarm` | Alarm at {at} |
+| `home.line.charging` | Charging, {p}% |
+| `home.line.full` | Fully charged |
+| `home.folder.rename.a11y` | {name}, change the name |
+| `home.name.placeholder` | A new name |
+| `home.name.do` | Save |
 | `home.delete.title` | Delete {name}? |
 | `home.delete.body` | It's removed from this phone. |
 | `home.delete.yes` | Delete |
 | `home.delete.no` | Keep |
 | `home.hidden` | {name} is hidden. Find it in Settings, Hidden apps. |
-| `home.folder.default` | Folder |
-| `home.edit.widgets` | Widgets |
-| `home.edit.wallpaper` | Wallpaper |
-| `home.edit.settings` | Home settings |
 | `home.widgets.title` | Widgets |
 | `home.widgets.search` | Search widgets |
 | `home.widgets.noRoom` | No room here. Try another page. |
-| `drawer.noMatch` | No apps called "{query}" |
-| `drawer.make` | Make: {query} |
-| `drawer.ask` | Ask: {query} (a question or an automation: "what automations do I have", "remind me at 9"; sent without forcing a new app) |
-| `drawer.search` | Search apps or ask Hatch |
-| `drawer.search.clear` | Clear search |
+| `drawer.change` | Change (the button, for an Android app that can be changed) |
+| `drawer.change.title` | Change {name} |
+| `drawer.change.detail` | You can always undo it |
 | `home.a11y.madeBadge` | Made with Hatch |
 
 ---
@@ -857,6 +933,7 @@ from the sender's phone, so the words say "their phone", never a server.
 | `links.stop` | Stop sharing |
 | `links.stopped` | Stopped. People who added it keep their copy. |
 | `link.no` | Not now |
+| `link.open` | Open |
 | `link.getting` | Getting {name}… |
 | `link.connecting` | Reaching {sender}'s phone… |
 | `link.progress` | {percent}% of {size} |
@@ -887,7 +964,6 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | Key | String |
 |---|---|
 | `group.invite.button` | Add someone |
-| `group.invite.title` | Add someone to {group} |
 | `group.invite.share` | Send a link |
 | `group.invite.code` | Show the code |
 | `group.invite.message` | Join {group} on Hatch: {link} |
@@ -895,9 +971,11 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.join.title.noSender` | You're invited to {group} |
 | `group.join.body` | You can see and change what's in it, together. You get {app} with it, which asks before it uses anything on your phone. |
 | `group.join.body.look` | You can look at what's in it, not change it. You get {app} with it, which asks before it uses anything on your phone. |
-| `group.join.nameAsk` | What should your friends see? |
+| `group.join.nameAsk` | What should your friends see? Type your name below. |
+| `group.join.nameAsk.or` | What should your friends see? Type another name below if you like. |
 | `group.join.nameHint` | Your name |
 | `group.join.yes` | Join |
+| `group.join.as` | Join as {name} |
 | `group.join.no` | Not now |
 | `group.join.joining` | Joining {group}… |
 | `group.join.connecting` | Finding the group… |
@@ -905,9 +983,12 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.join.gettingApp` | Getting the app from the group… |
 | `group.join.joined` | You're in {group} |
 | `group.join.nobody.title` | Nobody from the group answered yet |
-| `group.join.nobody.body` | Hatch keeps asking and tells you when you're in. It works as soon as someone in the group has Hatch open. |
-| `group.join.nobody.ask` | Hatch keeps asking and can tell you when you're in. It works as soon as someone in the group has Hatch open. (Later then asks Android for notifications, once) |
-| `group.join.nobody.quiet` | Hatch keeps asking. Once you're in, {app} is on your home screen. It works as soon as someone in the group has Hatch open. (notifications are off) |
+| `group.join.nobody.body` | Hatch keeps asking. It works as soon as someone in the group has Hatch open. |
+| `group.join.tell.title` | Tell you when you're in? |
+| `group.join.tell.body` | Hatch keeps asking the group. It can send a notification the moment you're in. |
+| `group.join.tellChanges.title` | Tell you when friends change it? |
+| `group.join.tellChanges.body` | Hatch can send a notification when someone changes how {app} works. |
+| `group.join.tell.yes` | Tell me |
 | `group.join.later.body` | Tap to open it. |
 | `group.join.failed.title` | That didn't work |
 | `group.join.failed.body` | Nothing changed on your phone. Try again in a moment. |
@@ -952,7 +1033,6 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.people.someone` | Someone |
 | `group.people.here` | here now |
 | `group.people.joined` | joined {29 Dec, 14:05} (only when a name does not say who it is) |
-| `group.people.back` | Back |
 | `group.links` | Links that still work |
 | `group.links.until` | For anyone who has it, until {date} |
 | `group.links.stop` | Stop |
@@ -967,7 +1047,6 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `group.leave.alone` | You are the only one here, so what is in it is gone for good. |
 | `share.copy.body` | They get their own copy, with nothing of yours in it. When you change the app, theirs changes too. |
 | `share.group` | Add someone to mine |
-| `home.menu.stopUpdates` | Stop updates |
 | `group.update.title` | {sender} changed {app} |
 | `group.update.body` | Your copy is up to date. Undo puts the old one back on this phone. |
 | `group.update.undo` | Undo |
@@ -1011,10 +1090,12 @@ never "editor", "viewer", "owner", "admin" or "fork" (design/SHARING.md).
 | `ask.thing.calendarWrite` | your calendar to add events |
 | `ask.thing.photos` | photos you pick |
 | `ask.thing.notifications` | notifications from {source} |
-| `unlock.title` | {name} came from {sender}, so it's locked. Unlock it? |
-| `unlock.body` | Unlocked apps can use everything your own apps can. |
-| `unlock.yes` | Unlock |
-| `unlock.no` | Keep locked |
+| `received.bar` | Change it (the bar inside an app from someone else) |
+| `unlock.title` | Make {name} yours to change it? |
+| `unlock.body` | It came from {sender}, so it's locked. Your own copy keeps what's in it, stops getting their changes, and can use everything your own apps can. |
+| `unlock.body.noSender` | It came from someone else, so it's locked. (the rest as `unlock.body`) |
+| `unlock.yes` | Make it mine |
+| `unlock.no` | Not now |
 
 ### Asking before any app reads personal data
 
@@ -1051,7 +1132,6 @@ Sharing links is never allowed for apps from other people.
 
 | Key | String |
 |---|---|
-| `home.menu.permissions` | Permissions |
 | `grants.title` | What {name} can use |
 | `grants.empty` | {name} hasn't asked for anything yet. |
 | `grants.retry` | {row} (ask again) |
@@ -1079,81 +1159,146 @@ Health Connect opens this from its permission screen ("privacy policy").
 
 ## 7. Settings
 
+### Settings on the sheet
+
+Opened by holding the wallpaper (SPEC 3.5). Backup says the words under `backup.*`.
+
 | Key | String |
 |---|---|
-| `settings.title` | Settings |
-| `settings.look` | Look |
-| `settings.look.wallpaperColours` | Colours from wallpaper |
-| `settings.look.theme` | Theme |
-| `settings.look.theme.auto` | Auto |
-| `settings.look.theme.light` | Light |
-| `settings.look.theme.dark` | Dark |
-| `settings.look.colourfulness` | Colourfulness |
-| `settings.look.colourfulness.values` | Calm, Default, Vivid, Wild |
-| `settings.look.roundness` | Roundness |
-| `settings.look.spacing` | Spacing |
-| `settings.look.spacing.values` | Compact, Default, Roomy |
-| `settings.look.textSize` | Text size |
-| `settings.bar` | Hatch bar |
-| `settings.bar.fade` | Fade when not in use |
+| `set.a11y` | Settings |
+| `set.wallpaper.now` | Your wallpaper |
+| `set.wallpaper` | Choose a wallpaper |
+| `set.size` | Icon size |
+| `set.size.values` | Small, Medium, Large |
+| `set.glass` | Glass |
+| `set.glass.values` | Clear, Frosted, Solid |
+| `set.look` | Light or dark |
+| `set.look.values` | Auto, Light, Dark |
+| `set.look.notNow` | Hatch is still starting. Try again in a moment. |
+| `set.names` | Names under icons |
+| `set.vibration` | Vibration |
+| `set.improve` | Improve my apps overnight |
+| `set.improve.body` | One small change while your phone charges. You can undo it. |
+| `set.on` | On |
+| `set.off` | Off |
+| `set.autos.count` | {on} of {all} on / None yet |
+| `set.may.count` | {on} of {all} |
+| `set.home` | Home screen |
+| `set.home.body` | Icons, widgets, date |
+| `set.home.widgets` | Add a widget |
+| `set.home.grid` | Icons in a row |
+| `set.home.grid.values` | 4, 5 |
+| `set.home.date` | Date at the top |
+| `set.home.event` | What is next in your calendar |
+| `set.home.event.body` | One line under the date. It stays on this phone. |
+| `set.home.event.refused` | Android keeps your calendar closed to Hatch. You can change that in its settings. |
+| `set.home.addNew` | Put new apps on home |
+| `set.home.lock` | Double tap to lock |
+| `set.home.lock.body` | Turn on Hatch in Accessibility. Hatch only uses it to lock the screen. |
+| `set.home.shape` | Shape of the icons |
+| `set.home.shapes` | As on the phone, Circle, Squircle, Rounded square, Teardrop |
+| `set.home.themed` | Icons in the colours of your wallpaper |
+| `set.home.pack` | Icon pack |
+| `set.home.pack.none` | None |
+| `set.home.hidden` | Hidden apps |
+| `set.home.show` | Show |
+| `set.home.share` | Share your home screen |
+| `set.home.share.body` | How it looks and works, and where your apps are. They choose whether to try it. |
+| `set.home.share.file` | Share it as a file |
+| `set.autos` | Automations |
+| `set.autos.body` | To add one, say it in the field. |
+| `set.autos.field` | Say a new one |
+| `set.autos.none` | No automations yet |
+| `set.backup` | Backup |
+| `set.backup.body` | Your apps, their data, your home screen and automations, saved every night while the phone charges. |
+| `set.backup.last` | Last backup |
+| `set.backup.where` | Where |
+| `set.backup.where.body` | Tap to choose another place. |
+| `set.backup.code` | Recovery code |
+| `set.backup.code.body` | It opens your backup on a new phone. Keep it away from this one. |
+| `set.backup.code.hide` | Hide |
+| `set.backup.off.body` | New changes will only be on this phone. The backups you have stay where they are. |
+| `set.phones` | My phones |
+| `set.phones.body` | Your apps keep the same data on all of them. |
+| `set.phones.one` | Only this one |
+| `set.phones.count` | This one and one more / This one and {n} more |
+| `set.phones.this` | This phone |
+| `set.phones.here` | Here |
+| `set.phones.online` | Here now |
+| `set.phones.paired` | Paired |
+| `set.phones.remove` | Take out |
+| `set.phones.add` | Add a phone |
+| `set.phones.add.body` | On the other phone, open My phones and type or paste this code in the field. It works once, for 10 minutes. |
+| `set.phones.join` | Code from your other phone |
+| `set.phones.join.do` | Join |
+| `set.phones.joining` | Joining. Keep both phones on and close by. |
+| `set.phones.joined` | Done. Your data is on both phones now. |
+| `set.phones.failed` | That didn't work. Make a new code and try again. |
+| `set.copy` | Copy |
+| `set.copied` | Copied |
+| `set.send` | Send it |
+| `set.friends` | Reaching friends |
+| `set.friends.body` | A small server keeps changes for friends whose phone is off. It can't read them. It does see your internet address, which phones share with each other, who fetches an app you shared, how much and when. |
+| `set.friends.server` | Use the server |
+| `set.friends.connected` | Connected |
+| `set.friends.away` | Can't reach it right now. Hatch goes from phone to phone meanwhile. |
+| `set.friends.off` | Changes arrive when both phones have Hatch open. |
+| `set.friends.own` | A server of my own |
+| `set.friends.own.body` | Type its address in the field. |
+| `set.friends.address` | Your server's address |
+| `set.friends.use` | Use it |
+| `set.friends.bad` | That is not a server address. It has 64 letters and digits. |
+| `set.friends.report` | Connection report |
+| `set.friends.report.body` | It has no names and nothing you wrote. |
+| `set.friends.joining` | Waiting to join {g} |
+| `set.friends.group` | a group |
+| `set.friends.stop` | Stop |
+| `set.failed` | That didn't work. Try again in a moment. |
+| `set.may` | What Hatch may do |
+| `set.may.body` | Tap one to turn it on. To turn one off, use Android's settings. |
+| `set.may.google` | Google's backup |
+| `set.may.google.body` | Keeps Hatch's own settings for a new phone |
+| `set.android` | Your Android apps |
+| `set.android.body` | The bubble, your assistant, changed copies |
+| `set.bubble` | Hatch bubble |
+| `set.bubble.body` | A small bubble over the Android app you're using. Tap it and say what should change. Hold it to hide it on that app. |
+| `set.bubble.asks` | It never shows on your lock screen, during calls, over full-screen video, or on apps Hatch won't change, like banking apps. Android asks you for two things first: Display over other apps, and Usage access. Hatch only learns which app is open, never what is on the screen. |
+| `set.bubble.overlay` | Allow Display over other apps |
+| `set.bubble.overlay.body` | So the bubble can show. Find Hatch and turn it on. |
+| `set.bubble.usage` | Allow Usage access |
+| `set.bubble.usage.body` | So Hatch knows which app you're in. Find Hatch and turn it on. |
+| `set.bubble.hidden` | Hidden on {n} apps / Hidden on 1 app |
+| `set.bubble.hidden.body` | Tap to show it on every app again. |
+| `set.assistant` | Use Hatch as your assistant |
+| `set.assistant.body` | Choose Hatch under Digital assistant app. Your phone's assistant gesture then opens Hatch. |
+| `set.copies` | Changed copies |
+| `set.copies.active` | Your copy is in use. Tap to go back to the original. |
+| `set.copies.inactive` | Not in use. Tap to remove it. |
+| `set.claude` | Claude |
+| `set.claude.body` | Claude makes your apps, on the Claude Pro or Max plan you have. There is nothing else to pay for. |
+| `set.claude.in` | Signed in |
+| `set.claude.out` | Not signed in |
+| `set.claude.signIn` | Sign in |
+| `set.claude.offline` | Offline |
+| `set.claude.spoken` | Spoken replies |
+| `set.about` | About |
+| `set.about.restart` | Restart Hatch |
+| `set.about.engine` | How Hatch runs |
+| `set.about.engine.v2` | By itself |
+| `set.about.engine.termux` | With Termux |
+| `set.about.engine.fellBack` | With Termux. Hatch could not run by itself on this phone |
+| `set.about.fallback` | Hatch can't run by itself here yet |
+| `set.about.fallback.body` | It uses Termux instead, and tries again after an update or a restart of the phone. When that works, you sign in to Claude once more. Your apps and their data stay. |
+| `set.about.fallback.send` | Share the reason |
+| `set.about.claude` | Claude Code {v} |
+| `set.about.licences` | Open source licences |
+| `set.about.source` | Source: {s} |
+
+### Said elsewhere
+
+| Key | String |
+|---|---|
 | `settings.bar.spoken` | Spoken replies |
-| `settings.bar.language` | Voice language |
-| `settings.home` | Home screen |
-| `settings.home.grid` | Grid |
-| `settings.home.dots` | Notification dots |
-| `settings.home.hidden` | Hidden apps |
-| `settings.home.hiddenEmpty` | No hidden apps. |
-| `settings.home.share` | Share your home screen |
-| `settings.home.share.body` | Sends how your home screen looks and works, the bar's look, and where your apps sit. They choose whether to try it. |
-| `settings.home.reset` | Reset home screen |
-| `settings.improve` | Improve my apps overnight |
-| `settings.improve.body` | While your phone charges at night, Hatch makes one small change to an app you use a lot. You can undo it in the morning. |
-| `settings.automations` | Automations |
-| `settings.automations.body` | See and switch them in the Automations app. To add one, say it in the Hatch bar. |
-| `settings.automations.count` | {on} of {all} on / None yet |
-| `settings.phones` | My phones |
-| `settings.phones.add` | Add a phone |
-| `settings.phones.tap` | Hold the phones together |
-| `settings.phones.scan` | Scan a code instead |
-| `settings.phones.pairing` | Pairing… |
-| `settings.phones.paired` | Paired with {phone} |
-| `settings.phones.empty` | Just this phone so far. |
-| `settings.phones.remove` | Remove this phone |
-| `settings.friends` | Apps from friends |
-| `settings.friends.empty` | Apps your friends send you show up here. |
-| `settings.claude` | Claude |
-| `settings.claude.signedIn` | Signed in |
-| `settings.claude.signIn` | Sign in to Claude |
-| `settings.claude.signOut` | Sign out |
-| `settings.engine` | Hatch |
-| `settings.engine.running` | Running |
-| `settings.engine.asleep` | Asleep |
-| `settings.engine.restart` | Restart Hatch |
-| `settings.about` | About |
-| `settings.about.version` | Version {version} |
-| `settings.about.check` | Check for update |
-| `settings.developer` | Developer |
-| `settings.developer.engine` | How Hatch runs |
-| `settings.developer.engine.v2` | By itself |
-| `settings.developer.engine.termux` | With Termux |
-| `settings.developer.engine.fellBack` | With Termux (Hatch could not run by itself on this phone) |
-| `settings.developer.fallback.title` | Hatch can't run by itself here yet |
-| `settings.developer.fallback.body` | It uses Termux instead, and tries again after an update or a restart of the phone. When that works, you sign in to Claude once more. Your apps and their data stay. |
-| `settings.developer.fallback.send` | Share the reason |
-| `settings.developer.claude` | Claude Code {version} |
-| `settings.licences` | Open source licences |
-| `settings.licences.body` | The open source parts of Hatch |
-| `settings.licences.source` | Source: {link} |
-| `settings.about.upToDate` | Up to date |
-| `settings.about.available` | A new Hatch is ready |
-| `settings.about.install` | Download and install |
-| `settings.about.downloading` | Downloading… |
-| `settings.dev` | Developer |
-| `settings.dev.openEngine` | Open Termux |
-| `settings.dev.appsFolder` | Open apps folder |
-| `settings.dev.logs` | App logs |
-| `settings.dev.steps` | Show every step Claude takes |
-| `settings.dev.reloadAll` | Reload all apps |
 
 ---
 
@@ -1256,7 +1401,7 @@ Health Connect opens this from its permission screen ("privacy policy").
 
 ## Backup and restore
 
-Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones are Android notifications (Backup.kt), the `restoring` ones the screen for a restore that is halfway (RestoreActivity.kt).
+Hatch's settings and first run (packages/kit/src/backupWords.ts); the `notify` ones are Android notifications (Backup.kt), the `restoring` ones the screen for a restore that is halfway (RestoreActivity.kt).
 
 | Key | String |
 |---|---|
@@ -1342,7 +1487,7 @@ Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones
 | `backup.copies.body` | You can't go back to before after this. What is on your phone now stays. |
 | `backup.copies.only` | These apps are only in the copies: {names}. They will be gone, with what they kept. |
 | `backup.copies.confirm` | Delete |
-| `backup.copies.room` | Copies of what was here before take {size}. You can delete them in Home settings, Backup. |
+| `backup.copies.room` | Copies of what was here before take {size}. You can delete them in Hatch's settings, Backup. |
 | `backup.copies.room.waits` | Copies of what was here before take {size}. To delete them, tap Don't do it first. |
 | `backup.waiting` | Hatch joins these groups again as soon as someone in them has Hatch open. If nobody is left, start again with what you had. |
 | `backup.waiting.again` | Start again |
@@ -1365,8 +1510,8 @@ Home settings and first run (packages/kit/src/backupWords.ts); the `notify` ones
 | `backup.error.restore` | That didn't work. Nothing was changed. Try again. |
 | `backup.error.backup` | The last backup didn't work. Hatch tries again the next time the phone charges. |
 | `notify.backup.channel` | Backup |
-| `notify.backup.place` | Hatch can't reach the place you chose. Choose it again in Home settings. |
-| `notify.backup.full` | The place you chose is full. Make room there, or choose another in Home settings. |
+| `notify.backup.place` | Hatch can't reach the place you chose. Choose it again in Hatch's settings. |
+| `notify.backup.full` | The place you chose is full. Make room there, or choose another in Hatch's settings. |
 | `notify.backup.unreadable` | Hatch couldn't read all of its files on this phone. The backups you have are still there. |
 | `notify.backup.empty` | Hatch found no apps on this phone, so it made no new backup. The backups you have are still there. |
 | `notify.backup.unfinished` | The last backups were stopped before they were done. Open Hatch and tap Back up now. |

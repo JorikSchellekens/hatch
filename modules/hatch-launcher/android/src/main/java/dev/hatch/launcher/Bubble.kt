@@ -35,7 +35,7 @@ import java.util.concurrent.Executors
  * sheet over it (BubbleSheetActivity); long-press offers to hide it for this
  * app or turn it off; drag moves it (snaps to an edge, kept per app).
  *
- * Off until the person turns it on in Home settings, and it needs both special
+ * Off until the person turns it on in Hatch's settings, and it needs both special
  * permissions they grant in Android Settings: "Display over other apps" (the
  * window) and "Usage access" (which app is in front). Without Usage access it
  * stays off: it could not tell a banking app or Hatch's own home from any other
@@ -193,7 +193,7 @@ internal object Bubble {
 
   private val IN_CALL_SCREENS = listOf("com.android.server.telecom", "com.android.incallui", "com.samsung.android.incallui", "com.google.android.dialer")
 
-  // ---- what JS asks (Home settings, the sheet, bubble.ts) ------------------------
+  // ---- what JS asks (Hatch's settings, the sheet, bubble.ts) ------------------------
 
   fun status(): Map<String, Any?> {
     if (started) {

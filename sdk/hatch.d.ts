@@ -883,6 +883,8 @@ declare module 'hatch' {
   };
 
   export type HatchCalendar = {
+    /** May this app read the calendar now? Never asks the person. */
+    allowed(): boolean;
     calendars(): Promise<Calendar[]>;
     /**
      * Event occurrences in the range, by start time. The same event in two

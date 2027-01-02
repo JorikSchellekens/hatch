@@ -75,7 +75,7 @@ export const WORDS = {
   copiesOnly: (names: string[]) => (names.length === 1 ? `${names[0]} is only in the copies. It will be gone, with what it kept.` : `These apps are only in the copies: ${names.join(', ')}. They will be gone, with what they kept.`), // backup.copies.only
   copiesConfirm: 'Delete', // backup.copies.confirm
   copiesRoomWaits: (mb: string) => `Copies of what was here before take ${mb}. To delete them, tap Don't do it first.`, // backup.copies.room.waits
-  copiesRoom: (mb: string) => `Copies of what was here before take ${mb}. You can delete them in Home settings, Backup.`, // backup.copies.room
+  copiesRoom: (mb: string) => `Copies of what was here before take ${mb}. You can delete them in Hatch's settings, Backup.`, // backup.copies.room
   waiting: 'Hatch joins these groups again as soon as someone in them has Hatch open. If nobody is left, start again with what you had.', // backup.waiting
   again: 'Start again', // backup.waiting.again
 };

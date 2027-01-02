@@ -1,5 +1,5 @@
 // Voice in any text field Hatch owns (owner 2026-12-08: "voice available at all
-// times, including in the conversation sheet's reply box"). Same recognizer as
+// times"). Same recognizer as
 // hold to talk (modules/hatch-voice through useSpeech); the rules are in
 // dictateRules.ts.
 //
@@ -10,13 +10,14 @@
 //
 // Privacy: the words live in memory and in the field only, as with the bar.
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import Animated, { Easing, cancelAnimation, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Icon, IconButton, useHaptics, useTheme } from '@hatch/kit';
+import { Icon, useHaptics } from '@hatch/kit';
 import { useSpeech } from './useSpeech';
 import { noteFor } from './hold';
 import { voiceLook } from './voiceLook';
 import { afterDictation, joinWords, type DictateMode } from './dictateRules';
+import { useSheetInk } from '../sheet/ink';
 import { S } from '../strings';
 
 const VL = voiceLook;
@@ -42,7 +43,7 @@ export type Dictation = {
 };
 
 export function useDictation({ text, setText, onSend, onNote }: { text: string; setText: (v: string) => void; onSend: (text: string) => void; onNote: (line: string) => void }): Dictation {
-  const t = useTheme();
+  const { ink, quiet } = useSheetInk();
   const h = useHaptics();
   const mode = React.useRef<DictateMode>('field');
   const sendAsked = React.useRef(false);
@@ -127,11 +128,11 @@ export function useDictation({ text, setText, onSend, onNote }: { text: string; 
       hitSlop={4}
       style={styles.mic}
     >
-      {speech.listening ? <Animated.View style={[styles.halo, { backgroundColor: t.colors.primaryContainer }, halo]} /> : null}
-      <Icon name="microphone" size={22} color={speech.listening ? 'primary' : 'onSurfaceVariant'} />
+      {speech.listening ? <Animated.View style={[styles.halo, { backgroundColor: quiet }, halo]} /> : null}
+      <Icon name={speech.listening ? 'microphone' : 'microphone-outline'} size={24} color={ink as never} />
     </Pressable>
   );
-  const drain = countdown ? <Animated.View pointerEvents="none" style={[styles.drain, { backgroundColor: t.colors.primary }, drainStyle]} /> : null;
+  const drain = countdown ? <Animated.View pointerEvents="none" style={[styles.drain, { backgroundColor: ink }, drainStyle]} /> : null;
 
   return {
     value: speech.listening ? joinWords(text, speech.partial) : text,
@@ -168,16 +169,5 @@ export function useDictation({ text, setText, onSend, onNote }: { text: string; 
 const styles = StyleSheet.create({
   mic: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   halo: { position: 'absolute', width: 36, height: 36, borderRadius: 18 },
-  trail: { flexDirection: 'row', alignItems: 'center' },
   drain: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 2, opacity: 0.6, transformOrigin: 'left' },
 });
-
-/** A field's trail: the mic always, and send once there is something to send. */
-export function FieldTrail({ d, canSend, sendLabel }: { d: Dictation; canSend: boolean; sendLabel: string }) {
-  return (
-    <View style={styles.trail}>
-      {d.mic}
-      {canSend ? <IconButton icon="arrow-up" variant="filled" onPress={d.send} accessibilityLabel={sendLabel} /> : null}
-    </View>
-  );
-}

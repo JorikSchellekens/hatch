@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ART, ADVICE, fullMetrics, iconMode, loadRenderer, renderSquare, sanitize } from '../src/iconart.mjs';
-import { measure, parseGlyph, parsePathData, refreshGlyph, refreshStaleGlyphs, toD, iconStyle, glyphFit, tileColors, hueOf, ICON_STYLE, FIT } from '../src/glyph.mjs';
+import { renderIcon, measure, parseGlyph, parsePathData, refreshGlyph, refreshStaleGlyphs, toD, iconStyle, glyphFit, tileColors, hueOf, ICON_STYLE, FIT } from '../src/glyph.mjs';
 
 const drop = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-3.6 0-6.5-2.9-6.5-6.5 0-4.2 6.5-11.5 6.5-11.5s6.5 7.3 6.5 11.5c0 3.6-2.9 6.5-6.5 6.5z"/></svg>';
 
@@ -67,9 +67,9 @@ test('refreshGlyph writes glyph.json with the sha1 of icon.svg and a PNG preview
   expect(fs.existsSync(path.join(dir, '.hatch', 'glyph.json'))).toBe(false);
 });
 
-test('icon style comes from home/ui.json icons, clamped, tile by default', () => {
+test('icon style comes from home/ui.json icons, clamped, a lens by default', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-glyph-'));
-  expect(iconStyle(root)).toEqual({ style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true });
+  expect(iconStyle(root)).toEqual({ style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true });
   fs.mkdirSync(path.join(root, 'apps', 'home'), { recursive: true });
   fs.writeFileSync(path.join(root, 'apps', 'home', 'ui.json'), JSON.stringify({ icons: { style: 'flat', gradient: 4, glyphs: false } }));
   expect(iconStyle(root)).toEqual({ style: 'flat', gradient: 1, depth: 0.5, glyphs: false });
@@ -95,6 +95,20 @@ test('house tile: two tones, lighter at the top left, hue turned, mark tint pale
     expect(lum(k.glyphBottom)).toBeGreaterThan(200);
     expect(lum(tileColors(hex, ICON_STYLE, true).from)).toBeLessThan(lum(k.from));
   }
+});
+
+test('lens: its own colour, lighter where light leaves it, a white mark, and a little of what is behind it', () => {
+  const size = 120;
+  const px = renderIcon(parseGlyph('<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>'), '#3A7CA5', ICON_STYLE, size);
+  const at = (x, y) => [...px.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+  const [r, g, b, a] = at(60, 60);
+  expect(Math.min(r, g, b)).toBeGreaterThan(235);
+  expect(a).toBe(255);
+  const low = at(98, 98), high = at(22, 22), side = at(20, 60);
+  expect(low[1]).toBeGreaterThan(high[1] + 20);
+  expect(side[2]).toBeGreaterThan(side[0]);
+  expect(side[3]).toBeLessThan(245);
+  expect(at(0, 0)[3]).toBe(0);
 });
 
 test('refreshStaleGlyphs checks built-in apps that arrived without glyph.json, once', async () => {
@@ -129,9 +143,9 @@ const app = (color = '#D9433B') => {
   const dir = path.join(root, 'apps', 'x');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'app.json'), JSON.stringify({ color }));
-  const run = async (svg) => {
+  const run = async (svg, look) => {
     fs.writeFileSync(path.join(dir, 'icon.svg'), svg);
-    return refreshGlyph(dir, root);
+    return refreshGlyph(dir, root, look);
   };
   const hatch = (f) => path.join(dir, '.hatch', f);
   return { root, dir, run, hatch };
@@ -266,11 +280,64 @@ test('built-in apps ship their checked icon in the APK (app/plugins/shippedIcons
     // AppIcon.kt only draws it while src is the sha1 of the icon.svg bytes.
     expect(j.src).toBe(require('node:crypto').createHash('sha1').update(svg).digest('hex'));
     // Only what the phone draws from: the JSON and the picture it names, no preview.
-    const picture = j.image || j.mask;
-    expect(Boolean(picture || j.paths?.length)).toBe(true);
-    expect(fs.readdirSync(path.join(dir, ASSET_HATCH)).sort()).toEqual(['glyph.json', ...(picture ? [picture] : [])].sort());
+    const pictures = [j.image, j.mask, j.lens?.mask].filter(Boolean);
+    expect(Boolean(pictures.length || j.paths?.length)).toBe(true);
+    expect(fs.readdirSync(path.join(dir, ASSET_HATCH)).sort()).toEqual(['glyph.json', ...pictures].sort());
     expect(await shipIcon(fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-ship-none-')))).toBe(null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a full icon becomes a round lens: its strongest colour, its sign in white; a picture without a sign stays one', async () => {
+  const icon = (id, dir = 'examples') => fs.readFileSync(path.join(import.meta.dir, '../..', dir, id, 'icon.svg'), 'utf8');
+  const a = app();
+  const lens = async (svg) => (await a.run(svg, 'lens')).lens;
+  // A white ground: the colour comes from the sign.
+  expect(hueOf((await lens(icon('trip-split'))).color)).toBeCloseTo(hueOf('#00C47A'), -1);
+  expect(hueOf((await lens(icon('shopping-list'))).color)).toBeCloseTo(hueOf('#12B76A'), -1);
+  // A coloured one keeps its own.
+  expect((await lens(icon('chores'))).color).toBe('#ffbe0b');
+  expect((await lens(icon('automations', 'apps-default'))).color).toBe('#5b4bff');
+  expect(fs.existsSync(a.hatch('lens-mask.png'))).toBe(true);
+  // Black on white has no colour: the app's own is used.
+  const plain = await lens('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><circle cx="50" cy="50" r="20" fill="#111"/></svg>');
+  expect(plain).toMatchObject({ mask: 'lens-mask.png', color: null });
+  // So is a pale tint, and a gradient is a ground.
+  expect(hueOf((await lens(fs.readFileSync(path.join(import.meta.dir, '../../research/premium/free-icons/samples/full/plants.svg'), 'utf8'))).color)).toBeCloseTo(hueOf('#3f9a45'), -1.4);
+  expect(await lens(full)).not.toBe(null);
+  // Stripes all over: no ground, no sign.
+  const stripes = Array.from({ length: 10 }, (_, i) => `<rect x="${i * 10}" width="10" height="100" fill="${['#e02020', '#20a040', '#2040e0', '#e0c020'][i % 4]}"/>`).join('');
+  expect(await lens(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${stripes}</svg>`)).toBe(null);
+  expect(fs.existsSync(a.hatch('lens-mask.png'))).toBe(false);
+});
+
+test('an icon from before there were lenses becomes one once; the drawing stays, and one step brings it back', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-glyph-'));
+  const apps = path.join(root, 'apps');
+  const json = (id) => path.join(apps, id, '.hatch', 'glyph.json');
+  const now = (id) => JSON.parse(fs.readFileSync(json(id), 'utf8'));
+  for (const id of ['asked', 'sun']) {
+    fs.mkdirSync(path.join(apps, id), { recursive: true });
+    fs.writeFileSync(path.join(apps, id, 'icon.svg'), full);
+    await refreshGlyph(path.join(apps, id), root);
+    // Drawn now, in colours of its own: as it was drawn.
+    const { lens, ...old } = now(id);
+    expect(lens).toBe(null);
+    fs.writeFileSync(json(id), JSON.stringify(old));
+  }
+  expect((await refreshStaleGlyphs(apps, root, async (id) => id === 'asked')).sort()).toEqual(['asked', 'sun']);
+  expect(now('asked').lens).toBe(null);
+  expect(now('sun').lens).toMatchObject({ mask: 'lens-mask.png' });
+  expect(fs.readFileSync(path.join(apps, 'sun', 'icon.svg'), 'utf8')).toBe(full);
+  expect(await refreshStaleGlyphs(apps, root, async () => false)).toEqual([]);
+  // The next change of the app keeps it, a new drawing is a new drawing, and Undo finds the lens again.
+  const sun = path.join(apps, 'sun');
+  expect((await refreshGlyph(sun, root)).lens).not.toBe(null);
+  fs.writeFileSync(path.join(sun, 'icon.svg'), full + '\n');
+  expect((await refreshGlyph(sun, root)).lens).toBe(null);
+  fs.writeFileSync(path.join(sun, 'icon.svg'), full);
+  expect((await refreshGlyph(sun, root)).lens).not.toBe(null);
+  expect((await refreshGlyph(sun, root, 'own')).lens).toBe(null);
+  expect((await refreshGlyph(sun, root)).lens).toBe(null);
 });

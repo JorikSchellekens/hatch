@@ -30,8 +30,12 @@
 //   one Hatch shipped is taken as untouched whatever the base. A clean merge, after the normal checks and the
 //   self-test (`finish`), lands as one change with Go back. Conflicts get one
 //   bounded Claude turn that keeps the owner's intent, then the same checks.
+//   A file in which most of what the owner changed conflicts is Hatch's new one
+//   whole, and that turn gets the owner's own diff to do again in it (`redo`).
 //   If that fails, every file goes back to the owner's version, the update
-//   waits (stamp `waiting`), and Changes offers to try again. The owner's
+//   waits (stamp `waiting`), and Changes offers to try again. When Claude's
+//   process was cut off under it, Hatch tries again by itself, CUT_TRIES in
+//   all (stamp `cut`). The owner's
 //   changes are never lost: an app they deleted stays deleted, a file they
 //   deleted stays deleted (in the base, not in the app), their own files stay.
 import crypto from 'node:crypto';
@@ -192,6 +196,50 @@ async function tracked(id) {
   return r.ok && r.stdout.trim().length > 0;
 }
 
+/** How often an update that was cut off is tried again by itself. After that it waits for "Try again". */
+const CUT_TRIES = 3;
+/**
+ * The try did not fail: Claude's process ended under it (`cut`: how often by now), so the person has nothing to
+ * decide. Stamps written before 2026-12-30 say it only in their reason.
+ */
+const triesAgain = (stamp) => (stamp.cut ?? (/^claude exited \((143|137|SIGTERM|SIGKILL)\)/.test(stamp.reason ?? '') ? 1 : CUT_TRIES)) < CUT_TRIES;
+
+/** The owner's files and bundle while a merge writes over them: hatchd itself can be stopped halfway. */
+const mergeKeep = (id) => path.join(config.apps, id, '.hatch', 'before-merge');
+function keepForMerge(id, files, dist) {
+  const dir = mergeKeep(id);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(`${dir}.new`, { recursive: true, force: true });
+  for (const [sub, all] of [['files', files], ['dist', dist]]) {
+    fs.mkdirSync(path.join(`${dir}.new`, sub), { recursive: true });
+    for (const [f, b] of all) writeAtomic(path.join(`${dir}.new`, sub, f), b);
+  }
+  fs.renameSync(`${dir}.new`, dir); // whole, or not there
+}
+/** A merge stopped halfway by a restart: the owner's version first, then the update is tried from there. */
+function putBack(id, log) {
+  const dir = mergeKeep(id);
+  if (!fs.existsSync(dir)) return;
+  const read = (sub) => new Map(allFiles(path.join(dir, sub)).map((f) => [f, fs.readFileSync(path.join(dir, sub, f))]));
+  restoreSnapshot(path.join(config.apps, id), read('files'));
+  restoreDist(path.join(config.apps, id, 'dist'), read('dist'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  log(id, 'an update was stopped halfway: your version is back');
+}
+/** Every file under a folder, whatever its name. */
+function allFiles(dir, rel = '') {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    return e.isDirectory() ? allFiles(dir, r) : [r];
+  });
+}
+/** The bundle the owner had, app.js last so a reload sees a whole bundle. */
+function restoreDist(distDir, before) {
+  for (const f of listFiles(distDir)) if (!before.has(f)) fs.rmSync(path.join(distDir, f), { force: true });
+  for (const [f, b] of [...before].sort(([a], [b2]) => (a === 'app.js') - (b2 === 'app.js'))) writeAtomic(path.join(distDir, f), b);
+}
+
 /**
  * Brings one built-in app up to the shipped version. Returns
  * {appId, result: 'current'|'updated'|'kept'|'skipped', commit?, changed?}.
@@ -200,6 +248,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   const appDir = path.join(config.apps, id);
   const shippedDir = path.join(shippedRoot(), id);
   if (!fs.existsSync(appDir)) return { appId: id, result: 'skipped', reason: 'not installed' };
+  putBack(id, log);
   const stamp = readStamp(id);
   if (stamp?.version === v.version) {
     await upstream.begin(id, { dir: shippedDir, v, current: true, log });
@@ -208,7 +257,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   // This version could not be merged before: it waits for "Try again" in
   // Changes (retry) or the next APK. (An older stamp's `skipped` is not
   // honoured: those updates are merged now.)
-  if (stamp?.waiting === v.version && !retry) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
+  if (stamp?.waiting === v.version && !retry && !triesAgain(stamp)) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
   // The staged copy must be whole (Kotlin writes versions.json last, but check).
   for (const [f, hash] of Object.entries(v.files || {})) {
     let got = null;
@@ -367,6 +416,39 @@ function mergeText(dir, ours, base, theirs) {
   });
 }
 
+/** With this many of the owner's changes in conflict in a file, and most of them, marking them makes a file nobody can read. */
+const REDO_FROM = 3;
+/** A longer diff than this is no help either: then the places are marked after all. */
+const REDO_MAX_CHARS = 120000;
+
+/**
+ * What the owner changed in a file: {diff, lines, places, hit}. `places`: how many spots. `hit`: how many of those
+ * touch a spot the update changed too. Git marks several of them as one conflict, so its own count says too little.
+ */
+async function ownDiff(tmp, was, ours, update = null) {
+  const dir = path.join(tmp, 'diff');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'was'), was);
+  fs.writeFileSync(path.join(dir, 'ours'), ours);
+  if (update) fs.writeFileSync(path.join(dir, 'update'), update);
+  const diff = async (context, to = 'ours') => {
+    const r = await git.git(['diff', '--no-index', '--no-color', '--no-ext-diff', `-U${context}`, 'was', to], { cwd: dir, allowFail: true });
+    if (r.code > 1) throw new Error(`git diff: ${String(r.stderr).trim() || `exit ${r.code}`}`);
+    const text = String(r.stdout);
+    return text.slice(Math.max(0, text.indexOf('\n@@') + 1));
+  };
+  // Each spot as [first, last] line of the version both started from; lines put in between two: [n, n + 1].
+  const spots = (text) =>
+    [...text.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].map(([, at, n = '1']) => (+n ? [+at, +at + +n - 1] : [+at, +at + 1]));
+  const bare = await diff(0);
+  const mine = spots(bare);
+  const theirs = update ? spots(await diff(0, 'update')) : [];
+  const hit = mine.filter(([a, b]) => theirs.some(([c, d]) => a <= d + 1 && c <= b + 1)).length;
+  const out = { diff: await diff(3), places: mine.length, hit, lines: (bare.match(/^[+-]/gm) ?? []).length };
+  fs.rmSync(dir, { recursive: true, force: true });
+  return out;
+}
+
 const isPlainObject = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -396,7 +478,9 @@ function mergeManifest3(baseText, oursText, theirsText) {
 /**
  * What a merge of one app would write. `base`: {path: hash} of the shipped version the
  * app last took (upstream.mjs). Reads files and git, writes nothing.
- * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], notes: [string]}.
+ * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], gone: [f], redo: [{f, diff, lines}], notes: [string]}:
+ * `gone` are the conflicts that are a changed file the update no longer has. `redo`: what the owner changed in a file
+ * that is written as the update has it, because most of those changes do not fit in place, and in the `gone` ones.
  */
 export async function planMerge(appDir, shippedDir, v, base) {
   const known = v.known || {};
@@ -405,6 +489,8 @@ export async function planMerge(appDir, shippedDir, v, base) {
   const remove = [];
   const merged = [];
   const conflicts = [];
+  const gone = [];
+  const redo = [];
   const notes = [];
   const tmp = path.join(appDir, '.hatch', 'merge');
   const all = new Set([...listFiles(appDir), ...Object.keys(files)]);
@@ -433,6 +519,14 @@ export async function planMerge(appDir, shippedDir, v, base) {
       continue;
     }
     // Changed by the owner, or their own file.
+    if (theirs === null && base[f] && CODE_RE.test(f)) {
+      // The update no longer has this file, and it holds something the owner asked for: that has to move, not vanish.
+      gone.push(f);
+      conflicts.push(f);
+      const was = await upstream.blob(base[f]);
+      const d = was && isText(was) && isText(ours) ? await ownDiff(tmp, was, ours) : null;
+      if (d && d.diff.length <= REDO_MAX_CHARS) redo.push({ f, diff: d.diff, lines: d.lines });
+    }
     if (theirs === null || oursHash === files[f] || KEEP_IF_CHANGED.has(f)) continue;
     if (base[f] === files[f]) continue; // Hatch did not change this file
     const was = base[f] ? await upstream.blob(base[f]) : null;
@@ -447,11 +541,33 @@ export async function planMerge(appDir, shippedDir, v, base) {
     }
     const r = await mergeText(path.join(tmp, String(write.length)), ours, was ?? Buffer.alloc(0), theirs);
     if (r.text.equals(ours)) continue;
+    if (r.conflicts > 0 && was && CODE_RE.test(f)) {
+      const d = await ownDiff(tmp, was, ours, theirs);
+      if (d.hit >= REDO_FROM && d.hit > d.places / 2 && d.diff.length <= REDO_MAX_CHARS) {
+        write.push({ f, data: theirs });
+        merged.push(f);
+        conflicts.push(f);
+        redo.push({ f, diff: d.diff, lines: d.lines });
+        continue;
+      }
+    }
     write.push({ f, data: r.text });
     merged.push(f);
     if (r.conflicts > 0) conflicts.push(f);
   }
-  return { write, remove, merged, conflicts, notes };
+  return { write, remove, merged, conflicts, gone, redo, notes };
+}
+
+/**
+ * "## Where things went" of the update's NOTES.md. Said in the request itself: the person's own NOTES.md stays
+ * as it is when it was changed, so the one in the app may be the old one.
+ */
+export function whereThingsWent(shippedDir) {
+  let notes = '';
+  try {
+    notes = fs.readFileSync(path.join(shippedDir, 'NOTES.md'), 'utf8');
+  } catch {}
+  return (/^## Where things went\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(notes)?.[1] ?? '').trim().slice(0, 4000);
 }
 
 /** The app's own files (not dist/, .hatch/, node_modules/, layout.json), to put the owner's version back. */
@@ -469,6 +585,26 @@ function restoreSnapshot(dir, before) {
       now = fs.readFileSync(path.join(dir, f));
     } catch {}
     if (!now || !now.equals(b)) writeAtomic(path.join(dir, f), b);
+  }
+}
+
+/** The owner's own files that nothing uses now stay exactly as they were: an update tidies up nothing of theirs. */
+function keepOwnUnused(dir, before, shipped) {
+  const code = [...snapshot(dir)].filter(([f]) => CODE_RE.test(f));
+  const used = new Set();
+  for (const [f, b] of code) {
+    for (const m of String(b).matchAll(/(?:from|import|require\()\s*\(?\s*['"](\.[^'"]*)['"]/g)) {
+      const to = path.posix.join(path.posix.dirname(f), m[1]);
+      for (const g of before.keys()) if (g === to || g.replace(CODE_RE, '') === to || g.replace(/\/index\.\w+$/, '') === to) used.add(g);
+    }
+  }
+  for (const [f, b] of before) {
+    if (shipped(f) || used.has(f)) continue;
+    let now = null;
+    try {
+      now = fs.readFileSync(path.join(dir, f));
+    } catch {}
+    if (!now?.equals(b)) writeAtomic(path.join(dir, f), b);
   }
 }
 
@@ -499,7 +635,7 @@ async function defaultFinish({ appId, conflicts }) {
  * The three-way merge of one app the owner changed (see Rules at the top).
  * `finish({appId, conflicts, merged, version})` resolves conflicts (one
  * bounded Claude turn) and runs the checks and self-test; it resolves
- * {ok, reason?}. After a failed try the owner's files and their built
+ * {ok, reason?}. It calls `tidy()` before the checks. After a failed try the owner's files and their built
  * bundle (dist/) are put back exactly as they were.
  */
 async function mergeOne(id, v, { base, stamp, changed, log, commit, finish }) {
@@ -517,33 +653,36 @@ async function mergeOne(id, v, { base, stamp, changed, log, commit, finish }) {
   const before = snapshot(appDir);
   const distDir = path.join(appDir, 'dist');
   const distBefore = new Map(listFiles(distDir).map((f) => [f, fs.readFileSync(path.join(distDir, f))]));
-  const keepWaiting = async (why) => {
+  const keepWaiting = async (why, cutOff = false) => {
     // Always a specific reason: it goes to the log, the stamp and Changes.
     const reason = failureLine(why, 400);
     restoreSnapshot(appDir, before);
-    // The bundle the owner had, app.js last so a reload sees a whole bundle.
-    for (const f of listFiles(distDir)) if (!distBefore.has(f)) fs.rmSync(path.join(distDir, f), { force: true });
-    for (const [f, b] of [...distBefore].sort(([a], [b2]) => (a === 'app.js') - (b2 === 'app.js'))) writeAtomic(path.join(distDir, f), b);
-    writeStamp(id, { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed, reason });
-    log(id, `update ${v.version.slice(0, 8)} waits: ${reason}; your version stays, Changes offers to try again`);
-    return { appId: id, result: 'kept', waiting: true, changed, conflicts: plan.conflicts, reason };
+    restoreDist(distDir, distBefore);
+    const now = { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed, reason, ...(cutOff ? { cut: (stamp?.waiting === v.version ? stamp.cut ?? 0 : 0) + 1 } : null) };
+    writeStamp(id, now);
+    fs.rmSync(mergeKeep(id), { recursive: true, force: true });
+    const again = cutOff && triesAgain(now);
+    log(id, `update ${v.version.slice(0, 8)} waits: ${reason}; your version stays, ${again ? 'Hatch tries again when it is at rest' : 'Changes offers to try again'}`);
+    return { appId: id, result: 'kept', waiting: true, changed, conflicts: plan.conflicts, reason, ...(again ? { again } : null) };
   };
+  keepForMerge(id, before, distBefore);
   for (const { f, data } of plan.write) writeAtomic(path.join(appDir, f), data);
   for (const f of plan.remove) fs.rmSync(path.join(appDir, f), { force: true });
   let done;
   try {
-    done = await finish({ appId: id, conflicts: plan.conflicts, merged: plan.merged, version: v.version });
+    done = await finish({ appId: id, conflicts: plan.conflicts, moves: whereThingsWent(shippedDir), gone: plan.gone, redo: plan.redo, merged: plan.merged, version: v.version, tidy: () => keepOwnUnused(appDir, before, (f) => base[f] || v.files?.[f]) });
   } catch (e) {
     done = { ok: false, reason: typeof e === 'string' ? e : e?.message || '' };
   }
   if (!done?.ok) {
     const why = String(done?.reason ?? '').trim();
-    return keepWaiting(!why ? 'the checks did not pass (no reason was given)' : /:$/.test(why) ? `${why} (no details were given)` : why);
+    return keepWaiting(!why ? 'the checks did not pass (no reason was given)' : /:$/.test(why) ? `${why} (no details were given)` : why, done?.cut);
   }
   const left = snapshot(appDir);
   const marked = [...left].filter(([f, b]) => (CODE_RE.test(f) || plan.conflicts.includes(f)) && MARKER_RE.test(String(b)) && !MARKER_RE.test(String(before.get(f) ?? ''))).map(([f]) => f);
   if (marked.length) return keepWaiting(`conflict markers left in ${marked.join(', ')}`);
   const paths = changedSince(appDir, before);
+  fs.rmSync(mergeKeep(id), { recursive: true, force: true }); // it is good: nothing puts the old files back from here
   let made = null;
   if (commit && paths.length) {
     const message = updateMessage(id, name);

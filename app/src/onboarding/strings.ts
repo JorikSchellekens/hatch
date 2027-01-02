@@ -16,18 +16,19 @@ export const O = {
   folderButton: 'Allow the folder', // start.folder.button
   folderRefused: "Hatch can't keep or open anything without its folder. Find Hatch on the next screen and turn it on.", // start.folder.refused
 
+  folderNext: 'Next: sign in with Claude. You need a Claude Pro or Max plan.', // start.folder.next
+
   signinTitle: 'Sign in with Claude', // start.signin.title
   signinBody: "Claude makes it, on the Claude Pro or Max plan you have. There's nothing else to pay for.", // start.signin.body
   signinButton: 'Sign in', // start.signin.button
   signinWaiting: 'Sign-in opens as soon as Hatch is ready.', // start.signin.waiting
   signinOpen: 'Finish in your browser. Hatch goes on by itself.', // start.signin.open
   signinPasteCode: 'If it shows a code, paste it here', // start.signin.pasteCode
-  signinSend: 'Use this code', // start.signin.send
+  signinSend: 'Use', // start.signin.send
   signinAgain: 'Open sign-in again', // start.signin.again
   signinFailed: "Claude didn't sign you in. Check you're online, then try again.", // start.signin.failed
-  noPlan: 'No Claude plan?', // start.signin.noPlan
-  noPlanBody: 'Making and changing things needs Claude Pro or Max. Your home screen and apps friends send you work without it.', // start.signin.noPlan.body
-  noPlanButton: 'See the plans', // start.signin.noPlan.button
+  signinLook: 'No Claude plan? Look around first. Your apps, the search and apps from friends work without it.', // start.signin.look
+  signinKeep: 'Not now. What you asked for stays on your home screen.', // start.signin.keep
 
   // Getting ready, with the real numbers.
   ready: 'Getting Hatch ready…', // start.ready
@@ -41,19 +42,9 @@ export const O = {
   retry: 'Try again', // start.retry
   notNow: 'Not now', // common.notNow
 
-  // The bar you say it in.
-  barHold: 'Hold to talk', // start.bar.hold
-  barOrType: 'or tap to type', // start.bar.orType
-  barListening: 'Listening', // start.bar.listening
-  barLetGo: 'Let go when done', // start.bar.letGo
-  barTapDone: 'Tap when done', // start.bar.tapDone
-  barTalkNow: 'Talk now', // start.bar.talkNow
-  barPlaceholder: 'Anything you like', // start.bar.placeholder
-  barAskingMic: 'Allow the microphone so Hatch can hear you.', // start.bar.askingMic
-  barMicNeeded: 'Hatch needs the microphone to hear you. You can type instead.', // start.bar.micNeeded
-  barUnavailable: "Talking isn't available on this phone. Tap to type.", // start.bar.unavailable
-  barNothing: "Didn't catch that. Try again.", // start.bar.nothing
-  barSend: 'Send', // bar.a11y.send
+  // The field.
+  placeholder: 'Anything you like', // start.field
+  make: 'Make', // start.field.verb
 
   // Home: what you asked for, still waiting for a sign-in.
   waitingSignIn: 'Sign in below, and Claude starts on it.', // home.wish.signIn
@@ -79,7 +70,7 @@ export const O = {
   claudeOff: 'Signed out. Tap to sign in.', // setup.claude.off
   claudeOn: 'Signed in', // setup.claude.on
   backup: "Google's backup", // setup.backup
-  backupWhy: "Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in Home settings.", // setup.backup.why
+  backupWhy: "Saves Hatch's settings, if this phone has a screen lock. Your apps are saved by Backup, in settings.", // setup.backup.why
   perms: {
     home: { name: 'Home screen', why: 'Home always comes back to Hatch' }, // setup.home
     notifications: { name: 'Notifications', why: 'Tells you when something is ready' }, // setup.notifications

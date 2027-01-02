@@ -4,27 +4,21 @@ import { tokens } from './tokens';
 
 /**
  * Space kept free at the bottom for the Hatch bar: navigation inset + the
- * bar reserve (64 dp). The same for the idle pill and the resting line, so
- * content never jumps when the pill rests. `"bar": "hidden"`: the navigation
+ * bar reserve (64 dp). The same for the small mark and the field, so content
+ * never jumps when Hatch wakes. `"bar": "hidden"`: the navigation
  * inset only.
  */
-export function hatchBarInset(navInset: number, hidden: boolean): number {
-  return navInset + (hidden ? 0 : tokens.bar.reserve);
+export function hatchBarInset(navInset: number, hidden: boolean, room: number = tokens.bar.reserve): number {
+  return navInset + (hidden ? 0 : room);
 }
 
 /**
- * How far above the navigation inset each bar state reaches, in dp. The
- * reserve covers all of them; the resting line's backdrop (app/src/bar/restScrim.ts)
- * fills the reserve exactly.
+ * How far above the navigation inset the small mark and what a finger can hit
+ * of it reach, in dp (app/src/sheet/tokens.ts PRESENCE, FIELD.gap): the reserve
+ * covers both.
  */
-export function barFootprints(sizeMax = 1.3) {
-  const B = tokens.bar;
-  const R = tokens.wave.resting;
-  return {
-    idlePill: B.bottomGap + Math.round(B.idleHeight * sizeMax),
-    restingLine: R.gapAboveNavInset + R.canvas.height,
-    restingTouch: B.touchHeight,
-  };
+export function barFootprints() {
+  return { mark: 10 + 36, touch: 10 + 48 };
 }
 
 /** A FAB's height in dp (Material, with or without a label). */

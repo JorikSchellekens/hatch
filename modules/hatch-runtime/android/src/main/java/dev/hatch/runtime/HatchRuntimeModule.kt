@@ -129,6 +129,16 @@ class HatchRuntimeModule : Module() {
       Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
     }
 
+    /** The first minute stands on the phone's own wallpaper, as home does: Android draws it behind the window, nothing is read. */
+    Function("showWallpaper") {
+      hatchOnly()
+      val act = appContext.currentActivity?.takeIf { it.javaClass.simpleName == "MainActivity" }
+      act?.runOnUiThread {
+        act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        act.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+      }
+    }
+
     Function("requestAllFilesAccess") {
       hatchOnly()
       val ctx = appContext.currentActivity ?: context
