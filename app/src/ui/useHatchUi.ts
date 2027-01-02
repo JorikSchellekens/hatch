@@ -3,6 +3,7 @@
 // watch read it once; a broken file keeps the last good look.
 import React from 'react';
 import HatchRuntime from '../../../modules/hatch-runtime';
+import { setVibration } from '../../../packages/kit/src/extra';
 import { UI_DEFAULTS, parseUi, type HatchUi } from './hatchUi';
 
 let current: HatchUi = UI_DEFAULTS;
@@ -22,6 +23,7 @@ function load() {
   const k = JSON.stringify(next);
   if (k === key) return;
   current = next;
+  setVibration(next.vibration);
   key = k;
   listeners.forEach((l) => l());
 }
@@ -35,6 +37,9 @@ function start() {
     HatchRuntime.watchUi?.();
   } catch {}
 }
+
+/** Reads it again now, after Hatch wrote it itself. */
+export const reloadUi = load;
 
 export function useHatchUi(): HatchUi {
   React.useEffect(start, []);

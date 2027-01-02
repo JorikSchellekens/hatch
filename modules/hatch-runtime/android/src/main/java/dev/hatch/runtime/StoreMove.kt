@@ -210,7 +210,7 @@ class StoreMove(private val files: File, private val secrets: Secrets, private v
     const val SQLITE = "SQLite"
     const val RECORD = ".moved.json"
     /** Hatch's own values in the secure store (app/src/onboarding/store.ts, bar/tts.ts). They stay as they are. */
-    val HATCH = listOf("hatch.onboard", "hatch.goal.", "hatch.asks.", "hatch.setup.", "hatch.tour.", "hatch.spokenReplies")
+    val HATCH = listOf("hatch.draft.", "hatch.name.", "hatch.onboard", "hatch.goal.", "hatch.asks.", "hatch.setup.", "hatch.tour.", "hatch.spokenReplies")
     private const val SERVICE = "key_v1"
     private const val PARKED = "old/"
     /** SQLite's files beside a database, then the database: once that is there, all of it is. */

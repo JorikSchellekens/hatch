@@ -50,6 +50,9 @@ import { tokens } from './tokens';
 import { toneOf, useTheme } from './theme';
 import { Text } from './components';
 import { useHaptics } from './extra';
+import { homeSwipe, useHomeSwipe } from './appSheet';
+import { homeQuiet, homeUp, iconSizing } from './homeLook';
+import { DRAG_SLOP, fingerAt, holdBegan, holdOver, holdTaken, useIsOut } from './homeOver';
 import { Modal } from './modal';
 import { velocityTracker } from './velocity';
 import { scrubTouch } from './letterScrub';
@@ -57,6 +60,7 @@ import { swipeArea, type SwipeHandler } from './swipeArea';
 import { bootCache, fileStillThere } from './bootCache';
 import { iconFace, iconRetry } from './iconRetry';
 import { getMaking, iconRect, onRemeasure, registerIconRect, requestRemeasure, setMaking, useBorn, useMaking } from './making';
+import { noteUsed } from './used';
 import { statusIdOf, statusOpened, useAppStatus, useAppStatuses } from './appStatus';
 
 type Runtime = { appIconAsync(id: string, size: number): Promise<string | null> };
@@ -100,7 +104,9 @@ export type ItemHandlers<T> = {
   onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
 };
 
-const LONG_PRESS_MS = 400;
+const LONG_PRESS_MS = 360;
+/** On the wallpaper a little longer, so a slow swipe is not a hold. */
+const HOLD_WALLPAPER_MS = 500;
 const SLOP = 8;
 
 
@@ -171,10 +177,23 @@ function saveIcon(key: string, uri: string | null) {
   const saved = seedIcons();
   const fileUri = uri?.startsWith('file://') ? uri : undefined;
   if (saved[key] === fileUri) return;
-  if (fileUri) saved[key] = fileUri;
+  if (fileUri) {
+    // One picture per app and size: the newest.
+    if (key.startsWith('mini|')) for (const k of Object.keys(saved)) if (k.startsWith(key.split('|', 3).join('|') + '|')) delete saved[k];
+    saved[key] = fileUri;
+  }
   else delete saved[key];
   // bootCache serializes the updated index once for a burst of icon loads.
   bootCache.set(ICONS_KEY, saved);
+}
+
+/** A made app's picture from before its name, colour or drawing changed: it stands until native has the new one. */
+function lastPicture(key: string): string | undefined {
+  if (!key.startsWith('mini|')) return;
+  const same = key.split('|', 3).join('|') + '|';
+  let uri: string | undefined;
+  for (const [k, e] of iconEntries) if (k !== key && e.uri && k.startsWith(same)) uri = e.uri;
+  return uri && fileStillThere(uri) ? uri : undefined;
 }
 
 function getIconEntry(key: string): IconEntry {
@@ -185,7 +204,8 @@ function getIconEntry(key: string): IconEntry {
     if (entry.uri && !fileStillThere(entry.uri)) entry = undefined;
   }
   if (!entry) {
-    entry = {};
+    const before = lastPicture(key);
+    entry = before ? { uri: before, saved: true, checked: true } : {};
     iconEntries.set(key, entry);
   }
   return entry;
@@ -331,6 +351,7 @@ let touchedIcon: { key: string; rect: Rect } | null = null;
 /** Launches an item the standard way, growing it out of its icon (or `rect`, where the icon is not known). */
 export function launchItem(item: LauncherItem, cell?: Rect | null): boolean {
   if (!HatchLauncher) return false;
+  noteUsed(item.key);
   const rect = touchedIcon?.key === item.key ? touchedIcon.rect : cell;
   switch (item.type) {
     case 'app':
@@ -424,10 +445,29 @@ function onInk(listener: () => void) {
   return () => void inkListeners.delete(listener);
 }
 let inkHooked = false;
-/** Ink for text and marks on the wallpaper: white, or dark when Android says the wallpaper is pale enough. Live. */
-export function useWallpaperInk(): WallpaperInk {
-  return React.useSyncExternalStore(onInk, inkNow, inkNow);
+/** Host side: what is inside does not stand on the wallpaper but on the sheet, in this ink. */
+export const InkContext = React.createContext<WallpaperInk | null>(null);
+/**
+ * Ink for text and marks on the wallpaper: white, or dark when Android says the wallpaper is pale enough. Live. On the sheet: the sheet's ink.
+ * `part`: where the words stand on the screen, dp. Then it is measured on the picture behind them, with just enough
+ * shade under the words for 4.5:1.
+ */
+export function useWallpaperInk(part?: Rect): WallpaperInk {
+  const wall = React.useSyncExternalStore(onInk, inkNow, inkNow);
+  const measured = useMeasuredInk();
+  const here = React.useMemo(() => (part && measured ? measured([part])[0] : null), [measured, part?.x, part?.y, part?.width, part?.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  return React.useContext(InkContext) ?? here ?? wall;
 }
+/** One ink for a row of names, so neighbours match, and the shade each of them needs. */
+export type InkOf = (names: Rect[]) => WallpaperInk[];
+let inkOf: InkOf | null = null;
+const inkOfListeners = new Set<() => void>();
+/** Host side: who can measure the wallpaper (app/src/sheet/over/ink.ts). Null: nobody, and Android's word counts. */
+export function setInkOf(next: InkOf | null) {
+  inkOf = next;
+  inkOfListeners.forEach((l) => l());
+}
+const useMeasuredInk = () => React.useSyncExternalStore((l) => (inkOfListeners.add(l), () => void inkOfListeners.delete(l)), () => inkOf);
 
 /** Icon names: tight, since they sit in a narrow column, and the colour of where they are. */
 function labelStyle(labelColor: string | undefined, on: WallpaperInk, lines: number): TextStyle {
@@ -452,6 +492,9 @@ export type AppIconProps = {
   labelColor?: string;
   /** Lines the name may take (default 1; 2 suits large text where there is room). */
   labelLines?: 1 | 2;
+  /** dp between the icon and its name (default 4), and how wide the name may be. */
+  labelGap?: number;
+  labelWidth?: number;
   /** Notification count: a dot when > 0. */
   dot?: number;
   showDotCount?: boolean;
@@ -601,7 +644,14 @@ function StatusMark({ id, size }: { id: string; size: number }) {
 
 const BORN_FRESH_MS = 2000;
 
-function IconBody({ item, look, label = true, labelColor, labelLines = 1, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
+/** Icons on home (its pages and its dock) follow the size being chosen in settings. */
+const OnHome = React.createContext(false);
+const useSizing = () => {
+  const one = useSharedValue(1);
+  return React.useContext(OnHome) ? iconSizing() : one;
+};
+
+function IconBody({ item, look, label = true, labelColor, labelLines = 1, labelGap = tokens.home.labelGap, labelWidth, dot, showDotCount, badge, pressed, lifted, holdsFirstFrame = true, style, innerRef }: AppIconProps & { innerRef: React.RefObject<ViewRef | null> }) {
   const t = useTheme();
   const size = look?.size ?? tokens.home.iconSize;
   const on = useWallpaperInk();
@@ -663,8 +713,9 @@ function IconBody({ item, look, label = true, labelColor, labelLines = 1, dot, s
     labelFade.value = withTiming(1, { duration: tokens.motion.duration.medium, easing: Easing.bezier(...tokens.motion.easing.emphasized) });
   }, [bornAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const bodyStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
-  const imageStyle = useAnimatedStyle(() => ({ opacity: fade.value, transform: [{ scale: grow.value }] }));
-  const labelAnim = useAnimatedStyle(() => ({ opacity: labelFade.value }));
+  const sizing = useSizing();
+  const imageStyle = useAnimatedStyle(() => ({ opacity: fade.value, transform: [{ scale: grow.value * sizing.value }] }));
+  const labelAnim = useAnimatedStyle(() => ({ opacity: labelFade.value, transform: [{ translateY: ((sizing.value - 1) * size) / 2 }] }), [size]);
 
   // Where a mini-app's icon is, for the bar's drop flight (only while on screen).
   const measureRect = React.useCallback(() => {
@@ -739,7 +790,7 @@ function IconBody({ item, look, label = true, labelColor, labelLines = 1, dot, s
         <Reanimated.Text
           numberOfLines={linesFor(item.label, labelLines)}
           {...fitWord(item.label)}
-          style={[t.type.small as TextStyle, styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + tokens.home.labelOverhang }, labelStyle(labelColor, on, labelLines), labelAnim]}
+          style={[t.type.small as TextStyle, styles.label, { marginTop: labelGap, maxWidth: labelWidth ?? size + tokens.home.labelOverhang }, labelStyle(labelColor, on, labelLines), labelAnim]}
         >
           {item.label}
         </Reanimated.Text>
@@ -777,7 +828,7 @@ export function ItemCell<T>({
   const ref = React.useRef<ViewRef>(null);
   const [pressed, setPressed] = React.useState(false);
   const [lifted, setLifted] = React.useState(false);
-  const s = React.useRef({ x0: 0, y0: 0, t0: 0, dy: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
+  const s = React.useRef({ x0: 0, y0: 0, t0: 0, dx: 0, dy: 0, long: false, drag: false, swipe: false, moved: false, rect: null as Rect | null, timer: null as ReturnType<typeof setTimeout> | null });
   const hRef = React.useRef(handlers);
   hRef.current = handlers;
   const vel = React.useRef(velocityTracker()).current;
@@ -804,7 +855,7 @@ export function ItemCell<T>({
         st.y0 = e.nativeEvent.pageY;
         st.t0 = Date.now();
         st.long = st.drag = st.swipe = st.moved = false;
-        st.dy = 0;
+        st.dx = st.dy = 0;
         vel.reset(e);
         setPressed(true);
         measure(ref.current, (r) => (st.rect = r));
@@ -813,7 +864,17 @@ export function ItemCell<T>({
           st.long = true;
           setPressed(false);
           h.hold();
-          hRef.current.onLongPress?.(item, st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 });
+          const rect = st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 };
+          const { onDragStart } = hRef.current;
+          // The press goes on: moved, it drags. HoldDrag follows it on the UI thread where there is one.
+          if (onDragStart)
+            holdBegan({ x: st.x0 + st.dx, y: st.y0 + st.dy }, {
+              start: (at) => (lift(true), hRef.current.onDragStart?.(item, at, rect)),
+              move: (at) => hRef.current.onDragMove?.(item, at),
+              end: (at) => (lift(false), h.drop(), hRef.current.onDragEnd?.(item, at)),
+              cancel: () => (lift(false), hRef.current.onDragCancel?.(item)),
+            });
+          hRef.current.onLongPress?.(item, rect);
         }, LONG_PRESS_MS);
       }}
       onResponderMove={(e: GestureResponderEvent) => {
@@ -824,8 +885,17 @@ export function ItemCell<T>({
         const dy = y - st.y0;
         const far = Math.abs(dx) > SLOP || Math.abs(dy) > SLOP;
         vel.add(e);
-        if (st.drag) return hRef.current.onDragMove?.(item, { x, y });
-        if (st.long && far && hRef.current.onDragStart) {
+        if (holdTaken()) return;
+        if (st.drag) {
+          fingerAt({ x, y });
+          return hRef.current.onDragMove?.(item, { x, y });
+        }
+        if (!st.long) {
+          st.dx = dx;
+          st.dy = dy;
+        }
+        if (st.long && Math.hypot(dx - st.dx, dy - st.dy) > DRAG_SLOP && hRef.current.onDragStart) {
+          fingerAt({ x, y });
           st.drag = true;
           lift(true);
           hRef.current.onDragStart(item, { x, y }, st.rect ?? { x: st.x0, y: st.y0, width: 0, height: 0 });
@@ -835,7 +905,7 @@ export function ItemCell<T>({
           st.moved = true;
           clear();
           setPressed(false);
-          if (Math.abs(dy) > Math.abs(dx) && hRef.current.onSwipe) st.swipe = true;
+          if (Math.abs(dy) > Math.abs(dx) && homeSwipe(hRef.current.onSwipe)) st.swipe = true;
         }
         if (st.swipe) {
           st.dy = dy;
@@ -852,8 +922,9 @@ export function ItemCell<T>({
         // (S23 build 248: fast swipes right after home restarted opened the icon they started on).
         if (!st.long && !st.moved && (Math.abs(x - st.x0) > SLOP || Math.abs(y - st.y0) > SLOP)) {
           st.moved = true;
-          if (Math.abs(y - st.y0) > Math.abs(x - st.x0) && hRef.current.onSwipe) st.swipe = true;
+          if (Math.abs(y - st.y0) > Math.abs(x - st.x0) && homeSwipe(hRef.current.onSwipe)) st.swipe = true;
         }
+        if (st.long && !holdTaken()) holdOver();
         if (st.drag) {
           lift(false);
           h.drop();
@@ -871,6 +942,7 @@ export function ItemCell<T>({
         clear();
         setPressed(false);
         if (st.drag) {
+          holdOver();
           lift(false);
           hRef.current.onDragCancel?.(item);
         } else if (st.swipe) hRef.current.onSwipe?.('end', st.dy, vel.velocity());
@@ -891,6 +963,8 @@ export type AppGridHandle = {
   goTo(page: number, animated?: boolean): void;
   /** The cell under a screen point, or null when outside the grid. */
   cellAt(at: Point): { page: number; x: number; y: number } | null;
+  /** The middle of the icon in a cell, on the screen while its page is shown. */
+  middleOf(cell: { x: number; y: number }): Point;
   page(): number;
 };
 
@@ -898,7 +972,7 @@ export type AppGridProps<T extends GridEntry> = {
   pages: T[][];
   columns?: number;
   rows?: number;
-  renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+  renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean; into?: boolean }) => React.ReactNode;
   handlers?: ItemHandlers<T>;
   /** Drawn above the cells on the first page (At a Glance). Height in dp. */
   header?: React.ReactNode;
@@ -914,6 +988,11 @@ export type AppGridProps<T extends GridEntry> = {
   onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
   /** Item key being dragged: drawn faded in place. */
   draggingKey?: string | null;
+  /** The icon another one is held over: it opens to take it in. */
+  intoKey?: string | null;
+  /** dp free at both sides, and the height of a row: rows then stand at the bottom, near the thumb. Without them the grid fills its place. */
+  side?: number;
+  rowHeight?: number;
   showDots?: boolean;
   style?: ViewStyle;
 };
@@ -944,7 +1023,7 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
       s.timer = setTimeout(() => {
         s.moved = true; // a long-press is not a tap
         p.current.onLongPress?.(at);
-      }, LONG_PRESS_MS + 100);
+      }, HOLD_WALLPAPER_MS);
     },
     onResponderMove: (e: GestureResponderEvent) => {
       const s = st.current;
@@ -994,8 +1073,9 @@ function useEmptySpace(props: { onLongPress?: (at: Point) => void; onDoubleTap?:
 export function useSwipeArea(onSwipe?: SwipeHandler) {
   const ref = React.useRef(onSwipe);
   ref.current = onSwipe;
+  useHomeSwipe(ref);
   return React.useMemo(() => {
-    const { swiping: _swiping, ...props } = swipeArea(() => ref.current);
+    const { swiping: _swiping, ...props } = swipeArea(() => homeSwipe(ref.current));
     return props;
   }, []);
 }
@@ -1012,17 +1092,30 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
   const origin = React.useRef({ x: 0, y: 0 });
   const box = React.useRef<ViewRef>(null);
   const headerH = props.header ? props.headerHeight ?? 0 : 0;
-  const dotsH = props.showDots === false ? 0 : 20;
-  const cellW = size.width / columns;
-  const cellH = Math.max(0, (size.height - dotsH) / rows);
+  const near = props.rowHeight !== undefined;
+  const side = props.side ?? 0;
+  // Standing at the bottom: the dots have more room around them, and a row is never higher than asked.
+  const dotsH = props.showDots === false ? 0 : near ? 24 : 20;
+  const foot = near ? 15 : 0;
+  const cellW = (size.width - 2 * side) / columns;
+  const cellH = Math.max(0, near ? Math.min(props.rowHeight as number, (size.height - dotsH - foot) / rows) : (size.height - dotsH) / rows);
+  const top0 = near ? size.height - dotsH - foot - rows * cellH : 0;
   const pageCount = Math.max(1, props.pages.length);
-  const on = useWallpaperInk();
-  const empty = useEmptySpace({ onLongPress: props.onEmptyLongPress, onDoubleTap: props.onEmptyDoubleTap, onSwipe: props.onSwipe });
+  const empty = useEmptySpace({ onLongPress: props.onEmptyLongPress, onDoubleTap: props.onEmptyDoubleTap, onSwipe: (phase, dy, vy) => homeSwipe(props.onSwipe)?.(phase, dy, vy) });
+  const swiped = React.useRef(props.onSwipe);
+  swiped.current = props.onSwipe;
+  useHomeSwipe(swiped);
   const haptics = useHaptics();
 
+  const quiet = homeQuiet();
+  const dotsStyle = useAnimatedStyle(() => ({ opacity: 1 - quiet.value }));
   const onLayout = (e: LayoutChangeEvent) => {
     setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height });
-    box.current?.measureInWindow((x, y) => (origin.current = { x, y }));
+    box.current?.measureInWindow((x, y) => {
+      // Where it stands, also when it is measured under settings, which move home up.
+      origin.current = { x, y: y + homeUp() };
+      setWhere(y + homeUp());
+    });
   };
 
   React.useImperativeHandle(ref, () => ({
@@ -1039,17 +1132,43 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
       if (lx < 0 || ly < 0 || lx > size.width || ly > size.height - dotsH) return null;
       const top = pageRef.current === 0 ? headerH : 0;
       if (ly < top) return null;
-      const x = Math.min(columns - 1, Math.floor(lx / cellW));
-      const y = Math.min(rows - 1, Math.floor(ly / cellH));
+      if (ly < top0 - cellH / 2) return null;
+      const x = Math.max(0, Math.min(columns - 1, Math.floor((lx - side) / cellW)));
+      const y = Math.max(0, Math.min(rows - 1, Math.floor((ly - top0) / cellH)));
       // The header takes the top rows of page 1.
       return { page: pageRef.current, x, y };
     },
+    middleOf: (cell) => ({ x: origin.current.x + side + (cell.x + 0.5) * cellW, y: origin.current.y + top0 + (cell.y + 0.5) * cellH }),
     page: () => pageRef.current,
   }));
 
+  // Also said without a scroll: at the start, and when a page comes or goes.
+  const progress = (x: number) => {
+    if (props.onScrollProgress && size.width > 0) props.onScrollProgress(pageCount > 1 ? x / (size.width * (pageCount - 1)) : 0, pageCount);
+  };
+  React.useEffect(() => progress(Math.min(pageRef.current, pageCount - 1) * size.width), [pageCount, size.width]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The ink of every name, measured on the picture behind its row.
+  const measured = useMeasuredInk();
+  const [where, setWhere] = React.useState(0);
+  const inks = React.useMemo(() => {
+    if (!measured || !near || cellH <= 0) return null;
+    return props.pages.map((items) => {
+      const out = new Map<string, WallpaperInk>();
+      for (let r = 0; r < rows; r++) {
+        const row = items.filter((i) => i.y === r && (i.h ?? 1) === 1 && (i.w ?? 1) === 1);
+        if (!row.length) continue;
+        const y = where + top0 + (r + 0.5) * cellH;
+        const got = measured(row.map((i) => ({ x: side + i.x * cellW, y: y + 34, width: cellW, height: 24 })));
+        row.forEach((i, n) => out.set(i.key, got[n]));
+      }
+      return out;
+    });
+  }, [measured, near, props.pages, rows, cellW, cellH, top0, side, where]);
+  const dotInk = useWallpaperInk(near ? { x: size.width / 2 - 16, y: where + size.height - 20, width: 32, height: 16 } : undefined);
+
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x;
-    if (props.onScrollProgress && size.width > 0) props.onScrollProgress(pageCount > 1 ? x / (size.width * (pageCount - 1)) : 0, pageCount);
+    progress(x);
     const p = Math.round(x / Math.max(1, size.width));
     if (p !== pageRef.current) {
       pageRef.current = p;
@@ -1085,23 +1204,11 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
                 const h = item.h ?? 1;
                 const cell = { width: cellW * w, height: cellH * h };
                 return (
-                  <ItemCell
-                    key={item.key}
-                    item={item}
-                    handlers={props.handlers ?? {}}
-                    style={{
-                      position: 'absolute',
-                      left: item.x * cellW,
-                      top: item.y * cellH,
-                      width: cell.width,
-                      height: cell.height,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: props.draggingKey === item.key ? 0.25 : 1,
-                    }}
-                  >
-                    {(state) => props.renderItem(item, cell, state)}
-                  </ItemCell>
+                  <GridCell key={item.key} id={item.key} x={side + item.x * cellW} y={top0 + item.y * cellH} cell={cell} faded={props.draggingKey === item.key} into={props.intoKey === item.key} ink={inks?.[pi]?.get(item.key) ?? null}>
+                    <ItemCell item={item} handlers={props.handlers ?? {}} style={{ width: cell.width, height: cell.height, alignItems: 'center', justifyContent: near && h === 1 && w === 1 ? 'flex-start' : 'center' }}>
+                      {(state) => props.renderItem(item, cell, props.intoKey === item.key ? { ...state, into: true } : state)}
+                    </ItemCell>
+                  </GridCell>
                 );
               })}
             </View>
@@ -1109,20 +1216,53 @@ function AppGridInner<T extends GridEntry>(props: AppGridProps<T>, ref: React.Re
         })}
       </ScrollView>
       {props.showDots === false ? null : (
-        <View style={[styles.dots, { height: dotsH }]} pointerEvents="none">
+        <Reanimated.View style={[styles.dots, { height: dotsH }, dotsStyle]} pointerEvents="none">
           {pageCount > 1
             ? Array.from({ length: pageCount }, (_, i) => (
-                <View
-                  key={i}
-                  style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: 4, backgroundColor: on.color, opacity: i === page ? 1 : 0.4 }}
-                />
+                <View key={i} style={{ width: 6, height: 6, borderRadius: 3, marginHorizontal: near ? 3.5 : 4, backgroundColor: dotInk.color, opacity: i === page ? 1 : 0.42 }} />
               ))
             : null}
-        </View>
+        </Reanimated.View>
       )}
     </View>
   );
 }
+
+/** One place of the grid. When its icon belongs somewhere else it goes there by itself; taken from home it stays empty. */
+function GridCell({ id, x, y, cell, faded, into, ink, children }: { id: string; x: number; y: number; cell: { width: number; height: number }; faded: boolean; into: boolean; ink: WallpaperInk | null; children: React.ReactNode }) {
+  const out = useIsOut(id);
+  const px = useSharedValue(x);
+  const py = useSharedValue(y);
+  const open = useSharedValue(0);
+  const was = React.useRef({ x, y, width: cell.width, height: cell.height, out });
+  React.useLayoutEffect(() => {
+    const w = was.current;
+    // A new size of the grid, or an icon still in the hand: simply there.
+    const jump = w.width !== cell.width || w.height !== cell.height || out;
+    if (w.x !== x) px.value = jump ? x : withSpring(x, ROOM);
+    if (w.y !== y) py.value = jump ? y : withSpring(y, ROOM);
+    was.current = { x, y, width: cell.width, height: cell.height, out };
+  }, [x, y, cell.width, cell.height, out]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    if (into || open.value) open.value = withSpring(into ? 1 : 0, OPENS);
+  }, [into]); // eslint-disable-line react-hooks/exhaustive-deps
+  const at = useAnimatedStyle(() => ({ transform: [{ translateX: px.value }, { translateY: py.value }] }));
+  const inside = useAnimatedStyle(() => {
+    const i = Math.max(0, open.value);
+    return { transform: [{ translateX: -14 * i }, { translateY: -14 * i }, { scale: 1 - 0.6 * i }] };
+  });
+  const ring = useAnimatedStyle(() => ({ opacity: Math.min(1, 2 * open.value), transform: [{ scale: 0.9 + 0.38 * open.value }] }));
+  const body = <OnHome.Provider value>{id.startsWith('folder:') ? children : <Reanimated.View style={inside}>{children}</Reanimated.View>}</OnHome.Provider>;
+  return (
+    <Reanimated.View style={[{ position: 'absolute', left: 0, top: 0, width: cell.width, height: cell.height, opacity: out ? 0 : faded ? 0.25 : 1 }, at]}>
+      <Reanimated.View pointerEvents="none" style={[styles.ring, { left: cell.width / 2 - 30, top: cell.height / 2 - 30 }, ring]} />
+      {ink ? <InkContext.Provider value={ink}>{body}</InkContext.Provider> : body}
+    </Reanimated.View>
+  );
+}
+/** Others make room, and an icon opens to take one in (design/next/tokens.json motion). */
+const ROOM = { mass: 1, stiffness: 273, damping: 26.5 };
+const OPENS = { mass: 1, stiffness: 584, damping: 35.8 };
 
 /** Pages of icons and widgets on a columns x rows grid, swiped left and right, with page dots. */
 export const AppGrid = React.forwardRef(AppGridInner) as <T extends GridEntry>(
@@ -1156,7 +1296,7 @@ export function Dock<T extends { key: string }>({
     <View
       ref={ref}
       collapsable={false}
-      onLayout={() => measure(ref.current, (r) => onLayoutRect?.(r))}
+      onLayout={() => measure(ref.current, (r) => onLayoutRect?.({ ...r, y: r.y + homeUp() }))}
       style={[
         styles.dock,
         background ? { backgroundColor: t.colors.surfaceContainer, borderRadius: t.radius.lg, opacity: 0.92 } : null,
@@ -1164,15 +1304,22 @@ export function Dock<T extends { key: string }>({
       ]}
     >
       {items.slice(0, slots).map((item) => (
-        <ItemCell key={item.key} item={item} handlers={handlers ?? {}} style={{ flex: 1, alignItems: 'center' }}>
-          {(state) => renderItem(item, state)}
-        </ItemCell>
+        <DockCell key={item.key} id={item.key}>
+          <ItemCell item={item} handlers={handlers ?? {}} style={{ alignItems: 'center' }}>
+            {(state) => renderItem(item, state)}
+          </ItemCell>
+        </DockCell>
       ))}
       {Array.from({ length: Math.max(0, slots - items.length) }, (_, i) => (
         <View key={`empty-${i}`} style={{ flex: 1 }} />
       ))}
     </View>
   );
+}
+
+/** A place in the dock, empty while its icon is in the hand. */
+function DockCell({ id, children }: { id: string; children: React.ReactNode }) {
+  return <View collapsable={false} style={{ flex: 1, opacity: useIsOut(id) ? 0 : 1 }}><OnHome.Provider value>{children}</OnHome.Provider></View>;
 }
 
 // ---- folder -------------------------------------------------------------
@@ -1192,18 +1339,18 @@ function setFolderOut(icon: object | null) {
   folderOutSubs.forEach((fn) => fn());
 }
 
-/** What a closed folder shows: its first four icons. */
+/** What a closed folder shows: its first four icons, where an open one takes them from (app/src/sheet/over/place.ts). */
 function FolderFace({ items, size, look }: { items: LauncherItem[]; size: number; look?: IconLook }) {
-  return (
-    <View style={{ width: size, height: size, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', padding: size * 0.12, gap: size * 0.04 }}>
-      {items.slice(0, 4).map((it) => (
-        <FolderPreview key={it.key} item={it} size={size * 0.36} look={look} />
-      ))}
+  const small = size * (17.5 / 60);
+  const off = size * (10.5 / 60);
+  return items.slice(0, 4).map((it, i) => (
+    <View key={it.key} style={{ position: 'absolute', left: size / 2 + (i % 2 ? off : -off) - small / 2, top: size / 2 + (i < 2 ? -off : off) - small / 2 }}>
+      <FolderPreview item={it} size={small} look={look} />
     </View>
-  );
+  ));
 }
 
-export function FolderIcon({ items, name, look, label = true, labelLines = 1, dot, pressed }: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; dot?: number; pressed?: boolean }) {
+export function FolderIcon({ items, name, look, label = true, labelLines = 1, labelGap = tokens.home.labelGap, labelWidth, clear, dot, pressed }: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; labelGap?: number; labelWidth?: number; /** See-through, as the glass it opens into. */ clear?: boolean; dot?: number; pressed?: boolean }) {
   const t = useTheme();
   const on = useWallpaperInk();
   const size = look?.size ?? tokens.home.iconSize;
@@ -1218,15 +1365,19 @@ export function FolderIcon({ items, name, look, label = true, labelLines = 1, do
     if (pressed) measure(circle.current, (rect) => rect.width > 0 && (touchedFolder = { icon: me, rect, size, look }));
   }, [pressed]); // eslint-disable-line react-hooks/exhaustive-deps
   const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
+  const sizing = useSizing();
+  const sized = useAnimatedStyle(() => ({ transform: [{ scale: sizing.value }] }));
   return (
     <Reanimated.View style={[styles.icon, pressStyle]} accessibilityRole="button" accessibilityLabel={name}>
       {/* Open, the card is this icon: its place stays empty until the card is back. */}
-      <View ref={circle} collapsable={false} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.colors.surfaceContainerHigh, opacity: out ? 0 : 1 }}>
-        <FolderFace items={items} size={size} look={look} />
-        <NotificationDot count={dot} style={{ position: 'absolute', top: 0, right: 0 }} />
-      </View>
+      <Reanimated.View style={sized}>
+        <View ref={circle} collapsable={false} style={{ width: size, height: size, borderRadius: size / 2, opacity: out ? 0 : 1, ...(clear ? styles.tile : { backgroundColor: t.colors.surfaceContainerHigh }) }}>
+          <FolderFace items={items} size={size} look={look} />
+          <NotificationDot count={dot} style={{ position: 'absolute', top: 0, right: 0 }} />
+        </View>
+      </Reanimated.View>
       {label ? (
-        <Text variant="small" numberOfLines={linesFor(name, labelLines)} {...fitWord(name)} style={[styles.label, { marginTop: tokens.home.labelGap, maxWidth: size + tokens.home.labelOverhang }, labelStyle(undefined, on, labelLines)]}>
+        <Text variant="small" numberOfLines={linesFor(name, labelLines)} {...fitWord(name)} style={[styles.label, { marginTop: labelGap, maxWidth: labelWidth ?? size + tokens.home.labelOverhang }, labelStyle(undefined, on, labelLines)]}>
           {name}
         </Text>
       ) : null}
@@ -1397,7 +1548,7 @@ export function matchesQuery(label: string, query: string): boolean {
 
 /**
  * Full-screen alphabetical app list: 4 columns, letter headers in `label` `primary`.
- * Kept for apps that use it; the default home draws its own drawer from
+ * Kept for apps that use it; a home may draw a list of its own from
  * ItemCell and its own scrubber (apps-default/home/drawer.tsx), so how the
  * drawer scrolls and closes is the owner's to change (SPEC 0, malleability).
  */
@@ -1706,6 +1857,8 @@ const styles = StyleSheet.create({
   over: { position: 'absolute', left: 0, top: 0 },
   label: { textAlign: 'center' },
   dotCount: { minWidth: 16, height: 16, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  tile: { backgroundColor: 'rgba(255,255,255,0.24)' },
+  ring: { position: 'absolute', width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.28)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.34)' },
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   dock: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   // Over the list, centred in what is left of the screen: in reach of a thumb, clear of the field.

@@ -6,7 +6,7 @@ import { ThemeProvider, wallpaperSeed } from '@hatch/kit';
 import { useThemeOverrides } from '../../../packages/kit/src/theme';
 import HatchLauncher from '../../../modules/hatch-launcher';
 
-export default function LiveTheme({ children }: { children: React.ReactNode }) {
+export default function LiveTheme({ children, dark }: { children: React.ReactNode; dark?: boolean }) {
   const o = useThemeOverrides();
   const [seed, setSeed] = React.useState(wallpaperSeed);
   React.useEffect(() => {
@@ -15,5 +15,5 @@ export default function LiveTheme({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, []);
   // theme.json's seed still wins over the wallpaper (DESIGN 10).
-  return <ThemeProvider seed={o.seed ?? seed}>{children}</ThemeProvider>;
+  return <ThemeProvider seed={o.seed ?? seed} dark={dark}>{children}</ThemeProvider>;
 }

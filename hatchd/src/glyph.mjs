@@ -2,9 +2,9 @@
 // It can be anything (owner 2026-12-11). The file decides the kind (iconart.mjs iconMode):
 //
 //   glyph  one ink, no colours (the default, the easy path): Hatch draws it in white
-//          on the app's gradient tile, sized and centred for it
-//   full   its own colours or gradients: the SVG is the whole icon; the phone only
-//          applies the system's icon shape
+//          on a lens of the app's colour, sized and centred for it
+//   full   its own colours or gradients: a round picture, as it was drawn. One from before
+//          there were lenses is shown as one (iconLook); icon.svg itself is never changed
 //
 // hatchd checks it after every turn and writes the result for the phone:
 //
@@ -14,6 +14,8 @@
 //                          full:  image (icon-full.png)
 //   .hatch/glyph-mask.png  the glyph as white on clear, 256 px for its 24-unit box
 //   .hatch/icon-full.png   a full icon at 512 px
+//                          and lens-mask.png + bounds + lens (its colour) when it has a ground
+//                          with a sign on it (iconlens.mjs): then it is a lens like the rest
 //   .hatch/icon.png        a 192 px preview of the icon as the phone draws it, for Claude
 //
 // `d` is normalized to absolute M, L, C and Z in 24-unit space, so the native side
@@ -34,7 +36,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { readInside } from '../bundler/inside.mjs';
-import { ART, fullAdvice, iconMode, loadRenderer, maskSquircle, parses, renderSquare, rendererError, sanitize } from './iconart.mjs';
+import { fromLab, gam, lin, toLab } from './iconcolour.mjs';
+import { signOf } from './iconlens.mjs';
+import { ART, fullAdvice, iconMode, loadRenderer, maskShape, parses, renderSquare, rendererError, sanitize } from './iconart.mjs';
 
 /** Advice for a glyph, never a refusal. */
 export const LIMITS = {
@@ -339,7 +343,7 @@ export function measureCoverage(hi) {
 // ---- the icon in the house style (preview PNG) ---------------------------------
 
 /** Icon style defaults; home/ui.json `icons` overrides them (SPEC 3.4, app/src/ui/hatchUi.ts). */
-export const ICON_STYLE = { style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true };
+export const ICON_STYLE = { style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true };
 
 export function iconStyle(root) {
   let o = {};
@@ -348,30 +352,13 @@ export function iconStyle(root) {
   } catch {}
   const c = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
   return {
-    style: o.style === 'flat' ? 'flat' : 'tile',
+    style: ['tile', 'flat'].includes(o.style) ? o.style : ICON_STYLE.style,
     gradient: c(o.gradient, ICON_STYLE.gradient),
     depth: c(o.depth, ICON_STYLE.depth),
     glyphs: typeof o.glyphs === 'boolean' ? o.glyphs : ICON_STYLE.glyphs,
   };
 }
 
-// CIELAB tone, the same as AppIcon.kt.
-const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-const gam = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
-const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
-const fi = (t) => (t ** 3 > 216 / 24389 ? t ** 3 : (116 * t - 16) / (24389 / 27));
-function toLab([r, g, b]) {
-  r = lin(r); g = lin(g); b = lin(b);
-  const x = (0.41233895 * r + 0.35762064 * g + 0.18051042 * b) / 0.95047, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = (0.01932141 * r + 0.11916382 * g + 0.95034478 * b) / 1.08883;
-  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
-}
-function fromLab(l, a, b) {
-  const fy = (l + 16) / 116;
-  const x = fi(fy + a / 500) * 0.95047, y = fi(fy), z = fi(fy - b / 200) * 1.08883;
-  const rgb = [3.2413774792 * x - 1.5376652402 * y - 0.4988163056 * z, -0.9691452513 * x + 1.8758853451 * y + 0.0415550574 * z, 0.0556434309 * x - 0.2040259135 * y + 1.0572251624 * z];
-  if (rgb.some((v) => v < -1e-4 || v > 1 + 1e-4)) return null;
-  return rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255));
-}
 const rgbOf = (hex) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
   return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [0x1f, 0x9e, 0x89];
@@ -492,23 +479,68 @@ function placeMask(mask, m, fit, size) {
 }
 
 /**
- * RGBA pixels of the icon at `size` (light mode, squircle), for the preview: the
+ * RGBA pixels of the icon at `size` (light mode), for the preview: the
  * same recipe as AppIcon.kt. `mark` is the glyph's shapes, or {mask, m, bounds}
  * (an m x m coverage map of the 24-unit box and its ink bounds).
  */
-export function renderTile(mark, hex, st, size = 192) {
-  const k = tileColors(hex, st);
-  const d = st.depth;
-  let glyph;
+export function renderIcon(mark, hex, st, size = 192) {
+  const glyph = placeMark(mark, size);
+  return st.style === 'lens' ? renderLens(glyph, hex, st, size) : renderTile(glyph, hex, st, size);
+}
+
+/** The mark's coverage in the icon, at its optical size. */
+function placeMark(mark, size) {
   if (Array.isArray(mark)) {
     const fit = glyphFit(mark);
     // The glyph in icon space (24 units = the icon), fitted and centred.
     const s24 = fit.k * 24;
     const placed = mark.map((sh) => ({ ...sh, segs: sh.segs.map((g) => ({ type: g.type, pts: g.pts.map((v, i) => 12 + (v - (i % 2 ? fit.cy : fit.cx)) * s24) })) }));
-    glyph = rasterize(placed, size);
-  } else {
-    glyph = placeMask(mark.mask, mark.m, fitBounds(...mark.bounds), size);
+    return rasterize(placed, size);
   }
+  return placeMask(mark.mask, mark.m, fitBounds(...mark.bounds), size);
+}
+
+/** The app's colour, held where a white mark reads on it. The same as AppIcon.kt lensColor. */
+export const lensColor = (hex) => tone(hex, Math.min(60, Math.max(34, toLab(rgbOf(hex))[0])), 84);
+
+/** A round lens of coloured glass: the same numbers as LensIcon.kt. */
+function renderLens(mark, hex, st, size) {
+  const hue = lensColor(hex).map(lin);
+  const soft = blur(mark, size, size * 0.03);
+  const drop = Math.round(size * 0.027);
+  const lit = st.depth / 0.5, fall = (0.3 * st.gradient) / 0.6;
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  const px = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (2 * (x + 0.5)) / size - 1, v = (2 * (y + 0.5)) / size - 1;
+    const r = Math.hypot(u, v) || 1e-6;
+    const cover = Math.min(1, Math.max(0, (1 - r) * size * 0.5 + 0.5));
+    if (!cover) continue;
+    const i = y * size + x, d = Math.max(0, (1 - r) * 30), gx = u / r, gy = v / r;
+    const down = Math.max(0, (0.45 * gx + gy) / 1.0966), up = Math.max(0, (-0.45 * gx - gy) / 1.0966), far = Math.hypot(u, v);
+    const own = 0.72 - 0.42 * Math.min(1, Math.max(0, 1 - d / 11)) ** 9;
+    const rim = 1 - smooth(0, 1.15, d), inner = 1 - smooth(0, 0.9, Math.abs(d - 2.6));
+    const spot = Math.exp(-((((u + 0.22) * 30) / 17) ** 2 + (((v + 0.6) * 30) / 8.5) ** 2) / 2) * 0.085 * lit;
+    const shade = y >= drop ? soft[i - drop * size] : 0;
+    const c = hue.map((h) => {
+      let q = h * (1.08 + fall * v) * (own + (1 - own) * 0.83);
+      q += (h * 0.75 + 0.05) * down * down * smooth(0.35, 0.98, far) * 0.8 * lit;
+      q *= 1 - Math.min(0.4, 0.2 * lit) * up * smooth(0.5, 1, far);
+      q = mix((q + spot) * (1 - 0.3 * Math.min(1.5, lit) * shade * (1 - mark[i])), 1.35, mark[i]);
+      q = mix(q, 1, rim * (0.08 + 0.62 * up * up + 0.34 * down * down));
+      return mix(q, 1, inner * 0.16 * (down * down + 0.4 * up * up));
+    });
+    const dim = 1 / (1 + Math.max(0, Math.max(...c) - 0.8) * 0.8);
+    c.forEach((q, j) => (px[i * 4 + j] = Math.round(gam(Math.min(1, Math.max(0, q * dim))) * 255)));
+    px[i * 4 + 3] = Math.round(cover * (1 - 0.22 * (1 - own) * (1 - mark[i]) * (1 - rim * 0.5)) * 255);
+  }
+  return px;
+}
+
+function renderTile(glyph, hex, st, size) {
+  const k = tileColors(hex, st);
+  const d = st.depth;
   const shadow = d > 0 ? blur(glyph, size, size * 0.045) : null;
   const dy = Math.round(size * 0.025);
   const px = new Uint8Array(size * size * 4);
@@ -571,17 +603,51 @@ function inkBounds(cov, n) {
   return x1 < 0 ? null : [x0 * u, y0 * u, (x1 + 1) * u, (y1 + 1) * u].map((v) => +v.toFixed(3));
 }
 
-const HATCH_FILES = ['glyph.json', 'icon.png', 'glyph-mask.png', 'icon-full.png'];
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+/**
+ * How this phone shows a drawing in colours of its own: 'lens' (taken apart, iconlens.mjs) or
+ * 'own', as it was drawn. Kept by drawing in .hatch/icon-look.json, so it follows Undo, is
+ * never part of the app and reaches nobody it is shared with. `set` says it anew.
+ */
+function iconLook(hatch, src, set) {
+  const file = path.join(hatch, 'icon-look.json');
+  const looks = readJson(file) ?? {};
+  const now = readJson(path.join(hatch, 'glyph.json'));
+  // A built-in app comes with its lens and without this file (app/plugins/shippedIcons.js).
+  const look = set ?? looks[src] ?? (now?.src === src && now.lens ? 'lens' : null);
+  if (look && looks[src] !== look) {
+    try {
+      fs.mkdirSync(hatch, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ...looks, [src]: look }));
+    } catch {}
+  }
+  return look ?? 'own';
+}
+
+const HATCH_FILES = ['glyph.json', 'icon.png', 'glyph-mask.png', 'icon-full.png', 'lens-mask.png'];
+
+/** A coverage map as white on clear. */
+const whitePng = (cov, n) => {
+  const px = new Uint8Array(n * n * 4).fill(255);
+  for (let k = 0; k < cov.length; k++) px[k * 4 + 3] = Math.round(cov[k] * 255);
+  return png(px, n, n);
+};
 
 /**
  * The icon from icon.svg text: {result, files} where files maps a .hatch/ name to
  * PNG bytes (null: remove it). Throws only for an icon that cannot be drawn.
  */
-async function buildIcon(text, color, st) {
+async function buildIcon(text, color, st, asLens) {
   const { svg, removed } = sanitize(text);
   const notes = removed.length ? [`Hatch removed ${removed.join(', ')} from icon.svg (icons are only a picture)`] : [];
   const mode = iconMode(svg);
-  const files = { 'glyph-mask.png': null, 'icon-full.png': null };
+  const files = { 'glyph-mask.png': null, 'icon-full.png': null, 'lens-mask.png': null };
   const canRender = await loadRenderer();
   if (canRender) parses(svg);
   const needRenderer = () => {
@@ -599,8 +665,13 @@ async function buildIcon(text, color, st) {
     const advice = fullAdvice(small.rgba, 192, svg);
     if (!big.square) advice.notes.push('its viewBox is not square, so Hatch centres it with empty sides: make the viewBox square');
     files['icon-full.png'] = png(big.rgba, ART.fullPx, ART.fullPx);
-    files['icon.png'] = png(maskSquircle(small.rgba, 192), 192, 192);
-    return { result: { mode, ok: true, problems: [], notes: [...notes, ...advice.notes], image: 'icon-full.png', metrics: advice.metrics }, files };
+    const sign = asLens ? signOf(renderSquare(svg, ART.maskPx).rgba, ART.maskPx) : null;
+    const bounds = sign && inkBounds(sign.cov, ART.maskPx);
+    if (bounds) files['lens-mask.png'] = whitePng(sign.cov, ART.maskPx);
+    const lens = bounds ? { mask: 'lens-mask.png', bounds, color: sign.colour } : null;
+    const round = st.style === 'lens';
+    files['icon.png'] = png(round && lens ? renderIcon({ mask: sign.cov, m: ART.maskPx, bounds }, sign.colour ?? color, st, 192) : maskShape(small.rgba, 192, round), 192, 192);
+    return { result: { mode, ok: true, problems: [], notes: [...notes, ...advice.notes], image: 'icon-full.png', lens, metrics: advice.metrics }, files };
   }
   // A glyph: plain filled shapes are drawn natively, anything else as a mask.
   let shapes = null;
@@ -611,7 +682,7 @@ async function buildIcon(text, color, st) {
   }
   if (shapes) {
     const m = measure(shapes);
-    files['icon.png'] = png(renderTile(shapes, color, st, 192), 192, 192);
+    files['icon.png'] = png(renderIcon(shapes, color, st, 192), 192, 192);
     return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, paths: shapes.map((x) => ({ d: toD(x.segs), opacity: x.opacity, evenOdd: x.evenOdd })) }, files };
   }
   needRenderer();
@@ -626,13 +697,8 @@ async function buildIcon(text, color, st) {
   const bounds = inkBounds(cov, ART.maskPx);
   if (!bounds) throw Object.assign(new Error('icon.svg draws nothing'), { hard: true });
   const m = measureCoverage(alphaOf(hi.rgba, 96));
-  const white = new Uint8Array(ART.maskPx * ART.maskPx * 4);
-  for (let k = 0; k < cov.length; k++) {
-    white[k * 4] = white[k * 4 + 1] = white[k * 4 + 2] = 255;
-    white[k * 4 + 3] = mask.rgba[k * 4 + 3];
-  }
-  files['glyph-mask.png'] = png(white, ART.maskPx, ART.maskPx);
-  files['icon.png'] = png(renderTile({ mask: cov, m: ART.maskPx, bounds }, color, st, 192), 192, 192);
+  files['glyph-mask.png'] = whitePng(cov, ART.maskPx);
+  files['icon.png'] = png(renderIcon({ mask: cov, m: ART.maskPx, bounds }, color, st, 192), 192, 192);
   return { result: { mode, ok: true, problems: [], notes: [...notes, ...m.notes], coverage: m.coverage, legible: m.legible, mask: 'glyph-mask.png', bounds }, files };
 }
 
@@ -643,7 +709,7 @@ async function buildIcon(text, color, st) {
  * icon falls back to the symbol) and `notes` (advice; the icon is drawn as it is).
  * Never throws.
  */
-export async function refreshGlyph(appDir, root) {
+export async function refreshGlyph(appDir, root, look = null) {
   const pngFile = path.join(appDir, 'icon.png');
   const svgFile = path.join(appDir, 'icon.svg');
   const hatch = path.join(appDir, '.hatch');
@@ -655,14 +721,14 @@ export async function refreshGlyph(appDir, root) {
       return { mode: 'full', ok: false, problems: [String(e?.message || e)], notes: [] };
     }
     const src = crypto.createHash('sha1').update(bytes).digest('hex');
-    const result = { src, mode: 'full', ok: true, problems: [], notes: [], image: 'icon-full.png' };
+    const result = { src, mode: 'full', ok: true, problems: [], notes: [], image: 'icon-full.png', lens: null };
     try {
       fs.mkdirSync(hatch, { recursive: true });
       fs.writeFileSync(path.join(hatch, 'icon-full.png.tmp'), bytes);
       fs.renameSync(path.join(hatch, 'icon-full.png.tmp'), path.join(hatch, 'icon-full.png'));
       fs.writeFileSync(path.join(hatch, 'icon.png.tmp'), bytes);
       fs.renameSync(path.join(hatch, 'icon.png.tmp'), path.join(hatch, 'icon.png'));
-      fs.rmSync(path.join(hatch, 'glyph-mask.png'), { force: true });
+      for (const f of ['glyph-mask.png', 'lens-mask.png']) fs.rmSync(path.join(hatch, f), { force: true });
       fs.writeFileSync(path.join(hatch, 'glyph.json.tmp'), JSON.stringify(result));
       fs.renameSync(path.join(hatch, 'glyph.json.tmp'), path.join(hatch, 'glyph.json'));
       result.preview = path.join(hatch, 'icon.png');
@@ -682,12 +748,12 @@ export async function refreshGlyph(appDir, root) {
   }
   const src = crypto.createHash('sha1').update(text).digest('hex');
   let result;
-  let files = { 'icon.png': null, 'glyph-mask.png': null, 'icon-full.png': null };
+  let files = { 'icon.png': null, 'glyph-mask.png': null, 'icon-full.png': null, 'lens-mask.png': null };
   try {
     if (refused) throw refused;
     let color = null;
     try { color = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8')).color; } catch {}
-    const built = await buildIcon(text, color, iconStyle(root ?? path.dirname(path.dirname(appDir))));
+    const built = await buildIcon(text, color, iconStyle(root ?? path.dirname(path.dirname(appDir))), iconLook(hatch, src, look) === 'lens');
     result = { src, ...built.result };
     files = { ...files, ...built.files };
   } catch (e) {
@@ -716,9 +782,10 @@ export async function refreshGlyph(appDir, root) {
  * Every app whose icon.png or icon.svg has no up-to-date .hatch/glyph.json gets
  * one (built-in apps arrive from the APK without .hatch/, and an icon can change
  * outside a turn of its own). Cheap when nothing changed: one sha1 per icon.
- * Returns the ids it refreshed.
+ * Icons from before there were lenses become one, once, unless `asked(id)`: the person had a
+ * say in the icon. Returns the ids it refreshed.
  */
-export async function refreshStaleGlyphs(appsDir, root) {
+export async function refreshStaleGlyphs(appsDir, root, asked = async () => true) {
   const done = [];
   let names = [];
   try { names = fs.readdirSync(appsDir); } catch {}
@@ -730,10 +797,10 @@ export async function refreshStaleGlyphs(appsDir, root) {
     if (!file) continue;
     try {
       const src = crypto.createHash('sha1').update(readInside(dir, file)).digest('hex');
-      let cur = null;
-      try { cur = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'glyph.json'), 'utf8')).src; } catch {}
-      if (cur === src) continue;
-      await refreshGlyph(dir, root);
+      const cur = readJson(path.join(dir, '.hatch', 'glyph.json'));
+      const before = cur?.src === src && cur.mode === 'full' && cur.ok && cur.lens === undefined;
+      if (cur?.src === src && !before) continue;
+      await refreshGlyph(dir, root, before && file === svg ? ((await asked(id)) ? 'own' : 'lens') : null);
       done.push(id);
     } catch {}
   }

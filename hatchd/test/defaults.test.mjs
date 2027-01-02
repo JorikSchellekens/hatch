@@ -170,7 +170,8 @@ const DRAWER_NEW = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber
 async function shipDrawer(newDrawer = DRAWER_NEW) {
   fs.writeFileSync(path.join(home, 'drawer.tsx'), DRAWER_OLD);
   await git.commitPaths(['home/drawer.tsx'], 'Hatch apps (drawer)');
-  writeTree(path.join(shipped, 'home'), { 'drawer.tsx': newDrawer });
+  // null: this APK has no drawer.tsx any more.
+  if (newDrawer !== null) writeTree(path.join(shipped, 'home'), { 'drawer.tsx': newDrawer });
   const v = appVersion(path.join(shipped, 'home'), null, null);
   for (const [f, text] of Object.entries({ ...OLD, 'drawer.tsx': DRAWER_OLD })) v.known[f] = [...(v.known[f] || []), D.blobHash(Buffer.from(text))];
   fs.writeFileSync(path.join(shipped, 'versions.json'), JSON.stringify({ home: v }));
@@ -237,6 +238,65 @@ test('conflict resolved: Claude gets the marked file, keeps the owner\'s intent,
   expect(JSON.parse(read('.hatch/default.json')).version).toBe(D.shippedVersion('home').version);
 });
 
+test('the update says where things went, from its own notes, whatever the person\'s notes say', () => {
+  const dir = path.join(root, 'notes');
+  writeTree(dir, { 'NOTES.md': '# Home\n\n## Where things went\n\n- The list: appList.tsx.\n- Its letters: letterOf.\n\n## More\nno\n' });
+  expect(D.whereThingsWent(dir)).toBe('- The list: appList.tsx.\n- Its letters: letterOf.');
+  const real = D.whereThingsWent(path.resolve(import.meta.dir, '../../apps-default/home'));
+  for (const f of ['drawer.tsx', 'drawerMotion.ts', 'drawerPull.ts', 'letterScrub.ts', 'settings.tsx']) expect(real).toContain(f);
+  expect(real.length).toBeLessThan(4000);
+  expect(D.whereThingsWent(path.join(root, 'nowhere'))).toBe('');
+});
+
+test('a file where most of the owner\'s places conflict is the update\'s whole, with their own diff; one with few stays marked', async () => {
+  const dir = path.join(root, 'many');
+  const file = (row) => Array.from({ length: 60 }, (_, i) => row(i) ?? `line ${i}`).join('\n') + '\n';
+  const base = file(() => null);
+  const theirs = file((i) => (i < 40 && i % 2 === 0 ? `new ${i}` : null));
+  const shippedDir = path.join(dir, 'shipped');
+  const appDir = path.join(path.dirname(home), 'many');
+  const plan = async (mine) => {
+    writeTree(shippedDir, { 'index.tsx': theirs });
+    writeTree(appDir, { 'index.tsx': base });
+    await git.commitPaths(['many/'], 'many as shipped');
+    writeTree(appDir, { 'index.tsx': mine });
+    const h = D.blobHash(Buffer.from(base));
+    return D.planMerge(appDir, shippedDir, { files: { 'index.tsx': D.blobHash(Buffer.from(theirs)) }, known: { 'index.tsx': [h] } }, { 'index.tsx': h });
+  };
+  const most = await plan(file((i) => ([4, 10, 16, 50].includes(i) ? `mine ${i}` : null)));
+  expect(String(most.write[0].data)).toBe(theirs);
+  expect(most.conflicts).toEqual(['index.tsx']);
+  expect(most.redo.map((r) => [r.f, r.lines])).toEqual([['index.tsx', 8]]);
+  expect(most.redo[0].diff).toContain('-line 10\n+mine 10\n');
+  const few = await plan(file((i) => ([4, 44, 48, 52].includes(i) ? `mine ${i}` : null)));
+  expect(few.redo).toEqual([]);
+  expect(String(few.write[0].data)).toContain('<<<<<<<');
+  fs.rmSync(appDir, { recursive: true, force: true });
+});
+
+test('a file the owner changed that the update dropped: its change is moved by the turn, never lost without a word', async () => {
+  await shipDrawer(null);
+  const mine = 'line 1: bigger letters\nline 2\nline 3\nline 4\nline 5\nline 6\n';
+  await ownerEdits(mine);
+  // Nobody to move it: their home stays as it was, and it still has its drawer.
+  const [kept] = await D.updateAll({ finish: async () => ({ ok: false, reason: 'no one to resolve it' }) });
+  expect(kept.waiting).toBe(true);
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(read('index.tsx')).toBe(OLD['index.tsx']);
+  let seen = null;
+  const r = await D.retryOne('home', {
+    finish: async (a) => {
+      seen = a;
+      fs.rmSync(path.join(home, 'drawer.tsx'));
+      return { ok: true };
+    },
+  });
+  expect(seen.gone).toEqual(['drawer.tsx']);
+  expect(seen.moves).toBe(''); // these notes say nothing of it
+  expect(r.result).toBe('updated');
+  expect(read('index.tsx')).toBe(NEW['index.tsx']);
+});
+
 test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again runs it once more', async () => {
   await shipDrawer();
   const mine = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine, red letters\n';
@@ -292,6 +352,45 @@ test('conflict that fails keeps the owner\'s copy exactly, waits, and Try again 
   expect(done.result).toBe('updated');
   expect(read('drawer.tsx')).toBe(fixed);
   expect(D.waitingUpdate('home')).toBe(null);
+});
+
+test('cut off under its turn: tried again without being asked, three times in all', async () => {
+  await shipDrawer();
+  const mine = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine, red letters\n';
+  await ownerEdits(mine);
+  let calls = 0;
+  const cut = () => D.updateAll({ finish: async () => (calls++, { ok: false, cut: true, reason: 'claude exited (143)' }) }).then(([r]) => r);
+  expect((await cut()).again).toBe(true);
+  expect(read('drawer.tsx')).toBe(mine);
+  expect((await cut()).again).toBe(true);
+  expect((await cut()).again).toBe(undefined);
+  await cut();
+  expect(calls).toBe(3);
+  // A phone cut off by an older Hatch has only the reason: it is taken up again too.
+  const stamp = path.join(home, '.hatch', 'default.json');
+  const { cut: _, ...old } = JSON.parse(fs.readFileSync(stamp, 'utf8'));
+  fs.writeFileSync(stamp, JSON.stringify(old));
+  const fixed = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: the scrubber fix, red letters\n';
+  const [r] = await D.updateAll({ finish: async () => (fs.writeFileSync(path.join(home, 'drawer.tsx'), fixed), { ok: true }) });
+  expect(r.result).toBe('updated');
+  expect(D.waitingUpdate('home')).toBe(null);
+});
+
+test('hatchd stopped in the middle of a merge: the next start merges the owner\'s version, not the half', async () => {
+  await shipDrawer();
+  const mine = 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6: mine, red letters\n';
+  await ownerEdits(mine);
+  // The process that never comes back: its merge is on disk and its finish does not end.
+  await new Promise((started) => void D.updateAll({ finish: () => (started(), new Promise(() => {})) }));
+  expect(read('drawer.tsx')).toContain('<<<<<<<');
+  fs.writeFileSync(path.join(home, 'dist', 'app.js'), '// half\n');
+  let seen = '';
+  const [r] = await D.updateAll({ finish: async () => ((seen = read('drawer.tsx')), { ok: false, reason: 'no' }) });
+  expect(seen.match(/<<<<<<</g).length).toBe(1);
+  expect(r.result).toBe('kept');
+  expect(read('drawer.tsx')).toBe(mine);
+  expect(read('dist/app.js')).toBe('// old bundle\n');
+  expect(fs.existsSync(path.join(home, '.hatch', 'before-merge'))).toBe(false);
 });
 
 test('both added the same function in different places: the clean merge does not build, and the reason is the real error', async () => {

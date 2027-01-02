@@ -3,8 +3,9 @@
 //
 // Client -> hatchd (first message must be hello):
 //   {type:"hello", token}
-//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?} (target: point-at {component, label, props, source};
-//                                         style "chat": a reply typed in a conversation, the turn stays a chat)
+//   {type:"prompt", appId|null, text, pick?, requestId, target?, style?, takeOut?} (target: point-at {component, label, props, source};
+//                                         style "chat": a reply typed in a conversation, the turn stays a chat;
+//                                         takeOut: the commit History's Remove takes out, for Claude only)
 //   No guessing before the turn (owner 2026-12-07): on home the words are one turn of the Hatch agent
 //   (appId "home"), inside an app one turn of that app's agent; the agent answers or changes things.
 //   started has style null ("Thinking…") unless it is a reply in a chat (style "chat") or pick "new";
@@ -14,6 +15,7 @@
 //   the theme change id as commit when that was all); done/error carry closeApps:[ids] for new apps
 //   that were taken away (stopped or failed checks).
 //   {type:"cancel", requestId}
+//   {type:"iconLook", appId, look:"lens"|"own"} -> {type:"iconLook", appId, ok}, then to all {type:"iconChanged", appId}
 //   {type:"history", appId}            -> {type:"history", appId, items:[{commit,time,message}], waiting:{version,conflicts}|null}
 //                                         (appId "theme": changes to theme.json)
 //                                         then {type:"summary", appId, commit, summary} (broadcast) for each
@@ -63,6 +65,7 @@
 //   {type:"retryUpdateFix", appId}     (the Getting fixed screen's Try again: one more fix turn)
 //   {type:"undoUpdate", appId, requestId?} -> {type:"restored", ...} (broadcast) or {type:"error", requestId,
 //                                         appId, undoUpdate:true, message} (Go back to before the update)
+//   {type:"setLook", look, requestId}  -> {type:"look", requestId, ok, commit}: knobs of theme.json from Hatch's settings (lookChange)
 //   {type:"resetTheme", requestId?}    -> {type:"restored", appId:"theme", requestId, commit, to:null, reset:true, theme}
 //                                         (broadcast; theme.json back to no overrides, with its own Undo)
 //   {type:"data", collections:[{app, name, fields}], window?:"home"|"app"} (the records catalog: names and
@@ -110,7 +113,7 @@ import crypto from 'node:crypto';
 import { runCheckAppCli, runCheckAppsCli } from './checks.mjs';
 import { WebSocketServer } from 'ws';
 import { config, VERSION } from './config.mjs';
-import { refreshStaleGlyphs } from './glyph.mjs';
+import { refreshGlyph, refreshStaleGlyphs } from './glyph.mjs';
 import { authStatus, startAuth } from './claude.mjs';
 import { Engine, holdWake, otherWork } from './engine.mjs';
 import * as apps from './apps.mjs';
@@ -323,6 +326,8 @@ async function handle(ws, msg) {
       return void sharedHome();
     case 'resetHome':
       return void resetHome(ws, msg.requestId || crypto.randomUUID());
+    case 'setLook':
+      return void setLook(ws, msg);
     case 'resetTheme':
       return void resetTheme(msg.requestId || crypto.randomUUID());
     case 'checkAfterUpdate': {
@@ -365,9 +370,9 @@ async function handle(ws, msg) {
     case 'prompt':
       if (!msg.requestId) msg.requestId = crypto.randomUUID();
       // "add a glass": an app's action by its phrases, answered to this window only (SPEC 6.8).
-      if (engine.tryAction(msg, (m) => send(ws, m))) return;
+      if (!msg.picture && engine.tryAction(msg, (m) => send(ws, m))) return;
       // "hide the names under the icons": a knob the app declared, turned here at once (knobs.mjs).
-      if (await engine.tryKnob(msg)) return;
+      if (!msg.picture && (await engine.tryKnob(msg))) return;
       if (state.loggedIn === false) {
         // Re-check in case the person signed in from Termux directly.
         const s = await checkLogin();
@@ -433,6 +438,14 @@ async function handle(ws, msg) {
       const r = await engine.removeApp({ appId: msg.appId, requestId: msg.requestId }).catch(() => ({ ok: false, commit: null }));
       rules.scheduleSync(); // its rules leave with it (SPEC 6.9)
       return send(ws, { type: 'removeApp', requestId: msg.requestId, appId: msg.appId, ...r });
+    }
+    case 'iconLook': {
+      // An old icon shown as a lens, or as it was drawn. Only this phone's look: nothing is committed or sent.
+      const { appId, look } = msg;
+      if (!apps.isApp(appId) || (look !== 'lens' && look !== 'own')) return send(ws, { type: 'iconLook', appId, ok: false });
+      const icon = await engine.queued(appId, () => refreshGlyph(apps.appDir(appId), config.root, look));
+      send(ws, { type: 'iconLook', appId, ok: !!icon?.ok });
+      return broadcast({ type: 'iconChanged', appId });
     }
     case 'setExpiry': {
       // hatch.app.expire(at): the app's own lifetime, in its app.json, committed.
@@ -624,11 +637,13 @@ function updateDefaults() {
     })
     .then(async (results) => {
       // Built-in apps come without .hatch/glyph.json: check their icon.svg once (DESIGN 8).
-      const icons = await refreshStaleGlyphs(config.apps, config.root);
+      const icons = await refreshStaleGlyphs(config.apps, config.root, git.iconAsked);
+      for (const appId of icons) broadcast({ type: 'iconChanged', appId });
       if (icons.length) log(`icon glyphs checked: ${icons.join(', ')}`);
       const updated = results.filter((r) => r.result === 'updated');
       if (updated.length) broadcast({ type: 'defaultsUpdated', results: updated });
       for (const r of results) noteUpdate(r);
+      if (results.some((r) => r.again)) updateAtRest();
       for (const r of updated) broadcast({ type: 'restored', appId: r.appId, commit: r.commit, to: null, removed: false, update: true });
       return results;
     })
@@ -644,6 +659,17 @@ function updateDefaults() {
       }
     });
   return defaultsRun;
+}
+
+/** An update that was cut off (defaults.mjs) runs again once nothing else is at work. */
+let restTimer = null;
+function updateAtRest() {
+  restTimer ??= setTimeout(() => {
+    restTimer = null;
+    if (engine.atRest()) updateDefaults();
+    else updateAtRest();
+  }, config.updateRestMs);
+  restTimer.unref?.();
 }
 
 /** How a built-in app's Hatch update ended, in the journal (nothing to do is not worth a line). */
@@ -670,6 +696,7 @@ function retryDefault(appId) {
     )
     .then((r) => {
       noteUpdate(r);
+      if (r.again) updateAtRest();
       if (r.result === 'updated') {
         broadcast({ type: 'defaultsUpdated', results: [r] });
         broadcast({ type: 'restored', appId, commit: r.commit, to: null, removed: false, update: true });
@@ -714,6 +741,16 @@ function resetHome(ws, requestId) {
       journal.note({ kind: 'restore', app: 'home', id: requestId, outcome: 'failed', code: 'restore', reason: words(e) });
       fail(ws, { requestId, appId: 'home', reset: true, code: 'restore', reason: words(e) });
     });
+}
+
+/** A knob of the look turned in Hatch's settings: checked and recorded like any theme change (Undo works). */
+function setLook(ws, { look, requestId }) {
+  const { change } = theme.lookChange(look);
+  if (!change) return send(ws, { type: 'look', requestId, ok: false, commit: null });
+  return engine.queued('theme', async () => {
+    const commit = theme.applyTheme(theme.withChange(theme.readTheme(), change), 'Change the look in settings');
+    send(ws, { type: 'look', requestId, ok: true, commit });
+  });
 }
 
 /** The rescue's "Reset the look": theme.json with no overrides, recorded like any theme change (Undo works). */
