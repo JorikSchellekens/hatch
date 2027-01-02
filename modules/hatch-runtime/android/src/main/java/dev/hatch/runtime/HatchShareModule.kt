@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
@@ -18,19 +19,22 @@ class HatchShareModule : Module() {
 
   private var unsubscribe: (() -> Unit)? = null
   private var unsubscribeHome: (() -> Unit)? = null
+  private var unsubscribeInvite: (() -> Unit)? = null
 
   override fun definition() = ModuleDefinition {
     Name("HatchShare")
 
-    Events("onAppsChanged", "onHomeShared")
+    Events("onAppsChanged", "onHomeShared", "onInvite")
 
     OnCreate {
       unsubscribe = Share.onAppsChanged { id -> sendEvent("onAppsChanged", mapOf("appId" to id)) }
       // The owner chose to try a home screen someone sent (SPEC 6.5): HomeHost tells hatchd.
       unsubscribeHome = Share.onHomeShared { sendEvent("onHomeShared", mapOf("appId" to "home")) }
+      unsubscribeInvite = Invites.onChanged { if (!locked()) sendEvent("onInvite", emptyMap<String, Any>()) }
     }
     OnDestroy {
       unsubscribe?.invoke()
+      unsubscribeInvite?.invoke()
       unsubscribeHome?.invoke()
     }
 
@@ -102,14 +106,23 @@ class HatchShareModule : Module() {
 
     /** First run: what the link tapped before Hatch was set up says ({name, from, group}), or null. */
     Function("waitingLink") {
-      if (Instances.isLocked(Instances.idOf(appContext.reactContext))) null else WaitingLink.about(context)
+      if (locked()) null else WaitingLink.about(context)
     }
 
     /** First run is done: opens the waiting link in Hatch's receive flow. False when there is none. */
     Function("openWaitingLink") {
-      if (Instances.isLocked(Instances.idOf(appContext.reactContext))) return@Function false
+      if (locked()) return@Function false
       WaitingLink.open(appContext.currentActivity ?: Foreground.current() ?: return@Function false)
     }
+
+    /** The invitation or shared app home shows (Invites.kt), as JSON, or null. "onInvite" when it changes. */
+    Function("invite") {
+      if (locked()) null else Invites.current(context)
+    }
+    AsyncFunction("inviteJoin") { name: String -> if (!locked()) Invites.join(context, name) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("inviteTry") { if (!locked()) Invites.fetch(context) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("inviteLater") { if (!locked()) Invites.later(context) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("inviteEnter") { if (!locked()) Invites.enter(context) }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("shareFile") Coroutine { appId: String ->
       requireLocal(appId)
@@ -119,8 +132,10 @@ class HatchShareModule : Module() {
     }
   }
 
+  private fun locked() = Instances.isLocked(Instances.idOf(appContext.reactContext))
+
   private fun requireLocal(appId: String) {
-    if (Instances.isLocked(Instances.idOf(appContext.reactContext))) {
+    if (locked()) {
       throw CodedException("ERR_HATCH_NOT_ALLOWED", "Apps from other people cannot share apps", null)
     }
     if (!HatchPaths.isValidId(appId)) throw CodedException("ERR_BAD_ID", "Not a valid app id: $appId", null)

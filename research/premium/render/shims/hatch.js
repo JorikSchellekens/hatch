@@ -30,6 +30,9 @@ const mem = (() => {
       const groups = globalThis.__HATCH_GROUPS || [];
       if (m === 'list') return groups;
       if (m === 'info') return groups.find((g) => g.id === a) || null;
+      if (m === 'invites') return globalThis.__HATCH_INVITES || [];
+      // globalThis.__HATCH_CALLS: {call: answer}, for what Hatch's own screens ask of the engine.
+      if (globalThis.__HATCH_CALLS && m in globalThis.__HATCH_CALLS) return globalThis.__HATCH_CALLS[m];
       if (m === 'status' || m === 'groupStatus') return { online: 1 };
       if (!a || typeof a !== 'object' || !('c' in a)) return null;
       const k = key(a, ns ?? appId);

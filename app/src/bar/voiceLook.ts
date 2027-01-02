@@ -28,21 +28,6 @@ export const voiceLook = {
     trouble: S.voiceTrouble,
     didntCatch: S.didntCatch,
   },
-  /** Theme colour roles. Listening is tinted (primaryContainer) so it never looks like Working (surface grey). */
-  colors: {
-    listeningFill: 'primaryContainer',
-    listeningInk: 'onPrimaryContainer',
-    listeningAccent: 'primary',
-    cancelFill: 'surfaceContainerHighest',
-    reviewFill: 'surfaceContainerHigh',
-  } as const,
-  layout: {
-    /** Words visible at once while listening or reviewing; older lines scroll up. */
-    maxLines: 4,
-    lineHeight: 22,
-    headerHeight: 22,
-    padV: 10,
-  },
   timings: {
     holdToTalkAfter: tokens.bar.holdToTalkAfter,
     /** After release: the words show this long with a draining line, then send. A tap on them edits instead. */

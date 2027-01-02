@@ -30,6 +30,11 @@ class HatchCalendarModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HatchCalendar")
 
+    /** May this app read the calendar now? Never asks. */
+    Function("allowed") { appId: String ->
+      Access.has(appContext, appId, Grants.CALENDAR) && Access.hasAndroid(ctx, Manifest.permission.READ_CALENDAR)
+    }
+
     AsyncFunction("calendars") Coroutine { appId: String ->
       Access.require(appContext, appId, Grants.CALENDAR)
       Access.requireAndroid(appContext, "ERR_CALENDAR_PERMISSION", "your calendar", Manifest.permission.READ_CALENDAR)

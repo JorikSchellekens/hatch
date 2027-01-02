@@ -19,7 +19,7 @@ import React from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Appear, Button, Text, useTheme } from '@hatch/kit';
+import { Appear, useTheme } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchBar from '../bar/HatchBar';
 import * as engine from '../engine/client';
@@ -27,6 +27,9 @@ import { emit } from '../runtime/bus';
 import { hatchEngine } from '../onboarding/engineStatus';
 import { hook as hookAndroidTurns } from '../runtime/androidTurn';
 import LiveTheme from '../home/LiveTheme';
+import { FIELD, SHEET } from '../sheet/motion';
+import { Buttons, Do, Line, Say } from '../sheet/parts';
+import { SHEET_WIDTH } from '../sheet/tokens';
 import { S } from '../strings';
 
 type Mode = 'type' | 'chat' | 'bar' | 'menu';
@@ -102,39 +105,34 @@ function Body({ pkg, name, mode }: { pkg: string; name: string; mode: Mode }) {
   if (stage.kind === 'note') {
     card = (
       <>
-        <Text variant="title">{S.copyFirstTitle(name)}</Text>
-        <Text color="onSurfaceVariant">{S.copyFirstBody(name)}</Text>
-        <View style={[styles.row, { gap: t.space.sm }]}>
-          <Button title={S.bubbleNotNow} variant="text" onPress={close} />
-          <Button
-            title={S.copyFirstOk}
-            onPress={() => {
-              HatchLauncher?.acknowledgeAppCopy(pkg);
-              setStage({ kind: 'bar' });
-            }}
-          />
-        </View>
+        <Say kind="title" accessibilityRole="header">{S.copyFirstTitle(name)}</Say>
+        <Say kind="second" soft>{S.copyFirstBody(name)}</Say>
+        <Buttons>
+          <Do word={S.copyFirstOk} onPress={() => (HatchLauncher?.acknowledgeAppCopy(pkg), setStage({ kind: 'bar' }))} />
+          <Do word={S.bubbleNotNow} quiet onPress={close} />
+        </Buttons>
       </>
     );
   } else if (stage.kind === 'refused') {
     card = (
       <>
-        <Text variant="title">{S.copyRefusedTitle(name)}</Text>
-        <Text color="onSurfaceVariant">{stage.why}</Text>
-        <View style={[styles.row, { gap: t.space.sm }]}>
-          <Button title={S.bubbleHideHere(name)} variant="text" onPress={() => (HatchLauncher?.setBubbleHidden(pkg, true), close())} />
-          <Button title={S.bubbleOk} onPress={close} />
-        </View>
+        <Say kind="title" accessibilityRole="header">{S.copyRefusedTitle(name)}</Say>
+        <Say kind="second" soft>{stage.why}</Say>
+        <Buttons>
+          <Do word={S.bubbleOk} onPress={close} />
+          <Do word={S.bubbleHideHere(name)} quiet onPress={() => (HatchLauncher?.setBubbleHidden(pkg, true), close())} />
+        </Buttons>
       </>
     );
   } else if (stage.kind === 'menu') {
     card = (
       <>
-        <Text variant="title">{name}</Text>
-        <Button title={S.bubbleHideHere(name)} variant="tonal" onPress={() => (HatchLauncher?.setBubbleHidden(pkg, true), close())} />
-        <Button title={S.bubbleTurnOff} variant="tonal" onPress={() => (HatchLauncher?.setBubbleOn(false), close())} />
-        <Text color="onSurfaceVariant">{S.bubbleTurnOffNote}</Text>
-        <Button title={S.bubbleCancel} variant="text" onPress={close} />
+        <Say kind="title" accessibilityRole="header">{name}</Say>
+        <View>
+          <Line title={S.bubbleHideHere(name)} onPress={() => (HatchLauncher?.setBubbleHidden(pkg, true), close())} />
+          <Line title={S.bubbleTurnOff} second={S.bubbleTurnOffNote} onPress={() => (HatchLauncher?.setBubbleOn(false), close())} />
+        </View>
+        <Buttons><Do word={S.bubbleCancel} quiet onPress={close} /></Buttons>
       </>
     );
   }
@@ -150,24 +148,14 @@ function Body({ pkg, name, mode }: { pkg: string; name: string; mode: Mode }) {
   );
 }
 
-/** A bottom card on the sheet, above the navigation bar. */
+/** The solid twin of the sheet, at the foot. */
 function Card({ children }: { children: React.ReactNode }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
-      <Appear>
-        <View
-          accessibilityViewIsModal
-          style={{
-            margin: t.space.md,
-            marginBottom: insets.bottom + t.space.md,
-            padding: t.space.lg,
-            gap: t.space.md,
-            borderRadius: t.radius.lg,
-            backgroundColor: t.colors.surfaceContainerHigh,
-          }}
-        >
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.foot, { paddingBottom: insets.bottom + FIELD.gap - SHEET.below }]}>
+      <Appear style={styles.width}>
+        <View accessibilityViewIsModal style={[styles.card, { backgroundColor: t.colors.surfaceContainer, borderColor: t.colors.outlineVariant }]}>
           {children}
         </View>
       </Appear>
@@ -177,5 +165,7 @@ function Card({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  row: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap' },
+  foot: { justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: SHEET.side },
+  width: { width: '100%', maxWidth: SHEET_WIDTH },
+  card: { padding: 18, paddingTop: 22, gap: 12, borderRadius: SHEET.radius, borderWidth: StyleSheet.hairlineWidth },
 });

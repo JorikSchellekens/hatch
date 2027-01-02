@@ -1,38 +1,32 @@
-// The first minute (SPEC 5): say what you want, allow the folder, sign in, and home makes it.
-// flow.ts decides which step shows; this file draws it. Compiled host code in MainActivity.
+// The first minute (SPEC 5): say what you want, allow the folder, sign in, and home makes it. One sheet
+// (StartSheet.tsx) whose words change; flow.ts decides which step shows. Compiled host code in MainActivity.
 //
-// Time is used, never filled: the engine downloads from the moment Hatch opens (Grid.tsx
-// connects), so the wish is said and the folder allowed while that runs. The wish is kept on
-// the phone at once and home sends it (HomeCards.tsx), so nothing said here is lost.
-// The only number shown is the download's own.
+// Time is used, never filled: the engine downloads from the moment Hatch opens (Grid.tsx connects), so the
+// wish is said and the folder allowed while that runs. The wish is kept on the phone at once and home sends
+// it (HomeCards.tsx), so nothing said here is lost. The only number shown is the download's own.
 import React from 'react';
-import { AccessibilityInfo, AppState, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppState, BackHandler, Keyboard, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, RestoreButton, Text, TextField, ThemeProvider, tokens, useHaptics, useKeyboardInset, useKeyboardRide, useTheme } from '@hatch/kit';
+import { RestoreButton, useHaptics } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { HatchShare } from '../../../modules/hatch-runtime/sharing';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import EngineSetup from '../engine/EngineSetup';
-import type { EngineStatus } from '../engine/types';
-import ScreenStatusBar from '../ui/ScreenStatusBar';
-import HeroWave, { heroTop, HERO_H, liftedContentTop } from './HeroWave';
-import WishBar from './WishBar';
+import { Buttons, Do, Line, Say } from '../sheet/parts';
 import { hatchEngine, needsTermux, useSteadyStatus } from './engineStatus';
-import { retriesItself, stepFor, type Goal } from './flow';
-import { IDEAS, ideasFor, type Idea } from './ideas';
+import { retriesItself, stepFor } from './flow';
+import { ideasFor, type Idea } from './ideas';
+import { toFront } from './open';
+import { About, Asked, Foot, Lens, Question, Way } from './parts';
 import { openStorageSettings } from './permissions';
 import { readyLine } from './readyLine';
-import { toFront } from './open';
-import { goal as keptGoal, setGoal as keepGoal, setOnboarded } from './store';
+import type { FieldWords } from './StartField';
+import StartSheet, { type StartSheetRef, type Step } from './StartSheet';
+import { setOnboarded } from './store';
 import { O } from './strings';
-
-const M = tokens.motion;
-const PLANS = 'https://claude.com/pricing';
+import { useWish } from './useWish';
 
 type Props = {
   /** Over: home is next. */
@@ -41,30 +35,17 @@ type Props = {
   signInOnly?: boolean;
 };
 
-/** Always in Hatch's own look, whatever theme.json says. */
-export default function FirstRun(props: Props) {
-  return (
-    <ThemeProvider fixed>
-      <Steps {...props} />
-    </ThemeProvider>
-  );
-}
-
-function Steps({ onFinish, signInOnly = false }: Props) {
+export default function FirstRun({ onFinish, signInOnly = false }: Props) {
   const h = useHaptics();
   const st = useEngine();
   const status = useSteadyStatus();
-  const [goal, setGoalHere] = React.useState<Goal | null>(keptGoal);
+  const wish = useWish();
+  const { goal, setGoal, say, change } = wish;
+  const sheet = React.useRef<StartSheetRef>(null);
   const [files, setFiles] = React.useState(() => HatchRuntime.hasAllFilesAccess());
   const [refused, setRefused] = React.useState(false);
   // Somebody sent them here: a link tapped before Hatch had its folder. Grid.tsx opens it over home.
   const [link, setLink] = React.useState(() => (signInOnly ? null : HatchShare.waitingLink()));
-  /** The words to change, back in the field. */
-  const [words, setWords] = React.useState('');
-  const setGoal = (g: Goal | null) => {
-    keepGoal(g);
-    setGoalHere(g);
-  };
 
   const facts = { files, signedIn: st.loggedIn, link: !!link };
   const step = signInOnly ? (st.loggedIn === true ? 'done' : 'signin') : stepFor(goal, facts);
@@ -96,8 +77,9 @@ function Steps({ onFinish, signInOnly = false }: Props) {
     Keyboard.dismiss();
     // A wish stays kept: home sends it. The rest is done with.
     if (!signInOnly) setOnboarded();
-    if (goal && goal.kind !== 'wish') keepGoal(null);
-    onFinish();
+    if (goal && goal.kind !== 'wish') setGoal(null);
+    if (sheet.current) sheet.current.leave(onFinish);
+    else onFinish();
   };
   React.useEffect(() => {
     if (step !== 'done') return;
@@ -107,10 +89,6 @@ function Steps({ onFinish, signInOnly = false }: Props) {
     finish();
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const change = () => {
-    setWords(goal?.kind === 'wish' ? goal.text : '');
-    setGoal(null);
-  };
   // Back: to the words; from there, out of Hatch as from any app.
   React.useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -125,119 +103,72 @@ function Steps({ onFinish, signInOnly = false }: Props) {
     return () => sub.remove();
   }); // every render: the handler needs the current step
 
-  const wish = (text: string) => {
-    const idea = IDEAS.some((i) => i.text === text);
-    setGoal({ kind: 'wish', text, idea, id: `wish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
-  };
+  const ideas = useIdeas();
+  const signIn = useSignIn();
+  // What was on its way stays in view until the sheet is down.
+  const shown = React.useRef(step);
+  if (step !== 'done') shown.current = step;
 
   // This phone cannot run Hatch by itself: Termux, by hand (engine/EngineSetup.tsx).
   if (step === 'signin' && !st.connected && needsTermux(status)) return <EngineSetup onDone={() => {}} onSkip={finish} />;
 
   const sent = link && (link.group || link.name);
-  const card = sent ? <WishCard label={O.sent} text={sent} /> : goal?.kind === 'wish' ? <WishCard label={O.yours} text={goal.text} onChange={signInOnly ? undefined : change} /> : null;
-  if (step === 'wish') return <Wish words={words} onWish={wish} onLook={() => setGoal({ kind: 'look' })} />;
-  if (step === 'folder')
-    return (
-      <Screen
-        title={O.folderTitle}
-        above={card}
-        footer={
-          <Button
-            title={O.folderButton}
-            size="large"
-            style={{ marginHorizontal: tokens.bar.sideMargin }}
-            onPress={() => {
-              asked.current = true;
-              HatchRuntime.requestAllFilesAccess();
-            }}
-          />
-        }
-      >
-        <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">
-          {refused ? O.folderRefused : O.folderBody}
-        </Text>
-      </Screen>
-    );
-  return <SignIn status={status} card={card} onLook={finish} lookLabel={signInOnly ? O.notNow : O.look} />;
-}
+  const card = sent ? <Asked label={O.sent} text={sent} /> : goal?.kind === 'wish' ? <Asked label={O.yours} text={goal.text} onChange={change} /> : null;
+  const words: FieldWords = { placeholder: O.placeholder, verb: O.make, words: wish.words, onWords: wish.setWords, onSay: say, ask: wish.ask };
 
-// ---- The screens ------------------------------------------------------------------
-
-/** One headline, what belongs to it, and what to tap within reach of a thumb. Rides on the keyboard. */
-function Screen({ title, progress = null, above, children, footer, corner, onKeyboard }: { title: string; progress?: number | null; above?: React.ReactNode; children?: React.ReactNode; footer: React.ReactNode; corner?: React.ReactNode; onKeyboard?(up: boolean): void }) {
-  const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const { height, fontScale } = useWindowDimensions();
-  const [kb, probe] = useKeyboardInset('first run');
-  const gap = insets.bottom + tokens.bar.bottomGap;
-  const lifted = kb > 0 ? Math.max(0, kb + t.space.sm - gap) : 0;
-  const ride = useKeyboardRide(lifted);
-  const riding = useAnimatedStyle(() => ({ transform: [{ translateY: -ride.value }] }));
-  const up = kb > 0;
-  React.useEffect(() => onKeyboard?.(up), [up]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The wave: tall while there is room for it. It fills with the download.
-  const small = up || fontScale > 1.3;
-  const lift = useSharedValue(small ? 1 : 0);
-  React.useEffect(() => {
-    lift.value = withSpring(small ? 1 : 0, M.spring.spatial);
-  }, [small, lift]);
-  const fill = useSharedValue(progress ?? -1);
-  React.useEffect(() => {
-    fill.value = progress === null ? -1 : withTiming(progress, { duration: M.duration.medium });
-  }, [progress, fill]);
-  const still = useSharedValue(0);
-
-  // TalkBack hears where it is; the words come in once.
-  const reduced = useReducedMotion();
-  const seen = useSharedValue(reduced ? 1 : 0);
-  React.useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(title);
-    seen.value = withTiming(1, { duration: M.duration.medium });
-  }, [title, seen]);
-  const comes = useAnimatedStyle(() => ({ opacity: seen.value }));
-
-  const top = small ? liftedContentTop(insets.top, t.space.lg) : heroTop(height, insets.top) + HERO_H;
-  return (
-    <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
-      <ScreenStatusBar />
-      <HeroWave progress={fill} pulse={still} shrink={still} lift={lift} />
-      <Animated.View collapsable={false} style={[styles.column, { marginTop: top + lifted, paddingBottom: gap }, riding]}>
-        <Animated.View collapsable={false} style={[styles.shrink, comes]}>
-          <ScrollView style={styles.shrink} contentContainerStyle={{ paddingHorizontal: t.space.xl, paddingBottom: t.space.lg, gap: t.space.md }} keyboardShouldPersistTaps="handled">
-            {above}
-            <Text variant="display" accessibilityRole="header">
-              {title}
-            </Text>
-            {children}
-          </ScrollView>
-        </Animated.View>
-        {footer}
-      </Animated.View>
-      {/* Room for the small ways in beside the question: Restore, and Look around. */}
-      <View pointerEvents="box-none" style={[styles.corner, { top: insets.top + t.space.xs, right: t.space.sm }]}>
-        {corner}
+  let now: Step;
+  let field = words;
+  if (shown.current === 'wish') {
+    const question = (
+      <View style={{ paddingTop: 8 }}>
+        <Question>{O.wishTitle}</Question>
+        <About>{O.wishBody}</About>
       </View>
-      {probe}
-    </View>
-  );
-}
-
-function Wish({ words, onWish, onLook }: { words: string; onWish(text: string): void; onLook(): void }) {
-  const t = useTheme();
-  const [typing, setTyping] = React.useState(!!words);
-  const ideas = useIdeas();
-  return (
-    <Screen title={O.wishTitle} footer={<WishBar words={words} onSay={onWish} />} corner={
-        <View style={{ flexDirection: 'row' }}>
-          <RestoreButton first title={O.restore} />
-          <Button title={O.look} variant="text" onPress={onLook} />
-        </View>
-      } onKeyboard={setTyping}>
-      <Text color="onSurfaceVariant">{O.wishBody}</Text>
-      {typing ? null : <View style={{ gap: t.space.sm, paddingTop: t.space.sm }}>{ideas?.map((i) => <IdeaRow key={i.text} idea={i} onPress={() => onWish(i.text)} />)}</View>}
-    </Screen>
-  );
+    );
+    now = {
+      key: 'wish',
+      tight: question,
+      body: (
+        <>
+          {question}
+          <View style={{ minHeight: 3 * 52, paddingTop: 10 }}>
+            {ideas?.map((i) => <Line key={i.text} title={i.title} lead={<Lens glyph={i.glyph} from={i.colors[0]} to={i.colors[1]} />} onPress={() => say(i.text)} />)}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, paddingTop: 6 }}>
+            <Way word={O.look} onPress={() => setGoal({ kind: 'look' })} />
+            <RestoreButton first button={(open) => <Way word={O.restore} onPress={open} />} />
+          </View>
+        </>
+      ),
+    };
+  } else if (shown.current === 'folder') {
+    now = {
+      key: 'folder',
+      tight: card,
+      body: (
+        <>
+          {card}
+          <Say kind="title" accessibilityRole="header">{O.folderTitle}</Say>
+          <About live>{refused ? O.folderRefused : O.folderBody}</About>
+          <Buttons>
+            <Do
+              word={O.folderButton}
+              onPress={() => {
+                asked.current = true;
+                HatchRuntime.requestAllFilesAccess();
+              }}
+            />
+          </Buttons>
+          {goal?.kind === 'wish' && !link ? <Foot>{O.folderNext}</Foot> : null}
+        </>
+      ),
+    };
+  } else {
+    now = { key: 'signin', tight: card, body: <>{card}<SignInWords s={signIn} foot={signInOnly && !card ? O.notNow : signInOnly ? O.signinKeep : O.signinLook} onLook={finish} /></> };
+    // The browser may show a code instead of coming back: then the field takes that.
+    if (signIn.inBrowser) field = { placeholder: O.signinPasteCode, verb: O.signinSend, words: signIn.code, onWords: signIn.setCode, onSay: (code) => engine.sendLoginCode(code) };
+  }
+  return <StartSheet ref={sheet} step={now} field={field} files={files} busy={signIn.inBrowser || signIn.waiting} onAway={signInOnly ? finish : undefined} />;
 }
 
 /** Chosen before they show, so nothing moves under a finger. */
@@ -257,54 +188,11 @@ function useIdeas(): Idea[] | null {
   return ideas;
 }
 
-function IdeaRow({ idea, onPress }: { idea: Idea; onPress(): void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      android_ripple={{ color: t.colors.surfaceContainerHighest }}
-      style={[styles.row, { gap: t.space.md, paddingHorizontal: t.space.lg, paddingVertical: t.space.md, borderRadius: t.radius.md, backgroundColor: t.colors.surfaceContainerLow }]}
-    >
-      <MaterialCommunityIcons name={idea.glyph as never} size={22} color={t.colors.primary} />
-      <Text style={{ flex: 1 }}>{idea.text}</Text>
-    </Pressable>
-  );
-}
-
-/** Their words, or what a friend sent, kept in sight while the last things are done. */
-function WishCard({ label, text, onChange }: { label: string; text: string; onChange?(): void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      onPress={onChange}
-      disabled={!onChange}
-      accessibilityRole={onChange ? 'button' : 'text'}
-      accessibilityLabel={`${label}: ${text}`}
-      accessibilityHint={onChange ? O.change : undefined}
-      android_ripple={{ color: t.colors.surfaceContainerHighest }}
-      style={[styles.row, { gap: t.space.md, padding: t.space.lg, marginBottom: t.space.md, borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerLow }]}
-    >
-      <View style={{ flex: 1 }}>
-        {onChange ? null : (
-          <Text variant="label" color="onSurfaceVariant">
-            {label}
-          </Text>
-        )}
-        <Text variant="title" numberOfLines={4}>
-          {text}
-        </Text>
-      </View>
-      {onChange ? <MaterialCommunityIcons name="pencil-outline" size={20} color={t.colors.onSurfaceVariant} /> : null}
-    </Pressable>
-  );
-}
-
-function SignIn({ status, card, onLook, lookLabel }: { status: EngineStatus; card: React.ReactNode; onLook(): void; lookLabel: string }) {
-  const t = useTheme();
+/** Signing in, from the tap to the browser, whatever the engine is doing meanwhile. */
+function useSignIn() {
   const st = useEngine();
+  const status = useSteadyStatus();
   const [wanted, setWanted] = React.useState(false);
-  const [noPlan, setNoPlan] = React.useState(false);
   const [code, setCode] = React.useState('');
   const { stage, url } = st.login;
 
@@ -315,10 +203,6 @@ function SignIn({ status, card, onLook, lookLabel }: { status: EngineStatus; car
     setAsking(false);
     engine.startLogin();
   }, [asking, st.connected]);
-  const signIn = () => {
-    setWanted(true);
-    setAsking(true);
-  };
   // Claude's own page, in a browser tab over Hatch. Never over another app: it waits until Hatch is in front.
   const opened = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -334,62 +218,38 @@ function SignIn({ status, card, onLook, lookLabel }: { status: EngineStatus; car
     return () => sub.remove();
   }, [wanted, stage, url]);
 
-  const inBrowser = wanted && stage === 'url';
-  const line = st.connected ? null : readyLine(status);
   const failed = !st.connected && status.phase === 'failed' && status.reason !== 'folder';
-  const p = status.phase === 'downloading' ? (status.progress?.fraction ?? null) : null;
-  const waitsForSelf = retriesItself(status);
-
-  let main: { title: string; onPress(): void } = { title: O.signinButton, onPress: signIn };
-  if (code.trim()) main = { title: O.signinSend, onPress: () => engine.sendLoginCode(code.trim()) };
-  else if (inBrowser) main = { title: O.signinAgain, onPress: signIn };
-  else if (failed && status.reason === 'storage') main = { title: O.freeUp, onPress: () => void openStorageSettings() };
-  else if (failed && !waitsForSelf) main = { title: O.retry, onPress: () => void hatchEngine.retry() };
-  const waiting = !failed && (asking || stage === 'starting');
-
-  return (
-    <Screen
-      title={O.signinTitle}
-      above={card}
-      progress={p}
-      footer={
-        <View style={{ gap: t.space.sm, paddingHorizontal: t.space.lg }}>
-          <Button title={lookLabel} variant="text" onPress={onLook} />
-          <Button title={main.title} size="large" onPress={main.onPress} disabled={waiting} />
-        </View>
-      }
-    >
-      <Text color="onSurfaceVariant">{inBrowser ? O.signinOpen : O.signinBody}</Text>
-      {inBrowser ? <TextField label={O.signinPasteCode} value={code} onChangeText={setCode} /> : null}
-      {stage === 'failed' ? (
-        <Text color="error" accessibilityLiveRegion="polite">
-          {O.signinFailed}
-        </Text>
-      ) : null}
-      {line ? (
-        <Text variant="label" color={failed ? 'error' : 'onSurfaceVariant'}>
-          {line}
-        </Text>
-      ) : null}
-      {waiting && !st.connected ? <Text color="onSurfaceVariant">{O.signinWaiting}</Text> : null}
-      {inBrowser ? null : noPlan ? (
-        <View style={{ gap: t.space.xs }}>
-          <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">
-            {O.noPlanBody}
-          </Text>
-          <Button title={O.noPlanButton} variant="text" onPress={() => void WebBrowser.openBrowserAsync(PLANS).catch(() => {})} style={styles.inline} />
-        </View>
-      ) : (
-        <Button title={O.noPlan} variant="text" onPress={() => setNoPlan(true)} style={styles.inline} />
-      )}
-    </Screen>
-  );
+  return {
+    status,
+    code,
+    setCode,
+    stage,
+    failed,
+    connected: st.connected,
+    inBrowser: wanted && stage === 'url',
+    waiting: !failed && (asking || (wanted && stage === 'starting')),
+    start: () => {
+      setWanted(true);
+      setAsking(true);
+    },
+  };
 }
 
-const styles = StyleSheet.create({
-  column: { flex: 1, justifyContent: 'flex-end' },
-  shrink: { flexShrink: 1 },
-  corner: { position: 'absolute' },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: tokens.touch.min, overflow: 'hidden' },
-  inline: { alignSelf: 'flex-start', marginLeft: -12 },
-});
+function SignInWords({ s, foot, onLook }: { s: ReturnType<typeof useSignIn>; foot: string; onLook(): void }) {
+  const line = s.connected ? null : readyLine(s.status);
+  let button = { word: O.signinButton, onPress: s.start, quiet: false };
+  if (s.inBrowser) button = { word: O.signinAgain, onPress: s.start, quiet: true };
+  else if (s.failed && s.status.reason === 'storage') button = { word: O.freeUp, onPress: () => void openStorageSettings(), quiet: false };
+  else if (s.failed && !retriesItself(s.status)) button = { word: O.retry, onPress: () => void hatchEngine.retry(), quiet: false };
+  const waits = s.waiting && !s.connected;
+  return (
+    <>
+      <Say kind="title" accessibilityRole="header">{O.signinTitle}</Say>
+      <About live>{s.stage === 'failed' ? O.signinFailed : s.inBrowser ? O.signinOpen : waits ? O.signinWaiting : O.signinBody}</About>
+      {/* Tapped once is enough: until the browser opens there is nothing more to do. */}
+      {s.waiting ? null : <Buttons><Do {...button} /></Buttons>}
+      {line ? <Foot live={s.failed}>{line}</Foot> : null}
+      {s.inBrowser ? null : <Foot onPress={onLook}>{foot}</Foot>}
+    </>
+  );
+}

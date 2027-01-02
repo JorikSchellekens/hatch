@@ -86,7 +86,8 @@ The rest are behaviour, not look: see `sdk/KIT.md`.
 | `AppGrid` | 4 x 5 cells per page, paged horizontally, page dots below. Long-press lifts the icon (scale 1.1, elevation 3) for dragging. | `home.*` |
 | `Dock` | One row, 4 slots, no labels, no panel. | `home.dockSlots` |
 | `Folder` | Closed: a `surfaceContainerHigh` circle at 56 dp with 4 mini icons. Open: card radius `lg` over a 32 % scrim, 3 columns. | radius `lg` |
-| `Drawer` | Full-screen, `surface` at 96 %, 4 columns, letter headers in `label` `primary`. The default home draws its own drawer (apps-default/home/drawer.tsx) from `ItemCell` and `LetterScroller`, so its behaviour is editable. | `label`, `primary` |
+| `AppSheet` | Every app on Hatch's sheet (SPEC 3.5): home says what is on it, Hatch draws it. Icons 60 dp in rows of 96, 4 columns, first row 58 below the top. | |
+| `Drawer` | Full-screen, `surface` at 96 %, 4 columns, letter headers in `label` `primary`. For a home that keeps a list of its own. | `label`, `primary` |
 | `LetterScroller` | The A-Z scrubber on a list's right edge, `small` letters, `primary` for the active one. | `small`, `primary` |
 | `WidgetSlot` | Wraps a system widget; radius `md` clip; resize handles in `primary` while editing. | radius `md` |
 | `NotificationDot` | 8 dp `tertiary` dot, top right of the icon. | `home.dotSize` |

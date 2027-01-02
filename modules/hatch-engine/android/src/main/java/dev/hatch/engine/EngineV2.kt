@@ -549,7 +549,7 @@ object EngineV2 {
   }
 
   // ---- claude download ----
-  private fun download(): Boolean {
+  private fun download(again: Boolean = false): Boolean {
     val t0 = System.currentTimeMillis()
     emit("downloading", progress = progress(0, null))
     val base = "$RELEASES/$CLAUDE_VERSION"
@@ -596,8 +596,17 @@ object EngineV2 {
     val res = try { JSONObject(line ?: "{}") } catch (_: Exception) { JSONObject() }
     if (r == null || r.first != 0 || !res.optBoolean("ok")) {
       Log.e(TAG, "unpack failed: ${r?.first} ${r?.second?.take(500)}")
-      if (res.optString("error") == "checksum") {
-        cacheZst.delete(); emit("failed", "checksum", "unpacked sha256 ${res.optString("sha256")}")
+      // A damaged file goes, and is fetched once more: kept, it failed again at every "Try again". It stays when
+      // nothing was said about it (the tool was killed) or Android's answer was no (ENOSPC, EACCES).
+      val error = res.optString("error")
+      if (error.isNotEmpty() && !Regex("""^E[A-Z]{3,}\b""").containsMatchIn(error)) {
+        cacheZst.delete()
+        if (!again) return download(again = true)
+      }
+      if (error.startsWith("ENOSPC")) {
+        emit("failed", "storage", error)
+      } else if (error == "checksum") {
+        emit("failed", "checksum", "unpacked sha256 ${res.optString("sha256")}")
       } else if (r == null) {
         unsupported("bun could not unpack claude")
       } else {
@@ -673,6 +682,8 @@ object EngineV2 {
               emit("downloading", progress = progress(got, total))
             }
           }
+          // On the disk before it gets its final name: a phone that loses power keeps a .part, not a damaged file.
+          out.fd.sync()
         }
       }
       if (total != null && got != total) throw IOException("short download: $got of $total")

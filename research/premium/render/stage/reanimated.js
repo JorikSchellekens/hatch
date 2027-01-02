@@ -20,11 +20,22 @@ export const withSpring = withTiming;
 export const withDelay = (_d, v) => v;
 export const withRepeat = (v) => (v && v.__done ? v.to : v);
 export const withSequence = (...v) => v[v.length - 1];
-export const useFrameCallback = (f) => {
+export const useFrameCallback = (f, autostart = true) => {
   const r = React.useRef(f); r.current = f;
-  React.useEffect(() => { let n = 0; const id = setInterval(() => { if (n++ > 70) return clearInterval(id); try { r.current({ timeSincePreviousFrame: 32, timeSinceFirstFrame: n * 32, timestamp: n * 32 }); } catch {} }, 12); return () => clearInterval(id); }, []);
-  return { setActive() {}, isActive: true };
+  const id = React.useRef(0);
+  const [clock] = React.useState(() => ({
+    isActive: autostart,
+    setActive(on) {
+      clearInterval(id.current); clock.isActive = on;
+      let n = 0;
+      // window.__frameMs(n): how long frame n took, to play a phone that is too slow.
+      if (on) id.current = setInterval(() => { if (n++ > 70) return clearInterval(id.current); try { r.current({ timeSincePreviousFrame: window.__frameMs?.(n) ?? 32, timeSinceFirstFrame: n * 32, timestamp: n * 32 }); } catch {} }, 12);
+    },
+  }));
+  React.useEffect(() => { if (autostart) clock.setActive(true); return () => clearInterval(id.current); }, []);
+  return clock;
 };
 export const useScrollViewOffset = () => useSharedValue(0);
 export const useAnimatedScrollHandler = (h) => (e) => { const f = typeof h === 'function' ? h : h.onScroll; try { f && f(e.nativeEvent ?? e); } catch {} };
 export default B;
+export const scrollTo = (ref, x, y) => { const el = ref.current; (el?.scrollTo ? el : el?.getScrollableNode?.())?.scrollTo?.({ x, y, left: x, top: y }); };

@@ -1,5 +1,6 @@
 package dev.hatch.launcher
 
+import android.app.Application
 import android.app.ActivityOptions
 import android.app.Activity
 import android.app.WallpaperManager
@@ -71,7 +72,7 @@ class HatchLauncherModule : Module() {
 
     Events(
       "onAppsChanged", "onShortcutsChanged", "onNotificationCounts", "onMediaChanged", "onColorsChanged",
-      "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
+      "onHomePressed", "onHomeBack", "onHomeShown", "onHomeHidden", "onHomeGone", "onPinRequest", "onAlarmChanged", "onBatteryChanged",
       "onWidgetsRestored", "onAppCopyInstall", "onBubbleUndo", "onBubbleFront",
     )
 
@@ -146,6 +147,11 @@ class HatchLauncherModule : Module() {
     // Android's answers to installs not taken yet (CopyInstallResults), oldest first.
     Function("takeAppCopyResults") { CopyInstallResults.take(context).map(CopyInstallResults::toMap) }
     // Home is in front (an installed change may open the app at once).
+    // Read by test builds only (app/src/engine/testState.ts). Only adb can set a debug property.
+    Function("testState") {
+      runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.hatch.state") as? String }.getOrNull().orEmpty()
+    }
+
     Function("homeInFront") { HomeActivity.inFront }
     AsyncFunction("revertAppCopy") { pkg: String, promise: Promise ->
       copier(promise, "revert", Bundle().apply { putString("original", pkg) }) { r ->
@@ -274,6 +280,39 @@ class HatchLauncherModule : Module() {
             "user" to Launcher.userSerial(s.userHandle),
             "icon" to IconCache.shortcutIcon(context, s, o),
           )
+        }
+    }
+
+    // What apps offer the home screen, by name: chats, playlists, "New note". The ones an app put there
+    // for this person come before the ones it has for everybody.
+    AsyncFunction("findShortcuts") { text: String, max: Int, opts: Map<String, Any?>? ->
+      val la = context.getSystemService(LauncherApps::class.java)
+      val said = text.trim().lowercase()
+      if (said.isEmpty() || !la.hasShortcutHostPermission()) return@AsyncFunction emptyList<Map<String, Any?>>()
+      val q = LauncherApps.ShortcutQuery().setQueryFlags(
+        LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+      )
+      val all = try {
+        la.getShortcuts(q, android.os.Process.myUserHandle()) ?: emptyList()
+      } catch (e: Exception) {
+        Log.w(TAG, "findShortcuts failed", e)
+        emptyList()
+      }
+      val o = iconOptions(opts)
+      val pm = context.packageManager
+      all.filter { it.isEnabled && it.`package` != context.packageName }
+        .mapNotNull { s ->
+          val label = listOf(s.shortLabel, s.longLabel).firstNotNullOfOrNull { l -> l?.toString()?.trim()?.ifEmpty { null } } ?: return@mapNotNull null
+          val words = label.lowercase().split(' ')
+          val at = words.indices.firstOrNull { i -> words.drop(i).joinToString(" ").startsWith(said) } ?: return@mapNotNull null
+          Triple(s, label, at)
+        }
+        .sortedWith(compareBy({ it.first.isDeclaredInManifest }, { it.third > 0 }, { it.first.rank }))
+        .distinctBy { it.first.`package` to it.second }
+        .take(max)
+        .map { (s, label, _) ->
+          val app = try { pm.getApplicationLabel(pm.getApplicationInfo(s.`package`, 0)).toString() } catch (_: Exception) { "" }
+          mapOf("package" to s.`package`, "id" to s.id, "user" to Launcher.userSerial(s.userHandle), "label" to label, "app" to app, "icon" to IconCache.shortcutIcon(context, s, o))
         }
     }
 
@@ -409,6 +448,9 @@ class HatchLauncherModule : Module() {
       wm.setWallpaperOffsets(token, x.coerceIn(0f, 1f), 0.5f)
       true
     }.runOnQueue(Queues.MAIN)
+    // The still wallpaper for the bar's glass, or why there is none (Wallpaper.kt).
+    Function("wallpaperId") { Wallpaper.id(context) }
+    AsyncFunction("wallpaperPicture") { maxHeight: Int -> Wallpaper.picture(context, maxHeight) }
     Function("openWallpaperPicker") {
       open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
     }
@@ -441,6 +483,7 @@ class HatchLauncherModule : Module() {
     }.runOnQueue(Queues.MAIN)
     Function("openHomePicker") {
       val act = appContext.currentActivity
+      (context.applicationContext as? Application)?.let { HomeHost.warm(it) }
       val rm = context.getSystemService(RoleManager::class.java)
       if (act != null && rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
         try {
