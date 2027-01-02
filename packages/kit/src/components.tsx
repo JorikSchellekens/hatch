@@ -33,11 +33,11 @@ type Src = { hatchSource?: HatchSource };
 
 type Layout = { style?: StyleProp<ViewStyle> };
 
-const HatchBarContext = React.createContext<{ hidden: boolean }>({ hidden: false });
+const HatchBarContext = React.createContext<{ hidden: boolean; room?: number }>({ hidden: false });
 
 /** Set by the host around every mini-app: app.json `"bar": "hidden"` frees the bar's space. */
-export function HatchBarProvider({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
-  const value = React.useMemo(() => ({ hidden }), [hidden]);
+export function HatchBarProvider({ hidden, room, children }: { hidden: boolean; /** What the bar takes above the navigation bar, where it is not the usual reserve (home's field, which grows with the text). */ room?: number; children: React.ReactNode }) {
+  const value = React.useMemo(() => ({ hidden, room }), [hidden, room]);
   return <HatchBarContext.Provider value={value}>{children}</HatchBarContext.Provider>;
 }
 
@@ -58,8 +58,8 @@ export function useHatchBarAside(on: boolean): void {
  */
 export function useHatchBarInset(): number {
   const insets = useSafeAreaInsets();
-  const { hidden } = React.useContext(HatchBarContext);
-  return hatchBarInset(insets.bottom, hidden);
+  const { hidden, room } = React.useContext(HatchBarContext);
+  return hatchBarInset(insets.bottom, hidden, room);
 }
 
 export type TextVariant = keyof typeof tokens.type;
@@ -93,8 +93,7 @@ export function useScreenFloat() {
  * Root of every screen. Keeps the Hatch bar's space free at the bottom (its content,
  * scrolling or not), so the last thing on a screen always ends above the bar
  * and its resting line; `top` also pads the status bar (for screens with no
- * AppBar above them). Content scrolled past the bottom passes under the
- * resting line's backdrop (app/src/bar/restScrim.ts), never bare under the line.
+ * AppBar above them).
  * A `FAB` anywhere inside floats bottom right above the bar, and the content ends
  * above it; it steps away while the person scrolls down and while a kit Dialog is open. `footer`: actions pinned at the bottom, above the bar (a "Save" or
  * "Log spending" button that always shows); the content scrolls above them. In a group the

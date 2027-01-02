@@ -88,13 +88,8 @@ class HatchDataModule : Module() {
     val ownerName = ReceivedApps.displayName(ctx, owner)
     activity.runOnUiThread {
       try {
-        val dialog = Dialogs.builder(activity)
-          .setTitle(Copy.askTitle(appName, Copy.collectionThing(ownerName)))
-          .setPositiveButton(Copy.ASK_ALWAYS) { _, _ -> answer(true, true) }
-          .setNeutralButton(Copy.ASK_ONCE) { _, _ -> answer(true, false) }
-          .setNegativeButton(Copy.ASK_NO) { _, _ -> answer(false, false) }
-          .setOnCancelListener { answer(false, false) }
-          .create()
+        val dialog = AskView.dialog(activity, who, appName, Copy.askTitle(appName, Copy.collectionThing(ownerName)), null, ::answer)
+        dialog.setOnCancelListener { answer(false, false) }
         dialog.setOnDismissListener { answer(false, false) }
         dialog.show()
       } catch (e: Exception) {

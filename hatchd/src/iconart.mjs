@@ -212,10 +212,13 @@ export function squircle(x, y, n) {
   return Math.max(0, Math.min(1, (1 - (u ** 4 + v ** 4) ** 0.25) * n * 0.5));
 }
 
-/** RGBA with the squircle applied (for the preview Claude reads). */
-export function maskSquircle(rgba, n) {
+const circle = (x, y, n) => Math.max(0, Math.min(1, (1 - Math.hypot((2 * (x + 0.5)) / n - 1, (2 * (y + 0.5)) / n - 1)) * n * 0.5 + 0.5));
+
+/** RGBA cut to the icon's shape, round or squircle (for the preview Claude reads). */
+export function maskShape(rgba, n, round) {
   const out = Uint8Array.from(rgba);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out[(y * n + x) * 4 + 3] = Math.round(rgba[(y * n + x) * 4 + 3] * squircle(x, y, n));
+  const cover = round ? circle : squircle;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out[(y * n + x) * 4 + 3] = Math.round(rgba[(y * n + x) * 4 + 3] * cover(x, y, n));
   return out;
 }
 

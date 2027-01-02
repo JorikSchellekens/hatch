@@ -18,6 +18,8 @@ declare class HatchHealthNative extends NativeModule {
 }
 
 declare class HatchCalendarNative extends NativeModule {
+  /** Newer shells only. Never asks. */
+  allowed?(appId: string): boolean;
   calendars(appId: string): Promise<any[]>;
   events(appId: string, from: number, to: number, calendarIds: string[] | null): Promise<any[]>;
   addEvent(appId: string, event: Record<string, unknown>): Promise<string>;

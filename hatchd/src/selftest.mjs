@@ -67,20 +67,17 @@ export class SelfTester {
 }
 
 /**
- * Pictures for the visual history: the after-test's opening picture as the
- * commit's snap, the before-test's as its "before", and the after-test's
- * element rectangles so the card can zoom to the changed part.
+ * The after-test's opening picture as the commit's own, for the app's past, with where each
+ * element stood (bar/snaps.ts keeps the same two files for a change made by day).
  */
-export function keepPictures(appId, commit, before, after) {
+export function keepPictures(appId, commit, after) {
   const snaps = path.join(apps.appDir(appId), '.hatch', 'snaps');
   const first = (r) => r?.shots?.find((s) => s.file && fs.existsSync(s.file))?.file ?? null;
   try {
     fs.mkdirSync(snaps, { recursive: true });
     const a = first(after);
-    const b = first(before);
     if (a) fs.copyFileSync(a, path.join(snaps, `${commit}.jpg`));
     else appLog(appId, `history picture for ${commit}: the test run took no picture`);
-    if (b) fs.copyFileSync(b, path.join(snaps, `${commit}.before.jpg`));
     if (after?.tags && after.width && after.density) {
       const d = after.density;
       fs.writeFileSync(path.join(snaps, `${commit}.json`), JSON.stringify({ w: after.width / d, h: after.height / d, tags: after.tags }));

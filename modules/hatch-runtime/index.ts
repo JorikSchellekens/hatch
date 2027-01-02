@@ -23,6 +23,8 @@ declare class HatchRuntimeNative extends NativeModule<Events> {
   paths(): { root: string; apps: string; logs: string };
   hasAllFilesAccess(): boolean;
   requestAllFilesAccess(): void;
+  /** The phone's wallpaper stands behind Hatch's own first window from now on. Asks for nothing and reads nothing. */
+  showWallpaper(): void;
   installDefaults(): Promise<string[]>;
   listApps(): Promise<AppEntry[]>;
   readBundle(id: string): Promise<string>;

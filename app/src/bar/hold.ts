@@ -149,22 +149,3 @@ export function noteFor(code: number): VoiceNote {
       return 'trouble';
   }
 }
-
-/** The pill height while listening or reviewing: header plus the words, up to maxLines, then they scroll. */
-export function voicePillHeight(
-  wordsHeight: number,
-  l: { maxLines: number; lineHeight: number; headerHeight: number; padV: number },
-  minHeight: number
-): number {
-  const words = Math.min(Math.max(wordsHeight, l.lineHeight), l.maxLines * l.lineHeight);
-  return Math.max(minHeight, Math.round(l.padV * 2 + l.headerHeight + words));
-}
-
-/**
- * The resting line's touch area (DESIGN 5.2a): it acts as the bar, so the
- * area covers the line's canvas plus its touch zone and is never smaller than
- * the bar's touch target.
- */
-export function restingTouch(r: { canvasWidth: number; touchZone: number }, bar: { idleWidthApp: number; touchHeight: number }) {
-  return { width: Math.max(r.canvasWidth + 2 * r.touchZone, bar.idleWidthApp), height: bar.touchHeight };
-}

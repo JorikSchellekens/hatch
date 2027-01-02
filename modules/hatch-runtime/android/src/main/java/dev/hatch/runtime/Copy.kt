@@ -25,30 +25,16 @@ object Copy {
     if (sender != null) "$sender shared $name with you: $link" else "Here's $name, an app for Hatch: $link" // link.message, link.message.noSender
   const val LINK_SHARE_FAILED = "That didn't work. Try again, or share it as a file." // link.share.failed
   const val HOME_SCREEN = "a home screen" // link.home
-  fun linkTitle(sender: String?, name: String?): String = "${sender ?: "Someone"} shared ${name ?: "an app"}" // link.title, link.title.unknown
-  const val LINK_BODY = "Try it first, then keep it if you like it. It's your own copy: nothing of theirs is in it, and it asks before it uses anything on your phone." // link.body
-  const val LINK_TRY = "Try it" // link.try
   fun trying(name: String) = "Trying $name" // link.trying
   const val TRYING_KEEP = "Keep it" // link.keep
-  fun linkSays(sender: String) = "The link says it's from $sender. Hatch can't check that." // link.says
   const val LINK_STOPPED = "They stopped sharing this app." // link.stopped
   fun linksTitle(name: String) = "Shared link for $name" // links.title
   fun linksBody(since: String, name: String) = "Shared since $since. Anyone with the link can add $name and gets your changes. Stop sharing: nobody new can add it, and people who have it keep their copy without updates." // links.body
   const val LINKS_STOP = "Stop sharing" // links.stop
   const val LINKS_STOPPED = "Stopped. People who added it keep their copy." // links.stopped
-  const val LINK_NO = "Not now" // link.no
-  fun linkGetting(name: String?) = "Getting ${name ?: "the app"}…" // link.getting
-  fun linkConnecting(sender: String?) = if (sender != null) "Reaching $sender's phone…" else "Reaching their phone…" // link.connecting
-  fun linkProgress(percent: Int, bytes: Long) = "$percent% of ${sizeText(bytes)}" // link.progress
-  fun linkAwayTitle(sender: String?) = if (sender != null) "$sender's phone isn't reachable right now" else "Their phone isn't reachable right now" // link.away.title
-  const val LINK_AWAY_BODY = "Ask them to open Hatch, or to send the app as a file." // link.away.body
   const val LINK_BAD = "That isn't a Hatch link, or it's damaged." // link.bad
   const val LINK_NOT_AN_APP = "That link didn't bring a Hatch app." // link.notAnApp
   const val LINK_UNAVAILABLE = "This version of Hatch can't open links yet. Update Hatch first." // link.unavailable
-  private fun sizeText(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> "${(bytes + 1023) / 1024} KB"
-  }
 
   // A shared home screen (SPEC 6.5): never switched silently.
   fun receiveHomeTitle(sender: String) = "$sender sent you their home screen. Try it?" // receive.home.title
@@ -72,10 +58,12 @@ object Copy {
   const val ASK_NO = "No" // ask.no
   fun askNever(name: String) = "$name asked for something Hatch never allows for apps from other people." // ask.never
 
-  fun unlockTitle(name: String, sender: String) = "$name came from $sender, so it's locked. Unlock it?" // unlock.title
-  const val UNLOCK_BODY = "Unlocked apps can use everything your own apps can." // unlock.body
-  const val UNLOCK_YES = "Unlock" // unlock.yes
-  const val UNLOCK_NO = "Keep locked" // unlock.no
+  fun unlockTitle(name: String) = "Make $name yours to change it?" // unlock.title
+  fun unlockBody(sender: String) = (if (sender.isEmpty()) "It came from someone else" else "It came from $sender") +
+    ", so it's locked. Your own copy keeps what's in it, stops getting their changes, and can use everything your own apps can." // unlock.body, unlock.body.noSender
+  const val UNLOCK_YES = "Make it mine" // unlock.yes
+  const val UNLOCK_NO = "Not now" // unlock.no
+  const val RECEIVED_BAR = "Change it" // received.bar
 
   const val BG_TITLE = "Running in the background" // notify.background.title
   const val BG_STOP = "Stop" // notify.background.stop
@@ -140,26 +128,6 @@ object Copy {
     else -> null
   }
 
-  /** Material Icons glyph for the row's tile (same meaning as the onboarding glyphs). */
-  fun glyph(capability: String): String = when {
-    capability == Grants.HEALTH || capability.startsWith(Grants.HEALTH_PREFIX) -> "monitor_heart"
-    capability == Grants.CALENDAR -> "event"
-    capability == Grants.CALENDAR_WRITE -> "edit_calendar"
-    capability == Grants.CONTACTS -> "contacts"
-    capability == Grants.PHOTOS -> "photo_library"
-    capability.startsWith(Grants.NOTIFICATIONS_PREFIX) -> "notifications"
-    capability == Grants.AUTO_PLACE -> "location_on"
-    capability == Grants.AUTO_APPS -> "apps"
-    capability == Grants.AUTO_MEDIA -> "screenshot"
-    capability == Grants.AUTO_NEARBY -> "near_me"
-    capability == Grants.NOTIFICATION_LOG -> "notifications_active"
-    capability == Grants.AUTO_CLAUDE -> "auto_awesome"
-    capability == Grants.AUTO_MANAGE -> "bolt"
-    capability == Grants.SHARE_LINKS -> "share"
-    capability == Grants.CLIPBOARD -> "content_paste"
-    else -> "lock"
-  }
-
   fun grantsTitle(name: String) = "What $name can use" // grants.title
   fun grantsEmpty(name: String) = "$name hasn't asked for anything yet." // grants.empty
   fun grantsRetry(ctx: Context, capability: String) = "${grantLabel(ctx, capability)} (ask again)" // grants.retry
@@ -209,29 +177,7 @@ object Copy {
   }
 
   // ---- groups (design/COPY.md "Groups") ----
-  fun joinTitle(sender: String?, group: String?): String {
-    val g = group ?: "a group"
-    return if (sender != null) "$sender invited you to $g" else "You're invited to $g" // group.join.title
-  }
-  fun joinBody(app: String?, look: Boolean) =
-    (if (look) "You can look at what's in it, not change it." else "You can see and change what's in it, together.") + " You get ${app ?: "the app"} with it, which asks before it uses anything on your phone." // group.join.body, group.join.body.look
-  const val JOIN_NAME_ASK = "What should your friends see?" // group.join.nameAsk
-  const val JOIN_NAME_HINT = "Your name" // group.join.nameHint
-  const val JOIN_YES = "Join" // group.join.yes
-  const val JOIN_NO = "Not now" // group.join.no
-  fun joining(group: String?) = "Joining ${group ?: "the group"}…" // group.join.joining
-  const val JOIN_CONNECTING = "Finding the group…" // group.join.connecting
-  const val JOIN_WAITING = "Waiting for a phone from the group to answer…" // group.join.waiting
-  const val JOIN_GETTING_APP = "Getting the app from the group…" // group.join.gettingApp
   fun joined(group: String) = "You're in ${group.ifEmpty { "the group" }} ✓" // group.join.joined
-  const val JOIN_NOBODY_TITLE = "Nobody from the group answered yet" // group.join.nobody.title
-  const val JOIN_NOBODY_BODY = "Hatch keeps asking and tells you when you're in. It works as soon as someone in the group has Hatch open." // group.join.nobody.body
-  const val JOIN_NOBODY_ASK = "Hatch keeps asking and can tell you when you're in. It works as soon as someone in the group has Hatch open." // group.join.nobody.ask
-  fun joinNobodyQuiet(app: String?) = "Hatch keeps asking. Once you're in, ${app ?: "the app"} is on your home screen. It works as soon as someone in the group has Hatch open." // group.join.nobody.quiet
-  const val JOIN_FAILED_TITLE = "That didn't work" // group.join.failed.title
-  const val JOIN_FAILED_BODY = "Nothing changed on your phone. Try again in a moment." // group.join.failed.body
-  const val JOIN_RETRY = "Try again" // group.join.retry
-  const val JOIN_LATER = "Later" // group.join.later
   const val JOINED_LATER_BODY = "Tap to open it." // group.join.later.body
   const val GROUP_CHANNEL = "Group apps" // PLACEHOLDER: notification channel name
   fun groupUpdateTitle(sender: String?, app: String) = "${sender ?: "Someone"} changed $app" // group.update.title

@@ -30,6 +30,7 @@ const mem = (() => {
       const groups = globalThis.__HATCH_GROUPS || [];
       if (m === 'list') return groups;
       if (m === 'info') return groups.find((g) => g.id === a) || null;
+      if (m === 'invites') return globalThis.__HATCH_INVITES || [];
       if (m === 'status' || m === 'groupStatus') return { online: 1 };
       if (!a || typeof a !== 'object' || !('c' in a)) return null;
       const k = key(a, ns ?? appId);
