@@ -98,6 +98,8 @@ export type NewCalendarEvent = {
 };
 
 export type HatchCalendar = {
+  /** May this app read the calendar now? Never asks the person. */
+  allowed(): boolean;
   calendars(): Promise<Calendar[]>;
   /**
    * Event occurrences in the range, by start time. The same event in two
@@ -282,6 +284,7 @@ export function createPersonal(
   };
 
   const calendar: HatchCalendar = {
+    allowed: () => n.calendar?.allowed?.(appId) ?? false,
     calendars: () => need(n.calendar, 'calendar').calendars(appId),
     events: async (r) => {
       const [from, to] = span(r);

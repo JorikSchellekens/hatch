@@ -4,6 +4,7 @@
 // runtime and the hatchd protocol (history, restore, make). sdk/hatch.d.ts
 // declares the same shape.
 import HatchLauncher, { type Rect } from '../../../modules/hatch-launcher';
+import { offset } from '../glass/offset';
 import { hatchEngine } from '../onboarding/engineStatus';
 import { openSetup } from '../onboarding/open';
 import { ENGINE_COMPONENTS, ENGINE_NOTICE } from '../engine/licenses';
@@ -11,6 +12,7 @@ import HatchRuntime from '../../../modules/hatch-runtime';
 import { HatchGrants, HatchShare } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { emit, on as onBus } from './bus';
+import { changeIt } from './changeIt';
 import { setSubmitInterceptor } from './barSearch';
 import { changeAndroidApp, hook as hookAndroidTurns, originalOf, rememberApps } from './androidTurn';
 import { searchSuggestion } from '../../../packages/kit/src/searchSuggestion';
@@ -90,7 +92,7 @@ async function listMiniApps(): Promise<MiniApp[]> {
         ready: a.hasBundle,
         origin: a.received ? 'received' : 'local',
         from: typeof m.from === 'string' ? m.from : null,
-        noUpdates: !!(m.share && typeof m.share === 'object' && ((m.share as Share).stopped === true || (m.share as Share).forked === true)),
+        noUpdates: a.received && !!(m.share && typeof m.share === 'object' && ((m.share as Share).stopped === true || (m.share as Share).forked === true)),
         iconStamp: a.iconStamp ?? null,
         shareId: shareIdOf(m.share),
       } as MiniApp;
@@ -111,7 +113,7 @@ export function watchMiniApps() {
   if (watching) return;
   watching = true;
   engine.onMessage((m) => {
-    if (m.appId !== 'home' && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || (m.type === 'error' && m.removed))) {
+    if (m.appId !== 'home' && (m.type === 'appCreated' || m.type === 'appReady' || m.type === 'done' || m.type === 'restored' || m.type === 'appRemoved' || m.type === 'iconChanged' || (m.type === 'error' && m.removed))) {
       emit(BUS.miniAppsChanged, m.appId ?? null);
     }
     // One request changed several apps (apps: [...]): the others changed too.
@@ -197,14 +199,22 @@ export function createLauncher() {
       restore: (id: string, commit: string) => {
         engine.restoreTo(id, commit);
       },
-      /** "Change it": opens the app with its Hatch bar already in typing mode (it talks to that app). */
-      changeIt: (id: string, rect?: Rect | null) => {
-        if (HatchLauncher) return HatchLauncher.launchMiniApp(id, { bar: 'typing', rect: rect ?? null });
-        HatchRuntime.openAppWith(id, { bar: 'typing' });
-        return true;
-      },
-      /** Opens the home Hatch bar's sheet on an app's History ("Go back to here"). */
-      showHistory: (id: string, name?: string) => emit('bar:sheet', { appId: null, mode: 'history', target: id, targetName: name ?? id }),
+      /**
+       * "Change it": opens the app with its Hatch bar already in typing mode (it talks to that app).
+       * An app from someone else is locked: Android asks first, and with a yes it is the person's own.
+       */
+      changeIt: (id: string, rect?: Rect | null) =>
+        changeIt(id, {
+          received: (x) => HatchGrants.receivedInfo(x) !== null,
+          unlock: (x) => HatchGrants.unlock(x),
+          open: (x) => {
+            if (HatchLauncher) return HatchLauncher.launchMiniApp(x, { bar: 'typing', rect: rect ?? null });
+            HatchRuntime.openAppWith(x, { bar: 'typing' });
+            return true;
+          },
+        }),
+      /** The app's own place on the sheet: its past, its people, what it can use. */
+      showHistory: (id: string, name?: string) => emit('place:open', { appId: id, name: name ?? id }),
       /** "Improve my apps overnight" (SPEC 4.4), kept by hatchd in /sdcard/Hatch/improve.json. */
       improveOvernight: async () => (await engine.improveSettings())?.nightly ?? true,
       setImproveOvernight: async (on: boolean) => (await engine.improveSettings({ nightly: on }))?.nightly ?? on,
@@ -217,8 +227,12 @@ export function createLauncher() {
         await appRules('home').setEnabled(id, on);
         return automationItems();
       },
-      /** "Permissions": what the app may use (health, calendar, ...); untick to take back. Hatch's own screens only. */
-      permissions: (id: string) => HatchGrants.manage(id),
+      /** "Permissions": what the app may use (health, calendar, ...), and taking it back. Hatch's own screens only. */
+      permissions: async (id: string) => {
+        const app = (await HatchRuntime.listApps()).find((a) => a.id === id);
+        emit('place:open', { to: 'uses', appId: id, name: app?.manifest ? (JSON.parse(app.manifest).name ?? id) : id });
+        return true;
+      },
     },
     /** "Make: <text>": starts a new app from the home screen, shown in the home bar. */
     // Homes from before the Ask row call make() for questions too: route those like ask().
@@ -256,7 +270,7 @@ export function createLauncher() {
     },
     wallpaper: {
       colors: () => native().wallpaperColors(),
-      setOffsets: (x: number, xStep: number) => native().setWallpaperOffsets(x, xStep),
+      setOffsets: (x: number, xStep: number) => offset.move(x, xStep),
       openPicker: () => native().openWallpaperPicker(),
     },
     system: {

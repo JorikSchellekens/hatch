@@ -31,7 +31,9 @@
 //   self-test (`finish`), lands as one change with Go back. Conflicts get one
 //   bounded Claude turn that keeps the owner's intent, then the same checks.
 //   If that fails, every file goes back to the owner's version, the update
-//   waits (stamp `waiting`), and Changes offers to try again. The owner's
+//   waits (stamp `waiting`), and Changes offers to try again. When Claude's
+//   process was cut off under it, Hatch tries again by itself, CUT_TRIES in
+//   all (stamp `cut`). The owner's
 //   changes are never lost: an app they deleted stays deleted, a file they
 //   deleted stays deleted (in the base, not in the app), their own files stay.
 import crypto from 'node:crypto';
@@ -192,6 +194,50 @@ async function tracked(id) {
   return r.ok && r.stdout.trim().length > 0;
 }
 
+/** How often an update that was cut off is tried again by itself. After that it waits for "Try again". */
+const CUT_TRIES = 3;
+/**
+ * The try did not fail: Claude's process ended under it (`cut`: how often by now), so the person has nothing to
+ * decide. Stamps written before 2026-12-30 say it only in their reason.
+ */
+const triesAgain = (stamp) => (stamp.cut ?? (/^claude exited \((143|137|SIGTERM|SIGKILL)\)/.test(stamp.reason ?? '') ? 1 : CUT_TRIES)) < CUT_TRIES;
+
+/** The owner's files and bundle while a merge writes over them: hatchd itself can be stopped halfway. */
+const mergeKeep = (id) => path.join(config.apps, id, '.hatch', 'before-merge');
+function keepForMerge(id, files, dist) {
+  const dir = mergeKeep(id);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(`${dir}.new`, { recursive: true, force: true });
+  for (const [sub, all] of [['files', files], ['dist', dist]]) {
+    fs.mkdirSync(path.join(`${dir}.new`, sub), { recursive: true });
+    for (const [f, b] of all) writeAtomic(path.join(`${dir}.new`, sub, f), b);
+  }
+  fs.renameSync(`${dir}.new`, dir); // whole, or not there
+}
+/** A merge stopped halfway by a restart: the owner's version first, then the update is tried from there. */
+function putBack(id, log) {
+  const dir = mergeKeep(id);
+  if (!fs.existsSync(dir)) return;
+  const read = (sub) => new Map(allFiles(path.join(dir, sub)).map((f) => [f, fs.readFileSync(path.join(dir, sub, f))]));
+  restoreSnapshot(path.join(config.apps, id), read('files'));
+  restoreDist(path.join(config.apps, id, 'dist'), read('dist'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  log(id, 'an update was stopped halfway: your version is back');
+}
+/** Every file under a folder, whatever its name. */
+function allFiles(dir, rel = '') {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    return e.isDirectory() ? allFiles(dir, r) : [r];
+  });
+}
+/** The bundle the owner had, app.js last so a reload sees a whole bundle. */
+function restoreDist(distDir, before) {
+  for (const f of listFiles(distDir)) if (!before.has(f)) fs.rmSync(path.join(distDir, f), { force: true });
+  for (const [f, b] of [...before].sort(([a], [b2]) => (a === 'app.js') - (b2 === 'app.js'))) writeAtomic(path.join(distDir, f), b);
+}
+
 /**
  * Brings one built-in app up to the shipped version. Returns
  * {appId, result: 'current'|'updated'|'kept'|'skipped', commit?, changed?}.
@@ -200,6 +246,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   const appDir = path.join(config.apps, id);
   const shippedDir = path.join(shippedRoot(), id);
   if (!fs.existsSync(appDir)) return { appId: id, result: 'skipped', reason: 'not installed' };
+  putBack(id, log);
   const stamp = readStamp(id);
   if (stamp?.version === v.version) {
     await upstream.begin(id, { dir: shippedDir, v, current: true, log });
@@ -208,7 +255,7 @@ export async function updateOne(id, v, { log = () => {}, commit = true, finish =
   // This version could not be merged before: it waits for "Try again" in
   // Changes (retry) or the next APK. (An older stamp's `skipped` is not
   // honoured: those updates are merged now.)
-  if (stamp?.waiting === v.version && !retry) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
+  if (stamp?.waiting === v.version && !retry && !triesAgain(stamp)) return { appId: id, result: 'kept', waiting: true, changed: stamp.conflicts || [], ...(stamp.reason ? { reason: stamp.reason } : null) };
   // The staged copy must be whole (Kotlin writes versions.json last, but check).
   for (const [f, hash] of Object.entries(v.files || {})) {
     let got = null;
@@ -396,7 +443,8 @@ function mergeManifest3(baseText, oursText, theirsText) {
 /**
  * What a merge of one app would write. `base`: {path: hash} of the shipped version the
  * app last took (upstream.mjs). Reads files and git, writes nothing.
- * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], notes: [string]}.
+ * Returns {write: [{f, data}], remove: [f], merged: [f], conflicts: [f], gone: [f], notes: [string]}: `gone` are the conflicts
+ * that are a changed file the update no longer has.
  */
 export async function planMerge(appDir, shippedDir, v, base) {
   const known = v.known || {};
@@ -405,6 +453,7 @@ export async function planMerge(appDir, shippedDir, v, base) {
   const remove = [];
   const merged = [];
   const conflicts = [];
+  const gone = [];
   const notes = [];
   const tmp = path.join(appDir, '.hatch', 'merge');
   const all = new Set([...listFiles(appDir), ...Object.keys(files)]);
@@ -433,6 +482,11 @@ export async function planMerge(appDir, shippedDir, v, base) {
       continue;
     }
     // Changed by the owner, or their own file.
+    if (theirs === null && base[f] && CODE_RE.test(f)) {
+      // The update no longer has this file, and it holds something the owner asked for: that has to move, not vanish.
+      gone.push(f);
+      conflicts.push(f);
+    }
     if (theirs === null || oursHash === files[f] || KEEP_IF_CHANGED.has(f)) continue;
     if (base[f] === files[f]) continue; // Hatch did not change this file
     const was = base[f] ? await upstream.blob(base[f]) : null;
@@ -451,7 +505,7 @@ export async function planMerge(appDir, shippedDir, v, base) {
     merged.push(f);
     if (r.conflicts > 0) conflicts.push(f);
   }
-  return { write, remove, merged, conflicts, notes };
+  return { write, remove, merged, conflicts, gone, notes };
 }
 
 /** The app's own files (not dist/, .hatch/, node_modules/, layout.json), to put the owner's version back. */
@@ -517,33 +571,36 @@ async function mergeOne(id, v, { base, stamp, changed, log, commit, finish }) {
   const before = snapshot(appDir);
   const distDir = path.join(appDir, 'dist');
   const distBefore = new Map(listFiles(distDir).map((f) => [f, fs.readFileSync(path.join(distDir, f))]));
-  const keepWaiting = async (why) => {
+  const keepWaiting = async (why, cutOff = false) => {
     // Always a specific reason: it goes to the log, the stamp and Changes.
     const reason = failureLine(why, 400);
     restoreSnapshot(appDir, before);
-    // The bundle the owner had, app.js last so a reload sees a whole bundle.
-    for (const f of listFiles(distDir)) if (!distBefore.has(f)) fs.rmSync(path.join(distDir, f), { force: true });
-    for (const [f, b] of [...distBefore].sort(([a], [b2]) => (a === 'app.js') - (b2 === 'app.js'))) writeAtomic(path.join(distDir, f), b);
-    writeStamp(id, { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed, reason });
-    log(id, `update ${v.version.slice(0, 8)} waits: ${reason}; your version stays, Changes offers to try again`);
-    return { appId: id, result: 'kept', waiting: true, changed, conflicts: plan.conflicts, reason };
+    restoreDist(distDir, distBefore);
+    const now = { version: stamp?.version ?? null, waiting: v.version, conflicts: plan.conflicts, changed, reason, ...(cutOff ? { cut: (stamp?.waiting === v.version ? stamp.cut ?? 0 : 0) + 1 } : null) };
+    writeStamp(id, now);
+    fs.rmSync(mergeKeep(id), { recursive: true, force: true });
+    const again = cutOff && triesAgain(now);
+    log(id, `update ${v.version.slice(0, 8)} waits: ${reason}; your version stays, ${again ? 'Hatch tries again when it is at rest' : 'Changes offers to try again'}`);
+    return { appId: id, result: 'kept', waiting: true, changed, conflicts: plan.conflicts, reason, ...(again ? { again } : null) };
   };
+  keepForMerge(id, before, distBefore);
   for (const { f, data } of plan.write) writeAtomic(path.join(appDir, f), data);
   for (const f of plan.remove) fs.rmSync(path.join(appDir, f), { force: true });
   let done;
   try {
-    done = await finish({ appId: id, conflicts: plan.conflicts, merged: plan.merged, version: v.version });
+    done = await finish({ appId: id, conflicts: plan.conflicts, gone: plan.gone, merged: plan.merged, version: v.version });
   } catch (e) {
     done = { ok: false, reason: typeof e === 'string' ? e : e?.message || '' };
   }
   if (!done?.ok) {
     const why = String(done?.reason ?? '').trim();
-    return keepWaiting(!why ? 'the checks did not pass (no reason was given)' : /:$/.test(why) ? `${why} (no details were given)` : why);
+    return keepWaiting(!why ? 'the checks did not pass (no reason was given)' : /:$/.test(why) ? `${why} (no details were given)` : why, done?.cut);
   }
   const left = snapshot(appDir);
   const marked = [...left].filter(([f, b]) => (CODE_RE.test(f) || plan.conflicts.includes(f)) && MARKER_RE.test(String(b)) && !MARKER_RE.test(String(before.get(f) ?? ''))).map(([f]) => f);
   if (marked.length) return keepWaiting(`conflict markers left in ${marked.join(', ')}`);
   const paths = changedSince(appDir, before);
+  fs.rmSync(mergeKeep(id), { recursive: true, force: true }); // it is good: nothing puts the old files back from here
   let made = null;
   if (commit && paths.length) {
     const message = updateMessage(id, name);

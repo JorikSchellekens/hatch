@@ -218,6 +218,12 @@ function mergeTurn(text) {
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
     out({ type: 'result', is_error: false, result: said, session_id: sid });
   };
+  // .hatch/fake-cut: the process is ended under its turn, once, halfway through the file.
+  if (fs.existsSync('.hatch/fake-cut')) {
+    fs.rmSync('.hatch/fake-cut');
+    fs.writeFileSync('index.tsx', 'half');
+    return process.kill(process.pid, 'SIGTERM');
+  }
   if (/does not pass the checks/.test(text)) {
     const dup = /(\S+\.tsx?):(\d+):\d+: The symbol "(\w+)" has already been declared/.exec(text);
     if (!dup || fs.existsSync('.hatch/fake-unfixable')) return done('I could not find what breaks the build.');

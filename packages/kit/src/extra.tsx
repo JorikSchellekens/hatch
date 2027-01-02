@@ -474,7 +474,11 @@ function playExpo(spec: string) {
 }
 
 /** One haptic by meaning (DESIGN 5.7): the Android constant when this phone has it, else expo-haptics. */
+let vibrates = true;
+/** Host side: ui.json `vibration`. Android's own setting still counts too. */
+export const setVibration = (on: boolean) => void (vibrates = on);
 export function playHaptic(name: HapticName) {
+  if (!vibrates) return;
   const spec = HAPTICS[name];
   if (!spec) return;
   try {

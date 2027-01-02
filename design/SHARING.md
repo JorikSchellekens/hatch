@@ -59,7 +59,8 @@ A picture of it before trying is not built.
 see who invited them, and to change or remove them. Joining asks for a name; people without one, or with the same one, are told apart by when they joined.
 
 **Updates.** A change you make to an app reaches everyone who has it, the next time both phones are on; with a server (SPEC 6.10), when theirs is. Their phone says
-"Jorik changed Chores", with Undo. **Stop updates** is in the app's menu.
+"Jorik changed Chores", with Undo. **Stop updates** is in the app's menu. **Change it**, there or in the bar inside the app,
+asks "Make Chores yours to change it?": with a yes it is your own copy, with what is in it, and Jorik's changes stop.
 
 ## What cannot be undone
 

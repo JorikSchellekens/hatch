@@ -1,40 +1,52 @@
 // The one small card Hatch itself may show on home, just above the bar (SPEC 5):
 //   - what was asked for in the first run, while it waits for the engine or a sign-in
 //     (wishKeeper.ts sends it the moment Claude can take it);
+//   - an invitation that was put aside (sheet/invite), before anything else
 //   - or one of Hatch's own questions, when it matters, once (asks.ts), one a visit.
 // Compiled, in Hatch's fixed look, drawn by HomeHost in a touch-through overlay of its own,
 // never in home's layout: whatever home looks like, it keeps all of its room.
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
-import { Button, Text, ThemeProvider, tokens, useTheme } from '@hatch/kit';
+import { ThemeProvider } from '@hatch/kit';
 import HatchLauncher from '../../../modules/hatch-launcher';
 import HatchUpdate from '../../../modules/hatch-engine/update';
+import { HatchShare, type Invite } from '../../../modules/hatch-runtime/sharing';
 import * as engine from '../engine/client';
 import { useEngine } from '../engine/useEngine';
 import { nextAsk, type AskFacts, type AskId } from './asks';
 import { hatchEngine, useSteadyStatus } from './engineStatus';
 import { retriesItself, type Goal } from './flow';
+import HomeCard from './HomeCard';
 import { ask, isOn } from './permissions';
 import { readyLine } from './readyLine';
 import { answerAsk, asked, goal, rereadGoal, setGoal, setMade } from './store';
+import { S } from '../strings';
+import { useInvitation } from '../sheet/invite/useInvitation';
+import { phaseOf, wordsFor } from '../sheet/invite/words';
 import { O } from './strings';
 import { WishKeeper } from './wishKeeper';
 
-const M = tokens.motion;
 const rules = requireOptionalNativeModule<{ list(app: string, all: boolean): Promise<string> }>('HatchRules');
 
 export default function HomeCards() {
   const { waiting, forget } = useWish();
   const { due, close } = useQuestion();
-  if (!waiting && !due) return null;
+  const { aside, reopen } = useInvitation();
+  if (!aside && !waiting && !due) return null;
+  const card = aside ? <AsideCard i={aside} onOpen={reopen} /> : waiting ? <WaitingCard text={waiting} onForget={forget} /> : <Question key={due} id={due!} onDone={close} />;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <ThemeProvider fixed>{waiting ? <WaitingCard text={waiting} onForget={forget} /> : <Question key={due} id={due!} onDone={close} />}</ThemeProvider>
+      <ThemeProvider fixed>{card}</ThemeProvider>
     </View>
   );
+}
+
+// ---- An invitation put aside ---------------------------------------------------------
+
+function AsideCard({ i, onOpen }: { i: Invite; onOpen(): void }) {
+  const { title, claim, body } = wordsFor(i);
+  return <HomeCard title={title} body={claim ?? body} no={{ title: phaseOf(i) === 'ask' ? S.linkNo : S.joinLater, onPress: () => void HatchShare.inviteLater() }} yes={{ title: S.linkOpen, onPress: onOpen }} />;
 }
 
 // ---- What was asked for in the first run --------------------------------------------
@@ -73,9 +85,9 @@ function WaitingCard({ text, onForget }: { text: string; onForget(): void }) {
   const status = useSteadyStatus();
   const { connected, loggedIn } = useEngine();
   const forget = { title: O.waitingForget, onPress: onForget };
-  if (connected && loggedIn === false) return <Card title={text} body={O.waitingSignIn} no={forget} />;
+  if (connected && loggedIn === false) return <HomeCard title={text} body={O.waitingSignIn} no={forget} />;
   const failed = status.phase === 'failed' && !connected;
-  return <Card title={text} body={readyLine(status) ?? O.ready} no={forget} yes={failed && !retriesItself(status) ? { title: O.retry, onPress: () => void hatchEngine.retry() } : undefined} />;
+  return <HomeCard title={text} body={readyLine(status) ?? O.ready} no={forget} yes={failed && !retriesItself(status) ? { title: O.retry, onPress: () => void hatchEngine.retry() } : undefined} />;
 }
 
 // ---- Hatch's own questions ------------------------------------------------------------
@@ -168,42 +180,5 @@ function Question({ id, onDone }: { id: AskId; onDone(): void }) {
     answerAsk(id);
     onDone();
   };
-  return <Card title={words.title} body={hint ?? words.body} no={{ title: O.notNow, onPress: no }} yes={hint ? undefined : { title: words.yes, onPress: () => void yes() }} />;
+  return <HomeCard title={words.title} body={hint ?? words.body} no={{ title: O.notNow, onPress: no }} yes={hint ? undefined : { title: words.yes, onPress: () => void yes() }} />;
 }
-
-// ---- The card -------------------------------------------------------------------------
-
-type Tap = { title: string; onPress(): void };
-
-function Card({ title, body, yes, no }: { title: string; body: string; yes?: Tap; no: Tap }) {
-  const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
-  const p = useSharedValue(reduced ? 1 : 0);
-  React.useEffect(() => {
-    p.value = withSpring(1, M.spring.spatial);
-  }, [p]);
-  const comes = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ translateY: 24 * (1 - p.value) }] }));
-  return (
-    <Animated.View collapsable={false} pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + tokens.bar.reserve + t.space.sm, left: t.space.md, right: t.space.md }, comes]}>
-      <View style={[styles.card, { backgroundColor: t.colors.surfaceContainerHigh, borderRadius: t.radius.lg, padding: t.space.lg, gap: t.space.xs }]}>
-        <Text variant="title" numberOfLines={2} accessibilityRole="header">
-          {title}
-        </Text>
-        <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">
-          {body}
-        </Text>
-        <View style={[styles.taps, { gap: t.space.sm, paddingTop: t.space.xs }]}>
-          <Button title={no.title} variant="text" onPress={no.onPress} />
-          {yes ? <Button title={yes.title} onPress={yes.onPress} /> : null}
-        </View>
-      </View>
-    </Animated.View>
-  );
-}
-
-const styles = StyleSheet.create({
-  wrap: { position: 'absolute', zIndex: 10 },
-  card: { elevation: tokens.elevation[3].androidElevation },
-  taps: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' },
-});

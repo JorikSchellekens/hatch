@@ -93,6 +93,14 @@ export function Reaching() {
   return <><AppBar title="Home settings" /><Screen scroll><ConnectionSection /></Screen></>;
 }
 /** A page with a field in its footer, as Shopping List and Chores have. */
+/** An app as anybody makes one: a list, and its own button at the foot. */
+export function TripSplit() {
+  return (
+    <><AppBar title="Trip Split" /><Screen footer={<Button title="Add expense" onPress={nop} />}>
+      <List>{['Dinner', 'Taxi', 'Groceries', 'Museum'].map((i) => <ListItem key={i} title={i} />)}</List>
+    </Screen></>
+  );
+}
 export function FieldAtBottom() {
   const { toast = null } = (globalThis as any).__SCENE;
   return (

@@ -182,18 +182,18 @@ This module gives the home screen everything it needs, as JS APIs and native vie
 - `system.isDefaultHome()` and `system.openHomePicker()`.
 
 **Gestures**
-- A HOME intent while already on the home screen emits `home:pressed` (go to the first page, or close the drawer).
+- A HOME intent while already on the home screen emits `home:pressed` (go to the first page; the sheet goes down first).
 - Swipe down to open the notification shade, via `StatusBarManager` expansion where available.
 
 ### 3.2 Default `home` mini-app
 
-- **What's on it:** a grid of Android apps and mini-apps (mini-apps get a subtle badge), a dock, folders, pages, notification dots and widgets. Swiping up on empty space opens an alphabetical app drawer, searchable through the Hatch bar.
+- **What's on it:** a grid of Android apps and mini-apps (mini-apps get a subtle badge), a dock, folders, pages, notification dots and widgets. Swiping up anywhere brings up every app, on Hatch's sheet (§3.5).
 - **Long-press menus:**
   - normal app: Shortcuts, App info, Uninstall, Hide;
   - mini-app: **Change it** (opens the Hatch bar for that app), **Share** (a link, §6.5), **Share as file**, **History**, Delete.
 - **Layout:** stored in `home/layout.json`, written by the home app. Rearranging by hand and changing by asking both edit the same file, so they don't conflict.
-- **Search:** the Hatch bar sits at the bottom and doubles as search. Typed or spoken text that matches app names launches them; otherwise, the first suggestion is "Make: <what you said>".
-- **Performance:** under 400 ms from the home button to a drawn home screen when warm. Never tear down the home instance while Hatch is the default home app. Use FlashList (or similar) for the drawer, and cache icon images.
+- **Search:** the sheet's field (§3.5).
+- **Performance:** under 400 ms from the home button to a drawn home screen when warm. Never tear down the home instance while Hatch is the default home app. The list of apps is mounted while home is quiet, never while something moves; icon images are cached.
 
 ### 3.3 Safe mode (essential: a broken launcher makes the whole phone feel broken)
 
@@ -226,10 +226,64 @@ The bar, the conversation sheet, Changes, and the permissions and settings sheet
 - **Routing:** "make the bar smaller", "put the bar on the left", "show the Changes cards as a grid", said anywhere, go to the `home` session (hatchd, rules only), not to the open app.
 - **Defaults:** the shipped ui.json writes out every knob with its default value, so Claude sees what exists. The host merges a missing or unknown-version file with the same defaults, so a new APK's new knobs work with an old ui.json.
 - **Validation in the host:** every value is checked and clamped (`app/src/ui/hatchUi.ts`); a broken file keeps the last good look. The bar can be moved, resized and re-labelled but never hidden or shrunk below a usable touch target.
-- **Icons** (2026-12-06): `icons.style` (`tile`: the house tile, a gradient of the app colour with a light glyph and soft depth; `flat`: the earlier one-tone look), `icons.gradient` and `icons.depth` (0 to 1), `icons.glyphs` (use the glyph each app drew). Read natively by AppIcon.kt (Recents, the home grid, permission dialogs) and by hatchd for the icon preview; the grid reloads an icon when its `iconStamp` changes.
-- **First slice of knobs:** `bar.align` (center, left, right), `bar.size` (0.7 to 1.3, idle pill), `bar.idleLabel` (home's idle words, empty hides them), `bar.idleOpacity` (0.15 to 1), `bar.restScrim` (0 to 1, the fade behind the resting line in apps); `changes.layout` (list, grid), `changes.pictures` (show the before/after pictures); `sheet.radius` (corner size, from the theme's radii). More knobs (motion speed, more copy) are added the same way: a default in ui.json, a check in hatchUi.ts, a line in miniapp-CLAUDE.md.
+- **Icons** (2026-12-06): `icons.style` (`lens`, the default: a piece of glass in the app's colour; `tile`: the house tile, a gradient of the app colour with a light glyph and soft depth; `flat`: the earlier one-tone look), `icons.gradient` and `icons.depth` (0 to 1), `icons.glyphs` (use the glyph each app drew). Read natively by AppIcon.kt (Recents, the home grid, permission dialogs) and by hatchd for the icon preview; the grid reloads an icon when its `iconStamp` changes.
+- **First slice of knobs:** `bar.align` (center, left, right), `bar.size` (0.7 to 1.3, idle pill), `bar.idleLabel` (home's idle words, empty hides them), `bar.idleOpacity` (0.15 to 1), `bar.frosting` (0 to 1, how much less clear the glass is), `bar.material` (`frost`, the default, or `solid`: what home's sheet is made of; solid wherever glass cannot be drawn); `changes.layout` (list, grid), `changes.pictures` (show the before/after pictures); `sheet.radius` (corner size, from the theme's radii). More knobs (motion speed, more copy) are added the same way: a default in ui.json, a check in hatchUi.ts, a line in miniapp-CLAUDE.md.
 - **Fixed (needs a reason tied to permissions, security or data safety):** the grant and permission dialogs and their words (the owner must always read the same plain question); Go back, Undo and Remove on Changes cards and the bar's Undo (they are how a bad change is taken back); the 3 s hold for safe mode; sign-in, engine and usage-limit states. These stay in the APK and are not in ui.json.
 - **Code, not just knobs, later:** the bar's rendering itself stays in the APK for now: a bar that a bad edit could break would also break the only way to ask for a fix. Moving more of it into editable code needs a safe fallback bar first (like safe mode for home).
+
+### 3.5 Home's sheet: one glass, three heights, one field (2026-12-30)
+
+The bar on home and the list of every app are one surface. At rest it is the field at the foot of the screen; at half it stands on the keyboard with the answers; at full it holds every app. Look and numbers: `design/next/glass/hatch` (NOTES.md there).
+
+**Who owns what.** Hatch owns the sheet, home owns what is on it.
+
+| Hatch (host, `app/src/sheet`, `app/src/glass`) | Home (editable, `apps-default/home`) |
+|---|---|
+| The surface: glass or solid, light or dark, and the change to solid when glass cannot be shown | Which apps, in what order (`appList.tsx`) |
+| The three heights, the finger, the springs, Back and Home | How many in a row, icon size, names (`layout.json` `grid`) |
+| The field, the keyboard, talking, everything Hatch says while it works | What an icon looks like (`renderItem`), what counts as "Yours" |
+| Finding, the one rule for Enter, the letters at the edge | What touching, holding and dragging an app does, what a swipe down does |
+| TalkBack, large text, reduced motion | Which apps stand ready before the phone knows, and wishes home itself understands (`wish`) |
+
+- Why this way: the way to every app and the way to ask for a fix must not break by an edit, and a movement that begins under the finger on home and ends on Hatch's field has to be one gesture on the UI thread. What people ask for ("five in a row", "most used first", "no names", "bigger icons") is all on home's side.
+- How: home renders the kit's `<AppSheet items columns iconSize renderItem handlers .../>`. It draws nothing itself; the host draws it. An icon that home's code cannot draw is drawn plainly by Hatch.
+- **A home with a list of its own** (changed before this, or on purpose) does not render `AppSheet`. Then the bar is a bar: swipes on home, `on('query')`, `search.onSubmit`, `useSwipeArea` and `useHatchBarAside` work as they did. An update that drops a file such a home had changed is merged by a turn that moves the change to its new place; if that fails their home stays exactly as it was and Changes offers to try again.
+- **Contents.** The sheet does not know about apps: height, movement and surface are `sheet/state.ts`, `sheet/motion.ts` and `glass/`; `HomeSheet` puts every app on it, or a page.
+- **Pages.** Anything longer than an answer (a thing's place, settings, a talk, an invitation) is a page on the same sheet, over the same field (`sheet/page.ts`). It opens as high as its first part needs, a pull shows the rest, then it scrolls. It goes one level deeper, never two. Back goes up a level, then puts the sheet away. The field finds and makes as always unless the page takes the words ("What should change?"); its button then says what happens. A home with its own list has pages too.
+
+- **A thing's place** (`sheet/place`): one page for a thing whatever is going on with it. Its icon and name, one line of what it is doing and one button for that (Open, Stop, Try again, Try now, Sign in, or the question and its answers); its past as pictures; then what was said, people, what it can use, its automations, sending it, and Remove, which the bar can undo. The field changes it. A new thing has its place from the first moment, by its turn, before it has an id. The steps shown are hatchd's own; there is no time and no percentage. `miniApps.showHistory` and `miniApps.permissions` open it.
+- **An old icon** with colours of its own stands as a lens on this phone only; its place offers "Use my old icon", and back.
+
+**Rules**
+- The sheet follows the finger from the first dp, up from anywhere on home, down from the top of the list; it can be stopped, turned and thrown at any moment. Reanimated only: JS hears once where it is going. Nothing mounts and nothing is laid out during a movement; the icons are put in place while home is quiet.
+- The keyboard comes only for a tap on the field, and goes when the sheet is pulled up or down.
+- **Enter does what the button says.** An app that matches: Open (the exact name, then names that begin so, then any word of a name, then first letters; the most used first among equals). Words home has a meaning for: its verb (Change). A question: Ask. Anything else: Make. The first answer is lit, and its name is finished in the field.
+- **People and things inside apps** (a chat with Ana, a playlist) stand among the answers, at most two, by what those apps offer the home screen themselves (Android's shortcuts). It needs no permission; contacts are not read for it. When no app has the name, the first of them is what Enter opens.
+- Finding and opening apps never needs Claude: it works signed out, offline and while the engine gets ready. Signed out, the button says "Sign in" for a wish; the words stay in the field and go by themselves afterwards.
+- Solid is the same sheet: same shape, movement and contents. It is used for a live wallpaper, a wallpaper Hatch may not read, high contrast text, `bar.material: solid` ("less transparent"), little memory, and by itself when a phone was late too often while the sheet moved.
+- Light or dark glass follows the picture (light above a mean of 0.42) unless theme.json sets a mode; ink on the sheet follows the glass.
+- At text 1.6 and larger the lists have one app a row, name beside the icon.
+
+**Where each state of the bar stands on home**
+
+| State | In the sheet |
+|---|---|
+| Idle | the field, with "Find or make anything" |
+| Typing, draft | the field at half; a wish that was not sent stays in the field when the sheet goes down |
+| Talking into the field | the microphone in the field, words as they come |
+| Hold to talk, review before sending | the field grows and takes its own colour, as in apps |
+| Working | the field's place, with Stop; light walks along its lower edge. The sheet still opens and finds |
+| Done, with Undo | the same place: the line, then the field with Undo for 10 s |
+| A rule needs something allowed | the line with Allow |
+| Hatch asks which | the question with its answers, over the field |
+| Error, Try again; usage limit; engine down after a wish | the field in its own colour, solid: it has to stand out |
+| Signed out | nothing at rest; "Sign in" on the button when there is a wish |
+| An app is ready, needs you, is worked on elsewhere | the line in the field, then the dot |
+| What was asked before | the wave mark in the open sheet, the Working line, or the "What you asked Hatch" action |
+
+Pictures cannot be attached to a request today, in apps or on home.
+
+**Trying a state without an account.** A build of a branch reads the debug property `debug.hatch.state` (`app/src/engine/testState.ts` lists the names). The code is not in builds of `main`.
 
 ## 4. Building and changing apps
 
@@ -238,26 +292,33 @@ The bar, the conversation sheet, Changes, and the permissions and settings sheet
 There is exactly **one** AI control in the whole product: the Hatch bar. It's the same component, in the same place, with the same behaviour, on the home screen and inside every mini-app. Learn it once and it works everywhere. Changing an app never means leaving it.
 
 **Placement**
-- A pill docked at the bottom centre, just above the system gesture area. It respects the system gesture and navigation bar insets, and never steals the swipe-home gesture.
+- One field at the foot, above the system gesture area. On home it is the lower edge of the sheet (§3.5). Inside an app it is a small solid mark (56 x 36 dp) in the middle that opens into the same field (52 dp high plus large text) when touched or when it has something to say, and becomes the mark again after 3 s (6 s after a message). It never steals the swipe-home gesture, and it is out of the way while the app's own text field has the keyboard.
 - It's part of the **host runtime**, rendered by the host on top of the mini-app's root, outside the mini-app's component tree. A mini-app can't restyle, hide or break it.
 - Mini-apps get the bar's height through the kit's `<Screen>` (bottom inset) and the `useHatchBarInset()` hook, so their content is never covered. The kit keeps the bottom clear by itself (build 227: a Budget FAB covered its empty state and a hand-placed button sat under the bar): a `FAB` anywhere inside a `Screen` is floated by the Screen above the bar, never left in the scrolling content, and the content ends above it; `Screen`'s `footer` pins buttons above the bar with the content scrolling above them (`packages/kit/src/barInset.ts` `screenBottom`).
 
-**States** (all at 60 fps; the wave is drawn in Skia as layered sine waves, with eased amplitude and Material You accent colours)
+**States** (`app/src/bar/say.ts`: one sentence and at most one button, in the field's own place and look)
 
-| State | Look | Motion |
+| State | Says | Button |
 |---|---|---|
-| Idle | slim pill, 40 % opacity; on home it reads "Ask Hatch" | still; fades to 20 % after 3 s untouched in a mini-app |
-| Listening | expands to full width, mic glyph | waveform driven by live mic level |
-| Typing | expands into a text field, keyboard up | none |
-| Working | full-width pill with a one-line live status ("Making the buttons bigger…") | slow wave flowing left to right, quickening briefly on each step Claude takes |
-| Done | the wave resolves into one bright pulse | collapses to idle; shows an **Undo** chip for 10 s |
-| Needs you | amber tint, short text ("Sign in to Claude", "Usage limit, back at 18:00") | one soft pulse |
-| Error | red tint for 2 s, then "Fixing…" if auto-fix runs | none |
+| Quiet, in an app | nothing: the small mark; a light runs in it while Hatch works, a dot says there is news | |
+| Working | the app's name and the step ("**Trip Split** changing the buttons"), a light along the edge | Stop |
+| Done | "**Trip Split** is changed" for 6 s or as long as it takes to read | Undo |
+| Something waits for an answer | the question; its page opens by itself if nothing else is in front (`sheet/talk/Question.tsx`) | Answer |
+| Usage limit | "Claude needs a break. Back at 18:00."; a touch says why (`sheet/talk/Limit.tsx`). The request does not go on by itself; its words come back in the field | Tell me (a reminder) |
+| Not signed in, not set up | one sentence | Sign in, Set up |
+| Did not work | one sentence; a touch puts the words back | Try again |
+| Another app is ready or needs you | its name and what | Open |
+| You talk | your words large over the field, the light moves with your voice (`sheet/talk/Hear.tsx`) | Send, once you stopped |
+
+**What stands over the field** (`app/src/sheet/talk/`): pages on home's glass sheet; in an app the same pages on a solid panel of the same shape (`Panel.tsx`).
+- **An answer** opens a talk; what you type next goes on in it. In an app the talk has its name on top, with Conversations, History and New conversation.
+- **What you asked** on home: the last talks of all apps, older ones behind a button, and what was made lately.
+- **A picture** can go with a request (`bar/picture.tsx`): the person picks it each time in Android's own picker, it is made smaller on the phone and kept in the app's `.hatch/pictures`. Claude looks at it; it cannot put it into the app.
 
 **Gestures** (identical everywhere)
-- **Tap:** opens the text field.
+- **Tap:** opens the text field. On home that is the sheet at half height.
 - **Press and hold:** talk; release to send. Speech-to-text uses Android's built-in `SpeechRecognizer`, on-device on the S23 (`EXTRA_PREFER_OFFLINE`), so it's free and fast; partial words show live in the bar. Claude only ever receives text. If it keeps mangling technical words, add whisper.cpp (a small on-device model) later as an option. Optional spoken replies use Android's built-in text-to-speech, also free.
-- **Swipe up on the bar:** opens this app's conversation sheet (§4.2). On home, it shows recent builds.
+- **Swipe up on the bar, or a tap on the mark in the open field:** what you asked (§4.2): in an app its talk. On home a swipe brings up the sheet with every app (§3.5), and the mark opens What you asked.
 - **Long-press, then drag onto the screen:** point-at mode. The finger becomes a crosshair. Release on an element to select it (it gets outlined), then speak or type ("make *this* green"). The prompt carries the component's name, key props and source location. The bundler adds `__source` data, and the kit tags its components with a `hatchId`.
 - **Two-finger long-press anywhere in a mini-app:** same as tap. This is the backup if the bar is hidden.
 - **Long-press for 3 s on home:** opens the rescue (§3.3).
@@ -268,11 +329,11 @@ There is exactly **one** AI control in the whole product: the Hatch bar. It's th
   - On home, everything said goes to **the Hatch agent**: one turn in the `home` app's session (a fresh session per request typed in the bar; a reply in the conversation continues it), told it is Hatch and may do any of these itself, in that one turn: answer or talk ("whats happening tomorrow": it says what it can see, that only an app on the phone reads the calendar, and offers to make one), make a new app (a new folder `../<id>/` with `app.json`, `icon.svg`, `index.tsx`, `NOTES.md`), change the home screen or Hatch's bar and sheets (`home/ui.json`), change another app, change how every app looks (`theme.json`), set up a rule (the owning app's `rules.json`, §6.9), remove an app (`REMOVE APP:`), or open one of the owner's apps (`OPEN APP: <id>`: `done.openApp`, and the window that asked opens it instead of the conversation sheet). It may read each app's `.hatch/usage.json` day totals (sessions `s`, time `ms`) to answer how much they use their apps, never the raw events.
   - Nothing guesses before the agent: no classification call, no keyword rules, no "which did you mean" choice. Two shortcuts, both exact: words matching an app's own declared action phrase run that action (§6.8), and **open an app** (owner 2026-12-08, "open gym" took an 18 s turn that said "tap the Gym icon"):
     - The bar (home and in every app, typed or spoken) opens an app at once, with no Claude turn, when the words are `open|launch|start|go to|show me` + optional `the`/`my` + a name + optional `app`, and the name confidently names one app: one exact name (or Hatch app id), case ignored (a Hatch app wins a tie with an Android app); else one app whose name starts with it; else one whose name contains it (3 letters or more for both). A name starting with `a`, `an` or `some` ("start a pomodoro") asks for something, so it is never an open. Anything else goes to the agent unchanged. Hatch apps open like a new app does (from the pill on home); Android apps through the launcher. Code: `app/src/runtime/openIntent.ts` (tested), `HatchBar.tsx` `openNamed`.
-  - **Chat or dispatch, by what the agent does.** A turn starts neutral ("Thinking…"). Its first file write makes it a dispatch (`{type:"style", style:"dispatch"}`: Working line, Done, Undo, a new app's birth). A turn that ends with only an answer and no change is a chat (`done.style: "chat"`): the conversation sheet opens with the answer. A turn commits an app's folder only when it changed that app, and never home's `layout.json` (saved as the owner drags) unless it changed it, so an answer-only turn has no commit and no Undo. A reply typed in the sheet stays a chat while it runs.
+  - **Chat or dispatch, by what the agent does.** A turn starts neutral ("Thinking…"). Its first file write makes it a dispatch (`{type:"style", style:"dispatch"}`: Working line, Done, Undo, a new app's birth). A turn that ends with only an answer and no change is a chat (`done.style: "chat"`): the talk opens with the answer. A turn commits an app's folder only when it changed that app, and never home's `layout.json` (saved as the owner drags) unless it changed it, so an answer-only turn has no commit and no Undo. A reply typed in the sheet stays a chat while it runs.
   - **After the turn,** every app it touched or created goes through the usual pipeline (§4.2): bundle, checks, self-test, fix rounds, one commit (`Hatch-Apps`), Done, Undo. A new app it made is announced at once (`appCreated`: the icon and the birth), opens on its first bundle, gets the look-over like any new app, and is removed again if the turn is stopped or its checks never pass. A change to `theme.json` is validated by hatchd and kept in the theme's own history (Undo; when the look was all that changed, the Done is the theme's).
 - **Changing how everything looks** ("rounder", "denser", a different font, more colourful) changes **`/sdcard/Hatch/theme.json`** through the `set_look` tool (no turn writes the file), the shared token overrides read by `@hatch/kit`. Every app restyles at once.
 - **Haptics:** a light tick on expand, a double tick on Done.
-- **Per-app setting:** in `app.json`, `"bar": "auto" | "hidden"`. On `auto` (the default), the bar fades to a thin line after 3 s and comes back on any touch near it.
+- **Per-app setting:** in `app.json`, `"bar": "auto" | "hidden"`. On `auto` (the default) the field becomes the small mark after 3 s.
 
 ### 4.1 Using the owner's Claude subscription
 - hatchd only ever runs the official `claude` CLI. It does **not** use the Anthropic API, the Agent SDK with an API key, or any other provider.
@@ -474,7 +535,7 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
   a self-test.
 - It leaves the phone only as a **digest of a few hundred tokens inside that app's own improve
   prompt to Claude**. The per-app setting says so.
-- The History sheet shows "What Hatch learns from this app": the digest, a Clear button and the
+- "What it can use" in the app's place shows "What Hatch learns from this app": the digest, a Clear button and the
   per-app switch.
 - Where: the recorder is `app/src/runtime/usageCore.ts` (pure, unit-tested) and `usage.ts` (host
   glue; flushes every 30 s and at session end, merging into the file so a Clear elsewhere holds).
@@ -499,28 +560,24 @@ Any failure goes back to the **same Claude session** as "The checks failed: … 
   `Hatch-Auto: overnight`). Claude's last line, `SUMMARY: <what>: <why from usage>`, becomes the
   history message and the card line, e.g. "Bigger add button: you tap it 40 times a week".
 - Morning: one quiet notification ("Better this morning", one line per app). Tapping it opens
-  Hatch on that app's **visual history**, scrolled to last night's changes. Keeping the change
+  Hatch on that app's place, at last night's change. Keeping the change
   needs no action.
 
-**Visual history** (the History sheet; the same history for the owner's requests and overnight
-changes, built on the A5 timeline pictures)
-- Each change is a card: a picture **zoomed to the part that changed**, a Before picture next to
-  it when there is an earlier one, and one short line. Overnight cards carry a small "Overnight"
-  label and the reason: "Bigger add button: you tap it 41 times a week".
-- The zoom: the picture after a change comes with every element's rectangle and source location
-  (`<commit>.json` next to `<commit>.jpg` in `.hatch/snaps/`; the host writes it after Done, the
-  overnight pass from its test run). hatchd's history gives the lines each change touched
-  (`git log -p -U0`). The elements written on changed lines, padded, at least 45 % of the width,
-  are the changed part (`app/src/bar/historyFocus.ts`). No match: the whole screen, small.
-- Before: an overnight change keeps the test run's picture from before it
-  (`<commit>.before.jpg`); otherwise the picture after the previous change.
-- Pictures are half size (they were a quarter in A5; zooming needs more pixels). Bytes per
-  picture go to the app log; storage per change needs measuring on the S23.
-- **Remove** on a card is not a revert: it runs a normal turn, "Remove this feature: <line>,
+**A thing's past** (its place on the sheet, `app/src/sheet/place`, see 3.5; the same past for the owner's requests
+and overnight changes)
+- Every version is a picture of the whole app, side by side, the newest in the middle. Under it: one line of what
+  changed, when, and what was asked for word for word, or why Hatch did it. The newest has Undo, an older one
+  **Go back to here**; both are ordinary changes that can be undone themselves.
+- "What you said" is the same past as words, from first to last. What was undone stays there, marked.
+- What was said comes from hatchd's history (git), so a conversation that was forgotten or is older than the
+  history has no line. What Hatch understood of a wish is not shown: hatchd does not say it.
+- Pictures are half size, `.hatch/snaps/<commit>.jpg`. A version without one shows its icon. Bytes per picture go to
+  the app log; storage per change needs measuring on the S23.
+- **Take this out** (under one of the things said, while it is still in there) is not a revert: it runs a normal turn, "Remove this feature: <line>,
   introduced in <commit>. Keep everything else as it is.", with Undo like any change. Go back to
   here stays as it was.
 - Settings: "Improve my apps overnight" (Home settings, launcher API
-  `miniApps.improveOvernight`) and "Let Hatch improve this app" (the app's History sheet), both on
+  `miniApps.improveOvernight`) and "Let Hatch improve this app" (in the app's place), both on
   by default. Off for an app also stops recording its usage.
 - Claude reports its usage limit: stop for the night.
 - `autoApply` (in `/sdcard/Hatch/improve.json`, default true) decides whether a change lands at
@@ -557,13 +614,19 @@ only what stands between them and that comes first (`app/src/onboarding/`, `flow
 
 **Before the first result, in this order:**
 
-1. **What do you want on your phone?** Hold the bar and say it, type it, or tap one of three ideas. The
-   microphone is asked for on the first hold. First, because it costs nothing and everything after it
+1. **What do you want on your phone?** Type it, say it (the microphone), or tap one of three ideas. The
+   microphone is asked for on its first press. First, because it costs nothing and everything after it
    has a reason. The download of Claude's tools starts at the same moment.
 2. **Keep it on this phone.** The folder (all files access). Needed: apps, their data and Changes live
    in `/sdcard/Hatch`. Hatch comes back by itself when the switch goes on.
 3. **Sign in with Claude.** Needed: Claude makes it. Tapped before the engine is ready, the sign-in
-   opens as soon as it is. "No Claude plan?" says plainly what works without one.
+   opens as soon as it is. "No Claude plan? Look around first." says what works without one and leads on.
+
+It is one sheet over the phone's own wallpaper (`StartSheet.tsx`): the steps change on it, and what was asked for
+stays in sight with Change. The field at its foot always takes words. Android draws the wallpaper behind the
+window without a permission; glass needs to read it, which comes with the folder. So the sheet is solid first, in
+the tone the glass will have, and clears to glass once the folder is allowed. Words typed and not said yet are
+kept too (`hatch.draft.v1`).
 
 Then home, with the wish being made in the bar. What is already done is not shown. The words are kept
 from the moment they are said and sent once, under an id of their own (`wishKeeper.ts`): killed, offline
@@ -574,7 +637,7 @@ or restarted, nothing is said twice and nothing is made twice.
 - **A link from a friend** tapped before Hatch is set up needs only the folder, then opens.
 - **Waiting shows real numbers** ("48 of 142 MB") or no number. Offline and a broken download go on by
   themselves; too little space says how much is needed and opens Android's storage page.
-- **Restore** (a backup) has the corner at the top right of the first screen.
+- **Restore** (a backup) stands beside Look around first.
 - **Home never waits for the engine.** Home and the built-in apps are in the APK ready built;
   `DefaultApps.install` puts them in place, one window at a time, and finishes a copy that was cut
   short (`app/src/home/firstBundle.ts`).
@@ -621,7 +684,7 @@ dist/app.js     built bundle (git-ignored)
 .hatch/         session id, chat log, grants, glyph.json + icon.png (checked glyph, preview) (git-ignored)
 ```
 
-Hatch generates the icon (DESIGN 8): the house tile in `color`, with the app's own glyph from `icon.svg` once hatchd has checked it at icon size, else the Material Symbol named by `icon`, else the first letter. All-files access (`MANAGE_EXTERNAL_STORAGE`) lets Hatch read the folder directly.
+Hatch generates the icon (DESIGN 8): a round lens in `color`, with the app's own glyph from `icon.svg` once hatchd has checked it at icon size, else the Material Symbol named by `icon`, else the first letter. All-files access (`MANAGE_EXTERNAL_STORAGE`) lets Hatch read the folder directly.
 
 ### 6.2 Bundling (in hatchd)
 
@@ -712,7 +775,7 @@ groups process) and `SharedApps.kt` (native).
      fragment, never sent to the website. A group invite (6.10) is the same kind of link.
   2. The Android share sheet opens with plain text: "Jorik shared Tip Splitter with you: <link>",
      so it works in WhatsApp, Signal, SMS, anything.
-  3. On a phone with Hatch the link is an App Link and opens ShareLinkActivity: "Jorik shared Tip
+  3. On a phone with Hatch the link is an App Link; ShareLinkActivity reads it and home asks (`Invites.kt`, `sheet/invite`): "Jorik shared Tip
      Splitter", Try it / Not now. The sender is named only when the device that signed the link is
      in a group on this phone, with the name it has there. Otherwise: "Someone shared Tip
      Splitter" with "The link says it's from Jorik. Hatch can't check that.", and the app has no
@@ -729,7 +792,8 @@ groups process) and `SharedApps.kt` (native).
   4. **Updates follow the link.** The receiver follows the share while its engine runs. After
      each change on the sender's phone the same link serves the new version, and the receiver's
      copy is replaced: "Jorik changed Tip Splitter" with Undo (keeps the old code, skips that
-     version). A receiver who changes their copy has a fork and stops following; so does one who
+     version). A receiver who asks to change it ("Change it" in its menu, or the bar inside it) is
+     asked first: with their yes it is their own copy, unlocked (§13), and stops following. So does one who
      picks **Stop updates** in the app's menu. app.json keeps
      `"share": {id, version, code, skip, forked, stopped}`.
   5. **Lifetime: until Stop sharing** (owner 2026-12-08: "something smart and reasonable"). A
@@ -838,7 +902,7 @@ everything, including devices and share links. Native (`HatchBareModule.engineCa
 
 **Intents: Hatch opens an app for something.** app.json `"handles"`:
 `{"invite": true, "open": ["messages"], "share": ["text/plain", "image/*"]}`.
-- `invite`: ShareLinkActivity opens the app on the group it joined.
+- `invite`: Invites.kt opens the app on the group it joined.
 - `open`: a tap on the app's notification (`hatch.device.notify({..., open: {group?, collection,
   id}})`) opens it on that record (home's instance listens for taps).
 - `share`: Android "share to" (ShareToActivity) lists the apps that take the type; files are
@@ -1223,7 +1287,7 @@ blind-pairing) on **Bare** (`packages/bare`). Bun cannot run it (measured: resea
   only in the fragment (never sent to the website). Blind pairing: anyone who can use it and is
   online can admit (the invite is a record in the group, with the role it gives). The joining
   phone signs its writer with its device key. Valid 7 days (30 at most); its maker or the
-  group's can stop it. ShareLinkActivity: "Jorik invited you to Trip to Lisbon", what they can
+  group's can stop it. Home asks (`Invites.kt`, `sheet/invite`): "Jorik invited you to Trip to Lisbon", what they can
   do there, Join / Not now, asks the person's name once. Nobody online: the question is
   kept (`joins.json`, 30 days), asked again every ten seconds while Hatch is open and in every background job, and left at the server when there is one; Hatch installs the app and
   notifies when a member's phone let them in. Groups from a backup ask the same way (§13). A web version is not built (owner: friends must have Hatch; do not design
@@ -1522,7 +1586,7 @@ The owner wants to see things working quickly and iterate step by step. Every st
 - **Asking:** on first use, Hatch shows a plain prompt: "Tip Splitter wants to use Bluetooth. Allow?", with Allow once / Always / No. Grants are stored in `.hatch/grants.json`.
 - **Never the shell:** `hatch.shell` can't be granted to received apps at all.
 - **Phone data, every app:** health (one grant per kind: steps, sleep, heart rate, workouts), calendar (read, and add as its own grant), contacts, photos and notifications from another app (one grant per source app) are asked for once per app, for the owner's own apps as well as received ones, natively in `modules/hatch-personal`. The ask shows the app's icon, the title and the permission as a row like the onboarding list. An app's long-press menu has **Permissions**, which lists what it may use; untick to take it back. For a received app the app id comes from its instance; local apps share one instance, so their app id comes from their facade (consent per app, not isolation: SPEC 1).
-- **Remixing:** a remixed received app stays locked until the owner explicitly unlocks it. Its long-press menu shows "From Sam".
+- **Changing it makes it yours:** a received app stays locked until its owner asks to change it and says yes to "Make Chores yours to change it?". The question is Android's own dialog (Unlock.kt), reached from **Change it** in the app's menu and from the bar inside the app. That bar is Android's too, drawn over the app in the room every app leaves for the bar: the app's own instance has no bar, no engine and no way to ask or answer. The sender's name and the app's are cut to one short line in the question, and its yes works only once it has been in front, uncovered, for a moment. With a yes the app keeps its data, starts again as an own app with its bar open, and takes no more code from its maker. Its long-press menu shows "From Sam".
 
 ### Backup and restore
 

@@ -369,7 +369,8 @@ export class ClaudeProcess {
     this.proc.stdin.on('error', () => {});
     this.proc.on('error', (e) => this.#fail(e));
     this.proc.on('exit', (code, signal) => {
-      this.#fail(new Error(`claude exited (${signal || code})${this.stderr ? ': ' + this.stderr.trim().slice(-300) : ''}`));
+      // cut: something ended the process under its turn (143 and 137: ended by a signal); nothing was wrong with what was asked.
+      this.#fail(Object.assign(new Error(`claude exited (${signal || code})${this.stderr ? ': ' + this.stderr.trim().slice(-300) : ''}`), { cut: !!signal || code === 143 || code === 137 }));
     });
   }
 
@@ -443,6 +444,8 @@ export class WarmPool {
   /** `walls`: turnPolicy's. The CLI's rules are fixed when it starts, so other walls are another process. */
   get(appId, dir, session, walls = {}) {
     let p = this.procs.get(appId);
+    // A turn runs on it: never stopped for another session or other walls. Who needs those waits for the app's queue.
+    if (p?.turn && p.alive) return p;
     const next = new ClaudeProcess({ appId, dir, sessionId: session.sessionId, resume: session.started, ...walls });
     if (p && (p.sessionId !== session.sessionId || !p.alive || JSON.stringify(p.policy) !== JSON.stringify(next.policy))) {
       // The CLI wrote this session: the next process carries it on.
@@ -498,6 +501,7 @@ export class WarmPool {
 
   /** Starts the process for a request that is likely to come. It costs nothing at Claude until the first message. */
   warm(appId, dir, session, walls) {
+    if (this.procs.get(appId)?.turn) return;
     const p = this.get(appId, dir, session, walls);
     p.lastUsed = Date.now();
     if (!p.alive) p.start();
