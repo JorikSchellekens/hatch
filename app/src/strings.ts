@@ -14,7 +14,6 @@ export const S = {
 
   // Conversation sheet and History (COPY.md section 3)
   sheetNewConversation: 'New conversation', // sheet.newConversation
-  sheetNewDone: 'New conversation. The last one is in Conversations.', // sheet.newConversation.done
   sheetEarlier: 'Conversations', // sheet.earlier (a11y label: this app's conversations)
   sheetNoConversations: 'No conversations yet.', // sheet.earlier.empty
   sheetForgetRow: (name: string) => `Forget everything about ${name}`, // sheet.forget.row (last in an app's Conversations)
@@ -37,8 +36,6 @@ export const S = {
   sheetOlder: 'Older conversations', // sheet.home.older (home's list: every conversation the phone keeps)
   sheetHomeTitle: 'Hatch', // PLACEHOLDER (title of a home conversation)
   sheetConversationsBack: 'All conversations', // PLACEHOLDER (a11y label of the back arrow to the list)
-  sheetReply: 'Reply', // PLACEHOLDER sheet.reply.placeholder
-  sheetReplySend: 'Send reply', // PLACEHOLDER (a11y)
   sheetRunning: 'Working on it', // PLACEHOLDER (a11y label of a conversation's live mark)
   // A turn that did not finish, in the sheet (COPY.md section 3)
   sheetFailedChecks: "That change didn't work, so it was put back. Try saying it another way.", // sheet.failed.checks
@@ -54,19 +51,107 @@ export const S = {
   agoYesterday: 'yesterday', // PLACEHOLDER time.ago.yesterday
   agoDays: (n: number) => `${n} days ago`, // PLACEHOLDER time.ago.days
   historyTitle: 'Changes', // history.title
-  historyEmpty: 'No changes yet. Every change shows up here, and you can go back to any of it.', // history.empty
   historyOvernight: 'Hatch made this overnight', // history.overnight
   historyAsked: (request: string) => `You asked: ${request}`, // history.asked
-  historyBefore: 'Before', // history.before
-  historyAfter: 'After', // history.after
-  historyLastNight: 'Last night', // history.lastNight
-  historyRemove: 'Remove', // history.remove
-  historyRemoveAsk: (what: string, commit: string) => `Remove this feature: ${what}, introduced in ${commit}. Keep everything else as it is.`, // history.remove.ask
-  historyLineOvernight: (what: string, why: string) => `${what}: ${why}`, // history.line.overnight
+  historyRemoveAsk: (what: string) => `Take out: ${what}`, // history.remove.ask
   historyUpdateWaiting: 'A Hatch update is waiting. It touches parts you changed, so your version stays as it is for now.', // history.update.waiting
   historyUpdateWhy: (reason: string) => `Last try: ${reason}`, // history.update.why
   historyUpdateTry: 'Try again', // history.update.try
   historyUpdateTrying: 'Trying…', // history.update.trying
+
+  // A thing's place (COPY.md "A thing's place"); app/src/sheet/place
+  placeAsk: 'What should change?', // place.ask
+  placeNew: 'Something new', // place.new (its name is not known yet)
+  placeMade: (when: string) => `Made ${when}`, // place.made
+  placeChanged: (when: string) => `Changed ${when}`, // place.changed
+  placeWentBack: (when: string) => `Went back ${when}`, // place.wentBack
+  placeFrom: (who: string) => `From ${who}`, // place.from
+  placeStarting: 'Getting started', // place.starting
+  placeChanging: 'Making your change', // place.changing
+  placeAsks: 'It has a question for you', // place.asks
+  placeNotYet: 'Not made yet', // place.notYet
+  placeSnag: 'Hit a snag. Nothing is lost.', // place.snag
+  placeTryNow: 'Try now', // place.tryNow
+  placeSignIn: 'Sign in to go on', // place.signIn
+  placeBackTo: (when: string) => `Back to how it was ${when}`, // place.backTo
+  placeBackOlder: 'Back to an older version', // place.backOlder
+  placeFirst: 'How it came', // place.first
+  placeVersion: (n: number, of: number, what: string) => `Version ${n} of ${of}. ${what}`, // place.version.a11y
+  placeSaid: 'What you said', // place.said
+  placeSaidNone: 'Nothing yet. Say what should change.', // place.said.none
+  placeTakeOut: 'Take this out', // place.said.takeOut
+  placeNotIn: 'Not in it any more', // place.said.notIn
+  placeForgot: (name: string) => `Claude forgot what it learned in ${name}`, // sheet.forget.done
+  placeForgetHow: 'The app and what you saved in it stay.', // place.forget.how
+  placePeople: 'People', // place.people
+  placeOnlyYou: 'Only you', // place.people.none
+  placeUses: 'What it can use', // place.uses
+  placeUsesOf: (name: string) => `What ${name} can use`, // grants.title
+  placeUsesNone: 'Nothing yet', // place.uses.none
+  placeUsesEmpty: (name: string) => `${name} hasn't asked for anything yet.`, // grants.empty
+  placeAutos: 'Automations', // place.automations
+  placeAutosNone: 'None yet', // place.automations.none
+  placeAutosEmpty: 'Say when something should happen, and it shows up here.', // place.automations.empty
+  placeSend: 'Send to a friend', // place.send
+  placeSendTitle: (name: string) => `Send ${name}`, // place.send.title
+  placeSendCopy: 'A copy of their own', // place.send.copy
+  placeSendCopyHow: 'Nothing of yours is in it. When you change the app, theirs changes too.', // place.send.copy.how
+  placeSendMine: 'Add someone to mine', // share.group
+  placeSendMineHow: 'You see and change what is in it together.', // place.send.mine.how
+  placeSendStop: 'Stop sharing', // place.send.stop
+  placeSendStopHow: 'The link stops working. Copies people have stay as they are.', // place.send.stop.how
+  placeSendFile: 'As a file', // place.send.file
+  placeSendFileHow: 'A copy that stays as it is.', // place.send.file.how
+  placeFailed: "That didn't work. Nothing changed. Try again in a moment.", // place.failed
+  placeStopUpdates: 'Stop updates', // home.menu.stopUpdates
+  placeStopUpdatesHow: 'It stays as it is now.', // place.stopUpdates.how
+  placeAdd: 'Add to home', // place.add
+  placeOldIcon: 'Use my old icon', // place.icon.old
+  placeOldIconHow: 'It is still here, just as it was.', // place.icon.old.how
+  placeRoundIcon: 'Use the round icon', // place.icon.round
+  placeRoundIconHow: 'Your old icon stays, and you can switch back.', // place.icon.round.how
+  placeRemove: 'Remove', // place.remove
+  placeRemoveHow: 'You can bring it back.', // place.remove.how
+  placeRemoveNot: "That didn't work, so nothing was removed. Try again in a moment.", // place.remove.failed
+  placeRemoved: (name: string) => `${name} removed`, // place.removed
+
+  // People in a thing's place (COPY.md "Groups"); app/src/sheet/place/People.tsx
+  peopleNone: 'Only you have it. Where an app can be used together, you start that in the app itself, and everyone in it is here.', // place.people.how
+  peopleYou: 'You', // group.people.you
+  peopleSomeone: 'Someone', // group.people.someone
+  peopleHere: 'here now', // group.people.here
+  peopleJoined: (when: string) => `joined ${when}`, // group.people.joined
+  peopleUse: 'can use it', // group.role.use
+  peopleLook: 'can only look', // group.role.look
+  peopleCanUse: 'Can use it', // group.role.use
+  peopleCanLook: 'Can only look', // group.role.look
+  peopleMaker: 'started this', // group.role.maker
+  peopleTheMaker: 'started this, makes the app', // group.role.theMaker
+  peopleUses: 'They can see and change what is in it, and add people.', // group.role.use.body
+  peopleLooks: 'They can see what is in it, and change nothing.', // group.role.look.body
+  peopleNowLooks: 'They can see what is in it, and change nothing. What they added stays.', // group.role.nowLook
+  peopleApp: (who: string) => `Only ${who} can change the app itself for everyone.`, // group.role.app
+  peopleBossYou: 'you', // group.role.app
+  peopleBossSomeone: 'the person who made it', // group.role.app
+  peopleAdd: 'Add someone', // group.invite.button
+  peopleSend: 'Send a link', // group.invite.share
+  peopleCode: 'Show the code', // group.invite.code
+  peopleMessage: (group: string, link: string) => `Join ${group} on Hatch: ${link}`, // group.invite.message
+  peopleLinks: 'Links that still work', // group.links
+  peopleUntil: (date: string) => `For anyone who has it, until ${date}`, // group.links.until
+  peopleStop: 'Stop', // group.links.stop
+  peopleRemoveTitle: (name: string) => `Remove ${name}?`, // group.remove.title
+  peopleRemoveBody: 'Nothing new reaches them, and links to this group stop working. What they already have stays on their phone.', // group.remove.body
+  peopleInvitedBy: (name: string | null) => (name ? `Invited by ${name}.` : 'Invited by you.'), // group.invitedBy, group.invitedBy.you
+  peopleLeave: 'Leave', // group.leave
+  peopleLeaveTitle: (group: string) => `Leave ${group}?`, // group.leave.title
+  peopleLeaveBody: 'What is in it goes from this phone. The others keep it.', // group.leave.body
+  peopleLeaveAlone: 'You are the only one here, so what is in it is gone for good.', // group.leave.alone
+  peopleEnded: "You're no longer in this group. What you had stays on this phone.", // group.ended
+  peopleForget: 'Remove from this phone', // group.ended.remove
+  peopleForgetTitle: (group: string) => `Remove ${group} from this phone?`, // group.ended.title
+  peopleForgetBody: 'Everything you had from this group goes from this phone.', // group.ended.body
+  peopleKeep: 'Keep it', // group.ended.keep
 
   // What Hatch learns (COPY.md "What Hatch learns (in an app's History)")
   learnsImprove: 'Let Hatch improve this app', // learns.improve
@@ -78,7 +163,6 @@ export const S = {
   learnsClear: 'Clear', // learns.clear
   learnsCleared: 'Cleared.', // learns.cleared
   stopped: 'Stopped.', // bar.stopped
-  errorFixing: 'Fixing it…', // bar.error.fixing
   undone: (name: string) => `Undone. ${name} is back how it was.`, // bar.undone
   actionUndone: 'Undone', // bar.action.undone
   back: 'Back', // PLACEHOLDER (a11y label of the sheet's back arrow)
@@ -92,13 +176,39 @@ export const S = {
 
   // The Hatch bar (COPY.md section 2)
   barIdleHome: 'Ask Hatch', // bar.idle.home
-  barPlaceholderHome: 'Make an app, or find one', // bar.placeholder.home
+  barPlaceholderHome: 'Find or make anything', // bar.placeholder.home
   barPlaceholderApp: 'What should change?', // bar.placeholder.app
   barA11ySend: 'Send', // bar.a11y.send
+  verbOpen: 'Open', // field.open
+  verbSignIn: 'Sign in', // field.signin
+  verbSigningIn: 'Opening…', // field.signin.opening
+  verbMake: 'Make', // field.make
+  verbAsk: 'Ask', // field.ask
+  verbChange: 'Change', // field.change
+  insideOf: (app: string) => `In ${app}`, // field.inside
+  wishMake: 'Make this app', // field.make.title
+  wishMakeDetail: 'It gets a place on your home screen', // field.make.detail
+  wishAsk: 'Ask Hatch', // field.ask.title
+  wishAskDetail: 'You get an answer, not an app', // field.ask.detail
+  sheetYours: 'Yours', // apps.yours
+  sheetYoursA11y: 'Only apps you made', // apps.yours.a11y
+  plainInfo: 'App info', // home.menu.appInfo
+  plainUninstall: 'Uninstall', // home.menu.uninstall
+  sheetApps: 'All apps', // apps.a11y
+  sheetCloseApps: 'Close apps', // apps.close.a11y
+  sheetTalk: 'What you asked Hatch', // field.talk.a11y
+  talksTitle: 'What you asked', // talk.list.title
+  talkMore: 'Ask something else', // talk.more
+  talkLooking: 'Looking', // talk.looking
+  talkChanged: 'Changed', // talk.changed (a change's line; a tap shows its steps, Go back to here and See this change)
+  talkPicture: 'The picture you sent', // talk.picture.a11y
+  fieldPicture: 'Add a picture', // field.picture.a11y
+  fieldPictureOff: 'Take the picture away', // field.picture.remove.a11y
+  pictureFailed: "Couldn't read that picture.", // field.picture.failed
   barA11y: 'Hatch bar. Tap to type, hold to talk.', // bar.a11y.bar
   statusStart: 'Getting started…', // bar.status.start
+  barGettingReady: 'Getting Hatch ready…', // start.ready
   // Builder interaction (COPY.md "Builder interaction", A5)
-  listening: 'Listening…', // bar.listening
   didntCatch: "Didn't catch that. Try again?", // bar.didntCatch
   cancelHint: 'Let go to cancel', // bar.cancel
   micNeeded: 'Hatch needs the microphone to hear you. Tap to allow.', // bar.micNeeded
@@ -127,12 +237,9 @@ export const S = {
   placeholderPointAt: 'What should change here?', // bar.placeholder.pointAt
   safeHint: 'Keep holding for home options', // bar.safe.hint
   stoppedKept: 'Stopped. Your app is as it was.', // bar.stopped.kept
-  doneFixed: 'Fixed', // bar.done.fixed
-  undoA11y: (n: number) => `Undo. ${n} seconds left.`, // bar.a11y.undo
   limitTitle: 'Claude needs a break', // bar.needs.limit.title
   limitDetail: (time: string) => `You've used your Claude allowance for now. It refills at ${time}. All your apps still work.`, // bar.needs.limit.detail
   limitRemind: "Tell me when it's back", // bar.needs.limit.remind
-  limitOk: 'OK', // bar.needs.limit.ok
   signingIn: 'Opening Claude sign-in…', // bar.status.signingIn
   pointThis: {
     button: 'this button',
@@ -148,12 +255,13 @@ export const S = {
     icon: 'this icon',
     part: 'this part',
   } as Record<string, string>, // point.this.*
-  sheetNow: 'Now', // sheet.now
-  sheetUndid: (q: string) => `Undid "${q}".`, // sheet.undid
-  statusWaking: 'Waking Hatch up…', // bar.status.waking
   done: 'Done', // bar.done
+  doneChanged: (name: string) => `${name} is changed`, // bar.done.changed
   doneNewApp: (name: string) => `${name} is ready`, // bar.done.newApp
   undo: 'Undo', // bar.undo
+  folderRename: (name: string) => `${name}, change the name`, // home.folder.rename.a11y
+  namePlaceholder: 'A new name', // home.name.placeholder
+  nameDo: 'Save', // home.name.do
   stop: 'Stop', // sheet.stop
   stopChange: 'Stop the change', // bar.choosing.stop: ends all of it, where No only leaves out the extra part
   needsSignIn: 'Sign in to Claude', // bar.needs.signin
@@ -162,9 +270,11 @@ export const S = {
   needsNoEngine: 'Finish setting up to make changes', // bar.needs.noEngine
   needsEngineDown: "Can't make changes now. Tap to fix it.", // bar.needs.engineDown
   errorShort: "That didn't work.", // bar.error.short
-  errorCouldntReach: "Couldn't reach Claude. Try again in a moment.", // bar.error.couldntHear
   barTryAgain: 'Try again', // bar.error.tryAgain
-  barErrorEditA11y: 'Puts your words back to change them', // bar.error.a11yEdit
+  barSetUp: 'Set up', // bar.needs.setUp
+  barRemind: 'Tell me', // bar.needs.limit.tellMe
+  barAnswer: 'Answer', // bar.choosing.answer
+  barType: 'Type', // bar.voice.type
 
   // Working away: an app being changed, ready, or needing you, shown above the pill (COPY.md "Working away")
   awayMaking: (name: string) => `Making ${name}…`, // bar.status.newApp
@@ -303,7 +413,7 @@ export const S = {
   bubbleNeedsEngine: "Hatch can't change Android apps on this phone.", // bubble.needsEngine
   bubbleHideHere: (name: string) => `Hide the bubble on ${name}`, // bubble.menu.hideHere
   bubbleTurnOff: 'Turn the bubble off', // bubble.menu.off
-  bubbleTurnOffNote: 'You can turn it on again in Home settings.', // bubble.menu.offNote
+  bubbleTurnOffNote: "You can turn it on again in Hatch's settings.", // bubble.menu.offNote
   bubbleCancel: 'Cancel', // common.cancel
   bubbleNotNow: 'Not now', // common.notNow
   bubbleOk: 'OK', // common.ok
@@ -312,4 +422,41 @@ export const S = {
     `Hatch makes your own version of ${name} on this phone. It starts fresh, so you'll sign in again. Android asks once to install it. The original stays, and you can go back to it any time.`, // copy.first.body
   copyFirstOk: 'Change it', // copy.first.ok
   copyRefusedTitle: (name: string) => `Hatch can't change ${name}`, // copy.refused.title
+
+  // Invitations and links (COPY.md "Links" and "Groups"; sheet/invite)
+  joinTitle: (sender: string | null, group: string | null) => (sender ? `${sender} invited you to ${group ?? 'a group'}` : `You're invited to ${group ?? 'a group'}`), // group.join.title, group.join.title.noSender
+  joinBody: (app: string | null, look: boolean) => `${look ? "You can look at what's in it, not change it." : "You can see and change what's in it, together."} You get ${app ?? 'the app'} with it, which asks before it uses anything on your phone.`, // group.join.body, group.join.body.look
+  joinName: 'What should your friends see? Type your name below.', // group.join.nameAsk
+  joinNameOr: 'What should your friends see? Type another name below if you like.', // group.join.nameAsk.or
+  joinNameHint: 'Your name', // group.join.nameHint
+  joinYes: 'Join', // group.join.yes
+  joinAs: (name: string) => `Join as ${name}`, // group.join.as
+  joining: (group: string | null) => `Joining ${group ?? 'the group'}…`, // group.join.joining
+  joinConnecting: 'Finding the group…', // group.join.connecting
+  joinWaiting: 'Waiting for a phone from the group to answer…', // group.join.waiting
+  joinGettingApp: 'Getting the app from the group…', // group.join.gettingApp
+  joined: (group: string | null) => `You're in ${group ?? 'the group'}`, // group.join.joined
+  joinedOpen: (app: string | null) => `${app ?? 'The app'} is on your home screen.`, // receive.added
+  joinNobody: 'Nobody from the group answered yet', // group.join.nobody.title
+  joinNobodyBody: "Hatch keeps asking. It works as soon as someone in the group has Hatch open.", // group.join.nobody.body
+  joinFailed: "That didn't work", // group.join.failed.title
+  joinFailedBody: 'Nothing changed on your phone. Try again in a moment.', // group.join.failed.body
+  joinRetry: 'Try again', // group.join.retry
+  joinLater: 'Later', // group.join.later
+  joinTellIn: "Tell you when you're in?", // group.join.tell.title
+  joinTellInBody: "Hatch keeps asking the group. It can send a notification the moment you're in.", // group.join.tell.body
+  joinTellChanges: 'Tell you when friends change it?', // group.join.tellChanges.title
+  joinTellChangesBody: (app: string | null) => `Hatch can send a notification when someone changes how ${app ?? 'the app'} works.`, // group.join.tellChanges.body
+  joinTellYes: 'Tell me', // group.join.tell.yes
+  linkTitle: (sender: string | null, name: string | null) => `${sender ?? 'Someone'} shared ${name ?? 'an app'}`, // link.title, link.title.unknown
+  linkBody: "Try it first, then keep it if you like it. It's your own copy: nothing of theirs is in it, and it asks before it uses anything on your phone.", // link.body
+  linkSays: (sender: string) => `The link says it's from ${sender}. Hatch can't check that.`, // link.says
+  linkTry: 'Try it', // link.try
+  linkNo: 'Not now', // link.no
+  linkGetting: (name: string | null) => `Getting ${name ?? 'the app'}…`, // link.getting
+  linkConnecting: (sender: string | null) => (sender ? `Reaching ${sender}'s phone…` : 'Reaching their phone…'), // link.connecting
+  linkProgress: (percent: number, size: string) => `${percent}% of ${size}`, // link.progress
+  linkAway: (sender: string | null) => (sender ? `${sender}'s phone isn't reachable right now` : "Their phone isn't reachable right now"), // link.away.title
+  linkAwayBody: 'Ask them to open Hatch, or to send the app as a file.', // link.away.body
+  linkOpen: 'Open', // link.open
 };

@@ -218,6 +218,23 @@ function mergeTurn(text) {
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });
     out({ type: 'result', is_error: false, result: said, session_id: sid });
   };
+  // .hatch/fake-cut: the process is ended under its turn, once, halfway through the file.
+  if (fs.existsSync('.hatch/fake-cut')) {
+    fs.rmSync('.hatch/fake-cut');
+    fs.writeFileSync('index.tsx', 'half');
+    return process.kill(process.pid, 'SIGTERM');
+  }
+  const list = 'CARRIED OVER: Your own title, at the top\n**CARRIED OVER:** The greeting you made\nNOT CARRIED OVER: The wider rows, because the list is drawn by Hatch now';
+  // The person's own diff, to do again in the update's file. .hatch/fake-redo says how it goes: '' well, 'broken' it
+  // does not build, 'silent' no list at first, 'mute' never a list. It also tidies away a file that is not its to delete.
+  if (/^You did not end with the list/.test(text)) return done(fs.readFileSync('.hatch/fake-redo', 'utf8') === 'mute' ? 'All done.' : list);
+  if (/do it again in the new code/.test(text)) {
+    const how = fs.readFileSync('.hatch/fake-redo', 'utf8');
+    const src = fs.readFileSync('index.tsx', 'utf8').replace("'All apps'", "'My apps'").replace('<Text>{title}</Text>', '<Text>{title}</Text><Greeting />');
+    fs.rmSync('spare.ts');
+    write('index.tsx', `import { Greeting } from './mine';\n${src}${how === 'broken' ? '\nconst = ;\n' : ''}`);
+    return done(how === 'silent' || how === 'mute' ? 'All done.' : `I did it again.\n\n${list}`);
+  }
   if (/does not pass the checks/.test(text)) {
     const dup = /(\S+\.tsx?):(\d+):\d+: The symbol "(\w+)" has already been declared/.exec(text);
     if (!dup || fs.existsSync('.hatch/fake-unfixable')) return done('I could not find what breaks the build.');
@@ -277,7 +294,7 @@ rl.on('line', async (line) => {
   if (isFix) fixPrompts.push(text);
   fs.writeFileSync('.hatch/last-turn-prompt.txt', text);
   // A Hatch update merged into a built-in app the owner changed (engine.mjs resolveUpdate).
-  if (/^Hatch has a new version of this built-in app/.test(text)) return mergeTurn(text);
+  if (/^Hatch has a new version of this built-in app|^You did not end with the list/.test(text)) return mergeTurn(text);
   const overnight = /overnight improvement pass|background task from the automation/.test(text);
   const finish = (said) => {
     out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] } });

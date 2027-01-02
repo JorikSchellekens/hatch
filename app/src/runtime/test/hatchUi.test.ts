@@ -31,10 +31,9 @@ test('the bar cannot be hidden or made untouchable', () => {
   expect(validUi({ bar: { size: 99 } }).bar.size).toBe(1.3);
 });
 
-test('"no fade behind the line" and the backdrop strength is clamped', () => {
-  expect(validUi({ bar: { restScrim: 0 } }).bar.restScrim).toBe(0);
-  expect(validUi({ bar: { restScrim: 3 } }).bar.restScrim).toBe(1);
-  expect(validUi({ bar: { restScrim: 'lots' } }).bar.restScrim).toBe(UI_DEFAULTS.bar.restScrim);
+test('a file from before the glass stays good: what it chose counts, what is gone is passed over', () => {
+  const ui = validUi({ bar: { align: 'center', size: 1, idleLabel: 'Hello', idleOpacity: 0.3, restScrim: 0.92 } });
+  expect(ui.bar).toEqual({ ...UI_DEFAULTS.bar, idleLabel: 'Hello', idleOpacity: 0.3 });
 });
 
 test('unknown keys and wrong types fall back to defaults', () => {
@@ -67,8 +66,8 @@ test('the idle pill centre follows the alignment', () => {
   expect(idleCenterX('right', 400, 168, 16)).toBe(300);
 });
 
-test('icons: the house tile by default, values clamped, flat on request', () => {
-  expect(validUi({}).icons).toEqual({ style: 'tile', gradient: 0.6, depth: 0.5, glyphs: true });
+test('icons: a lens by default, values clamped, flat on request', () => {
+  expect(validUi({}).icons).toEqual({ style: 'lens', gradient: 0.6, depth: 0.5, glyphs: true });
   expect(validUi({ icons: { style: 'flat', gradient: 3, depth: -1, glyphs: false } }).icons).toEqual({ style: 'flat', gradient: 1, depth: 0, glyphs: false });
-  expect(validUi({ icons: { style: 'neon' } }).icons.style).toBe('tile');
+  expect(validUi({ icons: { style: 'neon' } }).icons.style).toBe('lens');
 });

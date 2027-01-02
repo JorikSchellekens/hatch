@@ -305,6 +305,37 @@ object Grants {
       .show()
   }
 
+  /**
+   * What this app was allowed ("Always"), and what it was refused in this run: for "What it can use"
+   * in its place. {capability, name, about, on}.
+   */
+  fun uses(context: Context, appId: String): List<Map<String, Any?>> {
+    val json = saved(context, appId)
+    val allowed = json.keys().asSequence().filter { json.optBoolean(it, false) }.sorted().toList()
+    val key = sessionKey(context, appId)
+    val refused = synchronized(this) {
+      session[key].orEmpty().filter { (cap, yes) -> !yes && !savedHas(json, cap) }.keys.sorted()
+    }
+    return (allowed.map { it to true } + refused.map { it to false }).map { (cap, on) ->
+      mapOf("capability" to cap, "name" to Copy.grantLabel(context, cap), "about" to Copy.row(context, cap)?.second, "on" to on)
+    }
+  }
+
+  /** Asks for something it was refused, or that was taken back, now. True when it may. */
+  suspend fun askAgain(context: Context, appId: String, capability: String): Boolean {
+    val key = sessionKey(context, appId)
+    if (capability in NEVER && key.startsWith(Instances.RECEIVED_PREFIX)) return false
+    val answer = CompletableDeferred<Boolean>()
+    main.post { ask(context, key, appId, listOf(capability), answer) }
+    val yes = answer.await()
+    // An open app from someone else gets the library too (see checkFor).
+    if (yes) Instances.allowChanged(appId, capability, true)
+    return yes
+  }
+
+  private fun sessionKey(context: Context, appId: String) =
+    (if (ReceivedApps.isReceived(context, appId)) Instances.RECEIVED_PREFIX else LOCAL_SESSION) + appId
+
   private fun file(context: Context, appId: String) =
     File(context.filesDir, "hatch/grants/$appId.json").apply { parentFile?.mkdirs() }
 
@@ -357,16 +388,10 @@ object Grants {
       result.complete(allowed)
     }
     try {
-      val builder = Dialogs.builder(activity)
-      // DESIGN 6 "Ask dialogs": the app's icon at the top, the title, then the
-      // permission as a row like the onboarding list (glyph, name, reason).
-      builder.setView(AskView.build(builder.context, appId, appName(context, appId), askLabel(capabilities)))
-      val dialog = builder
-        .setPositiveButton(Copy.ASK_ALWAYS) { _, _ -> answer(true, true) }
-        .setNeutralButton(Copy.ASK_ONCE) { _, _ -> answer(true, false) }
-        .setNegativeButton(Copy.ASK_NO) { _, _ -> answer(false, false) }
-        .setOnCancelListener { answer(false, false) }
-        .create()
+      val name = appName(context, appId)
+      val label = askLabel(capabilities)
+      val dialog = AskView.dialog(activity, appId, name, Copy.askTitleFor(activity, name, label), Copy.row(activity, label), ::answer)
+      dialog.setOnCancelListener { answer(false, false) }
       dialog.setOnDismissListener { if (!result.isCompleted) answer(false, false) }
       dialog.show()
     } catch (e: Exception) {

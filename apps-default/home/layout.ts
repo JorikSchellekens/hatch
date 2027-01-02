@@ -35,6 +35,8 @@ export type Layout = {
   pages: { items: PageItem[] }[];
   /** At a Glance: the date and the next alarm, at the top of every page. */
   glance: boolean;
+  /** The next thing in the calendar may be the line under the date. Only the person turns this on, in settings. */
+  nextEvent?: boolean;
   /** New installs get an icon on the home screen (like Pixel). */
   addNewApps: boolean;
   /** App keys left out of the drawer and search. */
@@ -51,7 +53,7 @@ export type Layout = {
 export const DEFAULT_GRID: Layout['grid'] = {
   columns: 4,
   rows: 5,
-  iconSize: 56,
+  iconSize: 60,
   labels: true,
   shape: 'system',
   themedIcons: false,
@@ -162,6 +164,7 @@ export function sanitize(raw: unknown): Layout | null {
     dock,
     pages: pages.length ? pages : [{ items: [] }],
     glance: r.glance !== false,
+    ...(r.nextEvent === true ? { nextEvent: true } : {}),
     addNewApps: r.addNewApps !== false,
     hidden: Array.isArray(r.hidden) ? r.hidden.filter((h) => typeof h === 'string') : [],
     known: Array.isArray(r.known) ? r.known.filter((h) => typeof h === 'string') : [],

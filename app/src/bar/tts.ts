@@ -33,7 +33,3 @@ export function speakReply(text: string) {
     .catch(() => {})
     .then(() => Speech.speak(t));
 }
-
-export function stopSpeaking() {
-  Speech.stop().catch(() => {});
-}

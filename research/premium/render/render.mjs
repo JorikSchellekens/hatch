@@ -157,7 +157,7 @@ export function serve(outDir) {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     let f = u.startsWith('/vi/') ? path.join(vi, u.slice(4)) : u.startsWith('/fonts/') ? path.join(here, 'fonts', u.slice(7)) : path.join(outDir, u === '/' ? 'index.html' : u);
     if (!fs.existsSync(f)) return res.writeHead(404).end();
-    const type = f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('.ttf') ? 'font/ttf' : 'application/octet-stream';
+    const type = f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('.ttf') ? 'font/ttf' : f.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
     res.writeHead(200, { 'content-type': type }).end(fs.readFileSync(f));
   });
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server)));

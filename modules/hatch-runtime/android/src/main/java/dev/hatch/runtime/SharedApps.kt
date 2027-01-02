@@ -31,7 +31,7 @@ import java.security.MessageDigest
  *
  * Receiver: [installFromLink] fetches over P2P, runs the .hatch checks and installs
  * locked (SPEC 13): to try, until [keep], which follows the link. Group members get
- * the link from the group's "app" record (ShareLinkActivity) and keep it at once. When the sender serves a
+ * the link from the group's "app" record (Invites.kt) and keep it at once. When the sender serves a
  * new version, [applyUpdate] swaps the code in with Undo; a person who changed
  * their copy has a fork and stops following (open decision, PROGRESS.md "who
  * can change a shared app"). app.json keeps "share": {id, version, code, skip,
@@ -302,6 +302,17 @@ object SharedApps {
     Share.emitAppsChanged(appId)
   }
 
+  /** The app is the person's own from here (Unlock): nothing of its maker's comes in any more, and no old version of theirs goes back over it. */
+  fun leaveMaker(context: Context, appId: String) {
+    val following = follows(appId)
+    if (manifest(appId)?.optJSONObject("share") != null) patchShare(appId) { it.put("forked", true) }
+    prevDir(context, appId).deleteRecursively()
+    if (following) scope.launch { runCatching { GroupsEngine.call(context, "shareUnfollow", JSONArray().put(appId), null) } }
+  }
+
+  /** The person's own app takes no code from anyone, whatever its app.json says. */
+  private fun isOwn(context: Context, appId: String) = appId != "home" && !ReceivedApps.isReceived(context, appId)
+
   /** How long to look for the sender's phone before saying it isn't reachable. Needs measuring on phones. */
   const val REACH_MS = 45_000
 
@@ -332,7 +343,7 @@ object SharedApps {
 
   // ---- joining a group ----
 
-  /** Links ShareLinkActivity is joining with now: it finishes those itself, on screen. */
+  /** Links Invites.kt is joining with now: it finishes those itself, on screen. */
   val joiningHere: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
   private val finishing = Mutex()
 
@@ -396,8 +407,8 @@ object SharedApps {
     if (!HatchPaths.isValidId(appId)) return
     val unfollow = suspend { GroupsEngine.call(context, "shareUnfollow", JSONArray().put(appId), null) }
     val g = manifest(appId)?.optJSONObject("share")
-    if (g == null) {
-      unfollow() // deleted here
+    if (g == null || isOwn(context, appId)) {
+      unfollow() // deleted here, or the person's own now
       return
     }
     val incoming = ev.optString("version")
@@ -414,8 +425,10 @@ object SharedApps {
     } finally {
       zip.delete()
     }
-    replaceCode(context, appId, pkg.dir)
+    // The person may have made it theirs while this was fetched. Under the lock Unlock writes with.
+    val swapped = synchronized(ReceivedApps) { !isOwn(context, appId) && run { replaceCode(context, appId, pkg.dir); true } }
     pkg.dir.deleteRecursively()
+    if (!swapped) return
     patchShare(appId) { it.put("version", incoming).put("code", codeVersion(appId) ?: "").remove("skip") }
     GroupsEngine.call(context, "shareFollowSet", JSONArray().put(appId).put(incoming), null)
     Log.i(TAG, "$appId updated to $incoming")

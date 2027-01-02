@@ -44,6 +44,8 @@ class HomeActivity : ReactActivity() {
 
   override fun onStop() {
     Widgets.stopListening()
+    // Out of sight. A question of Android's own over home (may it use the microphone?) only pauses it.
+    Launcher.emit("onHomeGone", mapOf("t" to System.currentTimeMillis()))
     super.onStop()
   }
 

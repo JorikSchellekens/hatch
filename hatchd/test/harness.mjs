@@ -45,6 +45,7 @@ const env = {
   HATCH_TOKEN_FILE: tokenFile,
   HATCH_PORT: String(port),
   HATCH_RENDER_WAIT_MS: '1500',
+  HATCH_UPDATE_REST_MS: '300',
   HATCH_ASK_MAX_MS: '1500', // a question nobody answers
   HATCH_DATA_FILE: path.join(root, 'private-collections.json'),
   HATCH_PRIVATE: path.join(root, 'private'),
@@ -470,7 +471,7 @@ async function fakeRun() {
   ok(nh.items[0].auto && nh.items[0].message === 'Bigger add button' && nh.items[0].why === 'you tap it 41 times a week' && !nh.items[1].auto, `history marks it Overnight: ${JSON.stringify(nh.items[0])}`);
   ok(nh.items[0].lines?.['index.tsx']?.length > 0, `history knows the changed lines: ${JSON.stringify(nh.items[0].lines)}`);
   const snapsDir = path.join(root, 'apps', id, '.hatch', 'snaps');
-  ok(fs.existsSync(path.join(snapsDir, `${res?.commit}.jpg`)) && fs.existsSync(path.join(snapsDir, `${res?.commit}.before.jpg`)) && JSON.parse(fs.readFileSync(path.join(snapsDir, `${res?.commit}.json`), 'utf8')).w === 360, 'before and after pictures and element rects kept for the history card');
+  ok(fs.existsSync(path.join(snapsDir, `${res?.commit}.jpg`)) && JSON.parse(fs.readFileSync(path.join(snapsDir, `${res?.commit}.json`), 'utf8')).w === 360, 'the picture after it and element rects kept for its past');
   ok(!msgs.some((m) => m.type === 'started' && m.requestId?.startsWith('night-')), 'no bar shows the overnight turn');
   send({ type: 'nightly', requestId: 'n2' });
   const nd2 = await wait((m) => m.type === 'nightlyDone' && m.requestId === 'n2', 60000);
@@ -479,8 +480,14 @@ async function fakeRun() {
   send({ type: 'open', appId: id });
 
   // 8i. History's Remove quotes an old request; with pick "app" it never becomes a theme change.
-  const rm = await ask('Remove this feature: make everything rounder, introduced in abc1234. Keep everything else as it is.', id, { pick: 'app' });
+  // The person sees plain words everywhere; only Claude is told the commit.
+  const rm = await ask('Take out: make everything rounder', id, { pick: 'app', takeOut: 'abc1234' });
   ok(rm.end.type === 'done' && rm.end.appId === id, `Remove runs as a turn on the app (${rm.end.appId})`);
+  ok(/Take out: make everything rounder[^]*commit abc1234/.test(fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'last-turn-prompt.txt'), 'utf8')), 'Claude is told which change');
+  send({ type: 'history', appId: id });
+  const rmH = await wait((m) => m.type === 'history' && m.appId === id && m.items[0]?.commit === rm.end.commit);
+  const rmChat = fs.readFileSync(path.join(root, 'apps', id, '.hatch', 'chat.jsonl'), 'utf8');
+  ok(rmH.items[0].message === 'Take out: make everything rounder' && !rmChat.includes('abc1234') && !msgs.some((m) => m.type === 'started' && m.requestId === rm.requestId && JSON.stringify(m).includes('abc1234')), 'the commit is in no words the person sees');
 
   // 8j. No SUMMARY line from Claude: a small call writes the card line after Done.
   const ns = await ask('NO_SUMMARY please', id);
@@ -761,6 +768,81 @@ async function fakeRun() {
   await conversationsRun(id);
   await afterUpdateRun(id, water);
   await updateMergeRun();
+  await updateRedoRun();
+}
+
+// 24b. The same with a home changed in many places (invented, about 170 lines of index.tsx), most of them where the
+// update changed it too: the update's file whole, the person's own diff in the one request, and a list of what came
+// along in the chat. Whatever goes wrong, their version is back as it was.
+async function updateRedoRun() {
+  const apps = path.join(root, 'apps');
+  const id = 'bighome';
+  const dir = path.join(apps, id);
+  const g = (...a) => execFileSync('git', ['-C', apps, ...a]).toString().trim();
+  const app = JSON.stringify({ id, name: 'Big home', entry: 'index.tsx', origin: 'local' }, null, 2) + '\n';
+  const N = 34;
+  const home = (title, row, extra = '') =>
+    `import { Screen, Text } from '@hatch/kit';\n${extra}\nexport default function App() {\n  const title = ${title};\n  return <Screen><Text>{title}</Text>${Array.from({ length: N }, (_, i) => `<Row${i} />`).join('')}</Screen>;\n}\n\n` +
+    Array.from({ length: N }, (_, i) => `function Row${i}() {\n  // row ${i}\n${row(i)}\n  return <Text>{at}</Text>;\n}\n`).join('\n');
+  const base = home("'Apps'", (i) => `  const at = 'row ${i}';`);
+  const ours = home("'My apps'", (i) => `  const wide = ${i};\n  const wider = wide + 1;\n  const widest = wider + 1;\n  const at = 'mine ' + widest;`, "import { Greeting } from './mine';\nexport const hello = Greeting;\n");
+  const theirs = home("'All apps'", (i) => `  const at = 'new row ${i}';`);
+  const mine = "import { Text } from '@hatch/kit';\nexport const Greeting = () => <Text>hello</Text>;\n";
+  const spare = 'export const spare = 1; // nothing uses this\n';
+  const put = (files) => Object.entries(files).forEach(([f, t]) => fs.writeFileSync(path.join(dir, f), t));
+  fs.mkdirSync(path.join(dir, '.hatch'), { recursive: true });
+  put({ 'app.json': app, 'index.tsx': base });
+  g('add', '--', `${id}/`);
+  g('commit', '-q', '-m', 'Big home as shipped');
+  put({ 'index.tsx': ours, 'mine.tsx': mine, 'spare.ts': spare });
+  g('add', '--', `${id}/`);
+  g('commit', '-q', '-m', 'owner: many wishes');
+  const changed = g('show', '--numstat', '--format=', 'HEAD', '--', `${id}/index.tsx`).split('\t').slice(0, 2).reduce((n, x) => n + Number(x), 0);
+  const head0 = g('rev-parse', 'HEAD');
+  const shipped = path.join(root, '.shipped', id);
+  fs.mkdirSync(path.join(shipped, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(shipped, 'app.json'), app);
+  fs.writeFileSync(path.join(shipped, 'index.tsx'), theirs);
+  fs.writeFileSync(path.join(shipped, 'NOTES.md'), '# Big home\n\n## Where things went\n\n- Rows: the list draws them.\n');
+  fs.writeFileSync(path.join(shipped, 'dist', 'app.js'), '// shipped bundle\n');
+  const v = appVersion(shipped, null, null);
+  v.known['index.tsx'].push(execFileSync('git', ['hash-object', '--stdin'], { input: base }).toString().trim());
+  const versions = path.join(root, '.shipped', 'versions.json');
+  const before = fs.existsSync(versions) ? JSON.parse(fs.readFileSync(versions, 'utf8')) : {};
+  fs.writeFileSync(versions, JSON.stringify({ ...before, [id]: v }));
+  const prompts = () => fs.readFileSync(env.FAKE_PROMPTS, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((p) => p.cwd === id);
+  const now = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null);
+  const untouched = () => now('index.tsx') === ours && now('mine.tsx') === mine && now('spare.ts') === spare && now('NOTES.md') === null && g('rev-parse', 'HEAD') === head0;
+  const seen = new Set();
+  const go = async (how) => {
+    fs.writeFileSync(path.join(dir, '.hatch', 'fake-redo'), how);
+    const from = prompts().length;
+    send({ type: 'retryDefault', appId: id });
+    const r = await wait((m) => m.type === 'defaultRetried' && m.appId === id && !seen.has(m), 60000);
+    seen.add(r);
+    return { r, asked: prompts().slice(from).map((p) => p.text) };
+  };
+
+  const broken = await go('broken');
+  ok(changed >= 150 && changed <= 190, `the invented home has about 170 changed lines (${changed})`);
+  ok(broken.r.result === 'kept' && broken.asked.length >= 2 && untouched(), `done again but it does not build: their version is back, file for file (${broken.r.result}, ${broken.asked.length} turns)`);
+  const ask = broken.asked[0] ?? '';
+  ok(ask.includes("+  const title = 'My apps';") && ask.includes("-  const title = 'Apps';") && !ask.includes('<<<<<<<') && !ask.includes('new row'), 'the request has their own diff from the version they started from, and no marked places');
+  ok(ask.includes('- Rows: the list draws them.') && /NOT CARRIED OVER/.test(ask), 'it says where things went, and asks for the list');
+
+  const mute = await go('mute');
+  const why = JSON.parse(fs.readFileSync(path.join(dir, '.hatch', 'default.json'), 'utf8')).reason;
+  ok(mute.r.result === 'kept' && mute.asked.length === 2 && /did not say which/.test(why ?? '') && untouched(), `no list, asked once more, none: their version stays (${why})`);
+
+  const good = await go('silent');
+  ok(good.r.result === 'updated' && good.asked.length === 2, `the list came when asked again: updated (${good.r.result})`);
+  ok(now('index.tsx').includes("'My apps'") && now('index.tsx').includes('new row 7') && now('mine.tsx') === mine, "the update's file with their wish in it, and their own file in use");
+  ok(now('spare.ts') === spare, 'a file of theirs that nothing uses stays, though the turn deleted it');
+  send({ type: 'chat', appId: id });
+  const c = await wait((m) => m.type === 'chat' && m.appId === id && JSON.stringify(m.turns).includes('could not come along'));
+  const said = JSON.stringify(c.turns.at(-1));
+  ok(/Your changes, still there after the update:\\n- Your own title, at the top\\n- The greeting you made\\n\\nYour changes that could not come along:\\n- The wider rows, because/.test(said), 'the chat lists what came along and what did not, in plain words');
+  fs.writeFileSync(versions, JSON.stringify(before));
 }
 
 // 24. A Hatch update to a built-in app the owner changed (defaults.mjs mergeOne,
@@ -828,12 +910,17 @@ async function updateMergeRun() {
   const t1 = c1.turns.at(-1);
   ok(t1?.prompt === 'Bring in the Hatch update' && t1.status === 'error' && declared.test(t1.error ?? ''), `the chat shows the update turn and why it failed (${t1?.status})`);
 
-  // Try again with a fix turn that works: the update lands, the chat has Claude's lines.
+  // Try again, and the process is ended under its turn: the owner's version is back, and once Hatch is at rest the
+  // update runs again without being asked. The fix turn works now: it lands, the chat has Claude's lines.
   fs.rmSync(path.join(dir, '.hatch', 'fake-unfixable'));
+  fs.writeFileSync(path.join(dir, '.hatch', 'fake-cut'), '');
   send({ type: 'retryDefault', appId: id });
-  const r2 = await wait((m) => m.type === 'defaultRetried' && m.appId === id && m !== r1, 60000);
+  const cut = await wait((m) => m.type === 'defaultRetried' && m.appId === id && m !== r1, 60000);
+  ok(cut.result === 'kept' && /claude exited/.test(stamp().reason ?? '') && stamp().cut === 1 && fs.readFileSync(path.join(dir, 'index.tsx'), 'utf8') === ours, `cut off under its turn: the owner's version stays (${stamp().reason})`);
+  const landed = await wait((m) => m.type === 'defaultsUpdated' && m.results.some((r) => r.appId === id), 60000);
+  const r2 = landed.results.find((r) => r.appId === id);
   const now = fs.readFileSync(path.join(dir, 'index.tsx'), 'utf8');
-  ok(r2.result === 'updated' && (now.match(/function Search\(/g) || []).length === 1 && now.includes("'All apps'"), `fixed in the fix turn and updated (${r2.result})`);
+  ok(r2.result === 'updated' && (now.match(/function Search\(/g) || []).length === 1 && now.includes("'All apps'"), `tried again by itself, fixed in the fix turn and updated (${r2.result})`);
   ok(stamp().version === v.version && !stamp().waiting, 'stamped, not waiting');
   ok(g('log', '-1', '--format=%B').includes('Hatch-Merged: resolved'), 'one change, Hatch-Merged: resolved');
   send({ type: 'chat', appId: id });
@@ -1453,6 +1540,16 @@ async function rescueRun() {
   ok(file('index.tsx') === ownerIndex && file('extra.tsx') === 'export const extra = 1;\n' && file('ui.json') === '{"bar":{"hidden":true}}\n', 'Undo brings the owner\'s home back');
   ok(file('layout.json') === '{"version":1,"pages":[],"moved":true}\n', 'Undo brings the layout back as it was, uncommitted moves included');
   ok(fs.readFileSync(path.join(home, '.hatch', 'session.json'), 'utf8') === '{"keep":"me"}\n', 'Undo keeps .hatch');
+
+  // Light, dark or as Android says, from settings: one change to the look, the rest stays.
+  const colours = fs.readFileSync(path.join(root, 'theme.json'), 'utf8');
+  send({ type: 'setLook', requestId: 'sl1', look: { mode: 'light' } });
+  const sl = await wait((m) => m.type === 'look' && m.requestId === 'sl1');
+  const { mode, ...others } = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'));
+  const { mode: _m, ...othersBefore } = JSON.parse(colours);
+  ok(sl.ok && mode === 'light' && JSON.stringify(others) === JSON.stringify(othersBefore), `setLook: light, nothing else changed (${sl.ok})`);
+  send({ type: 'setLook', requestId: 'sl2', look: { mode: 'sepia' } });
+  ok(!(await wait((m) => m.type === 'look' && m.requestId === 'sl2')).ok, 'setLook: a mode there is not is refused');
 
   // The rescue's "Reset the look": theme.json with no overrides, undoable.
   const look = fs.readFileSync(path.join(root, 'theme.json'), 'utf8');

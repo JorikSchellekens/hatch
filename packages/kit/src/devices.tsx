@@ -17,7 +17,7 @@ const T = {
   thisOne: 'This phone', // PLACEHOLDER
   online: 'Here now', // PLACEHOLDER
   add: 'Add a device', // PLACEHOLDER
-  addBody: 'On the other device, open Home settings, tap Join my other device and paste this code. It works once, for 10 minutes.', // PLACEHOLDER
+  addBody: "On the other device, open Hatch's settings and My phones, and paste this code in the field. It works once, for 10 minutes.", // PLACEHOLDER
   copy: 'Copy code', // PLACEHOLDER
   copied: 'Code copied', // PLACEHOLDER
   send: 'Send it', // PLACEHOLDER

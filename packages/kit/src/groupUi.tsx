@@ -1,217 +1,48 @@
 // Ready-made screens for apps with groups (SPEC 6.6): a list of this app's
-// groups with a way to start one, and "Add someone" (a link or a code, who is
-// here and what each can do: design/SHARING.md). An app can have many groups; GroupSwitch keeps which one is open and
+// groups with a way to start one, and "Add someone" (its page is Hatch's own,
+// on the sheet: design/SHARING.md). An app can have many groups; GroupSwitch keeps which one is open and
 // opens the one an invite or a notification named (useOpenTarget).
 import React from 'react';
-import { ScrollView, Share, useWindowDimensions, View } from 'react-native';
-import { Dialog as PaperDialog, Portal, TextInput } from 'react-native-paper';
+import { View } from 'react-native';
+import { TextInput } from 'react-native-paper';
 import { AppBar, Button, ListItem, ReadOnlyContext, Screen, Text } from './components';
-import { Dialog, EmptyState, Section, SegmentedButtons, useOverlayWhile } from './extra';
-import { useBackInModal } from './modal';
+import { Dialog, EmptyState } from './extra';
 import { useTheme } from './theme';
 import { useAppId } from './app';
-import { InviteQr, useGroup, useGroups, useOpenTarget } from './dataHooks';
-import { groups as groupsOf, groupStatus, screenSaysReadOnly, type GroupInfo, type GroupMember, type GroupRole, type Invite, type OpenInvite } from './records';
+import { useGroup, useGroups, useOpenTarget } from './dataHooks';
+import { groups as groupsOf, groupStatus, screenSaysReadOnly, type GroupInfo } from './records';
 import { useBack } from './back';
 
 const T = {
   add: 'Add someone', // group.invite.button
-  addTo: (g: string) => `Add someone to ${g}`, // group.invite.title
-  useShort: 'Can use it', // group.role.use
-  lookShort: 'Can only look', // group.role.look
-  use: 'can use it', // group.role.use
-  look: 'can only look', // group.role.look
-  maker: 'started this', // group.role.maker
-  theMaker: 'started this, makes the app', // group.role.theMaker
-  uses: 'They can see and change what is in it, and add people.', // group.role.use.body
-  looks: 'They can see what is in it, and change nothing.', // group.role.look.body
-  nowLooks: 'They can see what is in it, and change nothing. What they added stays.', // group.role.nowLook
-  app: (maker: string | null) => `Only ${maker === T.someone ? 'the person who made it' : (maker ?? 'you')} can change the app itself for everyone.`, // group.role.app
   people: "Who's here", // group.people
-  you: 'You', // group.people.you
-  someone: 'Someone', // group.people.someone
-  here: 'here now', // group.people.here
-  links: 'Links that still work', // group.links
-  until: (d: string) => `For anyone who has it, until ${d}`, // group.links.until
-  stop: 'Stop', // group.links.stop
   remove: 'Remove', // group.remove
-  removeTitle: (n: string) => `Remove ${n}?`, // group.remove.title
-  removeBody: 'Nothing new reaches them, and links to this group stop working. What they already have stays on their phone.', // group.remove.body
-  invitedBy: (n: string | null) => (n ? `Invited by ${n}.` : 'Invited by you.'), // group.invitedBy, group.invitedBy.you
-  joined: (at: number) => `joined ${new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`, // group.people.joined
-  leave: 'Leave', // group.leave
-  leaveTitle: (g: string) => `Leave ${g}?`, // group.leave.title
-  leaveBody: 'What is in it goes from this phone. The others keep it.', // group.leave.body
-  leaveAlone: 'You are the only one here, so what is in it is gone for good.', // group.leave.alone
-  back: 'Back', // group.people.back
   onlyLook: 'You can look, not change anything here.', // group.onlyLook
   ended: "You're no longer in this group. What you had stays on this phone.", // group.ended
   forget: 'Remove from this phone', // group.ended.remove
   forgetTitle: (g: string) => `Remove ${g} from this phone?`, // group.ended.title
   forgetBody: 'Everything you had from this group goes from this phone.', // group.ended.body
   keep: 'Keep it', // group.ended.keep
-  failed: "That didn't work. Try again in a moment.", // group.join.failed.body
-  close: 'Close', // safe.menu.close
-  send: 'Send a link', // group.invite.share
-  code: 'Show the code', // group.invite.code
-  message: (g: string, link: string) => `Join ${g} on Hatch: ${link}`, // group.invite.message
   name: 'Group name', // PLACEHOLDER
   start: 'Start', // PLACEHOLDER
   new: 'Start another', // PLACEHOLDER
   members: (n: number) => (n === 1 ? 'Just you' : `${n} people`), // PLACEHOLDER
 };
 
-const doing = (m: GroupMember, creator: boolean) => (m.creator ? (creator ? T.maker : T.theMaker) : m.role === 'look' ? T.look : T.use);
-
-/** When they joined, for people whose name does not say who they are: none given, or the same as another's. */
-const told = (m: GroupMember, all: GroupMember[]) => {
-  const name = m.name || T.someone;
-  return !m.me && !m.creator && m.since && (name === T.someone || all.some((x) => x.id !== m.id && x.name === name)) ? T.joined(m.since) : null;
-};
+/** Host side: who shows the people of a group (the app's place on the sheet, app/src/sheet/place/People.tsx). */
+type ShowPeople = (appId: string, groupId: string) => void;
+let show: ShowPeople | null = null;
+export const setPeopleHost = (next: ShowPeople) => void (show = next);
 
 /**
- * "Add someone" and who is here, in one: what a new person will be able to do, a link or a code to
- * give them, everyone in the group and what each can do. Who made the group changes or removes a
- * person by tapping them, and stops links. Every app with a group gets it from this button.
+ * "Add someone", or who is here for somebody who can only look: opens the group's people on Hatch's own sheet,
+ * the same page as from the app's place. Links, codes, what each can do and leaving are there, so no app draws them.
  */
 export function InviteButton({ groupId, variant = 'tonal', title }: { groupId: string | null; variant?: 'filled' | 'tonal' | 'text'; title?: string }) {
-  const [open, setOpen] = React.useState(false);
+  const appId = useAppId();
   const { info } = useGroup(groupId);
   const look = info?.role === 'look';
-  return (
-    <>
-      <Button title={look ? T.people : (title ?? T.add)} icon={look ? 'account-group-outline' : 'account-plus'} variant={variant} onPress={() => setOpen(true)} disabled={!groupId} />
-      {open && info ? <People info={info} onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
-type Asked = { link: string; qr: Invite['qr'] };
-
-function People({ info, onClose }: { info: GroupInfo; onClose: () => void }) {
-  const t = useTheme();
-  const { height } = useWindowDimensions();
-  const api = groupsOf(useAppId());
-  useOverlayWhile(true);
-  useBackInModal(true, onClose);
-  const [role, setRole] = React.useState<GroupRole>('use');
-  const [made, setMade] = React.useState<Partial<Record<GroupRole, Asked>>>({});
-  const [showCode, setShowCode] = React.useState(false);
-  const [links, setLinks] = React.useState<OpenInvite[]>([]);
-  const [who, setWho] = React.useState<string | null>(null);
-  const [removing, setRemoving] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState(false);
-  const mine = info.creator === info.me;
-  const maker = info.members.find((m) => m.creator);
-  const person = info.members.find((m) => m.id === who) ?? null;
-  const name = person ? person.name || T.someone : '';
-  const inviter = info.members.find((m) => m.id === person?.invitedBy);
-  React.useEffect(() => {
-    let live = true;
-    api.invites(info.id).then((l) => live && setLinks(l.filter((x) => mine || x.mine)), () => {});
-    return () => {
-      live = false;
-    };
-  }, [info, made]);
-
-  const run = async (f: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(false);
-    try {
-      await f();
-    } catch {
-      setError(true);
-    }
-    setBusy(false);
-  };
-  /** One link for each choice, however often it is sent from here. */
-  const link = async () => {
-    const have = made[role] ?? (await api.invite(info.id, { role }));
-    setMade((m) => ({ ...m, [role]: have }));
-    return have;
-  };
-  const roles = (value: GroupRole, set: (r: GroupRole) => void) => (
-    <SegmentedButtons value={value} onValueChange={set} options={[{ value: 'use', label: T.useShort }, { value: 'look', label: T.lookShort }]} />
-  );
-  const code = showCode ? made[role] : undefined;
-
-  const main = (
-    <>
-      {info.canChange ? (
-        <>
-          {roles(role, setRole)}
-          <Text color="onSurfaceVariant">{(role === 'look' ? T.looks : T.uses) + ' ' + T.app(mine ? null : (maker?.name ?? null))}</Text>
-          {code ? (
-            <View style={{ alignSelf: 'center', padding: t.space.sm, backgroundColor: '#fff', borderRadius: t.radius.md }}>
-              <InviteQr qr={code.qr} size={200} />
-            </View>
-          ) : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-            <Button title={T.send} disabled={busy} onPress={() => void run(async () => Share.share({ message: T.message(info.name, (await link()).link) }))} />
-            {code ? null : <Button title={T.code} variant="tonal" disabled={busy} onPress={() => void run(async () => { await link(); setShowCode(true); })} />}
-          </View>
-        </>
-      ) : null}
-      <Section title={T.people}>
-        <Text color="onSurfaceVariant">{groupStatus(info)}</Text>
-        {info.members.map((m) => (
-          <ListItem
-            key={m.id}
-            title={m.me ? T.you : m.name || T.someone}
-            supporting={[doing(m, mine), m.online && !m.me ? T.here : null, told(m, info.members)].filter(Boolean).join(' · ')}
-            onPress={(mine && !m.creator) || (m.me && !mine) ? () => { setWho(m.id); setRemoving(false); } : undefined}
-          />
-        ))}
-      </Section>
-      {links.length && info.canChange ? (
-        <Section title={T.links}>
-          {links.map((l) => (
-            <ListItem
-              key={l.id}
-              title={l.role === 'look' ? T.lookShort : T.useShort}
-              supporting={T.until(new Date(l.expires).toLocaleDateString([], { day: 'numeric', month: 'long' }))}
-              trailing={<Button title={T.stop} variant="text" disabled={busy} onPress={() => void run(async () => { await api.uninvite(info.id, l.id); setMade({}); setShowCode(false); })} />}
-            />
-          ))}
-        </Section>
-      ) : null}
-    </>
-  );
-  const one = person ? (
-    person.me ? (
-      <Text color="onSurfaceVariant">{info.members.length > 1 ? T.leaveBody : T.leaveAlone}</Text>
-    ) : removing ? (
-      <Text color="onSurfaceVariant">{T.removeBody}</Text>
-    ) : (
-      <>
-        {roles(person.role === 'look' ? 'look' : 'use', (r) => void run(() => api.setRole(info.id, person.id, r)))}
-        <Text color="onSurfaceVariant">{person.role === 'look' ? T.nowLooks : T.uses}</Text>
-        {told(person, info.members) ? <Text variant="label" color="onSurfaceVariant">{`${name}, ${told(person, info.members)}`}</Text> : null}
-        {inviter ? <Text variant="label" color="onSurfaceVariant">{T.invitedBy(inviter.me ? null : inviter.name || T.someone)}</Text> : null}
-        <Button title={T.remove} variant="text" onPress={() => setRemoving(true)} style={{ alignSelf: 'flex-start' }} />
-      </>
-    )
-  ) : null;
-
-  return (
-    <Portal>
-      <PaperDialog visible onDismiss={onClose} style={{ borderRadius: t.radius.lg, backgroundColor: t.colors.surfaceContainerHigh }}>
-        <PaperDialog.Title style={t.type.headline as object}>{person ? (person.me ? T.leaveTitle(info.name) : removing ? T.removeTitle(name) : name) : info.canChange ? T.addTo(info.name) : info.name}</PaperDialog.Title>
-        <PaperDialog.ScrollArea style={{ maxHeight: height * 0.6, borderColor: 'transparent' }}>
-          <ScrollView contentContainerStyle={{ gap: t.space.md, paddingBottom: t.space.sm }}>
-            {one ?? main}
-            {error ? <Text color="error">{T.failed}</Text> : null}
-          </ScrollView>
-        </PaperDialog.ScrollArea>
-        <PaperDialog.Actions>
-          <Button title={person ? T.back : T.close} variant="text" onPress={person ? () => (removing ? setRemoving(false) : setWho(null)) : onClose} />
-          {person?.me ? <Button title={T.leave} disabled={busy} onPress={() => void run(async () => { await api.leave(info.id); onClose(); })} /> : null}
-          {person && removing ? <Button title={T.remove} disabled={busy} onPress={() => void run(async () => { await api.remove(info.id, person.id); onClose(); })} /> : null}
-        </PaperDialog.Actions>
-      </PaperDialog>
-    </Portal>
-  );
+  return <Button title={look ? T.people : (title ?? T.add)} icon={look ? 'account-group-outline' : 'account-plus'} variant={variant} onPress={() => groupId && show?.(appId, groupId)} disabled={!groupId} />;
 }
 
 /** A name field and Start: makes a group of this app. */

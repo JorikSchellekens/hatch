@@ -25,6 +25,28 @@ declare class HatchNearbyNative extends NativeModule<NearbyEvents> {
   stopAll(): Promise<void>;
 }
 
+export type Use = { capability: string; name: string; about: string | null; on: boolean };
+
+/** What a link brought, while it waits for an answer or is on its way (Invites.kt). Names are what the link says; `known`: a phone from a group here signed it. */
+export type Invite = {
+  kind: string;
+  name: string | null;
+  from: string | null;
+  known: boolean;
+  group: string | null;
+  role: string | null;
+  icon: string | null;
+  color: string | null;
+  /** When it came. */
+  at: number;
+  step: 'ask' | 'finding' | 'waiting' | 'getting' | 'fetching' | 'nobody' | 'away' | 'failed' | 'in';
+  percent: number;
+  size: number;
+  /** The name friends see, once it was said; `guess`: what this phone is called after, or ''. */
+  me: string | null;
+  guess: string;
+};
+
 export type InstanceInfo = { id: string; origin: 'local' | 'received'; appId: string | null };
 
 declare class HatchGrantsNative extends NativeModule {
@@ -39,13 +61,17 @@ declare class HatchGrantsNative extends NativeModule {
   receivedInfo(appId: string): { from: string; name: string } | null;
   saved(appId: string): Record<string, boolean>;
   revoke(appId: string, capability: string | null): void;
-  /** Shows what the app may use, to take things back. */
+  /** The same in a dialog of Android's, where there is no sheet (Grid.tsx). */
   manage(appId: string): Promise<boolean>;
-  /** Asks "... so it's locked. Unlock it?"; resolves true if unlocked. */
+  /** What the app may use, and what it was refused while it runs. `about`: one line on what that is. */
+  uses(appId: string): Use[];
+  /** Asks for one of them again, now. True when it may. */
+  askAgain(appId: string, capability: string): Promise<boolean>;
+  /** "Change it" on an app from someone else: Android asks; true when it is the person's own (Unlock.kt). */
   unlock(appId: string): Promise<boolean>;
 }
 
-declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: string }): void; onHomeShared(e: { appId: string }): void }> {
+declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: string }): void; onHomeShared(e: { appId: string }): void; onInvite(): void }> {
   /** Share as a link (SPEC 6.5): served from this phone, sent as text through the share sheet. */
   shareLink(appId: string): Promise<'shared' | 'failed'>;
   shareFile(appId: string): Promise<void>;
@@ -65,6 +91,14 @@ declare class HatchShareNative extends NativeModule<{ onAppsChanged(e: { appId: 
   waitingLink(): { name: string | null; from: string | null; group: string | null } | null;
   /** First run is done: opens the waiting link in Hatch's receive flow. False when there is none. */
   openWaitingLink(): boolean;
+  /** An Invite as JSON, or null. "onInvite" when it changes. */
+  invite(): string | null;
+  inviteJoin(name: string): Promise<void>;
+  inviteTry(): Promise<void>;
+  /** Not now, and Later. A group that was asked goes on being asked. */
+  inviteLater(): Promise<void>;
+  /** In: says so and opens the app on the group. */
+  inviteEnter(): Promise<void>;
 }
 
 export const HatchNearby = requireNativeModule<HatchNearbyNative>('HatchNearby');

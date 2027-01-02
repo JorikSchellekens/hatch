@@ -10,7 +10,7 @@ import org.json.JSONObject
  *
  * - Nothing to do, or all of it done or taken back: Hatch opens.
  * - It cannot be done and nothing has moved (no access, no room): Hatch opens as it was, and
- *   Home settings says what it [needs].
+ *   Hatch's settings say what it [needs].
  * - Some of it has moved and neither way can be finished: Hatch does not open on that and does
  *   not end either. RestoreActivity says what is needed and tries again.
  * - Another process may still be moving things: the same, until it is gone.
