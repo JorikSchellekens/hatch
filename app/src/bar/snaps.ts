@@ -1,10 +1,8 @@
-// The timeline's pictures (owner decision 6, INTERACTION 4.11): after each
-// change, a local picture of the app as it now looks (half size), at
-// <apps>/<id>/.hatch/snaps/<commit>.jpg. The sheet shows it on the timeline
-// rail (34 x 70 dp). It never leaves the phone.
+// A picture of an app after each change, half size, at <apps>/<id>/.hatch/snaps/<commit>.jpg. Side by side they
+// are its past (sheet/place/Strip.tsx). They never leave the phone.
 //
-// The picture is the app's own view (Skia makeImageFromView), drawn at a
-// quarter of its size into an offscreen surface and saved as JPEG. Size and
+// The picture is the app's own view (Skia makeImageFromView), drawn at
+// half its size into an offscreen surface and saved as JPEG. Size and
 // time per picture go to the app's log (HatchRuntime.appendLog) as
 // "snap <commit> <bytes> B <ms> ms", so storage per change can be measured
 // on the S23; no numbers are assumed here.
@@ -13,8 +11,7 @@ import { ImageFormat, Skia, makeImageFromView } from '@shopify/react-native-skia
 import { Dimensions } from 'react-native';
 import HatchRuntime from '../../../modules/hatch-runtime';
 import { measureTags, type TagRect } from '../../../packages/kit/src/registry';
-import type { SnapInfo, SnapTag } from './historyFocus';
-import { hatchFileExists, logOnce, readHatchFile, writeHatchFile } from '../runtime/hatchFiles';
+import { hatchFileExists, logOnce, writeHatchFile } from '../runtime/hatchFiles';
 import * as engine from '../engine/client';
 
 const TAG = 'HatchSnaps';
@@ -30,8 +27,7 @@ export function registerSnapView(appId: string, ref: React.RefObject<unknown> | 
 /** The view that holds the app, if it is open. */
 export const snapView = (appId: string): React.RefObject<unknown> | null => views.get(appId) ?? null;
 
-// Half size: the visual history zooms into the changed part (SPEC 4.4), which a
-// quarter-size picture cannot carry. Bytes per picture go to the app log.
+// Bytes per picture go to the app log.
 const SCALE = 0.5;
 const QUALITY = 80;
 
@@ -43,12 +39,10 @@ export function snapUri(appId: string, commit: string) {
   return `${dir(appId)}/${commit}.jpg`;
 }
 
-/** An overnight change's picture from before it (hatchd nightly.mjs copies it from the test run). */
-export function beforeUri(appId: string, commit: string) {
-  return `${dir(appId)}/${commit}.before.jpg`;
-}
+/** One element: source "file:line:col", rectangle in dp. */
+export type SnapTag = { s: string; x: number; y: number; w: number; h: number };
 
-/** Element rectangles with source locations, as "file:line:col" (the visual history zooms with them). */
+/** Every element with its place in the source, kept beside the picture: which part a change touched. */
 export function compactTags(rects: TagRect[]): SnapTag[] {
   return rects
     .filter((r) => r.source?.fileName && r.width > 0 && r.height > 0)
@@ -60,21 +54,6 @@ export function compactTags(rects: TagRect[]): SnapTag[] {
       w: Math.round(r.width),
       h: Math.round(r.height),
     }));
-}
-
-/** The sidecar for a picture, or null. */
-export function snapInfo(appId: string, commit: string): SnapInfo | null {
-  try {
-    const text = readHatchFile(TAG, appId, `snaps/${commit}.json`);
-    return text ? (JSON.parse(text) as SnapInfo) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether an overnight change kept its own Before picture. */
-export function hasBefore(appId: string, commit: string): boolean {
-  return hatchFileExists(appId, `snaps/${commit}.before.jpg`);
 }
 
 /**
@@ -99,10 +78,10 @@ export async function takeSnap(appId: string, commit: string): Promise<void> {
     const small = surface.makeImageSnapshot();
     const b64 = small.encodeToBase64(ImageFormat.JPEG, QUALITY);
     if (!writeHatchFile(TAG, appId, `snaps/${commit}.jpg`, b64, true)) return;
-    // Where each element is, for zooming to the changed part in the history (SPEC 4.4).
+    // Where each element is, to know which part a change touched (SPEC 4.4).
     try {
       const { width, height } = Dimensions.get('window');
-      const info: SnapInfo = { w: width, h: height, tags: compactTags(await measureTags(appId)) };
+      const info = { w: width, h: height, tags: compactTags(await measureTags(appId)) };
       writeHatchFile(TAG, appId, `snaps/${commit}.json`, JSON.stringify(info));
     } catch (e) {
       logOnce(TAG, appId, 'measure elements', e);

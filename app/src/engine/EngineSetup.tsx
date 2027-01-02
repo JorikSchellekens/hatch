@@ -6,10 +6,8 @@
 // is set in ~/.termux/termux.properties, which only a command typed inside
 // Termux can do. The paste does that and the rest of the setup (setup.sh).
 import React from 'react';
-import { AppState, Linking, ScrollView, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppState, Linking, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Button, Progress, Text, Wave, useTheme } from '@hatch/kit';
 import HatchRuntime, { type TermuxStatus } from '../../../modules/hatch-runtime';
 import { S } from '../strings';
 import * as engine from './client';
@@ -17,7 +15,10 @@ import { useEngine } from './useEngine';
 import { hatchEngine, useEngineStatus } from '../onboarding/engineStatus';
 import { failedLine, readyLine } from '../onboarding/readyLine';
 import { O } from '../onboarding/strings';
-import ScreenStatusBar from '../ui/ScreenStatusBar';
+import { About, Asked, Way } from '../onboarding/parts';
+import StartSheet, { type StartSheetRef } from '../onboarding/StartSheet';
+import { useWish } from '../onboarding/useWish';
+import { Buttons, Do, Say } from '../sheet/parts';
 
 /** Termux v0.118.3 (2025-05-22), the latest stable GitHub build, arm64. */
 export const TERMUX_APK =
@@ -78,9 +79,8 @@ export function useEngineStage() {
 }
 
 export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; onSkip?: () => void }) {
-  const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const wish = useWish();
+  const sheet = React.useRef<StartSheetRef>(null);
   const { stage, setup, setPasted, status } = useEngineStage();
 
   React.useEffect(() => {
@@ -111,18 +111,15 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
 
   let title = S.engineTitle;
   let body: string | null = S.engineBody;
-  let action: { label: string; onPress: () => void } | null = null;
-  let extra: React.ReactNode = null;
-  let progress: number | null = null;
+  let action: { label: string; onPress: () => void; quiet?: boolean } | null = null;
+  /** What is happening, or what to do there, in small words. */
+  let lines: string[] = [];
 
   switch (stage) {
     case 'v2working':
       title = S.setupTitle;
       body = S.setupBody;
-      progress = status.progress?.fraction ?? null;
-      extra = (
-        <Text color="onSurfaceVariant">{readyLine(status)}</Text>
-      );
+      lines = [readyLine(status) ?? O.ready];
       break;
     case 'v2failed':
       title = S.setupStuck;
@@ -131,17 +128,12 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       break;
     case 'getTermux':
       action = { label: S.engineButton, onPress: () => Linking.openURL(TERMUX_APK) };
-      extra = <Text color="onSurfaceVariant">{S.engineInstall}</Text>;
+      lines = [S.engineInstall];
       break;
     case 'swap':
       title = S.swapTitle;
       body = S.swapBody;
-      extra = (
-        <>
-          <Text color="onSurfaceVariant">{S.swapStep1}</Text>
-          <Text color="onSurfaceVariant">{S.swapStep2}</Text>
-        </>
-      );
+      lines = [S.swapStep1, S.swapStep2];
       action = { label: S.swapButton, onPress: () => HatchRuntime.startIntent({ action: 'android.intent.action.DELETE', data: 'package:com.termux' }) };
       break;
     case 'permission':
@@ -158,13 +150,8 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
     case 'starting':
       title = S.setupTitle;
       body = S.setupBody;
-      progress = setup ? Math.min(1, (setup.step - 1 + (setup.state === 'done' ? 1 : 0.5)) / 4) : 0.02;
-      extra = (
-        <>
-          <Text color="onSurfaceVariant">{setup ? S.setupStatus[Math.max(0, Math.min(3, setup.step - 1))] : S.pasteComeBack}</Text>
-          {!setup ? <Button title={S.pasteButton} variant="text" onPress={paste} /> : null}
-        </>
-      );
+      lines = [setup ? S.setupStatus[Math.max(0, Math.min(3, setup.step - 1))] : S.pasteComeBack];
+      if (!setup) action = { label: S.pasteButton, onPress: paste, quiet: true };
       break;
     case 'stuck':
       title = S.setupStuck;
@@ -178,25 +165,30 @@ export default function EngineSetup({ onDone, onSkip }: { onDone: () => void; on
       break;
   }
 
-  // As the first run's other steps: the wave, the words, and what to tap within reach of a thumb.
+  const { goal } = wish;
+  const card = goal?.kind === 'wish' ? <Asked label={O.yours} text={goal.text} onChange={wish.change} /> : null;
+  const skip = onSkip && stage !== 'ready' && stage !== 'signIn' ? () => (sheet.current ? sheet.current.leave(onSkip) : onSkip()) : undefined;
   return (
-    <View style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: insets.top, paddingBottom: insets.bottom + t.space.lg, paddingHorizontal: t.space.lg }}>
-      <ScreenStatusBar />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: t.space.sm }} keyboardShouldPersistTaps="handled">
-        <View style={{ alignItems: 'center', paddingBottom: t.space.xl }}>
-          <Wave width={Math.min(360, width - 2 * t.space.xl)} height={120} kick={setup?.step ?? 0} />
-        </View>
-        <View style={{ gap: t.space.md }}>
-          <Text variant="display" accessibilityRole="header">{title}</Text>
-          {body ? <Text color="onSurfaceVariant">{body}</Text> : null}
-          {extra}
-          {progress !== null ? <Progress value={progress} /> : null}
-        </View>
-      </ScrollView>
-      <View style={{ gap: t.space.sm }}>
-        {onSkip && stage !== 'ready' && stage !== 'signIn' ? <Button title={S.notNow} variant="text" onPress={onSkip} /> : null}
-        {action ? <Button title={action.label} size="large" onPress={action.onPress} /> : null}
-      </View>
-    </View>
+    <StartSheet
+      ref={sheet}
+      files={HatchRuntime.hasAllFilesAccess()}
+      busy={stage === 'settingUp' || stage === 'starting' || stage === 'v2working'}
+      onAway={onSkip}
+      field={{ placeholder: O.placeholder, verb: O.make, words: wish.words, onWords: wish.setWords, onSay: wish.say, ask: wish.ask }}
+      step={{
+        key: stage,
+        tight: card,
+        body: (
+          <>
+            {card}
+            <Say kind="title" accessibilityRole="header">{title}</Say>
+            {body ? <About>{body}</About> : null}
+            {lines.map((l) => <About key={l} live>{l}</About>)}
+            {action ? <Buttons><Do word={action.label} quiet={action.quiet} onPress={action.onPress} /></Buttons> : null}
+            {skip ? <View style={{ alignItems: 'center' }}><Way word={S.notNow} onPress={skip} /></View> : null}
+          </>
+        ),
+      }}
+    />
   );
 }

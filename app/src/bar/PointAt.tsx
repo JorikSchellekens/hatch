@@ -11,7 +11,7 @@
 // for apps with many elements (INTERACTION 8.1 fallback: refresh on entry only).
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue, useFrameCallback, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Canvas, Path, usePathValue } from '@shopify/react-native-skia';
 import { Text, tokens, useHaptics, useTheme } from '@hatch/kit';
@@ -146,8 +146,14 @@ export function usePointAt(appId: string | null) {
 export type PointAtCtl = ReturnType<typeof usePointAt>;
 
 /** The overlay: scrim with the outline cut out, label chip, crosshair, thread. */
-export function PointAtLayer({ p, from, t: time }: { p: PointAtCtl; from: { x: SharedValue<number>; y: SharedValue<number> }; t: SharedValue<number> }) {
+export function PointAtLayer({ p, from }: { p: PointAtCtl; from: { x: number; y: SharedValue<number> } }) {
   const t = useTheme();
+  // The thread waves while something is pointed at; this layer is there only then.
+  const time = useSharedValue(0);
+  useFrameCallback((f) => {
+    'worklet';
+    time.value = f.timeSinceFirstFrame / 1000;
+  });
   const outline = useAnimatedStyle(() => ({
     opacity: p.oa.value,
     left: p.ox.value - 2,
@@ -170,7 +176,7 @@ export function PointAtLayer({ p, from, t: time }: { p: PointAtCtl; from: { x: S
   const thread = usePathValue((b) => {
     'worklet';
     if (p.mode.value !== 1) return;
-    const x0 = from.x.value;
+    const x0 = from.x;
     const y0 = from.y.value;
     const x1 = p.cx.value;
     const y1 = p.cy.value + P.cross / 2;

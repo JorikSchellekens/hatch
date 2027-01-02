@@ -1,6 +1,25 @@
 # Hatch progress
 
 ## Status
+- 2027-01-02: Glass and its solid twin (branch glass/next; SPEC 3.5, `app/src/glass/pace.ts`). Solid keeps the tone of the glass, changes only
+  with the sheet down, does not count openings while Hatch is busy, and gives glass back after 30 minutes, 4 hours, then daily. Seen in the browser
+  stage with late frames played. Home's picture is no longer drawn while the main thread waits (HomeCamera.kt): it compiles against
+  the Android jars, and nothing has run it. What it holds the main thread for now is to be measured.
+- 2027-01-02: A thing's place, everywhere (branch glass/next; SPEC 3.5, 4.1). In an app, a swipe up on the field or the mark pulls its
+  place up under the finger, in that app's window. What is being made has its place from the first touch on "Working on", with hatchd's own
+  steps. "Add someone" in any app opens the People page; the kit's own dialog is gone, and so are bar/Sheet.tsx, the old history, its
+  zoomed cards and the "before" pictures of overnight changes. TalkBack goes back to the line that opened a page on home, and to the field when the pages go.
+  At 200 % text buttons and values go under the words. Found on an emulator and changed: a solid block over the field on glass, home copied on the main thread while
+  a finger moves, letters instead of made icons after a start, a solid field before the glass. All seen in the browser stage only:
+  the Kotlin is not built here, and how long a copy holds the main thread is to be measured (logcat HatchGlass).
+- 2026-12-30: The first minute, invitations and shared apps on the sheet (branch glass/c; SPEC 5, 6.5, 6.10; asks to the other
+  parts in design/next/ASKS-C.md). One sheet over the phone's wallpaper asks for the wish, the folder and the sign-in; it is
+  solid until Hatch may read the wallpaper, then clears to glass. What a link brings is kept by Invites.kt and asked on home in
+  place of native dialogs; put aside it is a card, and it survives a restart. Shown in the browser stage only: the Kotlin
+  type-checks against the jars of an earlier build, no Gradle, nothing on a phone (TESTING.md, first section).
+- 2026-12-30: Glass bar, a proof (branch proof/glass; design/next/glass/PROOF.md). Home's real bar can be frosted glass over
+  the wallpaper and icons: `bar.material` in home's ui.json, `solid` until measured. No new permission. Shown in the browser stage
+  only: the Kotlin is uncompiled and no phone has run it (`scripts/perf/glass.mjs` measures it there).
 - 2026-12-29: Reaching friends (branch feat/connect; SPEC 6.10, packages/mailbox/README.md). Sharing now works when the other phone
   is off, or on a network that lets nobody in: a small server keeps sealed changes and shared apps, relays when a direct way
   fails, and passes a join on until a member's phone answers. NOTHING IS HOSTED and no address ships: until then everything goes
@@ -1597,7 +1616,7 @@
 - Git (git.mjs, config.mjs SAFE_GIT): a repository inside an app could start programs through `git status`; programs from its config are off, a nested `.git` is renamed `.git-set-aside` and its files are recorded, and `.gitattributes` in apps have no effect. ReceivedApps.unpack drops `.git` and `.hatch` at any depth and in any case.
 - `.hatch/session.json` is used only when it holds a real session id (it goes on claude's command line).
 - Tests: received.test.mjs (records, git, session, socket), harness.mjs (origin changed to local, then the next turn, a restart, Undo, Go back, Unlock), walls.test.mjs (real CLI 2.1.346). ReceivedApps.kt compiled alone on the Mac and gave the same answers as received.mjs in 7 states; no APK built.
-- Open: an unlocked app still takes its sender's new versions by itself (SharedApps.update), as own code.
+- An unlocked app takes no new versions from its sender (SharedApps.leaveMaker, isOwn).
 ### Nothing a turn writes escapes Undo (2026-12-14, fix/walls, hatchd 0.8.25)
 - claude.mjs: own turns write inside apps, PREFERENCES.md and theme.json only. Closed: apps/CLAUDE.md and every other loose file or dot folder in apps/, any app's `dist/` (the bundle the phone runs) and `node_modules/`. The CLI reads the rule `apps/*/**` as the loose files too (measured, 2.1.346); `apps/*/*` is right. An altered apps/CLAUDE.md is replaced by Engine.installFiles when home starts (it compares bytes; read, not run).
 - A stopped, failed or cut-off turn puts PREFERENCES.md back as theme.json already was (theme.json now also after a restart), and removes a folder that cannot be an app.
@@ -2569,3 +2588,48 @@ The upstream and candidate were release builds installed in separate app sandbox
 - `perf/PLAN.md`: where memory, time and size go, budgets, a ranked list with how sure each gain is, and what the owner decides. From reading the code and the APK of build 399; nothing new was measured on a phone.
 - `scripts/perf/table.mjs`: the whole table from a phone with one command. It only reads unless given `--drive` or `--cold`, and prints no app names. Tested against a pretend phone only.
 - `scripts/perf/apk-size.mjs`: a ceiling for each part of the APK, checked in CI on every release build. Build 399 is 187.1 MB and passes; 7.5 MB of growth since 273 is the app copier.
+
+## One sheet on home (2026-12-30, branch glass/next)
+
+- The bar and the list of apps are one sheet of frosted glass at three heights (SPEC 3.5: who owns what, where each state went). `app/src/sheet` (movement, search, contents), `app/src/glass` (Frost only; the other two materials are gone), kit `AppSheet`, home's `appList.tsx`. Home's own drawer and its search field are gone.
+- Finding and opening works signed out and offline; "Sign in" is on the button for a wish, which goes by itself afterwards.
+- Apps you made are lenses of their colour (`icons.style` `lens`, LensIcon.kt and glyph.mjs). Glass and lenses are the defaults (ui.json, hatchUi.ts and its test).
+- A changed file that an update drops (a home whose old drawer.tsx was changed) goes to the merge turn (`gone` in defaults.mjs), and home stays as it was when that fails.
+- Checked: stage pictures beside the prototype (`research/premium/render/stage/glass.mjs`), dark, light, solid and 200 % text. That says nothing about speed.
+- Trying states without an account on a branch build: `adb shell setprop debug.hatch.state working` (names in `app/src/engine/testState.ts`).
+- To be measured on a phone: frames while the sheet rises, scrolls and closes, against the old drawer's 11 ms p50 warm; the picture of home taken at touch-down; memory; everything `scripts/perf/glass.mjs` prints.
+- People and things inside apps come from apps' own shortcuts (`sheet/inside.ts`, `findShortcuts`); which apps offer what is to be seen on a phone. Old icons with colours of their own are shown as lenses on this phone only, unless the person had a say in them; `iconLook` brings the drawing back. A light follows the caret, a 3 dp bar shows where the list is, lists fade under the handle.
+- Pages stand on the sheet (`sheet/page.ts`, example in `sheet/pages`). The bar is split by state (`bar/rows`, `bar/use*.ts`), its conversation sheet by content (`bar/conversation`).
+- Next: the four parts in design/next/BUILD.md.
+
+### Home, menus, folders and settings (part B)
+
+- `sheet/over`: the held icon, menus, folders, names measured on the wallpaper (`ink.ts`, tested). `sheet/settings`: Hatch's settings and every page under them; home's old settings.tsx is gone. Kit: `homeOver`, `HomeMenu`, `HomeFolder`, `HoldDrag`, `HomeLook`.
+- A home from before (stock d4664b0) works under the sheet: Hatch's own list, no second drawer, 12 dp between its dock and the field.
+- Different from the prototype: the wallpaper there is and Android's picker instead of six pictures; no "Sign out" of Claude (Hatch has none); "More" in menus; pages "Home screen" and "Your Android apps"; behind a deeper page the wallpaper alone; text at Android's full 200 %.
+- To be measured or tried on a phone: everything under the finger (lift, drag, dropping into a folder, turning pages), what copying home costs at a hold, frames while settings move home, TalkBack through menu and folder, the wallpaper picker, and that touches pass where nothing is drawn.
+- Known: icons pass under the clock while settings are open on a home full of rows. A flying icon can only be caught where it lands. Dragging out of the list runs through JS.
+
+### A home changed in many places gets the update (part B)
+
+- Where at least 3 of the person's changed places in a code file touch something the update changed, and those are more than half of them, the update's file is taken whole and the one Claude request has their own diff (from the version they started from) to do again in it, with "Where things went" of the new NOTES.md. Other files keep the marked places. `redo` in defaults.mjs planMerge, `resolveUpdate` in engine.mjs.
+- Measured with git, one invented line at every tenth line of stock d4664b0, one at a time: index.tsx conflicted at 66 of 106 places, menus.tsx 25 of 29, glance.tsx 11 of 13, appCopy.tsx 5 of 19, the other four files none.
+- Claude must end with a list of every wish that came along and every one that could not; the chat of home shows it. No list after asking once more, or checks that fail after one fix: their version is back as it was. Their own files that nothing uses are put back if the turn touched them.
+- Time limit of that turn: 180 s plus 2.5 s for each line they changed, never over 10 minutes (170 lines: 10 minutes). Chosen, not measured: to be measured with a real model on a large home.
+- Tested with the fake claude only (harness 24b, 170 changed lines). Whether a real model carries the wishes over well, and lists them truthfully, is not known.
+
+### A thing's place (part A)
+
+- `sheet/place`: the page (Place), its past as pictures (Strip), what was said (Said), people, what it can use with what Hatch learns, automations, sending. Two pure files with tests: `life.ts` (history to versions and words, also through undo and going back) and `doing.ts` (what is going on and the one button).
+- New in Kotlin: `HatchGrants.uses` and `askAgain`. Not compiled here.
+- To be measured or tried on a phone: the strip's swipe inside the sheet, its fading edges, pictures' load while the sheet rises, TalkBack through the page.
+
+## Hatch inside apps, talks and the states of the field (2026-12-30, branch glass/d)
+
+- One field for everything Hatch says (SPEC 4.0). `app/src/bar`: `say.ts` (the sentence and its button), `restsAfter.ts` and `usePresence.ts` (the small mark), `rows/{field,said}.tsx`. `app/src/sheet/talk`: talks, What you asked, a question, the limit, your own words, and the solid panel they stand on in an app.
+- What moved: conversation sheet -> a talk on the sheet; Recent -> What you asked; the limit dialog -> the limit's page; choices in the bar -> the question's page; the resting line and its backdrop -> the small mark; the amber and red pills -> the same field with one button; the live words in the pill -> large over the field. History stays in `bar/Sheet.tsx` until part A takes it.
+- Pictures go with a request: `turn.picture`, `apps.hasPicture`, `.hatch/pictures`. An app or a knob is never run by its words when a picture came with them.
+- Permission questions (`AskView.kt`, for `Grants.kt` and `HatchDataModule.kt`) and the bubble's cards have the solid look. Who asks and what an answer means did not change.
+- Not built, proposed in `design/next/ASKS-D.md`: what Hatch understood, going on after the limit, a picture inside an app.
+- Checked: stage pictures beside the prototype, dark and light, 100 and 200 % text (`stage/glass.mjs`, states `app*`, `talk*`, `hear`, `picture`), tests for the sentences and the mark.
+- To be seen on a phone: every movement, the hold while the mark opens, the picture picker and its memory with a large photograph, the permission question, the talk above a keyboard, TalkBack.

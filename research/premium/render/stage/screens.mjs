@@ -29,7 +29,7 @@ const MADE = { 'hatch.asks.v1': '{"made":true,"answered":[]}' };
 const DOWN = { phase: 'downloading', progress: { bytes: 48.2e6, total: 141541527, fraction: 0.34 } };
 /** Types into the first run's bar with the keyboard up (grey: the stage's own). */
 const keysUp = async (p) => { await wait(400); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;height:300px;bottom:0;background:#9ca0a8;z-index:9'; document.body.append(k); window.__keyboard(300); }); await wait(500); };
-const typeWish = async (p) => { await press(p, 'Hold to talk or tap to type'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
+const typeWish = async (p) => { await press(p, 'Anything you like'); await p.evaluate(() => { const k = document.createElement('div'); k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:300px;background:#9aa0a6;z-index:9999'; document.body.append(k); window.__keyboard(300); }); await p.keyboard.type('A list of films my friends told me to watch, with who said it'); await wait(600); };
 /** Four people, two of them without a name. */
 const NAMELESS = { members: [['maker', 'Jorik', 'maker', true], ['use', 'Someone', 'use', true], ['look', 'Someone', 'look', false], ['four', 'Sam', 'use', false]].map(([id, name, role, online], i) => ({ id, name, me: i === 0, online, creator: i === 0, role, invitedBy: i ? 'maker' : null, since: new Date(2026, 11, 26 + i, 9 + i, 5).getTime() })) };
 const SCENES = {
@@ -77,7 +77,6 @@ const SCENES = {
   'first-offline': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'offline' } },
   'first-no-space': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'storage', detail: 'need 580 MB, have 212 MB' } },
   'first-stopped': { view: 'first', offline: true, kept: WISH, engine: { phase: 'failed', reason: 'start' } },
-  'first-no-plan': { view: 'first', loggedIn: false, kept: WISH, do: (p) => press(p, 'No Claude plan?') },
   'first-browser': { view: 'first', loggedIn: false, kept: WISH, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'url', url: 'https://example.com/' }); } },
   'first-signin-failed': { view: 'first', loggedIn: false, kept: WISH, do: async (p) => { await press(p, 'Sign in'); await say(p, { type: 'login', stage: 'failed' }); } },
   'signin-only': { view: 'signin', loggedIn: false },

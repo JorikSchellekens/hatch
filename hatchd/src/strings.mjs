@@ -63,6 +63,8 @@ export const S = {
   // After a Hatch update (COPY.md "Getting fixed", SPEC 3.3)
   updateFixText: 'Fix after the Hatch update', // fixing.request (the request shown in the chat and History)
   updateMerge: 'Bring in the Hatch update', // fixing.merge.request (a built-in app's update merged with the owner's changes, in the chat)
+  updateKept: 'Your changes, still there after the update:', // fixing.merge.kept
+  updateLeft: 'Your changes that could not come along:', // fixing.merge.left
   updateMerged: 'Brought in the Hatch update and kept your changes.', // fixing.merge.done (when Claude said nothing)
   updateFixing: 'Fixing it after the update…', // fixing.status.start
   updateChecking: 'Checking it after the update…', // fixing.status.checking

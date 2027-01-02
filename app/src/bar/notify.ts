@@ -39,7 +39,3 @@ export async function scheduleLimitBack(atMs: number): Promise<boolean> {
     return false;
   }
 }
-
-export async function cancelLimitBack() {
-  await Notifications.cancelScheduledNotificationAsync(ID).catch(() => {});
-}

@@ -58,6 +58,12 @@ describe('killed and opened again', () => {
     expect(again).toEqual(wish);
     expect(stepFor(again, { files: true, signedIn: null, link: false })).toBe('signin');
   });
+  test('words typed and not said yet are still in the field', async () => {
+    (await openStore()).setDraft('A list of fi');
+    expect((await openStore()).draft()).toBe('A list of fi');
+    (await openStore()).setDraft('');
+    expect((await openStore()).draft()).toBe('');
+  });
   test('damaged storage starts at the question', () => {
     for (const bad of [null, '', '{', '7', '{"kind":"wish"}', '{"kind":"wish","text":" ","id":"x"}', '{"kind":"link"}', '{"kind":"tour"}']) expect(readGoal(bad)).toBeNull();
   });
@@ -223,10 +229,13 @@ describe('the ideas', () => {
     const prompts = fs.readFileSync(path.join(ROOT, 'research/premium/prompts.mjs'), 'utf8').toLowerCase();
     for (const i of IDEAS) expect(prompts).toContain(i.text.toLowerCase());
   });
+  test('the row says the request, short', () => {
+    for (const i of IDEAS) expect(i.text.startsWith(i.title)).toBe(true);
+  });
   test('three, the ones that suit this phone first', () => {
     const apps = (...labels: string[]) => labels.map((label) => ({ package: `x.${label.toLowerCase()}`, label }));
     expect(ideasFor([])).toHaveLength(3);
-    expect(ideasFor(apps('Calendar', 'Strava')).map((i) => i.glyph)).toEqual(['calendar-check', 'calendar-weekend', 'timer-outline']);
+    expect(ideasFor(apps('Calendar', 'Strava')).map((i) => i.glyph)).toEqual(['calendar-check', 'white-balance-sunny', 'timer']);
     expect(ideasFor(apps('PlantNet'))[1].glyph).toBe('sprout');
   });
 });

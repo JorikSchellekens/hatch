@@ -86,8 +86,8 @@ const MOVES = {
   // The whole first minute: said, allowed, signed in, being made. Android's settings page and Claude's
   // sign-in page come between (not drawn), and the download and Claude's own minutes are cut.
   'first-minute': { scene: { view: 'first', noFiles: true, loggedIn: false, notHome: true, denied: true, rules: 'none', layout: null, minis: ['swapshop', 'automations'], kept: {} }, pick: [0, 2600, 4300, 5900, 8200, 10800], run: async (p) => {
-    await p.step(900); await press(p, 'Hold to talk or tap to type'); await p.page.evaluate(() => window.__keyboard(300)); await p.step(400);
-    await typeSlowly(p, 'Films my friends told me to watch'); await p.step(500); await press(p, 'Send'); await p.page.evaluate(() => window.__keyboard(0)); await p.step(1800);
+    await p.step(900); await press(p, 'Anything you like'); await p.page.evaluate(() => window.__keyboard(300)); await p.step(400);
+    await typeSlowly(p, 'Films my friends told me to watch'); await p.step(500); await press(p, 'Make'); await p.page.evaluate(() => window.__keyboard(0)); await p.step(1800);
     await press(p, 'Allow the folder'); await p.step(1800);
     await press(p, 'Sign in'); await p.step(100); await p.say({ type: 'login', stage: 'done' }); await p.step(1200);
     await p.say({ type: 'started', appId: 'films', name: 'Films', isNew: true, summary: 'Sketching the list…', style: 'dispatch' }); await p.step(2400);

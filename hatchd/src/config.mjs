@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // Must match HATCHD_VERSION in app/src/engine/client.ts (bun run check): when the
 // running hatchd is older, the app restarts it so a Hatch update takes effect.
-export const VERSION = '0.8.73';
+export const VERSION = '0.8.75';
 
 // esbuild walks every parent folder of a file, and Android does not let apps
 // list /storage, so for any path under /storage/emulated/0 it reports "Could not
@@ -94,6 +94,8 @@ export const config = {
   // Claude processes kept without a change to make (SPEC 4.2): the one last used or warmed.
   maxWarm: 1,
   idleCloseMs: 10 * 60 * 1000,
+  // An update of a built-in app that was cut off: how long until it looks whether Hatch is at rest.
+  updateRestMs: Number(process.env.HATCH_UPDATE_REST_MS || 30 * 1000),
   // How long Hatch must be off the screen before that one is closed too: a photo
   // picker, a permission question or the sign-in tab is not leaving.
   leaveCloseMs: Number(process.env.HATCH_LEAVE_CLOSE_MS || 20 * 1000),

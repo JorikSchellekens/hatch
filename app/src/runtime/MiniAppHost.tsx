@@ -458,8 +458,7 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
               ref={appView}
               collapsable={false}
               style={styles.fill}
-              // Sees every touch start without taking it: the resting bar
-              // comes back on a touch near it (DESIGN 5.2a).
+              // Sees every touch without taking it.
               // Dead taps (SPEC 4.4): a short touch after which no handler ran.
               onTouchStart={(e) => {
                 noteBusy(appId, 'touch', true);
@@ -470,10 +469,6 @@ export default function MiniAppHost({ appId: realId, origin, bar, open, selfTest
                 if (!received) usage.touchEnd(appId, e.nativeEvent.pageX, e.nativeEvent.pageY);
               }}
               onTouchCancel={() => noteBusy(appId, 'touch')}
-              onStartShouldSetResponderCapture={(e) => {
-                emit('bar:touch', { appId, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
-                return false;
-              }}
             >
               <HatchAppProvider appId={appId}>
                 <HatchBarProvider hidden={hidden}>

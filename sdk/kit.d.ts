@@ -331,13 +331,13 @@ declare module '@hatch/kit' {
 
   // Host plumbing (used by Hatch itself; mini-apps rarely need these).
   export function HatchAppProvider(props: { appId: string; children: React.ReactNode }): React.JSX.Element;
-  export function HatchBarProvider(props: { hidden: boolean; children: React.ReactNode }): React.JSX.Element;
+  export function HatchBarProvider(props: { hidden: boolean; room?: number; children: React.ReactNode }): React.JSX.Element;
   export function useAppId(): string;
-  /** Home settings: the owner's devices that share their personal records (Hatch's own screens only). */
+  /** Hatch's settings: the owner's devices that share their personal records (Hatch's own screens only). */
   export function DevicesSection(): React.JSX.Element;
   /** Hatch's own home settings: the server that helps groups and shared apps, links waiting for an answer, a connection report. */
   export function ConnectionSection(): React.JSX.Element;
-  /** Home settings: backup and restore (Hatch's own screens only). */
+  /** Hatch's settings: backup and restore (Hatch's own screens only). */
   export function BackupSection(): React.JSX.Element | null;
   /** "Restore from a backup" and everything behind it (Hatch's own screens only). Nothing where it cannot work. `first`: the first screen. */
   export function RestoreButton(props: { title?: string; first?: boolean }): React.JSX.Element | null;
@@ -388,6 +388,9 @@ declare module '@hatch/kit' {
     labelColor?: string;
     /** Lines the name may take (default 1). */
     labelLines?: 1 | 2;
+    /** dp between icon and name, and the name's width. */
+    labelGap?: number;
+    labelWidth?: number;
     dot?: number;
     showDotCount?: boolean;
     badge?: boolean;
@@ -402,7 +405,7 @@ declare module '@hatch/kit' {
   /** 56 dp icon in the system shape, one-line label, dot, mini-app badge. */
   export function AppIcon(props: AppIconProps): React.JSX.Element;
   /** Ink for text and marks drawn straight on the wallpaper: white, or dark on a pale wallpaper. Live. */
-  export function useWallpaperInk(): { dark: boolean; color: string; text: import('react-native').TextStyle };
+  export function useWallpaperInk(part?: Rect): { dark: boolean; color: string; text: import('react-native').TextStyle };
 
   // ---- "being made" (driven by the Hatch bar; AppIcon draws it) --------
   export type MakingState = 'making' | 'ready' | null;
@@ -477,13 +480,15 @@ declare module '@hatch/kit' {
     goTo(page: number, animated?: boolean): void;
     /** Cell under a window point, or null outside the grid. */
     cellAt(at: Point): { page: number; x: number; y: number } | null;
+    /** The middle of a cell on the screen. */
+    middleOf(cell: { x: number; y: number }): Point;
     page(): number;
   };
   export type AppGridProps<T extends GridEntry> = {
     pages: T[][];
     columns?: number;
     rows?: number;
-    renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    renderItem: (item: T, cell: { width: number; height: number }, state: { pressed: boolean; lifted: boolean; into?: boolean }) => React.ReactNode;
     handlers?: ItemHandlers<T>;
     header?: React.ReactNode;
     headerHeight?: number;
@@ -495,6 +500,11 @@ declare module '@hatch/kit' {
     onEmptyDoubleTap?: () => void;
     onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void;
     draggingKey?: string | null;
+    /** The icon another one is held over. */
+    intoKey?: string | null;
+    /** dp free at both sides, and the height of a row: rows then stand at the bottom, near the thumb. */
+    side?: number;
+    rowHeight?: number;
     showDots?: boolean;
     style?: ViewStyle;
   };
@@ -513,7 +523,7 @@ declare module '@hatch/kit' {
   }): React.JSX.Element;
 
   /** Closed folder: a circle with up to 4 previews. */
-  export function FolderIcon(props: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; dot?: number; pressed?: boolean }): React.JSX.Element;
+  export function FolderIcon(props: { items: LauncherItem[]; name: string; look?: IconLook; label?: boolean; labelLines?: 1 | 2; labelGap?: number; labelWidth?: number; /** See-through, as the glass it opens into. */ clear?: boolean; dot?: number; pressed?: boolean }): React.JSX.Element;
   /** Open folder card, grows from `from`. */
   export function Folder<T extends LauncherItem>(props: {
     open: boolean;
@@ -552,6 +562,94 @@ declare module '@hatch/kit' {
    * the start (negative = up), vy dp/s over the last 80 ms.
    */
   export function useSwipeArea(onSwipe?: (phase: 'move' | 'end', dy: number, vy: number) => void): ViewProps;
+  export type AppSheetWish = { verb: string; title: string; detail: string };
+  export type AppSheetProps<T extends LauncherItem = LauncherItem> = {
+    /** Every app, in the order of the list. */
+    items: readonly T[];
+    /** Icons in a row, default 4. */
+    columns?: number;
+    /** dp, for the height of a row. Draw the same size in `renderItem`. */
+    iconSize?: number;
+    /** One app: its icon and name. Keep the function the same between renders (useCallback). */
+    renderItem: (item: T, state: { pressed: boolean; lifted: boolean }) => React.ReactNode;
+    handlers: ItemHandlers<T>;
+    /** What the letters along the right edge go by; default the first letter. Null: no letters. */
+    letterOf?: ((item: T) => string) | null;
+    /** Keys that stand ready above the keyboard before typing, after the most used ones. */
+    suggested?: readonly string[];
+    /** What "Yours" leaves in the list; default the apps made with Hatch. */
+    yours?: (item: T) => boolean;
+    /** Words this home gives a meaning of its own: what the button and its row say. Null: Hatch decides. */
+    wish?: (text: string) => AppSheetWish | null;
+    /** Whether it stands on home, and putting it there: with both, a thing's own page offers "Add to home". */
+    isOnHome?: (item: T) => boolean;
+    onAddToHome?: (item: T) => void;
+    /** A swipe down on home. */
+    onSwipeDown?: () => void;
+  };
+  /** Puts home's apps on Hatch's sheet (swipe up, or type). Home says what is on it; Hatch owns the sheet, the field and Enter. */
+  export function AppSheet<T extends LauncherItem>(props: AppSheetProps<T>): null;
+  // ---- what lies over home for a moment ----------------------------------
+  // Hatch draws it in its glass. One press: ItemCell's onLongPress lifts the icon and opens the menu, moving on drags it.
+  /** Something taken from home: its middle on the screen, its size, and how it looks without its name. */
+  export type HeldThing = Point & { key: string; size: number; width?: number; height?: number; draw: () => React.ReactNode };
+  export type OverRow = { icon: string; label: string; onPress: () => void; /** It takes something away. */ remove?: boolean; off?: boolean; detail?: string; /** A picture in the icon's place. */ image?: string | null };
+  /** Where a held icon goes. `scale`: 1 as on home, smaller into a folder. */
+  export type Landing = Point & { scale: number };
+  export const homeOver: {
+    lift(thing: HeldThing): void;
+    drag(): void;
+    /** Over another icon, about to become a folder. */
+    small(small: boolean): void;
+    /** The middle of what is held, for a finger at `at`. */
+    middle(at: Point): Point;
+    land(to: Landing, done?: () => void): void;
+    vanish(): void;
+    lifted(): string | null;
+    /** What was just done, said where the field is, with Undo. `name`: what it is about, when the text begins with it. */
+    note(text: string, undo?: () => void, name?: string): void;
+    hush(): void;
+    /** A removed app made with Hatch comes back. */
+    bringBack(id: string, name: string): void;
+    /** Asks for a name in the field. */
+    askName(q: { title: string; name: string; onName: (name: string) => void }): void;
+  };
+  /** The menu at the middle of an icon. Render it while it is open; it draws nothing where it stands. */
+  export function HomeMenu(props: Point & { title: string; rows: OverRow[]; onClose: () => void }): null;
+  /** An open folder, growing from its icon's middle. */
+  export function HomeFolder<T extends { key: string; label: string }>(props: Point & {
+    id: string;
+    name: string;
+    items: readonly T[];
+    size: number;
+    draw: (item: T) => React.ReactNode;
+    onPress: (item: T) => void;
+    onHold: (item: T, at: Point) => void;
+    onDragStart: (item: T, at: Point) => void;
+    onDragMove: (item: T, at: Point) => void;
+    onDragEnd: (item: T, at: Point) => void;
+    onDragCancel: (item: T) => void;
+    onClose: () => void;
+    onRename?: () => void;
+  }): null;
+  /** Around everything whose icons can be dragged: the finger is followed without waiting for JS. */
+  export function HoldDrag(props: { children: React.ReactNode; style?: ViewStyle }): React.JSX.Element;
+  /** What Hatch's settings can change on home; home keeps it in layout.json. */
+  export type HomeLookProps = {
+    values: { iconSize: number; names: boolean; columns: number; rows: number; shape: string; themedIcons: boolean; iconPack: string | null; date: boolean; nextEvent: boolean; addNewApps: boolean };
+    onChange: (part: Partial<HomeLookProps['values']>) => void;
+    /** Apps left out of the list. */
+    hidden: readonly { key: string; label: string }[];
+    onShow: (key: string) => void;
+    onWidgets: () => void;
+  };
+  /** Render it once in home; it draws nothing. */
+  export function HomeLook(props: HomeLookProps): null;
+  /** Opens the settings of home and Hatch. */
+  export const homeLook: { open(): void };
+
+  /** Open the app list, close it, ask whether it is up. */
+  export const appSheet: { open(): void; close(): void; isOpen(): boolean };
   /** The row under home search results: "Ask: <query>" for questions and automations, else "Make: <query>". */
   export type SearchSuggestion = { kind: 'ask' | 'make'; label: string };
   export function searchSuggestion(query: string): SearchSuggestion;

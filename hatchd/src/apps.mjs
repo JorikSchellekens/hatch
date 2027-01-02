@@ -11,6 +11,16 @@ export const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const appDir = (id) => path.join(config.apps, id);
 const hatchDir = (id) => path.join(appDir(id), '.hatch');
 
+/** A picture that went with a request, put there by the bar: .hatch/pictures/<name>.jpg (the bar gives this name, nothing else is taken). */
+export function hasPicture(id, name) {
+  if (!/^pictures\/[a-z0-9-]{1,40}\.jpg$/.test(String(name))) return false;
+  try {
+    return fs.lstatSync(path.join(hatchDir(id), name)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function isApp(id) {
   return ID_RE.test(id) && fs.existsSync(appDir(id));
 }
@@ -181,7 +191,7 @@ export function readTurns(id, limit = 2000) {
   const byId = new Map();
   for (const e of readChat(id, limit)) {
     if (e.role === 'user') {
-      const turn = { kind: 'turn', requestId: e.requestId, t: e.t, prompt: e.text, rawSteps: [], answer: '', commit: null, status: 'running' };
+      const turn = { kind: 'turn', requestId: e.requestId, t: e.t, prompt: e.text, rawSteps: [], answer: '', commit: null, status: 'running', ...(e.picture ? { picture: e.picture } : null) };
       byId.set(e.requestId, turn);
       out.push(turn);
       continue;

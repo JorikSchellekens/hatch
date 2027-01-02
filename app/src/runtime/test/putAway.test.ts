@@ -1,9 +1,12 @@
 // Which hidden apps may give their screen back when memory is short (runtime/putAway.ts).
-import { beforeEach, expect, test } from 'bun:test';
+import { beforeEach, expect, mock, test } from 'bun:test';
 import { noteBusy } from '../../../../packages/kit/src/busy';
 import { holdOverlay } from '../../../../packages/kit/src/overlays';
-import { makeGuards } from '../guard';
 import { drawsOnly, HIDDEN_MS, mayPutAway, memoryShort, noteHidden, type Hidden } from '../putAway';
+
+// The real one loads React Native.
+mock.module('../errors', () => ({ crashApp: () => true }));
+const { makeGuards } = await import('../guard');
 
 const PLAIN = 'var r = require("react"); require("@hatch/kit"); require("hatch").data().put("a", "b", {});';
 let n = 0;

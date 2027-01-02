@@ -10,7 +10,7 @@
   <!-- Changed Android apps: updates after the first install without asking again (Android 12+, normal permission). -->
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
   <!-- The Hatch bubble (Bubble.kt): "Display over other apps", which the person turns on in
-       Android Settings; nothing shows until they also turn the bubble on in Home settings. -->
+       Android Settings; nothing shows until they also turn the bubble on in Hatch's settings. -->
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <!-- No other app's window over the bar's sheet (BubbleSheetActivity). Normal permission, Android 12+. -->
   <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />

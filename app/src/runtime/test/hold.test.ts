@@ -1,6 +1,6 @@
 // Every way a hold to talk ends (app/src/bar/hold.ts), and the resting line acting as the bar.
 import { expect, test } from 'bun:test';
-import { afterHold, HoldEnd, noteFor, pressCheck, pressEnded, reasonFromGesture, reasonFromNative, restingTouch, voicePillHeight, type EndReason } from '../../bar/hold';
+import { afterHold, HoldEnd, noteFor, pressCheck, pressEnded, reasonFromGesture, reasonFromNative, type EndReason } from '../../bar/hold';
 
 const HOLD_AFTER = 250;
 
@@ -111,13 +111,6 @@ test('no window watch on this build: the gesture state decides after one wait', 
   expect(pressCheck({ pending: true, touch: null, waited: true }, HOLD_AFTER)).toEqual({ kind: 'listen' });
 });
 
-test('the resting line touch area covers the line and its touch zone, and is never below the touch target', () => {
-  const z = restingTouch({ canvasWidth: 72, touchZone: 48 }, { idleWidthApp: 96, touchHeight: 48 });
-  expect(z.width).toBe(72 + 96);
-  expect(z.height).toBe(48);
-  expect(restingTouch({ canvasWidth: 10, touchZone: 4 }, { idleWidthApp: 96, touchHeight: 48 }).width).toBe(96);
-});
-
 test('notes for a hold with no words', () => {
   expect(noteFor(7)).toBe('didntCatch');
   expect(noteFor(6)).toBe('didntCatch');
@@ -126,11 +119,4 @@ test('notes for a hold with no words', () => {
   expect(noteFor(-1)).toBe('unavailable');
   expect(noteFor(12)).toBe('language');
   expect(noteFor(5)).toBe('trouble');
-});
-
-test('the voice pill grows with the words up to the line cap', () => {
-  const l = { maxLines: 4, lineHeight: 22, headerHeight: 22, padV: 10 };
-  expect(voicePillHeight(0, l, 56)).toBe(64); // one empty line: 20 + 22 + 22
-  expect(voicePillHeight(44, l, 56)).toBe(86);
-  expect(voicePillHeight(500, l, 56)).toBe(20 + 22 + 88);
 });

@@ -154,6 +154,8 @@ export default function Grid() {
     });
     return () => sub.remove();
   }, []);
+  // The first minute ends on the wallpaper it stood on, and home arrives on the same one.
+  const [bare, setBare] = React.useState(false);
   const goHome = React.useCallback(() => {
     setOpen(null);
     setFirst(false);
@@ -214,13 +216,14 @@ export default function Grid() {
     return (
       <FirstRun
         onFinish={() => {
+          setBare(true);
           goHome();
           refresh();
         }}
       />
     );
   if (open === 'setup') return <SetupScreen onClose={goHome} onSignIn={() => setOpen('signin')} />;
-  if (open === 'signin' || signInShown) return <FirstRun signInOnly onFinish={goHome} />;
+  if (open === 'signin' || signInShown) return <FirstRun signInOnly onFinish={() => (setBare(true), goHome())} />;
   // v2 downloading or preparing (v2working) is not shown here: the bar says the engine is waking.
   if (setupShown) {
     return (
@@ -237,7 +240,7 @@ export default function Grid() {
     );
   }
 
-  if (wantHome) return <View style={[styles.fill, { backgroundColor: t.colors.surface }]} />;
+  if (wantHome) return <View style={[styles.fill, bare ? null : { backgroundColor: t.colors.surface }]} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.colors.surface, paddingTop: insets.top + t.space.xl }]}>

@@ -1,0 +1,10 @@
+# The default rules, minus one test's setting names, which look like a key.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Names of Hatch's own settings in StoreMoveTest.kt"
+condition = "AND"
+paths = ['''StoreMoveTest\.kt$''']
+regexTarget = "match"
+regexes = ['''key_v1-hatch\.(onboarded|spokenReplies)''']
