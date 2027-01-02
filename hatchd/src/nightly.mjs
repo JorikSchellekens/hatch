@@ -84,7 +84,7 @@ export async function runNightly(engine, { force = false, appId = null, now = Da
   if (r.needs === 'limit') return { results: [], skipped: 'usage limit' };
   if (!r.commit) return { results: [{ appId: id, name, commit: null, line: null, error: String(r.error || 'no change').slice(0, 300) }] };
   usage.setAppSettings(id, { lastImproved: Date.now() });
-  keepPictures(id, r.commit, before, r.afterTest);
+  keepPictures(id, r.commit, r.afterTest);
   const line = r.summary?.why ? `${r.summary.what}: ${r.summary.why}` : r.summary?.what ?? 'A small improvement';
   return { results: [{ appId: id, name, commit: r.commit, line }] };
 }

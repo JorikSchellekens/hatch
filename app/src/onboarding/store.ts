@@ -3,6 +3,7 @@
 // app (MainActivity, home, the rescue) sees the same:
 //   hatch.onboarded.v1  '1' once the first run is over (or was never needed)
 //   hatch.goal.v1       what the person came for, until it is done (flow.ts Goal)
+//   hatch.draft.v1      what stands in the first minute's field, not said yet
 //   hatch.asks.v1       the questions home asked and got an answer to (asks.ts)
 //   hatch.setup.v1      '1' while "What Hatch may do" waits to be shown (open.ts)
 import * as SecureStore from 'expo-secure-store';
@@ -11,6 +12,7 @@ import { ALL_ASKS, type AskId } from './asks';
 
 const ONBOARDED = 'hatch.onboarded.v1';
 const GOAL = 'hatch.goal.v1';
+const DRAFT = 'hatch.draft.v1';
 const ASKS = 'hatch.asks.v1';
 const SETUP = 'hatch.setup.v1';
 /** From the tour (until December 2026): read once by asked(), then gone. */
@@ -49,6 +51,9 @@ export function rereadGoal(): Goal | null {
   goalHere = undefined;
   return goal();
 }
+
+export const draft = () => get(DRAFT) ?? '';
+export const setDraft = (words: string) => set(DRAFT, words || null);
 
 /** `made`: something was made on this phone once (home asks to stay only after that). */
 export type Asked = { made: boolean; answered: AskId[] };

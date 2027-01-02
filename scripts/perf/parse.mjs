@@ -104,6 +104,12 @@ export function gfxinfo(text) {
   };
 }
 
+/** `dumpsys gpu --gpuwork` (Android 13+): GPU time an app has used since start, ms. Null when the phone does not count it. */
+export function gpuBusyMs(text, uid) {
+  const rows = [...text.matchAll(/^(?:\[errors:\d+\])?\d+ (\d+) (\d+) \d+$/gm)].filter((m) => +m[1] === uid);
+  return rows.length ? rows.reduce((n, m) => n + Number(m[2]) / 1e6, 0) : null;
+}
+
 /** Frames between two gfxinfo reads of the same process. Nothing on the phone is reset. */
 export function frameDelta(a, b) {
   if (a.frames == null || b.frames == null || b.frames < a.frames) return null;

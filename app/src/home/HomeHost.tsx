@@ -21,12 +21,12 @@
 // .json file changed, e.g. Claude moved an icon) does not reload the app; it
 // only tells it to read layout.json again ('home:layoutChanged').
 import React from 'react';
-import { AppState, BackHandler, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { HatchAppProvider, HatchBarProvider } from '@hatch/kit';
 import HatchRuntime from '../../../modules/hatch-runtime';
-import HatchLauncher from '../../../modules/hatch-launcher';
+import HatchLauncher, { getHomeLayer, type HomeLayer } from '../../../modules/hatch-launcher';
 import { HatchShare } from '../../../modules/hatch-runtime/sharing';
 import { AppCode, makeAppConsole, type LoadedApp } from '../runtime/loader';
 import { Versions, type Shown } from '../runtime/versions';
@@ -37,6 +37,7 @@ import { emit, on } from '../runtime/bus';
 import { installGlobalErrorHandler, registerSurface } from '../runtime/errors';
 import { releaseApp } from '../runtime/resources';
 import HatchBar from '../bar/HatchBar';
+import { usePlaces } from '../sheet/place/open';
 import * as engine from '../engine/client';
 import HatchEngine from '../../../modules/hatch-engine';
 import { readBuilt } from './firstBundle';
@@ -50,6 +51,17 @@ import { watchMiniApps } from '../runtime/launcher';
 import { installNotifyTaps } from '../runtime/notifyTaps';
 import LiveTheme from './LiveTheme';
 import BubbleBridge from '../bubble/BubbleBridge';
+import GlassStage from '../glass/GlassStage';
+import { keepOffset } from '../glass/offset';
+import HomeSheet from '../sheet/HomeSheet';
+import SheetArea from '../sheet/SheetArea';
+import OverBlur from '../sheet/over/OverBlur';
+import HomeOver from '../sheet/over/HomeOver';
+import { FIELD, fieldHeight } from '../sheet/motion';
+import { useHatchUi } from '../ui/useHatchUi';
+import { OnSheet } from '../sheet/ink';
+import { backPage } from '../sheet/page';
+import { go, sheetHeight } from '../sheet/state';
 
 const HOME = 'home';
 /** Holding the Hatch bar this long opens the safe-mode menu (SPEC 3.3). */
@@ -89,7 +101,7 @@ function useMorning() {
       if (!json) return;
       try {
         const m = JSON.parse(json) as { appId: string; name?: string; since?: number };
-        setTimeout(() => emit('bar:sheet', { appId: null, mode: 'history', target: m.appId, targetName: m.name ?? m.appId, since: m.since }), 400);
+        setTimeout(() => emit('place:open', { appId: m.appId, name: m.name ?? m.appId, at: { since: m.since } }), 400);
       } catch {}
     };
     const take = () => {
@@ -132,6 +144,7 @@ function useHomeVisible() {
 /** The kit theme, following live wallpaper colour changes (no activity recreate). */
 export default function HomeHost() {
   React.useEffect(installNotifyTaps, []);
+  React.useEffect(keepOffset, []);
   const [access, setAccess] = React.useState(() => HatchRuntime.hasAllFilesAccess());
   const [state, setState] = React.useState<State>(() => {
     const crash = HatchLauncher?.homeCrashState();
@@ -139,6 +152,7 @@ export default function HomeHost() {
   });
   const [menu, setMenu] = React.useState(false);
   const fix = useUpdateFix(HOME);
+  usePlaces();
   useMorning();
   useHomeVisible();
   const current = React.useRef<State>(state);
@@ -287,14 +301,17 @@ export default function HomeHost() {
     };
   }, [load, onHomeError, versions]);
 
-  // Back never leaves home: it closes the topmost thing (drawer, folder, menu).
+  // Back never leaves home: it closes the topmost thing (the menu, the sheet, then home's own).
   React.useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    const back = () => {
       if (menu) setMenu(false);
+      else if (backPage()) return true;
+      else if (sheetHeight() !== 'rest') go('rest');
       else emit('home:back', null);
       return true;
-    });
-    const native = HatchLauncher?.addListener('onHomeBack', () => emit('home:back', null));
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', back);
+    const native = HatchLauncher?.addListener('onHomeBack', back);
     return () => {
       sub.remove();
       native?.remove();
@@ -302,6 +319,11 @@ export default function HomeHost() {
   }, [menu]);
 
   const safeActions = useSafeActions(() => load('start again'));
+  const layer = React.useRef<HomeLayer>(null);
+  const { fontScale } = useWindowDimensions();
+  const room = FIELD.gap + fieldHeight(useHatchUi().bar.size, fontScale);
+  // Home as a picture, for the glass that passes over it (glass/). A plain view on older shells.
+  const Layer = getHomeLayer();
 
   // The fix landed (or home went back to before the update): load it again, even if no new bundle arrives.
   const fixState = fix?.state;
@@ -338,18 +360,39 @@ export default function HomeHost() {
             onTouchCancel={() => noteBusy(HOME, 'touch')}
           >
             <HatchAppProvider appId={HOME}>
-              <HatchBarProvider hidden={false}>{body}</HatchBarProvider>
+              <HatchBarProvider hidden={false} room={room}>
+                <SheetArea>
+                  {Layer ? <Layer ref={layer} style={styles.fill}>{body}</Layer> : body}
+                  {/* What was asked for in the first run, and Hatch's own questions (onboarding/HomeCards.tsx).
+                      A full-screen, touch-through overlay of its own, never in home's layout (build 222). */}
+                  {state.kind === 'ready' ? <HomeCards /> : null}
+                </SheetArea>
+              </HatchBarProvider>
             </HatchAppProvider>
           </View>
-          {/* What was asked for in the first run, and Hatch's own questions (onboarding/HomeCards.tsx).
-              A full-screen, touch-through overlay of its own, never in home's layout (build 222);
-              before the bar, so the bar and its sheet draw above it. */}
-          {state.kind === 'ready' ? <HomeCards /> : null}
+          {/* Home out of focus behind a menu or a folder; nothing at any other time. */}
+          {access && state.kind === 'ready' ? <OverBlur /> : null}
+          {/* The glass under the bar (ui.json bar.material): over the icons, under the bar's words. */}
+          {access && state.kind === 'ready' ? <GlassStage layer={layer} /> : null}
+          {/* Every app and every answer, on the glass (SPEC 3.5); its field is the bar below. */}
+          {access && state.kind === 'ready' ? (
+            <HatchAppProvider appId={HOME}>
+              <OnSheet><HomeSheet /></OnSheet>
+            </HatchAppProvider>
+          ) : null}
           {/* Host-rendered, outside the home app's tree (SPEC 4.0). */}
           {access ? (
             // A silent 3 s hold on the bar opens the rescue (owner decision 4, SPEC 3.3);
             // the in-home menu only if this shell has no rescue screen.
-            <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
+            <OnSheet>
+              <HatchBar appId={null} onHomeOptions={() => rescue.openRescue() || setMenu(true)} />
+            </OnSheet>
+          ) : null}
+          {/* The menu, the open folder and the lifted icon, over the sheet and the bar too. */}
+          {access && state.kind === 'ready' ? (
+            <HatchAppProvider appId={HOME}>
+              <OnSheet><HomeOver /></OnSheet>
+            </HatchAppProvider>
           ) : null}
           <SafeMenu open={menu} onClose={() => setMenu(false)} actions={safeActions} />
           {/* The Hatch bubble over Android apps: its turns, Undo and look (bubble/BubbleBridge.tsx). */}

@@ -24,6 +24,8 @@ export type Turn = {
   kicks: number;
   answer: string;
   commit: string | null;
+  /** History's Remove: the commit it takes out (takeOut). */
+  takeOut?: string;
   error: string | null;
   needs: { kind: 'login' | 'limit'; resetsAt?: number | null } | null;
   /** Hatch asks before it goes on ("Also change Home?"); answer() sends the pick. */
@@ -63,9 +65,13 @@ export type Turn = {
   allow?: AllowItem[];
   /** Why it failed (hatchd error.why): "checks" (put back; say it another way) or "reach". */
   why?: 'checks' | 'reach' | null;
+  /** Said in the app's own place: Try again goes to that app too. */
+  toApp?: boolean;
   /** A reply typed in a conversation (askChat), and that conversation's Claude session: Try again lands there too. */
   reply?: boolean;
   sid?: string | null;
+  /** The picture that went with the words: its file in the app's .hatch/ (bar/picture.tsx). */
+  picture?: string;
   t: number;
 };
 
@@ -106,6 +112,8 @@ export type ChatItem =
       why?: 'checks' | 'limit' | 'login' | 'reach';
       /** Stopped by a restart of the engine, not by Stop. */
       interrupted?: boolean;
+      /** The picture that went with the words, as in Turn. */
+      picture?: string;
     }
   | { kind: 'restore'; t: number; commit: string | null; to: string }
   | { kind: 'newConversation'; t: number };
@@ -194,7 +202,7 @@ const actionError = (error: string, name: string) =>
       ? `${name} can’t do that any more.` // bar.action.missing
       : `${name} couldn’t do that.`; // bar.action.failed
 /** The hatchd this APK ships (hatchd/src/config.mjs VERSION; bun run check keeps them equal). */
-export const HATCHD_VERSION = '0.8.73';
+export const HATCHD_VERSION = '0.8.75';
 let upgradeTried = false;
 const PING_EVERY = 10_000;
 const PONG_WITHIN = 5_000;
@@ -256,8 +264,11 @@ async function runActionHeadless(m: { requestId: string; appId: string; action: 
   send({ type: 'actionResult', requestId: m.requestId, appId: m.appId, action: m.action, ok: r.ok, text: r.ok ? r.text : undefined, error: r.ok ? undefined : r.error, ms: r.ms });
 }
 
+/** Test builds: the state adb asked for, over the real one (testState.ts). */
+let shown: Partial<EngineState> | null = null;
+
 function set(patch: Partial<EngineState>) {
-  state = { ...state, ...patch };
+  state = { ...state, ...patch, ...shown };
   listeners.forEach((l) => l());
 }
 
@@ -348,6 +359,17 @@ export function send(msg: object) {
 
 /** Asked here, but the engine has not been reached yet: it goes out as soon as it answers. */
 export const unsent = (requestId: string) => queue.some((q: any) => q?.requestId === requestId);
+
+/** A request that waits for the engine's first setup on this phone (the download): the bar says so. */
+export function gettingReady(requestId: string) {
+  if (state.connected || !unsent(requestId)) return false;
+  try {
+    const s = hatchEngine.status();
+    return s.engine === 'v2' && (s.phase === 'downloading' || s.phase === 'preparing');
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The first sign of a request (the bar or its text field was touched): hatchd starts
@@ -744,31 +766,53 @@ function addTurn(turn: Turn) {
   set({ turns: [...state.turns.filter((t) => t.requestId !== turn.requestId).slice(-19), turn] });
 }
 
-/** Sends a request from the bar. `from` is the app on screen, or null on home. */
-/** A change to `appId` started from another window's bar (`from`), e.g. Remove in the history. */
-export function askFor(appId: string, text: string, from: string | null): string {
+/** Remove in an app's history: a turn on `appId` that takes out what `commit` added. `text` is what the person sees. */
+export function takeOut(appId: string, text: string, commit: string, from: string | null): string {
   const requestId = newRequestId();
-  addTurn({ ...localTurn(requestId, text, from), appId });
-  send({ type: 'prompt', appId, text, requestId, pick: 'app' });
+  addTurn({ ...localTurn(requestId, text, from), appId, takeOut: commit });
+  send({ type: 'prompt', appId, text, requestId, pick: 'app', takeOut: commit });
   return requestId;
+}
+
+/** Said in an app's place: a change to that app, shown by the bar of the window it was said in. */
+export function change(appId: string, text: string, from: string | null, picture?: string): string {
+  const requestId = newRequestId();
+  addTurn({ ...localTurn(requestId, text, from), appId, toApp: true, picture });
+  send({ type: 'prompt', appId, text, requestId, pick: 'app', picture });
+  return requestId;
+}
+
+/** Takes an app away, said in the bar with Undo, which puts it back as it was. False: hatchd did not do it, and nothing happened. */
+export async function removeWithUndo(appId: string, name: string, doneText: string, from: string | null): Promise<boolean> {
+  const r = await removeApp(appId).catch(() => null);
+  if (!r?.ok) return false;
+  dismissStatus(appId);
+  addTurn({ ...localTurn(newRequestId(), '', from), appId, name, phase: 'done', status: '', style: 'dispatch', commit: r.commit, doneText, removedApps: [appId] });
+  return true;
+}
+
+/** How this phone shows an old icon: round, as a lens, or as it was drawn. False when it could not. */
+export async function iconLook(appId: string, look: 'lens' | 'own'): Promise<boolean> {
+  return !!(await request<{ ok: boolean }>({ type: 'iconLook', appId, look }, (m) => m.type === 'iconLook' && m.appId === appId))?.ok;
 }
 
 /**
  * A reply typed in the conversation sheet: always a chat turn in `appId`
  * ("home" for home conversations). `from` is the window whose bar shows it.
  */
-export function askChat(appId: string, text: string, from: string | null, sid?: string | null): string {
+export function askChat(appId: string, text: string, from: string | null, sid?: string | null, picture?: string): string {
   const requestId = newRequestId();
-  addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat', reply: true, sid: sid ?? null });
+  addTurn({ ...localTurn(requestId, text, from), appId, style: 'chat', reply: true, sid: sid ?? null, picture });
   // sid: a reply in an earlier conversation continues that conversation's Claude session.
-  send({ type: 'prompt', appId, text, requestId, style: 'chat', ...(sid ? { sid } : null) });
+  send({ type: 'prompt', appId, text, requestId, style: 'chat', ...(sid ? { sid } : null), picture });
   return requestId;
 }
 
-export function ask(text: string, from: string | null, pick?: 'new', target?: PointTarget | null): string {
+/** Sends a request from the bar. `from` is the app on screen, or null on home. */
+export function ask(text: string, from: string | null, pick?: 'new', target?: PointTarget | null, picture?: string): string {
   const requestId = newRequestId();
-  addTurn(localTurn(requestId, text, from));
-  send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined });
+  addTurn({ ...localTurn(requestId, text, from), picture });
+  send({ type: 'prompt', appId: from, text, pick, requestId, target: target ?? undefined, picture });
   return requestId;
 }
 
@@ -795,8 +839,10 @@ export function answer(turn: Turn, pick: string) {
 export function retryTurn(turn: Turn): string {
   dismiss(turn.requestId);
   if (isAndroidApp(turn.appId) && androidHandlers) return androidHandlers.retry(turn) ?? turn.requestId;
-  if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null);
-  return ask(turn.text, turn.from);
+  if (turn.takeOut && turn.appId) return takeOut(turn.appId, turn.text, turn.takeOut, turn.from);
+  if (turn.toApp && turn.appId) return change(turn.appId, turn.text, turn.from, turn.picture);
+  if (turn.reply && turn.appId) return askChat(turn.appId, turn.text, turn.from, turn.sid ?? null, turn.picture);
+  return ask(turn.text, turn.from, undefined, null, turn.picture);
 }
 
 /** The crash screen's "Fix it": one turn in the app's session with the error. */
@@ -1185,4 +1231,28 @@ export function checkAfterUpdate(): Promise<{ results: { appId: string; ok: bool
 /** True while a turn is running for this app (the sheet's live view, the crash screen). */
 export function runningTurn(appId: string): Turn | null {
   return state.turns.find((t) => t.appId === appId && t.phase === 'working') ?? null;
+}
+
+if (process.env.EXPO_PUBLIC_HATCH_TEST === '1') {
+  const { watchTestState } = require('./testState') as typeof import('./testState');
+  const launcher = (require('../../../modules/hatch-launcher') as typeof import('../../../modules/hatch-launcher')).default;
+  watchTestState(
+    () => launcher?.testState?.() ?? '',
+    (text) => ({ ...localTurn(newRequestId(), text, null), t: Date.now() }),
+    (patch) => {
+      // What is said stands once and then goes its way (Done, Undo, gone); being signed in or not stays.
+      const { turns = [], appStatus = [], ...stays } = patch ?? {};
+      shown = patch ? stays : null;
+      set({ turns, appStatus });
+      // Back to the phone's own: what the engine says next fills it in.
+      if (!patch) ws?.close();
+    }
+  );
+}
+
+/** Turns a knob of theme.json (hatchd theme.mjs), recorded so that it can be undone. False: not done. */
+export async function setLook(look: { mode: 'auto' | 'light' | 'dark' }): Promise<boolean> {
+  if (!state.connected) return false;
+  const requestId = newRequestId();
+  return !!(await request<{ ok: boolean }>({ type: 'setLook', look, requestId }, (m) => m.type === 'look' && m.requestId === requestId))?.ok;
 }

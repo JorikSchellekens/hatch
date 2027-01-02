@@ -1,0 +1,161 @@
+// The glass of home's sheet: field, answers and app list are one piece of it (SPEC 3.5). It lies
+// between home and the bar in HomeHost: above the icons it passes over, below the words that stand
+// on it. Home's code knows nothing of it. Where it stands is sheet/state.ts and bar/HatchBar.tsx.
+import React from 'react';
+import { StyleSheet } from 'react-native';
+import Animated, { ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useFrameCallback, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useThemeOverrides } from '../../../packages/kit/src/theme';
+import type { HomeLayer } from '../../../modules/hatch-launcher';
+import { useHatchUi } from '../ui/useHatchUi';
+import { FIELD, SHEET, mix, smooth, spring } from '../sheet/motion';
+import { usePages } from '../sheet/page';
+import { away, fieldTop, sheetMotion, sheetTop } from '../sheet/state';
+import Glass, { type GlassMotion } from './Glass';
+import { barGlass, setGlass } from './barGlass';
+import { frosted, glassFrosting, setStage } from './stage';
+import { frostTint, fullTint, lightOf, tooSlow, wantsLight } from './place';
+import { useBackdrop, type Backdrop } from './useBackdrop';
+
+/** The last openings on this phone, until Hatch starts again. */
+const openings: { frames: number; late: number }[] = [];
+/** Once along the edge while Hatch works, seconds. */
+const LAP = 2.6;
+
+export default function GlassStage({ layer }: { layer: React.RefObject<HomeLayer | null> }) {
+  const { material, frosting } = useHatchUi().bar;
+  React.useEffect(() => void (glassFrosting().value = frosting), [frosting]);
+  const { mode } = useThemeOverrides();
+  const [slow, setSlow] = React.useState(() => tooSlow(openings));
+  const backdrop = useBackdrop(material, slow, layer);
+  const ready = !!backdrop && 'copies' in backdrop ? backdrop : null;
+  // Dark glass on a bright picture turns grey, so there the glass is light, unless the person chose.
+  const picture = ready?.copies.wallpaper;
+  const light = React.useMemo(() => (mode === 'light' ? true : mode === 'dark' ? false : !!picture && wantsLight(picture)), [mode, picture]);
+  const now = ready ? (light ? 'light' : 'dark') : 'none';
+  React.useEffect(() => {
+    setGlass(now);
+    return () => setGlass('none');
+  }, [now]);
+  if (!ready) return null;
+  return <Sheet backdrop={ready} light={light} onOpened={(frames, late) => { openings.push({ frames, late }); setSlow(tooSlow(openings)); }} />;
+}
+
+/** How many frames of a movement came late, for phones that cannot keep up (place.ts tooSlow). */
+function useLateFrames(onOpened: (frames: number, late: number) => void) {
+  const m = sheetMotion();
+  const count = useSharedValue({ frames: 0, late: 0, best: 1000 });
+  const clock = useFrameCallback((f) => {
+    'worklet';
+    const ms = f.timeSincePreviousFrame;
+    if (!ms) return;
+    const c = count.value;
+    const best = Math.min(c.best, ms);
+    count.value = { frames: c.frames + 1, late: c.late + (ms > best * 1.5 ? 1 : 0), best };
+  }, false);
+  const opened = React.useRef(onOpened);
+  opened.current = onOpened;
+  const [report] = React.useState(() => (frames: number, late: number) => opened.current(frames, late));
+  const [run] = React.useState(() => (on: boolean) => clock.setActive(on));
+  useAnimatedReaction(() => m.moving.value, (moving, was) => {
+    if (was === null || moving === was) return;
+    if (moving) count.value = { frames: 0, late: 0, best: 1000 };
+    else scheduleOnRN(report, count.value.frames, count.value.late);
+    scheduleOnRN(run, !!moving);
+  });
+}
+
+function Sheet({ backdrop, light, onOpened }: { backdrop: Backdrop; light: boolean; onOpened: (frames: number, late: number) => void }) {
+  const { screen, copies } = backdrop;
+  const bar = barGlass();
+  const m = sheetMotion();
+  const { pill, finger } = bar;
+  useLateFrames(onOpened);
+  const press = useSharedValue(0);
+  const more = glassFrosting();
+  useAnimatedReaction(() => finger.value[2] > 0.5 && m.moving.value === 0, (down, was) => {
+    if (down !== was) press.value = withSpring(down ? 1 : 0, { ...spring(0.26, 0.72, m.calm.value), reduceMotion: ReduceMotion.Never });
+  });
+  // Light walks along the lower edge while Hatch works. Nothing runs at any other time.
+  const walk = useSharedValue(0);
+  const glow = useSharedValue(0);
+  const walking = useFrameCallback((f) => {
+    'worklet';
+    walk.value = m.calm.value ? 0.5 : ((f.timeSinceFirstFrame / 1000) % LAP) / LAP;
+  }, false);
+  const [setWalking] = React.useState(() => (on: boolean) => walking.setActive(on));
+  useAnimatedReaction(() => bar.busy.value, (busy, was) => {
+    if (busy === was || (was === null && !busy)) return;
+    if (busy) scheduleOnRN(setWalking, true);
+    glow.value = withSpring(busy, { ...spring(0.7, 1), reduceMotion: ReduceMotion.Never }, (done) => {
+      'worklet';
+      if (done && !busy) scheduleOnRN(setWalking, false);
+    });
+  });
+
+  // Tint, measured behind the words: at rest behind the field, open behind where the sheet goes.
+  const tints = React.useMemo(() => {
+    const { margin, height } = FIELD;
+    const rest = frostTint(copies.behind({ x: margin, y: screen.height - 100, width: screen.width - 2 * margin, height: height + 20 }, true), light, false);
+    const open = frostTint(copies.behind({ x: 10, y: screen.height * 0.48, width: screen.width - 20, height: screen.height * 0.24 }, false), light, true);
+    const full = fullTint(copies.behind({ x: 0, y: 0, width: screen.width, height: screen.height }, false), light);
+    return { rest, open, full };
+  }, [copies, light, screen.width, screen.height]);
+  const colours = React.useMemo(() => lightOf(copies.wallpaper, light), [copies, light]);
+  React.useEffect(() => setStage({ backdrop, light, colours, tint: tints.open }), [backdrop, light, colours, tints]);
+  React.useEffect(() => () => setStage(null), []);
+  // Under a page about home, home is not where it was when it was copied: the glass shows the wallpaper alone (materials.ts COPIES).
+  const overHome = !!usePages()[0]?.page.overHome;
+  const shown = React.useMemo(() => {
+    if (!overHome) return backdrop;
+    const [, , , , soft, wide] = copies.images;
+    return { ...backdrop, copies: { ...copies, images: [soft, soft, soft, wide, soft, wide] } };
+  }, [backdrop, copies, overHome]);
+
+  const sheet = useDerivedValue(() => {
+    const [x, , w, h, radius] = pill.value;
+    const open = Math.min(1, Math.max(0, m.open.value));
+    const give = press.value * (1 - open) * 3;
+    const top = sheetTop(m, pill) - give * 0.8;
+    const bottom = fieldTop(pill) + h + SHEET.below * open + give * 0.8;
+    const width = mix(w, screen.width - 2 * SHEET.side, open) + 2 * give;
+    return [mix(x, screen.width / 2, open), (top + bottom) / 2, width, Math.max(2, bottom - top), mix(radius, SHEET.radius, open) + give * 0.8, mix(2, SHEET.power, open), 1 + press.value * 0.9 * (1 - open)];
+  }, [screen.width]);
+  const motion: GlassMotion = {
+    sheet,
+    focus: useDerivedValue(() => away(m)),
+    full: m.full,
+    tint: useDerivedValue(() => {
+      const open = Math.min(1, Math.max(0, m.open.value));
+      const on = mix(tints.open, tints.full, Math.min(1, Math.max(0, m.full.value)) * open);
+      return [frosted(mix(Math.min(0.92, tints.rest + (light ? 0 : 0.1 * press.value)), on, open), more.value), frosted(Math.min(on + 0.05, 0.93), more.value)];
+    }, [tints, light]),
+    // One light: under the finger, else where you type.
+    touch: useDerivedValue(() => {
+      const [dx, dy, a] = bar.caret.value;
+      const [x, y, w] = pill.value;
+      const p = Math.min(1.3, Math.max(0, press.value));
+      return p >= a ? [finger.value[0], finger.value[1], p, 52] : [x - w / 2 + FIELD.words + dx, y + dy, Math.min(1.3, a), 46];
+    }),
+    run: useDerivedValue(() => {
+      const w = walk.value;
+      const [x, , width] = pill.value;
+      return [x - width / 2 - 60 + (width + 120) * mix(w, w * w * (3 - 2 * w), 0.7), glow.value * (m.calm.value ? 1.4 : 2.3)];
+    }),
+    lit: useDerivedValue(() => {
+      const [x, up, w, h, r, a] = m.lit.value;
+      return [x, fieldTop(pill) + up, w, h, r, Math.max(0, Math.min(1, a)) * smooth(0.5, 1, m.open.value)];
+    }),
+    small: useDerivedValue(() => {
+      const e = m.letter.value;
+      const r = 2 * mix(6, 33, e);
+      return [mix(screen.width - 8, screen.width - 78, e), m.letterY.value, r, r, r / 2, 2, smooth(0, 0.1, e)];
+    }, [screen.width]),
+  };
+  const aside = useAnimatedStyle(() => ({ opacity: 1 - bar.aside.value }));
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, aside]}>
+      <Glass {...shown} light={light} colours={colours} motion={motion} />
+    </Animated.View>
+  );
+}

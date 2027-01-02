@@ -46,6 +46,9 @@ export function readGoal(json: string | null): Goal | null {
   return null;
 }
 
+/** Something to make, with the id it goes out with (wishKeeper.ts). */
+export const newWish = (text: string, idea: boolean): Goal => ({ kind: 'wish', text, idea, id: `wish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
+
 // ---- First run or not ----------------------------------------------------------
 
 /**

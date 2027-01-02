@@ -47,3 +47,15 @@ test('a conversation this engine does not have starts fresh under its id', () =>
   fs.writeFileSync(path.join(dir, `${sid}.jsonl`), '{}\n');
   expect(apps.session('moved')).toEqual({ sessionId: sid, started: true });
 });
+
+test('a picture goes with the words it was sent with, and only one the bar put there counts', () => {
+  const name = 'pictures/m1a-2.jpg';
+  write('notes', [{ t: Date.now(), role: 'user', text: 'like this', requestId: 'p', sid: 's1', picture: name }]);
+  expect(apps.readTurns('notes')[0].picture).toBe(name);
+  expect(apps.hasPicture('notes', name)).toBe(false);
+  const file = path.join(root, 'apps', 'notes', '.hatch', name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'x');
+  expect(apps.hasPicture('notes', name)).toBe(true);
+  for (const other of [undefined, 'chat.jsonl', 'pictures/../chat.jsonl', 'pictures/a.png']) expect(apps.hasPicture('notes', other)).toBe(false);
+});
